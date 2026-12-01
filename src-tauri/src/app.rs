@@ -149,8 +149,13 @@ pub struct Application {
     current_timings: Mutex<Option<TimingRecorder>>,
     last_timings: Mutex<Option<TimingReport>>,
     pub(crate) extras_catalog: Mutex<Option<crate::catalogs::PreviewCatalog>>,
+    /// Images a preview refused this session, with the file stamp they had then
+    /// (catalogs.rs `preview_image`), so a failing image is not decoded again.
+    pub(crate) refused_previews: Mutex<std::collections::HashMap<PathBuf, (crate::catalogs::FileStamp, AppError)>>,
     /// Extras → Effects: the effect player helper (started on demand).
     pub(crate) effect_player: crate::effect_player::EffectPlayer,
+    /// Extras → Effects: the last answer of `ambient_effects`, with what it was made from.
+    pub(crate) ambient_effects: Mutex<Option<(String, Vec<deadlock_pipeline::ambient_effects::AmbientPart>)>>,
 }
 
 /// A game model with what the installed game does with it.
@@ -216,7 +221,9 @@ impl Application {
             current_timings: Mutex::new(None),
             last_timings: Mutex::new(None),
             extras_catalog: Mutex::new(None),
+            refused_previews: Mutex::new(std::collections::HashMap::new()),
             effect_player: crate::effect_player::EffectPlayer::default(),
+            ambient_effects: Mutex::new(None),
         })
     }
     pub fn set_log_sink(&self, sink: LogSink) {
@@ -311,6 +318,7 @@ impl Application {
             project.material_remap = package.material_remap;
             project.skeleton_reference = package.skeleton_reference;
             project.meshes.clear();
+            project.mesh_pieces.clear();
             project.materials.clear();
             project.lod_strategy = deadlock_project::LodStrategy::Choose;
             project.review_lods = false;
@@ -727,8 +735,8 @@ impl Application {
             .collect()
     }
     /// Common causes of failed builds, checked before Build starts.
-    pub fn prebuild_warnings(&self) -> Result<Vec<String>> {
-        Ok(deadlock_tools::setup_checks::prebuild_warnings(&self.settings()?))
+    pub fn prebuild_warnings(&self, installs: bool) -> Result<Vec<String>> {
+        Ok(deadlock_tools::setup_checks::prebuild_warnings(&self.settings()?, installs))
     }
     // `installed_mods` (the scan with labels and projects) is in installed_mods.rs.
     /// Rewrites the hero models of these installed VPKs to the game's current

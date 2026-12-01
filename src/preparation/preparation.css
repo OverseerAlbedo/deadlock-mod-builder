@@ -113,6 +113,9 @@
 .prep-check-results li p { font-size: 13px; margin-top: 4px; }
 .prep-check-results li > .row { flex-shrink: 0; flex-wrap: nowrap; gap: 8px; }
 .prep-check-results button { flex-shrink: 0; background: #393125; border-color: #6d5835; color: #edd9b5; }
+.prep-check-suggestion { display: flex; align-items: center; justify-content: space-between; gap: 18px; border-top: 1px solid hsl(calc(var(--hue) - 10) 20% 34%); padding: 14px 0 0; margin-top: 14px; }
+.prep-check-suggestion p { font-size: 13px; }
+.prep-check-suggestion > .row { flex-shrink: 0; flex-wrap: nowrap; gap: 8px; }
 .prep-output { margin-top: 22px; scroll-margin-top: 20px; }
 .prep-output-ready { display: flex; align-items: center; gap: 14px; color: hsl(calc(var(--hue) - 9) 59% 83%); margin-bottom: 14px; }
 .prep-output-ready p { font-size: 12px; margin-top: 3px; }

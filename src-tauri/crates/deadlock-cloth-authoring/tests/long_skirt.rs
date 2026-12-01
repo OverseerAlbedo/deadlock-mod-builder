@@ -96,9 +96,21 @@ fn detects_unnamed_branched_long_panels_without_closing_slits_or_changing_other_
     assert!(!plan.stability.frames.is_empty());
     for frame in &plan.stability.frames {
         assert!(frame.along.contains(&frame.bone));
-        for neighbor in frame.across.iter().filter(|n|*n!=&frame.bone) {
-            assert!(links.contains(&BTreeSet::from([frame.bone.clone(),neighbor.clone()])),"Surface fit closes an unevidenced gap");
+        // A hanging joint's width is the evidenced width of the joint it borrows it from.
+        let owner=frame.width_of.as_ref().unwrap_or(&frame.bone);
+        for neighbor in frame.across.iter().filter(|n|*n!=owner) {
+            assert!(links.contains(&BTreeSet::from([owner.clone(),neighbor.clone()])),"Surface fit closes an unevidenced gap");
         }
+    }
+    let hanging:Vec<_>=plan.stability.frames.iter().filter(|f|f.width_of.is_some()).map(|f|(f.bone.as_str(),f.along[0].as_str(),f.width_of.as_deref().unwrap())).collect();
+    // Every panel's last joint has no link of its own (each panel ends a row
+    // lower than its neighbor's links reach), and the side branch hangs off a
+    // linked joint: each borrows the width of the linked joint above it.
+    assert_eq!(hanging,[("dmb_secondary_side_branch","dmb_secondary_spring0_2","dmb_secondary_spring0_2"),
+        ("dmb_secondary_spring0_4","dmb_secondary_spring0_3","dmb_secondary_spring0_3"),("dmb_secondary_spring1_4","dmb_secondary_spring1_3","dmb_secondary_spring1_3"),
+        ("dmb_secondary_spring2_4","dmb_secondary_spring2_3","dmb_secondary_spring2_3"),("dmb_secondary_spring3_4","dmb_secondary_spring3_3","dmb_secondary_spring3_3")]);
+    for frame in plan.stability.frames.iter().filter(|f|f.width_of.is_some()) {
+        assert!(!links.iter().any(|l|l.contains(&frame.bone)),"A hanging joint has no link of its own: {}",frame.bone);
     }
     assert!(!plan.stability.seams.is_empty());
     for [a,b] in &plan.stability.seams {
@@ -106,6 +118,69 @@ fn detects_unnamed_branched_long_panels_without_closing_slits_or_changing_other_
     }
     assert!(!plan.stability.hinges.is_empty());
     for h in &plan.stability.hinges {assert!(h.iter().all(|n|plan.stability.bones.contains(n)));}
+}
+
+/// The movement preview's packet marks each hanging joint's base with the row
+/// it hangs from, and its predicted base is the build's: the same function
+/// turned it, checked against the recorded turn.
+#[test]
+fn the_preview_packet_marks_hanging_joints_with_their_row() {
+    use deadlock_cloth_authoring::preview_cloth;
+    let (d,p) = fixture();
+    let setup = setup(&d,&p);
+    let prediction = preview_cloth::predict(&setup).unwrap().unwrap();
+    let packet = &prediction.packet;
+    let name = |b:u32|packet.bones[b as usize].name.as_str();
+    let mut hanging:Vec<_>=packet.bases.iter().filter_map(|b|Some((name(b.bone),name(b.hang?)))).collect();
+    hanging.sort();
+    // The side branch's cloth line runs too nearly along the width it would
+    // borrow once its fabric patches are placed: it keeps its own fit.
+    assert_eq!(hanging,[("dmb_secondary_spring0_4","dmb_secondary_spring0_3"),
+        ("dmb_secondary_spring1_4","dmb_secondary_spring1_3"),("dmb_secondary_spring2_4","dmb_secondary_spring2_3"),("dmb_secondary_spring3_4","dmb_secondary_spring3_3")]);
+    // The build's own functions on the predicted model give the same bases.
+    let patch = deadlock_cloth::generated::roll_lock::apply(&prediction.native, &surface::binds(&Dmx::parse(setup.proxy.clone()).unwrap()).unwrap().skeleton, &setup.roll_lock_chains).unwrap();
+    let (built, proof) = deadlock_cloth::generated::sheet_stability::apply(&patch.fe, &setup.fabric_stability()).unwrap();
+    assert!(built.canonical_eq(&prediction.built));
+    let turns:BTreeMap<String,[f64;4]>=proof.surface_frames.iter().filter_map(|f|f.hang_turn.map(|t|(f.bone.clone(),t))).collect();
+    assert_eq!(turns.len(),4);
+    assert!(proof.surface_frames.iter().all(|f|f.bone!="dmb_secondary_side_branch"));
+    // Each turned base, at rest, gives its rest orientation turned by its
+    // recorded turn (the check the fitting audit makes after compiling).
+    let get=|key:&str|built.get(key).unwrap().array().unwrap().to_vec();
+    let (names,poses,bases)=(get("m_CtrlName"),get("m_InitPose"),get("m_NodeBases"));
+    let num=|v:&deadlock_resource::Value|v.number().unwrap();
+    let pose=|i:usize|->Vec<f64>{poses[i].array().unwrap().iter().map(num).collect()};
+    let at=|i:usize|{let p=pose(i);[p[0],p[1],p[2]]};
+    let mul=|a:[f64;4],b:[f64;4]|[a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3],a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]];
+    for (bone,turn) in &turns {
+        let ctrl=names.iter().position(|n|n.string().unwrap()==bone).unwrap();
+        let row=bases.iter().find(|r|r.get("nNode").unwrap().integer().unwrap() as usize==ctrl).unwrap();
+        let node=|k:&str|row.get(k).unwrap().integer().unwrap() as usize;
+        let frame=preview_cloth::base_frame(at(node("nNodeX0")),at(node("nNodeX1")),at(node("nNodeY0")),at(node("nNodeY1"))).unwrap();
+        let q:Vec<f64>=row.get("qAdjust").unwrap().array().unwrap().iter().map(num).collect();
+        let p=pose(ctrl);
+        let drawn=mul(frame,[q[0],q[1],q[2],q[3]]);let expected=mul(*turn,[p[4],p[5],p[6],p[7]]);
+        let dot=(0..4).map(|k|drawn[k]*expected[k]).sum::<f64>().abs();
+        assert!(dot>1.-1e-7,"{bone}: {dot}");
+        // ... and the turn is a real one: the piece swings when it settles.
+        assert!(2.*turn[3].abs().min(1.).acos().to_degrees()>1.,"{bone}");
+    }
+}
+
+#[test]
+fn the_travel_a_body_cap_took_is_reported_beside_the_setup_never_in_it() {
+    let (d,p) = fixture();
+    let setup = setup(&d,&p);
+    let plan = setup.long_skirt.as_ref().unwrap();
+    let capped: BTreeMap<_,_> = plan.groups.iter().flat_map(|g|g.travel_radius_by_bone.iter()).collect();
+    for (bone,free) in &setup.travel_before_body {
+        let node = setup.preview_nodes.iter().find(|n|&n.bone==bone).unwrap();
+        assert!(*free > node.travel, "{bone}: {free} against {}", node.travel);
+        if let Some(limit) = capped.get(bone) { assert!(*free > **limit); }
+    }
+    // The setup's JSON is hashed for build freshness: the note's value stays out of it.
+    let json = serde_json::to_string(&setup).unwrap();
+    assert!(!json.contains("before_body"));
 }
 
 #[test]
@@ -156,4 +231,17 @@ fn explicit_types_and_isolated_columns_require_review_instead_of_invented_seams(
     let (_,mut p) = fixture();
     p.customization.secondary_motion.as_mut().unwrap().part_kinds = Some(BTreeMap::from([("spring0".into(),"long_skirt".into())]));
     assert_eq!(setup(&d,&p).parts.iter().find(|p|p.root=="spring0").unwrap().kind,Kind::LongSkirt);
+}
+
+/// The hem rule adds frames for hanging joints and nothing else: with those
+/// frames left out, the setup (every part's proxy, maps and plan) is byte for
+/// byte what it was before the rule (digests taken before it).
+#[test]
+fn every_other_part_and_skirt_joint_authors_exactly_what_it_did_before_the_hem_rule() {
+    let (d,p) = fixture();
+    let mut s = setup(&d,&p);
+    let proxy = format!("{:x}",Sha256::digest(&s.proxy));
+    s.long_skirt.as_mut().unwrap().stability.frames.retain(|f|f.width_of.is_none());
+    let setup = format!("{:x}",Sha256::digest(serde_json::to_vec(&s).unwrap()));
+    assert_eq!((proxy.as_str(),setup.as_str()),("95f3f4d94a98991ed27b46b9c291f4758263dda65119c362e2e4192d8a4a8a0b","394761b991eed3c5cba040b8e4b7fe331db193918dfcf97d2dab319ec1849df0"));
 }

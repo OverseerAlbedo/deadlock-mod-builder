@@ -61,6 +61,8 @@ pub const PROJECT_FIELDS: &[(&str, Carry)] = &[
     ("skeleton_reference", Remade),
     ("expected_dmx_sha256", Remade),
     ("meshes", Remade),
+    // The pieces kept beside the replacement are the old hero's pieces.
+    ("mesh_pieces", Remade),
     // Moved to the new hero's material folder; the first preparation refreshes them.
     ("materials", Carried),
     ("lod_strategy", Carried),
@@ -107,6 +109,10 @@ pub const CUSTOMIZATION_FIELDS: &[(&str, Carry)] = &[
     ("ability_objects", Dropped),
     // Item names are the same for every hero.
     ("item_names", Carried),
+    // The tags under the old hero's name on the select screen.
+    ("hero_tags", Dropped),
+    // The lettering of the old hero's name.
+    ("name_pictures", Dropped),
     ("extensions", Dropped),
 ];
 
@@ -128,6 +134,9 @@ pub const PREPARATION_KEYS: &[(&str, Carry)] = &[
     ("fit_mode", Carried),
     ("fit_arm_joints", Carried),
     ("fit_finger_curl", Carried),
+    ("fit_finger_joints", Carried),
+    ("fit_foot_turn", Carried),
+    ("fit_own_arms", Carried),
     ("fit_floor", Carried),
     ("fit_leg_joints", Carried),
     ("arm_skinning", Carried),
@@ -217,7 +226,7 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
         customization, schema, id: _, name, hero_name: from_hero, original_model: from_model, dmx,
         textures, source_root: _, imported_source: _, original_compiled: _, source_overlay: _,
         mesh_template: _, material_mapping: _, material_remap: _, skeleton_reference: _,
-        expected_dmx_sha256: _, meshes, materials, lod_strategy, ag2_mode, animation_policy,
+        expected_dmx_sha256: _, meshes, mesh_pieces, materials, lod_strategy, ag2_mode, animation_policy,
         vpk_number: _, auto_decompile, auto_map, generate_materials, compile_model, build_vpk,
         install, review_lods: _, allow_unskinned: _, auto_split, split_target, copied_report: _,
         resolved_source: _, resolved_textures: _, rebase_log: _,
@@ -225,7 +234,7 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
     let Customization {
         schema: customization_schema, enabled, model_enabled, hero_path: _, icons, item_icons,
         animations, effects, audio, clothing, physics, cloth_setup, secondary_motion, appearance,
-        equipment, face, face_layers, hero_materials, effect_edits, ability_objects, item_names, extensions,
+        equipment, face, face_layers, hero_materials, effect_edits, ability_objects, item_names, hero_tags, name_pictures, extensions,
     } = customization;
     let mut report = CopyReport { from_hero: if from_hero.is_empty() { "the original hero".into() } else { from_hero.clone() }, ..Default::default() };
     let carried = |report: &mut CopyReport, text: String| report.carried.push(text);
@@ -246,7 +255,7 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
     if roles > 0 { carried(&mut report, format!("Body roles on your model's bones ({roles})")); }
     let parts = entries(&preparation_options, "physics_roots");
     if parts > 0 { carried(&mut report, format!("Moving parts ({})", plural(parts, "group", "groups"))); }
-    if ["fit_mode", "fit_floor", "fit_leg_joints", "fit_arm_joints", "fit_finger_curl", "arm_skinning", "shape_key_mode"].iter().any(|k| options.values.contains_key(*k)) {
+    if ["fit_mode", "fit_floor", "fit_leg_joints", "fit_arm_joints", "fit_finger_curl", "fit_finger_joints", "fit_foot_turn", "fit_own_arms", "arm_skinning", "shape_key_mode"].iter().any(|k| options.values.contains_key(*k)) {
         carried(&mut report, "Fit and shape key choices".into());
     }
     if options.values.contains_key("scene") { carried(&mut report, "Scene object choices".into()); }
@@ -285,6 +294,8 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
         (rows(&effects), "effect file", "effect files"),
         (rows(&effect_edits), "effect edit", "effect edits"),
         (rows(&ability_objects), "ability object", "ability objects"),
+        (rows(&hero_tags), "hero tag", "hero tags"),
+        (rows(&name_pictures), "name picture", "name pictures"),
         (rows(&icons), "hero icon", "hero icons"),
         (rows(&animations), "animation clip", "animation clips"),
         (hero_materials.as_ref().map_or(0, |h| rows(&h.materials)), "hero color", "hero colors"),
@@ -302,7 +313,7 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
 
     // Made again by the copy's first preparation.
     if entries(&preparation_options, "mapping") > 0 { report.remade.push("Joint matches".into()); }
-    if !meshes.is_empty() { report.remade.push("Mesh mapping".into()); }
+    if !meshes.is_empty() || !mesh_pieces.is_empty() { report.remade.push("Mesh mapping".into()); }
     if !dmx.is_empty() { report.remade.push("The prepared model".into()); }
     report.remade.push("VPK slot".into());
 

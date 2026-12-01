@@ -29,6 +29,30 @@ fn preview_command_returns_real_bounded_png_and_measured_steps() {
 }
 
 #[test]
+fn a_refused_preview_is_answered_from_memory_until_the_file_changes() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = Application::new(temp.path().join("state")).unwrap();
+    let image = temp.path().join("broken.png");
+    std::fs::write(&image, b"\x89PNG\r\n\x1a\nnot a picture").unwrap();
+    let first = app.preview_image(&image, 256).unwrap_err();
+    assert!(first.message.contains("broken.png"), "the refusal names the file: {}", first.message);
+    let run = app.get_timings().unwrap().run_id;
+    // Asked again unchanged: the same answer, and no new operation ran.
+    let again = app.preview_image(&image, 256).unwrap_err();
+    assert_eq!(again.message, first.message);
+    assert_eq!(app.get_timings().unwrap().run_id, run);
+    // A size out of range is refused for the request and never remembered for the file.
+    let good = temp.path().join("good.png");
+    std::fs::copy(fixture("source.png"), &good).unwrap();
+    assert!(app.preview_image(&good, 4096).is_err());
+    assert!(app.preview_image(&good, 64).is_ok());
+    // A changed file is decoded again.
+    std::fs::copy(fixture("source.png"), &image).unwrap();
+    assert!(app.preview_image(&image, 64).is_ok());
+    assert_ne!(app.get_timings().unwrap().run_id, run);
+}
+
+#[test]
 fn catalog_uses_current_game_vpk_and_reports_unavailable_optional_animation_without_guessing() {
     let temp = tempfile::tempdir().unwrap();
     let app = Application::new(temp.path().join("state")).unwrap();

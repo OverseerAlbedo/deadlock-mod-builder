@@ -69,7 +69,7 @@ export function ProjectOverview({ document, report, fresh, disabled, update, sel
   }, [project.original_model]);
   function navigate(page: ReviewDestination | 'prepare', section?: string) { if (page === 'project' && section) revealSection(section); else go(page, section); }
   return <>
-    <PageTitle eyebrow={t('Step 1 of 5')} title={t('Character & model')} subtitle={t('Choose the hero your mod replaces and the model you want to use. Everything else is set up for you.')} />
+    <PageTitle eyebrow={t('Step {step} of {total}',{step:1,total:6})} title={t('Character & model')} subtitle={t('Choose the hero your mod replaces and the model you want to use. Everything else is set up for you.')} />
     <div className="overview-start">
     <section className="overview-identity" aria-label={t('Project summary')}>
       <div className="overview-character" id="character-selection"><span className="eyebrow">{t('Hero to replace')}</span><strong className="hero-name">{project.original_model?<ShownHeroLabel label={hero}/>:hero}</strong><HeroPicker current={project.original_model} disabled={disabled} select={selectHero} fail={fail}/>{proportions&&proportions.extremes.length>0&&<ProportionNotice hero={shownPickerLabel(hero)} value={proportions}/>}{copyForHero&&project.original_model&&<HeroPicker copy current={project.original_model} disabled={disabled} select={copyForHero} fail={fail}/>}</div>

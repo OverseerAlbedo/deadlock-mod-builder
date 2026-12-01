@@ -9,6 +9,7 @@ import { STOPPED_BEFORE_MOVING_PARTS, stoppedBeforeMovingParts, type PreviewActi
 import { changedCount, kindName, KIND_LABELS, listOf, PhysicsPresets, shownPresetMessage, TuningSliders, tunedCount, withTuning, type PresetMessage, type TuningKind } from './MotionTuning';
 import { m, mc, t, tc, tp, useT } from '../i18n';
 import { sentences } from '../build/words';
+import { limitHold } from './travelLimits';
 /** Part types most models have, offered before an Analyze names this model's own. */
 const COMMON_KINDS:TuningKind[]=['hair','streamer','tail','ear','cloth','long_skirt','accessory'];
 /** A part kind as one word (Analyze's kinds and the part type choice), shown in lower case in English. */
@@ -187,25 +188,35 @@ function switchInfo(kind:TuningKind,project:Project,report:ProjectInspection|nul
   if(kind==='ear'){const ears=earGroups(project,report);return ears.length?{label:m('Ear motion'),bones:true,off:!earsOn(project,ears)}:null;}
   return null;
 }
-/** The chips: every type that can be fine-tuned, plus every type whose switch is offered (so a type
- * switched off keeps its chip and can be switched on again). In the order of the labels. */
+/** The chips: every part type, always, in the order of the labels (a type's values are kept for a
+ * model that has it, so the list never changes with the analysis), and the switches that are offered
+ * (so a type switched off is marked Off and can be switched on again). */
 function partChips(project:Project,report:ProjectInspection|null){
-  const kinds=new Set<TuningKind>(tunableKinds(project,report));
   const switches=new Map<TuningKind,SwitchInfo>();
-  for(const kind of ['breast','butt','charm','ear'] as TuningKind[]){const info=switchInfo(kind,project,report);if(info){switches.set(kind,info);kinds.add(kind);}}
-  return {kinds:(Object.keys(KIND_LABELS) as TuningKind[]).filter(kind=>kinds.has(kind)),switches};
+  for(const kind of ['breast','butt','charm','ear'] as TuningKind[]){const info=switchInfo(kind,project,report);if(info)switches.set(kind,info);}
+  return {kinds:Object.keys(KIND_LABELS) as TuningKind[],switches};
+}
+/** How many parts of each type the last Analyze recorded (rigid parts left out), or null when it
+ * recorded none: the numbers on the chips. Read from that report also after a slider made it stale. */
+export function partCounts(report:ProjectInspection|null|undefined):Map<string,number>|null{
+  if(!report||!('dmx' in report))return null;
+  const parts=report.secondary_motion?.parts??report.secondary_motion?.preview_nodes??report.motion_preview_nodes??[];
+  const roots=new Map<string,Set<string>>();
+  for(const part of parts){if(part.kind==='rigid')continue;const set=roots.get(part.kind)??new Set<string>();set.add(part.root);roots.set(part.kind,set);}
+  return roots.size?new Map([...roots].map(([kind,set])=>[kind,set.size])):null;
 }
 
 
-/** The chip Fine-tune shows: the one chosen, or the first changed type, or the first type. */
-export function fineTuneChip(project:Project,report:ProjectInspection|null,chosen:TuningKind|null):TuningKind|null{
+/** The chip Fine-tune shows: the one chosen, or the first changed type, or the first type the model
+ * has (`counts`), or the first type. */
+export function fineTuneChip(project:Project,report:ProjectInspection|null,chosen:TuningKind|null,counts:Map<string,number>|null=null):TuningKind|null{
   const {kinds}=partChips(project,report),tuning=project.customization.secondary_motion?.tuning;
-  return chosen&&kinds.includes(chosen)?chosen:kinds.find(kind=>changedCount(tuning?.[kind])>0)??kinds[0]??null;
+  return chosen&&kinds.includes(chosen)?chosen:kinds.find(kind=>changedCount(tuning?.[kind])>0)??kinds.find(kind=>(counts?.get(kind)??0)>0)??kinds[0]??null;
 }
 
 /** Part-type chips (a tab list: arrow keys, Home and End move between them) and the panel of the chosen type.
  * `chosen`/`choose`: the chip, held by the page so labels on the character can pick it and it survives a tab switch. */
-function FineTune({project,update,disabled,report,preparation,openPreparation,chosen:held,choose}:{project:Project;update:Update;disabled:boolean;report:ProjectInspection|null;preparation?:(values:Record<string,JsonValue>)=>void;openPreparation?:()=>void;chosen?:TuningKind|null;choose?:(kind:TuningKind)=>void}){
+function FineTune({project,update,disabled,report,preparation,openPreparation,chosen:held,choose,counts=null}:{project:Project;update:Update;disabled:boolean;report:ProjectInspection|null;preparation?:(values:Record<string,JsonValue>)=>void;openPreparation?:()=>void;chosen?:TuningKind|null;choose?:(kind:TuningKind)=>void;/** Parts per type from the last Analyze (the chips' numbers), or null before one recorded any. */counts?:Map<string,number>|null}){
   const t=useT();
   const cfg=project.customization.secondary_motion??{};
   const {kinds,switches}=partChips(project,report);
@@ -214,7 +225,7 @@ function FineTune({project,update,disabled,report,preparation,openPreparation,ch
   const tabs=useRef(new Map<TuningKind,HTMLButtonElement>());
   const id=useId();
   const changed=(kind:TuningKind)=>changedCount(cfg.tuning?.[kind]);
-  const active=fineTuneChip(project,report,chosen);
+  const active=fineTuneChip(project,report,chosen,counts);
   if(!active)return null;
   function move(event:KeyboardEvent<HTMLDivElement>){
     const at=kinds.indexOf(active!);
@@ -226,22 +237,27 @@ function FineTune({project,update,disabled,report,preparation,openPreparation,ch
     setChosen(kind);tabs.current.get(kind)?.focus();
   }
   const info=switches.get(active),count=changed(active),label=kindName(active);
+  // Only from a current Automatic analysis (the page passes no report otherwise), never while the type's switch is off.
+  const analyzed=report&&'dmx' in report?report:null;
+  const hold=analyzed?.secondary_motion?.preview_nodes&&!info?.off?limitHold(analyzed.secondary_motion.preview_nodes,active,cfg.tuning?.[active],analyzed.motion_travel_before_body):null;
   const props={project,update,disabled,report};
   const control:ReactNode=active==='breast'?<BreastMotion {...props} preparation={preparation} openPreparation={openPreparation}/>:active==='butt'?<ButtMotion {...props} preparation={preparation} openPreparation={openPreparation}/>:active==='charm'?<CharmMotion {...props}/>:active==='ear'?<EarMotion {...props}/>:null;
   return <>
     <div className="tune-chips" role="tablist" aria-label={t('Part types to fine-tune')} onKeyDown={move}>
-      {kinds.map(kind=>{const n=changed(kind),off=switches.get(kind)?.off;
+      {kinds.map(kind=>{const n=changed(kind),off=switches.get(kind)?.off,parts=counts?.get(kind)??0;
         // The name in one piece: a browser puts a space before the hidden count's comma otherwise.
-        const name=`${kindName(kind)}${off?` ${t('Off')}`:''}${n>0?tp(n,{other:', {count} changed'}):''}`;
+        const name=`${kindName(kind)}${off?` ${t('Off')}`:''}${n>0?tp(n,{other:', {count} changed'}):''}${parts>0?tp(parts,{one:', {count} part in your model',other:', {count} parts in your model'}):''}`;
         return <button key={kind} type="button" role="tab" aria-label={name} id={`${id}-${kind}`} aria-selected={kind===active} aria-controls={`${id}-panel`} tabIndex={kind===active?0:-1}
-        ref={element=>{if(element)tabs.current.set(kind,element);else tabs.current.delete(kind);}} className={`tune-chip ${off?'off':''} ${n?'changed':''}`} onClick={()=>setChosen(kind)}>
-        {n>0&&<span className="tune-dot" aria-hidden="true"/>}<span>{kindName(kind)}</span>{off&&<>{' '}<small>{t('Off')}</small></>}{n>0&&<span className="sr-only">{tp(n,{other:', {count} changed'})}</span>}
+        ref={element=>{if(element)tabs.current.set(kind,element);else tabs.current.delete(kind);}} className={`tune-chip ${off?'off':''} ${n?'changed':''} ${counts&&!parts?'absent':''}`} onClick={()=>setChosen(kind)}>
+        {n>0&&<span className="tune-dot" aria-hidden="true"/>}<span>{kindName(kind)}</span>{off&&<>{' '}<small>{t('Off')}</small></>}{parts>0&&<span className="tune-chip-count" aria-hidden="true">{parts}</span>}{n>0&&<span className="sr-only">{tp(n,{other:', {count} changed'})}</span>}
       </button>;})}
     </div>
     <div className="tune-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${active}`}>
       <div className="tune-panel-head"><h3>{label}</h3>{count>0&&<span className="tune-count">{tp(count,{one:'{count} changed',other:'{count} changed'})}</span>}{count>0&&<button type="button" className="tertiary compact" disabled={disabled} onClick={()=>update({tuning:withTuning(cfg.tuning,active,null)})}>{t('Reset {kind}',{kind:label.toLowerCase()})}</button>}</div>
+      {counts&&!(counts.get(active)??0)&&!info?.bones&&<p className="hint tune-absent">{t('Your model had no {kind} at the last Analyze. These values are kept for any model that has them.',{kind:label.toLowerCase()})}</p>}
       {control}
       {(!info||info.bones)&&<TuningSliders kind={active} cfg={cfg} update={update} disabled={disabled||Boolean(info?.off)}/>}
+      {hold&&<p className="hint tune-limit-note" role="status">{hold.limit==='body'?t('Most joints of {kind} are held by their travel limit, which keeps them off the body, more than by their pull: Stiffness changes little here. Swing range widens that limit.',{kind:label.toLowerCase()}):t('Most joints of {kind} are held by a fixed travel limit more than by their pull: Stiffness changes little here, and no slider on this page widens that limit.',{kind:label.toLowerCase()})}</p>}
       {info?.bones&&info.off&&<p className="hint tune-off-reason">{t('{name} is off, so these sliders do nothing. Turn it on above to fine-tune {kind}.',{name:t(info.label),kind:label.toLowerCase()})}</p>}
     </div>
   </>;
@@ -258,7 +274,7 @@ function motionState({project,report,fresh}:MotionProps){
   const waitingForMapping=fresh&&report&&'dmx' in report&&!checked&&report.unresolved_meshes.length>0;
   // Kept moving-part bones only in meshes left out of the build (issue #5).
   const leftOut=fresh&&report&&'dmx' in report&&!checked?report.secondary_meshes_left_out??[]:[];
-  const waiting=leftOut.length?t('add {meshes} to the main body node in Build & install → Mesh mapping, then Analyze again',{meshes:listOf(leftOut)}):waitingForMapping?t('complete Mesh mapping, then Analyze again'):t('analyze to check');
+  const waiting=leftOut.length?t('add {meshes} to the main body node on step 4, Mesh mapping, then Analyze again',{meshes:listOf(leftOut)}):waitingForMapping?t('complete Mesh mapping, then Analyze again'):t('analyze to check');
   // The preparation showed its detected groups and there were none: nothing in the rig can move.
   const offered=project.preparation_options.physics_offered;
   const nothingDetected=Array.isArray(offered)&&offered.length===0;
@@ -312,42 +328,50 @@ export function MotionTools(props:MotionProps){
  * to Movement (exactly the preview's own Movement button). Quiet when the sliders are seen working.
  * `flash`: a counter the page raises when a slider changed while the line shows; each new value
  * highlights the line once. It never switches the view by itself. */
-export function PreviewHint({state,actions,next,flash=0}:{state:PreviewState|null;actions:{current:PreviewActions};next?:()=>void;flash?:number}){
+export function PreviewHint({state,actions,next,openMapping,flash=0}:{state:PreviewState|null;actions:{current:PreviewActions};next?:()=>void;/** Opens step 4, Mesh mapping. */openMapping?:()=>void;flash?:number}){
   const t=useT();
   if(!state)return null;
   const line=(text:string,button?:ReactNode)=><div key={flash} className={`preview-hint ${flash?'flash':''}`} role="status"><span>{text}</span>{button}</div>;
   if(!state.loaded)return line(t('Your character is not shown yet, so the sliders cannot be seen working.'),<button type="button" className="primary compact" disabled={!state.canMove} onClick={()=>actions.current.load?.()}>{t('Show my character')}</button>);
   if(state.analyzing&&!state.nodes)return line(t('Analyzing your moving parts… they swing here when it finishes.'));
+  // The mapping needs a choice, or changed since the last Analyze: one large button, hard to miss.
+  const toMapping=openMapping??actions.current.openMapping;
+  if(state.mapping==='choice')return line(t('Mesh mapping needs a choice: some parts of the hero have none yet. Choose them on step 4, then Analyze.'),toMapping&&<button type="button" className="primary big-action" onClick={toMapping}>{t('Go to Mesh mapping')}</button>);
+  if((state.mapping==='changed'||state.mapping==='inputs')&&!state.analyzing)return line(state.mapping==='changed'?t('Mesh mapping changed since the last analysis. The sliders work on what that analysis found; Analyze now to include the new mapping.'):t('Your choices changed since the last analysis. The sliders work on what that analysis found; Analyze now to include them.'),<button type="button" className="primary big-action" disabled={!state.canMove} onClick={()=>actions.current.analyze?.()}>{t('Analyze now')}</button>);
   // The Movement button analyzes by itself when nothing is analyzed yet, so one click is enough here.
   if(!state.nodes&&!state.analyzed)return line(t('Nothing is analyzed yet in this session. See it move analyzes your moving parts first, then shows them moving.'),<button type="button" className="primary compact" disabled={!state.canMove} onClick={()=>actions.current.showMovement?.()}>{t('See it move')}</button>);
-  if(!state.nodes&&state.stopped)return line(t(STOPPED_BEFORE_MOVING_PARTS),next&&<button type="button" className="primary compact" onClick={next}>{t('Go to Build & install')}</button>);
+  if(!state.nodes&&state.stopped)return line(t(STOPPED_BEFORE_MOVING_PARTS),toMapping?<button type="button" className="primary compact" onClick={toMapping}>{t('Go to Mesh mapping')}</button>:next&&<button type="button" className="primary compact" onClick={next}>{t('Go to Build & install')}</button>);
   if(!state.nodes)return line(t('The last Analyze recorded nothing that swings: check the Moving parts tab, then Analyze again on Build & install.'),next&&<button type="button" className="primary compact" onClick={next}>{t('Go to Build & install')}</button>);
   if(state.mode==='still')return line(t('The sliders show in Movement.'),<button type="button" className="primary compact" disabled={!state.canMove} onClick={()=>actions.current.showMovement?.()}>{t('See it move')}</button>);
   return <p className="hint preview-hint-quiet" role="status">{tp(state.nodes,{one:'{count} moving bone follows your sliders.',other:'{count} moving bones follow your sliders.'})}</p>;
 }
 /** Whether the line asks for something (any state other than the sliders working in Movement). */
-export const previewHintShown=(state:PreviewState|null)=>Boolean(state&&(!state.loaded||!state.nodes||state.mode==='still'));
+export const previewHintShown=(state:PreviewState|null)=>Boolean(state&&(!state.loaded||!state.nodes||state.mode==='still'||state.mapping));
 
 /** The Fine-tune tab: part-type chips, the chosen type's switch and sliders, and their notes. */
-export function MotionFineTune({chosen,choose,previewHint,...props}:MotionProps&{chosen?:TuningKind|null;choose?:(kind:TuningKind)=>void;/** The line about the preview (PreviewHint), right above the sliders. */previewHint?:ReactNode}){
+export function MotionFineTune({chosen,choose,previewHint,lastReport=null,...props}:MotionProps&{chosen?:TuningKind|null;choose?:(kind:TuningKind)=>void;/** The line about the preview (PreviewHint), right above the sliders. */previewHint?:ReactNode;/** The last model report, also when a slider made it stale: only the chips' numbers read it. */lastReport?:ProjectInspection|null}){
   const t=useT();
   const {project,update,disabled,preparation,openPreparation,tangtangPresets=true}=props;
-  const {roots,tang,checked,nothingDetected,presetHint,fineTune,rep}=motionState(props);
+  const {roots,tang,nothingDetected,presetHint,fineTune,rep}=motionState(props);
+  const counts=partCounts(lastReport??rep);
   return <div className="motion-studio-controls">
     <h3 className="motion-studio-label">{t('Fine-tune movement')}</h3>
     {tang&&<>{!tangtangPresets&&<p className="hint">{t('This copy of the app was built without the TangTang presets. Choose Automatic; Analyze stops with that message otherwise.')}</p>}<p className="hint">{presetHint}</p><p className="hint">{t('The fine-tune sliders, the motion switches and the Moving parts tab apply to the Automatic preset only.')}</p></>}
     {roots.length===0&&<p role="status" className="motion-empty">{emptyText(nothingDetected)}</p>}
     {!tang&&roots.length===0&&<><BreastMotion project={project} update={update} preparation={preparation} openPreparation={openPreparation} disabled={disabled} report={rep}/><ButtMotion project={project} update={update} preparation={preparation} openPreparation={openPreparation} disabled={disabled} report={rep}/></>}
     {fineTune&&<>
-      {!checked?.parts?.length&&<p className="hint tune-common">{t('Showing every common part type. After Analyze on Build & install, only the types found in this model are listed.')}</p>}
+      <p className="hint tune-common">{counts?t('The number is how many parts of that type your model had at the last Analyze. Types without a number are not in it; their values are kept for any model that has them.'):t('Every part type is listed. After the next Analyze, each type your model has shows how many parts it has.')}</p>
       {previewHint}
-      <FineTune project={project} update={update} disabled={disabled} report={rep} preparation={preparation} openPreparation={openPreparation} chosen={chosen} choose={choose}/>
+      <FineTune project={project} update={update} disabled={disabled} report={rep} preparation={preparation} openPreparation={openPreparation} chosen={chosen} choose={choose} counts={counts}/>
       <p className="hint">{t('Each slider starts at the automatic value. The change applies to every part of that type at the next Analyze and Build; a part\'s own Movement choice on the Moving parts tab is applied first.')}</p>
     </>}
   </div>;
 }
 
-type Filter='all'|'changed';
+type Filter='all'|'changed'|'still';
+/** Rigid parts with this many joints or more are worth a look: the line above the list says how many
+ * parts are not simulated (ornaments typed Rigid by their name are easy to miss). */
+export const LONG_STILL_PART_JOINTS=3;
 /** The part type choices: the saved value and its shown name. */
 const PART_TYPE_CHOICES:[string,string][]=[["hair",m('Hair')],["streamer",m('Streamer / ribbon')],["tail",m('Tail')],["ear",m('Ear')],["cloth",m('Cloth')],["long_skirt",m('Long skirt')],["accessory",m('Accessory')],["breast",m('Breast (gentle spring)')],["butt",m('Butt (small bounce)')],["charm",m('Charm (light swing)')],["rigid",m('Rigid — follows its bone')]];
 /** The Moving parts tab: a part type and a movement for every kept moving part (with the include
@@ -366,9 +390,14 @@ export function MovingParts({highlight,previewHint,...props}:MotionProps&{highli
   const kindOf=(root:string)=>cfg.part_kinds?.[root]??partOf(root)?.kind??(typeof prepared[root]==='string'?prepared[root] as string:null);
   const changed=(root:string)=>!selected.includes(root)||cfg.part_kinds?.[root]!==undefined||(cfg.profiles?.[root]!==undefined&&cfg.profiles[root]!=='automatic');
   const changedRoots=roots.filter(changed);
+  // A part typed Rigid is not simulated at all: its bones follow the body (an unticked part is shown as excluded instead).
+  const still=(root:string)=>selected.includes(root)&&kindOf(root)==='rigid';
+  const stillRoots=roots.filter(still);
+  const groupOf=(root:string)=>checked?.groups.find(g=>g.root===root||g.source_root===root);
+  const longStill=stillRoots.some(root=>(groupOf(root)?.bones.length??0)>=LONG_STILL_PART_JOINTS);
   const words=query.trim().toLowerCase();
   // A search finds a part by its name or its part type (as saved, and as shown).
-  const shown=roots.filter(root=>{const kind=kindOf(root)??'';return (filter==='all'||changed(root))&&(!words||root.toLowerCase().includes(words)||kind.replaceAll('_',' ').includes(words)||(kind!==''&&partKindWord(kind).toLowerCase().includes(words)));});
+  const shown=roots.filter(root=>{const kind=kindOf(root)??'';return (filter==='all'||(filter==='changed'?changed(root):still(root)))&&(!words||root.toLowerCase().includes(words)||kind.replaceAll('_',' ').includes(words)||(kind!==''&&partKindWord(kind).toLowerCase().includes(words)));});
   // A label on the character picked a part type: show and mark its first part.
   useEffect(()=>{
     if(!highlight)return;
@@ -387,23 +416,25 @@ export function MovingParts({highlight,previewHint,...props}:MotionProps&{highli
   return <div className="moving-parts">
     <p className="studio-card-sub">{t('Choose which parts move and how. The app picks a type and a movement for each part; change one when it guessed wrong.')}</p>
     {previewHint}
+    {longStill&&<p className="hint moving-parts-still-note" role="status">{tp(stillRoots.length,{one:'{count} part is not simulated: it is typed Rigid, so it follows its bone without moving. Change its part type in its row to make it move.',other:'{count} parts are not simulated: they are typed Rigid, so they follow their bones without moving. Change a part type in its row to make that part move.'})}</p>}
     <div className="moving-parts-filter">
       <div className="segmented" role="radiogroup" aria-label={t('Show moving parts')}>
         <button type="button" role="radio" aria-checked={filter==='all'} onClick={()=>setFilter('all')}>{tp(roots.length,{other:'All {count}'})}</button>
         <button type="button" role="radio" aria-checked={filter==='changed'} onClick={()=>setFilter('changed')}>{tp(changedRoots.length,{other:'Changed {count}'})}</button>
+        {(stillRoots.length>0||filter==='still')&&<button type="button" role="radio" aria-checked={filter==='still'} onClick={()=>setFilter('still')}>{tp(stillRoots.length,{other:'Not simulated {count}'})}</button>}
       </div>
       <input type="search" className="compact" aria-label={t('Find a part')} placeholder={t('Find a part…')} value={query} onChange={event=>setQuery(event.target.value)}/>
     </div>
     <div className="moving-parts-list" ref={list}>
       <div className="moving-parts-row moving-parts-head" aria-hidden="true"><span>{t('Moving part')}</span><span>{t('Part type')}</span><span>{tc('moving parts','Movement')}</span></div>
-      {shown.map(root=>{const part=partOf(root),group=checked?.groups.find(g=>g.root===root||g.source_root===root),on=selected.includes(root);return <div key={root} data-root={root} className={`moving-parts-row ${marked===root?'marked':''} ${on?'':'excluded'}`}>
+      {shown.map(root=>{const part=partOf(root),group=groupOf(root),on=selected.includes(root);return <div key={root} data-root={root} className={`moving-parts-row ${marked===root?'marked':''} ${on?'':'excluded'} ${still(root)?'still':''}`}>
         <div className="moving-parts-name"><label><input type="checkbox" checked={on} disabled={disabled||(selected.length===1&&on)} onChange={e=>{const next=e.target.checked?[...selected,root]:selected.filter(r=>r!==root);const profiles=Object.fromEntries(Object.entries(cfg.profiles??{}).filter(([r])=>next.includes(r)));const part_kinds=Object.fromEntries(Object.entries(cfg.part_kinds??{}).filter(([r])=>next.includes(r)));update({roots:next,profiles,part_kinds});}}/> {root}</label>
           {group&&<small>{tp(group.bones.length,{one:'{count} bone · hangs from {anchor}',other:'{count} bones · hangs from {anchor}'},{anchor:group.anchor})}</small>}</div>
-        <div><SelectField label={t('Part type for {root}',{root})} value={cfg.part_kinds?.[root]??'automatic'} values={[["automatic",part?t('Automatic — {kind}',{kind:partKindWord(part.kind)}):t('Automatic')],...PART_TYPE_CHOICES.map(([value,text]):[string,string]=>[value,t(text)])]} onChange={value=>{const part_kinds={...cfg.part_kinds};if(value==='automatic')delete part_kinds[root];else part_kinds[root]=value as NonNullable<SecondaryMotionChoices['part_kinds']>[string];update({part_kinds});}} disabled={disabled||!on}/>
+        <div>{still(root)&&<span className="moving-parts-still">{t('Not simulated')}</span>}<SelectField label={t('Part type for {root}',{root})} value={cfg.part_kinds?.[root]??'automatic'} values={[["automatic",part?t('Automatic — {kind}',{kind:partKindWord(part.kind)}):t('Automatic')],...PART_TYPE_CHOICES.map(([value,text]):[string,string]=>[value,t(text)])]} onChange={value=>{const part_kinds={...cfg.part_kinds};if(value==='automatic')delete part_kinds[root];else part_kinds[root]=value as NonNullable<SecondaryMotionChoices['part_kinds']>[string];update({part_kinds});}} disabled={disabled||!on}/>
           {part&&<p className="hint">{part.reason}. {part.roll_locked?t('Twist protection planned.'):part.review_recommended?t('Review this part.'):''}</p>}</div>
         <div><SelectField label={t('Movement for {root}',{root})} value={cfg.profiles?.[root]??'automatic'} values={[["automatic",t('Automatic for this part')],["balanced",t('Balanced')],["stiff",t('Stiffer')],["soft",t('More movement')]]} onChange={value=>update({profiles:{...cfg.profiles,[root]:value as 'automatic'|'balanced'|'stiff'|'soft'}})} disabled={disabled||!on}/></div>
       </div>;})}
-      {!shown.length&&<p className="hint">{filter==='changed'&&!words?t('Every part has its automatic type and movement.'):t('No part matches.')}</p>}
+      {!shown.length&&<p className="hint">{filter==='changed'&&!words?t('Every part has its automatic type and movement.'):filter==='still'&&!words?t('Every part is simulated.'):t('No part matches.')}</p>}
     </div>
     {hairMotion&&hairMotion.custom_profile_groups.length>0&&<div className="moving-parts-note"><p role="status">{tp(hairMotion.custom_profile_groups.length,{one:'Custom movement overrides: {count} hair group. These retain your chosen settings instead of automatic length adjustment.',other:'Custom movement overrides: {count} hair groups. These retain your chosen settings instead of automatic length adjustment.'})}</p><button type="button" disabled={disabled} onClick={()=>update({profiles:Object.fromEntries(Object.entries(cfg.profiles??{}).filter(([root])=>!hairMotion.custom_profile_groups.includes(root)))})}>{t('Use automatic hair movement')}</button></div>}
     {hairMotion&&hairMotion.review_groups.length>0&&<p role="status" className="moving-parts-note">{tp(hairMotion.review_groups.length,{one:'Shared hair movement could not be verified for {count} group. Review those hair bones on this tab.',other:'Shared hair movement could not be verified for {count} groups. Review those hair bones on this tab.'})}</p>}
@@ -432,7 +463,7 @@ export function MotionStatus(props:MotionProps){
       {hairMotion&&(hairMotion.length_adjusted_groups?.length??0)>0&&<p role="status">{tp(hairMotion.length_adjusted_groups!.length,{one:'Long-hair softening applied to {count} group.',other:'Long-hair softening applied to {count} groups.'})}</p>}
       {hairMotion&&(hairMotion.jump_protected_groups?.length??0)>0&&<p role="status">{tp(hairMotion.jump_protected_groups!.length,{one:'Hair jump protection: stretch resistance and height limits for {count} group.',other:'Hair jump protection: stretch resistance and height limits for {count} groups.'})}</p>}
       {longSkirt&&<p role="status">{tp(longSkirt.groups.length,{one:'Long-skirt support: {count} group with mesh-verified panel connections, stretch resistance and bounded movement.',other:'Long-skirt support: {count} groups with mesh-verified panel connections, stretch resistance and bounded movement.'})}</p>}
-    </div>:stoppedBeforeMovingParts(rep,props.project)?<p className="studio-note">{t(STOPPED_BEFORE_MOVING_PARTS)}</p>:<p className="studio-note">{t('Nothing recorded for this version of the project yet: Analyze on Build & install checks the moving parts.')}</p>}
+    </div>:stoppedBeforeMovingParts(rep,props.project)?<p className="studio-note">{t(STOPPED_BEFORE_MOVING_PARTS)}</p>:<p className="studio-note">{t('Nothing recorded for this version of the project yet: Analyze checks the moving parts (Analyze and continue on step 4, Mesh mapping).')}</p>}
     <p className="studio-note">{t('The movement preview swings what Analyze recorded; nothing is analyzed when this page opens.')}</p>
     {expert&&!tang&&<p className="hint">{presetHint}</p>}
     <p className="hint">{sentences(t('This mode replaces the original hero’s cloth simulation. Skeleton, animations and rigid-body physics are retained.'),tang?t('Body collision for the new moving parts is not added.'):t('Body colliders on the legs, arms, hips, neck and head (those your rig allows, measured by Analyze) keep the new moving parts out of the body.'))}</p>

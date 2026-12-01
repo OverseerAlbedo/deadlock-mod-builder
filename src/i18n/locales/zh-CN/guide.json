@@ -47,7 +47,6 @@
   "Done for now": "暂时完成",
   "Done for now returns to step 1 of the mod flow and keeps your current project.": "“暂时完成”会回到制作模组的第 1 步，并保留当前项目。",
   "Choose a character and replacement model": "选择英雄和替换模型",
-  "A mod is made in five steps, shown in the sidebar. The first one picks the hero your mod replaces and your model file; everything after that is prepared automatically where it can be.": "制作一个模组需要五个步骤，显示在侧边栏中。第一步选择模组要替换的英雄和你的模型文件；之后的步骤会尽可能自动准备。",
   "Original character": "要替换的英雄",
   "Choose character": "选择英雄",
   "Choose replacement model…": "选择替换模型…",

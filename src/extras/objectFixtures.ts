@@ -575,7 +575,13 @@ export const DOOR_KIND: ObjectKind = {
   moving: { bones: ["root", "doorhinge_r", "doorhinge_l"], skeleton: 3, animated: true },
   game_blocks: ["animation", "collision"],
 };
-/** Doorman's catalog with the app's switches: the door, placed by the game (no game-look note: its looks keep the user's colors). */
+/** The door's kind with its frame offered too (Rust `FrameOffer`), as the app's switches give it. */
+export const DOOR_FRAME_KIND: ObjectKind = {
+  ...DOOR_KIND,
+  frame: { parts: ["doorman_frame"], kept_lines: [KEPT_DOOR_FRAME], kept_parts: ["doorman_doubledoor_portal"], kept_size: [179, 130], collision_boxes: 4 },
+};
+/** Doorman's catalog with the app's switches: the door, placed by the game, its frame offered too;
+ * the green and red placement looks draw it in the game's materials (the game-look note). */
 export function doormanObjects(): ObjectCatalog {
   return {
     hero_path: "models/heroes_wip/doorman_v2/doorman.vmdl",
@@ -585,7 +591,8 @@ export function doormanObjects(): ObjectCatalog {
       row({ target: DOOR, name: "Door", group: 102, slot: "ESlot_Signature_2", ability: "ability_doorman_doorway", ability_name: "Doorway",
         drawn: "definition_and_particle", drawn_by: [{ particle: "particles/abilities/doorman/doorman_doorway_barrier_buff_model.vpcf_c", override_material: "materials/particle/model/white_self_illum_var_trans_additive.vmat" }, { particle: "particles/abilities/doorman/doorman_doorway_deploy_preview_model.vpcf_c" }],
         material_override: "materials/particle/model/white_self_illum_var_trans_additive.vmat",
-        structure: structure(3, 3, true, 0, true, 0, 7), bounds: { min: [-10.05, -70.29, -0.88], max: [6.85, 70.29, 185.67] }, kind: DOOR_KIND }),
+        structure: structure(3, 3, true, 0, true, 0, 7), bounds: { min: [-10.05, -70.29, -0.88], max: [6.85, 70.29, 185.67] }, kind: DOOR_FRAME_KIND,
+        game_look: { always: false, line: GAME_LOOK_SOMETIMES } }),
     ],
   };
 }

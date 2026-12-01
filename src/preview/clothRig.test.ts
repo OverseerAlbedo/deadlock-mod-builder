@@ -18,7 +18,7 @@ function sample(): {packet: ClothPacket; header: MotionHeader} {
   const motion = {kind: 'hair', goal: .5, drag: 0, gravity: 1, travel: 0};
   return {
     packet: {
-      version: 1, source_sha256: 's', proxy_sha256: 'p',
+      version: 2, source_sha256: 's', proxy_sha256: 'p',
       bones: [{name: 'body', bind: [0, 0, 0, 1, 0, 0, 0, 1]}, {name: 'strand', bind: [0, 0, -1, 1, 0, 0, 0, 1]}],
       static_nodes: 3, positions, node_bones: [0, 0, 0, 1, 1, 1], inv_mass: [0, 0, 0, 1, 1, 1], layers: [65535, 65535, 65535, 65535, 65535, 65535],
       motion: [motion, motion, motion], rods, colliders: [],
@@ -229,6 +229,39 @@ describe('cloth rig', () => {
     const f = play.advance(0, 1, false);
     expect(Math.atan2(f.skins[12 + 9], f.skins[12 + 10])).toBeCloseTo(.8, 6);
   });
+  it('turns a hanging hem piece where the cloth hangs settled under the Fine-tune values in effect', () => {
+    // A row held below three fixed points, and a piece hinged on two of the
+    // row's points, modelled sticking out diagonally.
+    const positions = [[.3, 0, 0], [-.15, .26, 0], [-.15, -.26, 0], [.3, 0, -1], [-.15, .26, -1], [-.15, -.26, -1], [1.3, 0, -1.8], [.85, .26, -1.8], [.85, -.26, -1.8]];
+    const rods = {a: [] as number[], b: [] as number[], min: [] as number[], max: [] as number[], weight0: [] as number[]};
+    const rod = (a: number, b: number, w: number) => { const l = Math.hypot(...[0, 1, 2].map(k => positions[b][k] - positions[a][k])); rods.a.push(a); rods.b.push(b); rods.min.push(l); rods.max.push(l); rods.weight0.push(w); };
+    for (const s of [0, 1, 2]) for (const m of [3, 4, 5]) rod(s, m, 0);
+    rod(3, 4, .5); rod(4, 5, .5); rod(3, 5, .5);
+    for (const h of [4, 5]) for (const p of [6, 7, 8]) rod(h, p, .5);
+    rod(6, 7, .5); rod(7, 8, .5); rod(6, 8, .5);
+    const row = {kind: 'long_skirt', goal: 1, drag: .15, gravity: 1, travel: 0}, piece = {kind: 'long_skirt', goal: .03, drag: .15, gravity: 1, travel: 3};
+    const packet: ClothPacket = {
+      version: 2, source_sha256: 's', proxy_sha256: 'p',
+      bones: [{name: 'body', bind: [0, 0, 0, 1, 0, 0, 0, 1]}, {name: 'row', bind: [0, 0, -1, 1, 0, 0, 0, 1]}, {name: 'piece', bind: [1, 0, -1.8, 1, 0, 0, 0, 1]}],
+      static_nodes: 3, positions, node_bones: [0, 0, 0, 1, 1, 1, 2, 2, 2], inv_mass: [0, 0, 0, 1, 1, 1, 1, 1, 1], layers: Array(9).fill(65535),
+      motion: [row, row, row, piece, piece, piece], rods, colliders: [],
+      bases: [{bone: 1, target: 3, offset: [.3, 0, 0], x: [4, 3], y: [5, 4], adjust: [0, 0, 0, 1]},
+        {bone: 2, target: 6, offset: [.3, 0, 0], x: [5, 4], y: [3, 6], adjust: [0, 0, 0, 1], hang: 1}],
+    };
+    const header: MotionHeader = {bones: [{name: 'body', parent: -1, position: [0, 0, 0]}, {name: 'row', parent: 0, position: [0, 0, -1]}, {name: 'piece', parent: 1, position: [1, 0, -1.8]}], clips: []};
+    const r = ClothRig.create(packet, header);
+    if (typeof r === 'string') throw new Error(r);
+    // How far the piece is drawn turned from its bind with every node at rest: the turn.
+    const turned = () => { const skins = identity(3); r.seat(skins, [0, 0, 0]); const s = r.pose(0, skins, new Float32Array(36)); return Math.acos(Math.min(1, (s[24] + s[29] + s[34] - 1) / 2)) * 180 / Math.PI; };
+    const automatic = turned();
+    expect(automatic).toBeGreaterThan(20);
+    r.setTuning({long_skirt: {stiffness: 1}});
+    expect(turned()).toBeLessThan(automatic / 3);
+    r.setTuning({long_skirt: {gravity: -1}});
+    expect(turned()).toBeLessThan(1);
+    r.setTuning({});
+    expect(turned()).toBeCloseTo(automatic, 9);
+  });
   it('refuses a packet whose bones the preview skeleton does not have', () => {
     const {packet, header} = sample();
     expect(ClothRig.create(packet, {...header, bones: header.bones.filter(b => b.name !== 'strand')})).toBe('bones');
@@ -245,7 +278,10 @@ describe('cloth rig', () => {
     const skins = identity(motion.header.bones.length);
     r.seat(skins, [0, 0, 0]);
     const pose = r.pose(0, skins, new Float32Array(skins.length));
-    for (let k = 0; k < skins.length; k++) expect(Math.abs(pose[k] - skins[k])).toBeLessThan(k % 4 === 3 ? .005 : 1e-4);
+    // Hanging hem pieces are drawn turned at rest: they hang straight once settled.
+    const packet = JSON.parse(readFileSync(real!, 'utf8')) as ClothPacket;
+    const hanging = new Set(packet.bases.filter(b => b.hang != null).map(b => motion.header.bones.findIndex(m => m.name === packet.bones[b.bone].name)));
+    for (let k = 0; k < skins.length; k++) if (!hanging.has(Math.floor(k / 12))) expect(Math.abs(pose[k] - skins[k])).toBeLessThan(k % 4 === 3 ? .005 : 1e-4);
     // Through a run, the fixed nodes stay exactly on their animated places.
     const clip = motion.header.clips.find(c => c.name === 'run') ?? motion.header.clips[0];
     const frame = new Float32Array(skins.length);

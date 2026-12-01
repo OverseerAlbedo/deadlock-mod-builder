@@ -193,6 +193,9 @@ pub struct CompiledStructure {
     #[serde(flatten)]
     pub meshes: bindings::MeshAudit,
     pub compiled_bindings: bindings::BindingAudit,
+    /// The hero's own pieces kept beside the replacement (`crate::built_in`), checked by their faces.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_meshes: Vec<String>,
     pub mesh_mapping_passed: bool,
     pub compiled_material_references: Vec<String>,
     pub ag2_graph_identities_preserved: bool,
@@ -205,6 +208,17 @@ pub fn compiled_structure(
     mappings: &deadlock_model::Mappings,
     materials: &[String],
 ) -> Result<CompiledStructure> {
+    compiled_structure_with_kept(raw, reference, expected_ag2, mappings, materials, &[])
+}
+/// `compiled_structure` with the hero's own pieces the build kept beside the replacement.
+pub fn compiled_structure_with_kept(
+    raw: &[u8],
+    reference: &Skeleton,
+    expected_ag2: &[ag2::Reference],
+    mappings: &deadlock_model::Mappings,
+    materials: &[String],
+    kept: &[crate::built_in::KeptMesh],
+) -> Result<CompiledStructure> {
     compiled_structure_with_custom_bones(
         raw,
         reference,
@@ -213,8 +227,11 @@ pub fn compiled_structure(
         materials,
         &BTreeSet::new(),
         false,
+        &BTreeSet::new(),
+        kept,
     )
 }
+#[allow(clippy::too_many_arguments)]
 fn compiled_structure_with_custom_bones(
     raw: &[u8],
     reference: &Skeleton,
@@ -223,6 +240,8 @@ fn compiled_structure_with_custom_bones(
     materials: &[String],
     custom: &BTreeSet<String>,
     generated: bool,
+    constrained: &BTreeSet<String>,
+    kept: &[crate::built_in::KeptMesh],
 ) -> Result<CompiledStructure> {
     verify_ag2_bytes(expected_ag2, raw)?;
     let layout = container::layout(raw).map_err(|e| invalid(e.to_string()))?;
@@ -242,22 +261,25 @@ fn compiled_structure_with_custom_bones(
     }
     let meshes = bindings::audit_meshes(&data[0], &ctrl[0], &mdats, &layout.blocks, reference)
         .map_err(|e| invalid(e.to_string()))?;
-    let checker=if generated {bindings::audit_bindings_with_generated_bones}else{bindings::audit_bindings_with_custom_bones};
-    let compiled_bindings = checker(
-        &data[0],
-        &ctrl[0],
-        &mdats,
-        &agrps,
-        &layout.blocks,
-        custom,
-    )
+    // The bones the model's own arms move by bone constraints (xtensions::permitted_flags).
+    let compiled_bindings = if generated {
+        bindings::audit_bindings_with_generated_bones(&data[0], &ctrl[0], &mdats, &agrps, &layout.blocks, custom)
+    } else {
+        bindings::audit_bindings_with_constrained_bones(&data[0], &ctrl[0], &mdats, &agrps, &layout.blocks, custom, constrained)
+    }
     .map_err(|e| invalid(e.to_string()))?;
     let expected: BTreeSet<_> = deadlock_model::expanded_mappings(mappings)
         .map_err(|e| invalid(e.to_string()))?
         .into_iter()
         .filter(|(_, target)| target != "@disable")
         .map(|(name, _)| name)
+        .chain(kept.iter().map(|k| k.name.clone()))
         .collect();
+    // The hero's own pieces kept beside the replacement, checked first so that a missing
+    // one is named: each must draw the hero's triangles per material.
+    if !kept.is_empty() {
+        crate::built_in::check_kept(&crate::built_in::compiled_meshes(raw)?, kept)?;
+    }
     let actual: Vec<_> = meshes
         .meshes
         .iter()
@@ -288,6 +310,7 @@ fn compiled_structure_with_custom_bones(
     Ok(CompiledStructure {
         meshes,
         compiled_bindings,
+        kept_meshes: kept.iter().map(|k| k.name.clone()).collect(),
         mesh_mapping_passed: true,
         compiled_material_references: material_refs.into_iter().collect(),
         ag2_graph_identities_preserved: true,
@@ -429,7 +452,7 @@ impl ModelPipeline<'_> {
                 // the complete candidate as the mesh-binding reference.
                 let skeleton_extension = if extended && report.original.tested_physics.is_none() && report.secondary_motion.is_none() {
                     Some(
-                        deadlock_cloth::audit_skeleton_extension(&original, &raw, source.as_ref())
+                        deadlock_cloth::audit_skeleton_extension_with(&original, &raw, source.as_ref(), &crate::secondary_motion::own_arm_slaves(p)?)
                             .map_err(|e| invalid(e.to_string()))?,
                     )
                 } else {
@@ -466,6 +489,8 @@ impl ModelPipeline<'_> {
                             &report.dmx.materials,
                             &custom,
                             matches!(runtime_motion,ValidatedMotion::Generated{..}),
+                            &crate::secondary_motion::own_arm_slaves(p)?,
+                            &report.kept_meshes(p, self.cancel)?,
                         )
                     },
                 )?;

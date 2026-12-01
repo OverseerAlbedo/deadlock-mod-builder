@@ -367,6 +367,25 @@ pub fn review_issues(
     mode: &str,
     options: &deadlock_project::PreparationOptions,
 ) -> Vec<ReviewIssue> {
+    review_issues_for(target, source, weighted, suggested_mode, mode, options, None, None)
+}
+/// `review_issues` with the conversion's gun plan (`service::weapon_plan`), so the
+/// kept moving parts are counted as the conversion keeps them: those on a gun
+/// that is left out leave with it. `motion_roots`: the Physics page's own saved
+/// selection (`customization.secondary_motion.roots`, not for a TangTang preset),
+/// so the group limit counts what Analyze would move
+/// (`secondary_bones::moving_groups`).
+#[allow(clippy::too_many_arguments)]
+pub fn review_issues_for(
+    target: &[Bone],
+    source: &[Bone],
+    weighted: &[String],
+    suggested_mode: &str,
+    mode: &str,
+    options: &deadlock_project::PreparationOptions,
+    gun: Option<&crate::weapon::Plan>,
+    motion_roots: Option<&[String]>,
+) -> Vec<ReviewIssue> {
     let mut result = Vec::new();
     let mut stale_following: Vec<String> = vec![];
     let mut add = |tab: &str,
@@ -445,11 +464,25 @@ pub fn review_issues(
     }
     if mode == "rigged_humanoid" {
         let mapping = get_map("mapping");
-        let preservation = match crate::secondary_bones::selection(source, weighted, target, options) {
+        let preservation = match crate::secondary_bones::selection_for(source, weighted, target, options, gun) {
             Ok(plan) => plan,
             Err(error) => { add("physics bones", error.to_string(), None, vec![], vec![]); None }
         };
-        let body_options = crate::secondary_bones::body_options(options, preservation.as_ref());
+        // Automatic motion moves at most MAX_KEPT_GROUPS groups (Analyze refuses more
+        // with the same message); kept bones without it have no such limit.
+        if options.values.get("automatic_secondary_motion").and_then(serde_json::Value::as_bool) == Some(true) {
+            if let Some(problem) = preservation.as_ref().and_then(|plan| crate::secondary_bones::kept_groups_problem(&crate::secondary_bones::moving_groups(&plan.groups, motion_roots))) {
+                add("physics bones", problem, None, vec![], vec![]);
+            }
+        }
+        // Moving parts on a gun that is left out leave the model with it.
+        let on_removed_guns = crate::secondary_bones::bones_on_removed_guns(source, options, gun);
+        let mut body_options = crate::secondary_bones::body_options(options, preservation.as_ref());
+        for key in ["mapping", "mapping_anchors"] {
+            if let Some(values) = body_options.values.get_mut(key).and_then(|v| v.as_object_mut()) {
+                for name in &on_removed_guns { values.remove(name); }
+            }
+        }
         // Every stale body-following match is one grouped issue naming its bones.
         stale_following = crate::following::stale(source, &body_options);
         for error in crate::following::errors(source, &body_options) {
@@ -460,7 +493,7 @@ pub fn review_issues(
         let missing: Vec<_> = weighted
             .iter()
             .filter(|n| {
-                if preservation.as_ref().is_some_and(|p| p.exported_bones.contains_key(*n)) { return false; }
+                if preservation.as_ref().is_some_and(|p| p.exported_bones.contains_key(*n)) || on_removed_guns.contains(*n) { return false; }
                 mapping
                     .get(*n)
                     .is_none_or(|target| !targets.contains(target))
@@ -479,7 +512,7 @@ pub fn review_issues(
                 missing,
             );
         }
-        for (name, primary) in crate::leg_chains::equivalents(source, &source_roles) {
+        for (name, primary) in crate::leg_chains::equivalents(source, weighted, &source_roles) {
             if weighted.contains(&name) && mapping.get(&name) != mapping.get(&primary) {
                 add("mapping", format!("{name} is a parallel leg joint of {primary}; re-detect body mapping so both skin chains use the same leg joint."), None, vec![], vec![name]);
             }

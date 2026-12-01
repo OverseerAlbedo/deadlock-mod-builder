@@ -60,6 +60,77 @@ pub fn together(facts: &ModelFacts) -> Option<KeptParts> {
     Some(KeptParts { replaced, kept, together: true })
 }
 
+/// Build, view and install messages of the frame choice (matched by `troubleshooting.rs`).
+pub const FRAME_NOT_OFFERED: &str = "Replacing the frame as well is not offered for this ability object; choose The door only under Replace";
+pub const FRAME_ONE_PIECE: &str = "With its frame, your model is split between the frame and the parts that move, so it cannot follow in one piece; choose By parts or the same skeleton, or choose The door only under Replace";
+pub const FRAME_NOT_FOLLOWED: &str = "No part of your model follows the frame's bone, so the frame would be left empty; let a part follow it, or choose The door only under Replace";
+pub const FRAME_LEAVES_EMPTY: &str = "Every part of your model follows the frame's bone, so the parts that move would be left empty; let a part follow one of them";
+pub const FRAME_MIXED: &str = "With its frame, each part of your file is weighted either to the frame's bones or to the bones of the parts that move, never to both";
+
+/// What a row that chooses the frame too (`AbilityObjectRow::with_frame`) replaces: the parts
+/// shown together with the object (`together`) split once more.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrameParts {
+    /// `replaced`: the replaced mesh and the frame parts, in mesh order; `kept`: the parts that
+    /// stay the game's own (a door's portal surface).
+    pub parts: KeptParts,
+    /// The mesh `together` replaces (a door's leaves).
+    pub leaves: usize,
+    /// The parts that take the user's model too (a door's frame), in mesh order.
+    pub frame: Vec<usize>,
+}
+impl FrameParts {
+    /// The frame parts' names, in mesh order (receipts record them).
+    pub fn frame_names(&self, facts: &ModelFacts) -> Vec<String> {
+        self.frame.iter().filter_map(|m| facts.mesh_names.get(*m).cloned()).collect()
+    }
+}
+/// The ONE rule of `Switches::frame_parts`: among the parts `together` keeps as the game's own,
+/// a part that draws a material the replaced mesh also draws belongs to the object (a door's
+/// frame, whose wooden trim is drawn in the leaves' own material) and may take the user's model
+/// too; a part whose materials the replaced mesh never draws stays the game's own (the door's
+/// portal surface, drawn in a material of its own). The user's model is then split by the bone
+/// each of its parts follows, so every such part and the replaced mesh must be bound to bones of
+/// their own: each bound to at least one bone, no bone shared between them. Decided from the
+/// masks, bindings and materials alone, never from a name; `None` for every other model.
+pub fn frame_parts(facts: &ModelFacts) -> Option<FrameParts> {
+    let together = together(facts)?;
+    let [leaves] = together.replaced.as_slice() else { return None };
+    let leaves = *leaves;
+    let drawn: std::collections::BTreeSet<&String> = facts.meshes.get(leaves)?.materials.iter().collect();
+    let mut bound: std::collections::BTreeSet<&String> = facts.mesh_bindings.get(leaves).filter(|b| !b.is_empty())?.iter().collect();
+    let (mut frame, mut kept) = (vec![], vec![]);
+    for part in together.kept {
+        if facts.meshes.get(part.mesh)?.materials.iter().any(|m| drawn.contains(m)) {
+            // Bound to bones of its own, shared with neither the replaced mesh nor another frame part.
+            for bone in facts.mesh_bindings.get(part.mesh).filter(|b| !b.is_empty())? {
+                if !bound.insert(bone) {
+                    return None;
+                }
+            }
+            frame.push(part.mesh);
+        } else {
+            kept.push(part);
+        }
+    }
+    if frame.is_empty() {
+        return None;
+    }
+    let mut replaced = vec![leaves];
+    replaced.extend(&frame);
+    replaced.sort_unstable();
+    Some(FrameParts { parts: KeptParts { replaced, kept, together: true }, leaves, frame })
+}
+/// The parts kept as the game's own for a row: with the frame chosen, those `frame_parts` keeps
+/// (`None` when the rule does not find the object: the build refuses such a row first); else
+/// `ability_objects::parts_kept_as_games`, as for every row before the frame could be chosen.
+pub fn parts_kept_for(facts: &ModelFacts, with_frame: bool) -> Option<KeptParts> {
+    if with_frame {
+        return frame_parts(facts).map(|f| f.parts);
+    }
+    crate::ability_objects::parts_kept_as_games(facts)
+}
+
 /// The ONE rule of `Switches::parts_kept_in_levels`: `kept_parts` (a part another body group
 /// shows, kept as the game's own) in a model with levels of detail, where every level draws
 /// the one replaced mesh and, beside it, only kept parts (so the level's second mesh is never
@@ -256,6 +327,70 @@ mod tests {
         assert_eq!(parts.replaced, vec![0]);
         assert_eq!(parts.kept.iter().map(|p| p.mesh).collect::<Vec<_>>(), vec![1, 2]);
         assert!(parts.together);
+    }
+
+    /// A door: leaves on the two hinges in the leaves' material, a portal plane on the root in a
+    /// material of its own, a frame on the root in a brick material and the leaves' material.
+    fn door() -> ModelFacts {
+        let mut door = object(&["default_@0_#&door_on", "default_@1_#&door_off"], &[1, 3, 3], &[255, 255, 255], &[&["hinge_r", "hinge_l"], &["root"], &["root"]]);
+        door.mesh_names = vec!["leaves".into(), "portal".into(), "frame".into()];
+        let at = |materials: &[&str], min: [f64; 3], max: [f64; 3]| MeshFacts { lod_mask: 255, materials: materials.iter().map(|m| (*m).to_owned()).collect(), bounds: Some(crate::ability_objects::Bounds { min, max }) };
+        door.meshes = vec![
+            at(&["m/wood.vmat"], [-6., -64., 3.], [6., 64., 178.]),
+            at(&["m/portal.vmat"], [0., -65., 0.7], [0.1, 65., 180.]),
+            at(&["m/brick.vmat", "m/wood.vmat"], [-10., -70., -1.], [7., 70., 186.]),
+        ];
+        door.bones = vec!["root".into(), "hinge_r".into(), "hinge_l".into()];
+        door.physics_shapes = std::collections::BTreeMap::from([("hull of 8 points".to_owned(), 4)]);
+        door
+    }
+
+    #[test]
+    fn a_door_s_frame_shares_the_leaves_material_and_its_portal_does_not() {
+        let door = door();
+        let frame = frame_parts(&door).expect("the frame");
+        assert_eq!((frame.leaves, frame.frame.clone()), (0, vec![2]));
+        assert_eq!(frame.parts.replaced, vec![0, 2]);
+        assert_eq!(frame.parts.names(), ["portal"]);
+        assert_eq!(frame.frame_names(&door), ["frame"]);
+        assert_eq!(parts_kept_for(&door, true).map(|p| p.names()), Some(vec!["portal".to_owned()]));
+        assert_eq!(parts_kept_for(&door, false).map(|p| p.names()), Some(vec!["portal".to_owned(), "frame".to_owned()]), "without the frame chosen: as before");
+        // The offer: the frame's kept line, the portal's size and the four boxes.
+        let offer = crate::ability_objects::frame_offer(&door).unwrap();
+        assert_eq!(offer.parts, ["frame"]);
+        assert_eq!(offer.kept_parts, ["portal"]);
+        assert_eq!(offer.kept_lines, [kept_line(&KeptPart { mesh: 2, name: "frame".into(), group: "default".into(), choices: vec![] })]);
+        assert_eq!(offer.kept_size, Some([179., 130.]));
+        assert_eq!(offer.collision_boxes, 4);
+        // No part shares the leaves' material: nothing to stand in for.
+        let mut apart = door.clone();
+        apart.meshes[2].materials = vec!["m/brick.vmat".into()];
+        assert!(frame_parts(&apart).is_none());
+        // A frame part sharing a bone with the leaves, or bound to none, cannot be split off.
+        let mut shared = door.clone();
+        shared.mesh_bindings[2] = vec!["root".into(), "hinge_r".into()];
+        assert!(frame_parts(&shared).is_none());
+        let mut unbound = door.clone();
+        unbound.mesh_bindings[2].clear();
+        assert!(frame_parts(&unbound).is_none());
+        // Whatever `together` does not take, this does not either.
+        assert!(frame_parts(&ModelFacts { lod_meshes: vec![3], ..door.clone() }).is_none());
+        assert!(parts_kept_for(&apart, true).is_none());
+    }
+
+    #[test]
+    fn the_frame_offer_rides_on_the_catalog_only_with_its_own_switch() {
+        use crate::ability_objects::{SWITCHES, Switches, offered_with};
+        let door = ModelFacts { materials: vec!["m/brick.vmat".into(), "m/portal.vmat".into(), "m/wood.vmat".into()], material_groups: vec!["default".into(), "preview".into()], ..door() };
+        // Offered the same either way (the switch adds a choice, not an object).
+        let closed = Switches { frame_parts: false, ..SWITCHES };
+        assert_eq!(offered_with(&door, true, &SWITCHES), offered_with(&door, true, &closed));
+        assert!(SWITCHES.frame_parts && Switches::EVERY.frame_parts && !closed.frame_parts);
+        // The kind alone carries no frame: the catalog adds the offer only with the switch open,
+        // so with it closed every row keeps its bytes.
+        let kind = crate::ability_objects::object_kind(&door, true).unwrap();
+        assert!(kind.frame.is_none());
+        assert!(serde_json::to_value(&kind).unwrap().get("frame").is_none());
     }
 
     #[test]

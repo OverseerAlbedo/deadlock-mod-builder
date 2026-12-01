@@ -90,6 +90,17 @@ describe('Labels on the character and the lit bone',()=>{
 });
 
 describe('Gun tab on Prepare model',()=>{
+  it('keeps each gun panel’s hold choice checked when two panels are in one document',async()=>{
+    // Prepare model stays mounted (hidden) while Appearance & weapons shows its own gun panel.
+    native.preparationInspect.mockResolvedValue(withGun);
+    render(<><Harness/><Harness/></>);
+    for(const button of screen.getAllByRole('button',{name:'Load and check only'}))fireEvent.click(button);
+    await vi.waitFor(()=>expect(screen.getAllByRole('tablist',{name:'Preparation review sections'})).toHaveLength(2));
+    for(const tab of screen.getAllByRole('tab',{name:/Gun/}))fireEvent.click(tab);
+    const groups=screen.getAllByRole('group',{name:'What should your character hold?'});
+    expect(groups).toHaveLength(2);
+    for(const group of groups)expect(within(group).getByLabelText(/Use my gun instead of/)).toBeChecked();
+  });
   it('shows the gun’s fit preview with every adjust button beside the settings, and keeps the page view mounted',async()=>{
     native.preparationInspect.mockResolvedValue(withGun);
     render(<Harness/>);await load();

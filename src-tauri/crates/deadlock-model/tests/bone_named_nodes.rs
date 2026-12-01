@@ -15,6 +15,7 @@ const BONE_FIELDS: &[&str] = &[
     r#"target_body = "head""#,
     r#"bodygroup = "head""#,
     r#"m_BodygroupChoice = "head""#,
+    r#"placement_bone = "head""#,
 ];
 
 fn model(extra: &str) -> String {
@@ -206,6 +207,18 @@ fn model(extra: &str) -> String {
 				{{
 					m_BodygroupChoice = "head"
 				}}
+			}},
+			{{
+				_class = "BreakPieceList"
+				children =
+				[
+					{{
+						_class = "BreakPieceExternal"
+						name = "helmet_brk"
+						placement_mode = "bone"
+						placement_bone = "head"
+					}},
+				]
 			}},
 			{{
 				_class = "Skeleton"

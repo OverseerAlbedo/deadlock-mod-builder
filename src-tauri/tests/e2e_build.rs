@@ -19,6 +19,9 @@
 //!   game update changed the hero. Choices the user had made after preparing
 //!   (mesh mapping, confirmed materials, reviewed LODs) are carried over when
 //!   they still apply.
+//! - `DMB_E2E_CLOAK_RULES` (optional, `1`): opens every cloak rule
+//!   (`deadlock_preparation::cloak_rules`, the switched-off chest gate too)
+//!   for this run.
 //!
 //! The copy gets a new project ID, so its compiler folders are new
 //! `dmb_<id>` folders next to (never replacing) the user's own. Its prepared
@@ -116,6 +119,9 @@ fn a_project_copy_builds_end_to_end_with_the_chosen_tools() {
         eprintln!("DMB_E2E_SETTINGS, DMB_E2E_PROJECT and DMB_E2E_SCRATCH are not set; skipped.");
         return;
     };
+    if std::env::var("DMB_E2E_CLOAK_RULES").as_deref() == Ok("1") {
+        deadlock_preparation::cloak_rules::open_for_test(Some(deadlock_preparation::cloak_rules::Switches::ALL));
+    }
     let scratch = PathBuf::from(scratch);
     let original: Settings = serde_json::from_str(&fs::read_to_string(&settings_file).unwrap()).unwrap();
     let mut settings = original.clone();

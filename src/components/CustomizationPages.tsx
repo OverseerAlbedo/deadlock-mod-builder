@@ -1,4 +1,4 @@
-import { fineTuneChip, MotionFineTune, motionStatusLine, MotionStatus, motionTabWords, MotionTools, MovingParts, PreviewHint, previewHintShown, preparedMotionRoots, type MotionProps } from './SecondaryMotion';
+import { fineTuneChip, MotionFineTune, motionStatusLine, MotionStatus, motionTabWords, MotionTools, MovingParts, partCounts, PreviewHint, previewHintShown, preparedMotionRoots, type MotionProps } from './SecondaryMotion';
 import { PreviewLinkContext, type PreviewActions, type PreviewLink, type PreviewState } from './previewLink';
 import { ImagePreview } from './ImagePreview';
 import { DestinationPicker, type ComponentCatalog } from './AssetCatalog';
@@ -29,13 +29,13 @@ export function SelectField({label,value,values,onChange,disabled}:{label:string
 }
 type PhysicsTab='mode'|'finetune'|'parts'|'cloth';
 const MODE_NAMES={preserve:m('Preserve original physics'),replacement:m('Replacement cloth setup'),automatic:m('Automatic motion')} as const;
-/** Step 4: the studio frame. The top bar (mode, status, the motion tools), four tabs (Physics mode,
+/** Step 5: the studio frame. The top bar (mode, status, the motion tools), four tabs (Physics mode,
  * Fine-tune, Moving parts, Tested cloth setup) beside the one character preview, and the action
  * bar. The preview always sits in the same slot (same parent, same place, same element), so
  * switching the tab or the physics mode never remounts it and it keeps its Still/Movement state.
  * Inactive tab panels stay mounted (hidden), so what they hold survives a tab switch. Nothing here
  * runs Analyze or loads the movement preview. */
-export function PhysicsPage({project,update,disabled,fail,summary,children,report=null,fresh=false,openPreparation,preview,next,expert=true,tangtangPresets=true,vindictaReference=true}:{expert?:boolean;/** Whether this build carries the TangTang presets. */tangtangPresets?:boolean;/** Whether the included Vindicta cloth reference is installed with this build. */vindictaReference?:boolean;report?:ProjectInspection|null;fresh?:boolean;summary:ModelSummary|null;children?:ReactNode;openPreparation?:()=>void;/** The 3D view of the prepared character. */preview?:ReactNode;/** Continue to Build & install. */next?:()=>void}&Props){
+export function PhysicsPage({project,update,disabled,fail,summary,children,report=null,fresh=false,openPreparation,preview,next,openMapping,lastReport=null,expert=true,tangtangPresets=true,vindictaReference=true}:{/** Opens step 4, Mesh mapping. */openMapping?:()=>void;/** The last model report while it is for this prepared model (also after a slider made it stale): the Fine-tune chips' numbers. */lastReport?:ProjectInspection|null;expert?:boolean;/** Whether this build carries the TangTang presets. */tangtangPresets?:boolean;/** Whether the included Vindicta cloth reference is installed with this build. */vindictaReference?:boolean;report?:ProjectInspection|null;fresh?:boolean;summary:ModelSummary|null;children?:ReactNode;openPreparation?:()=>void;/** The 3D view of the prepared character. */preview?:ReactNode;/** Continue to Build & install. */next?:()=>void}&Props){
   const t=useT();
   const physics=project.customization.physics??{},cloth=project.customization.cloth_setup??{},clothing=project.customization.clothing??{};
   const physicsUpdate=(values:Partial<PhysicsChoices>)=>update(changeCustomization(project,{physics:{...physics,...values,hero_path:project.original_model},...(values.enabled?{secondary_motion:{...project.customization.secondary_motion,enabled:false}}:{})}));
@@ -61,11 +61,12 @@ export function PhysicsPage({project,update,disabled,fail,summary,children,repor
   const [kind,setKind]=useState<TuningKind|null>(null);
   const [highlight,setHighlight]=useState<{kind:string;at:number}|null>(null);
   const base=useId().replace(/:/g,'');
-  const activeKind=generated?fineTuneChip(project,fresh?report:null,kind):null;
+  const counts=partCounts(lastReport??(fresh?report:null));
+  const activeKind=generated?fineTuneChip(project,fresh?report:null,kind,counts):null;
   // A label on the character: Fine-tune on that part type, or (on Moving parts) its first part marked.
   const pick=useRef<(kind:string)=>void>(()=>undefined);
   // A type Fine-tune does not offer (known only from an older Analyze) is shown on Moving parts instead.
-  pick.current=picked=>{const chip=fineTuneChip(project,fresh?report:null,picked as TuningKind)===picked;if(tab==='parts'||!chip){setHighlight({kind:picked,at:Date.now()});setTab('parts');}else{setKind(picked as TuningKind);setTab('finetune');}};
+  pick.current=picked=>{const chip=fineTuneChip(project,fresh?report:null,picked as TuningKind,counts)===picked;if(tab==='parts'||!chip){setHighlight({kind:picked,at:Date.now()});setTab('parts');}else{setKind(picked as TuningKind);setTab('finetune');}};
   const labelsActive=tab==='finetune'?activeKind:null;
   const labels=useMemo<PhysicsLabels|null>(()=>generated?{active:labelsActive,select:picked=>pick.current(picked)}:null,[generated,labelsActive]);
   const words=motionTabWords(motion);
@@ -77,7 +78,7 @@ export function PhysicsPage({project,update,disabled,fail,summary,children,repor
     {id:'parts',label:t('Moving parts'),...(generated?words.parts:{status:t('Automatic only'),tone:'quiet' as const})},
     {id:'cloth',label:t('Tested cloth setup'),...(wanted?(tested&&physics.source?{status:t('in use'),tone:'ok' as const}:{status:t('choose one'),tone:'attention' as const}):{status:physics.source?t('saved, not used'):t('not used'),tone:'quiet' as const})},
   ];
-  const hint=preview?<PreviewHint state={previewState} actions={previewActions} next={next} flash={flash}/>:null;
+  const hint=preview?<PreviewHint state={previewState} actions={previewActions} next={next} openMapping={openMapping} flash={flash}/>:null;
   /** The card a tab shows outside Automatic mode (`what`: the tab, Fine-tune or Moving parts). */
   const automaticOnly=(what:'Fine-tune'|'Moving parts')=><StudioCard title={t(what)}><p className="studio-note">{what==='Fine-tune'
     ?(mode==='replacement'?t('Fine-tune applies to Automatic secondary motion only. Physics mode is Replacement cloth setup now.'):t('Fine-tune applies to Automatic secondary motion only. Physics mode is Preserve original physics now.'))
@@ -108,7 +109,7 @@ export function PhysicsPage({project,update,disabled,fail,summary,children,repor
           </StudioCard>
         </StudioTabPanel>
         <StudioTabPanel base={base} id="finetune" active={tab==='finetune'}>
-          {generated?<StudioCard className="finetune-card"><MotionFineTune {...motion} chosen={kind} choose={setKind} previewHint={hint}/></StudioCard>:automaticOnly('Fine-tune')}
+          {generated?<StudioCard className="finetune-card"><MotionFineTune {...motion} chosen={kind} choose={setKind} previewHint={hint} lastReport={lastReport}/></StudioCard>:automaticOnly('Fine-tune')}
         </StudioTabPanel>
         <StudioTabPanel base={base} id="parts" active={tab==='parts'}>
           {generated?<StudioCard title={t('Moving parts')}><MovingParts {...motion} highlight={highlight} previewHint={hint}/></StudioCard>:automaticOnly('Moving parts')}

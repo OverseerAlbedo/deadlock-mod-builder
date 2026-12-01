@@ -11,6 +11,8 @@ pub enum AssetKind {
     Physics,
     Garment,
     Icon,
+    /// The hero's name picture: an SVG file.
+    VectorPicture,
     Animation,
     Effect,
     Audio,
@@ -37,6 +39,7 @@ pub fn validate_asset_path(path: &Path, kind: AssetKind) -> Result<String> {
                 AssetKind::Weapon => &["blend", "glb", "gltf", "fbx", "pmx", "pmd"],
                 AssetKind::Garment | AssetKind::Prop => &["blend", "glb", "gltf", "fbx"],
                 AssetKind::Icon => &["png", "jpg", "jpeg"],
+                AssetKind::VectorPicture => &["svg"],
                 AssetKind::Texture => &["png", "tga", "jpg", "jpeg", "tif", "tiff", "exr"],
                 // Only clips the build can take (no Blender or FBX animation import).
                 AssetKind::Animation => &["vnmclip_c", "vnmclip"],

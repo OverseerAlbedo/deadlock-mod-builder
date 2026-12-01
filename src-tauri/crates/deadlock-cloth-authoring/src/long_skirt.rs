@@ -21,6 +21,19 @@ pub const SKIRT_SPAN: f64 = 0.6;
 /// shares mesh, panel by panel, with a panel that qualifies on its own.
 pub const JOINED_REACH: f64 = 0.4;
 pub const JOINED_SPAN: f64 = 0.5;
+/// A panel's highest weighted joint lies within this many torso lengths of
+/// the pelvis, above or below it: the waist band. 0.35 lets in a cape
+/// modelled flared from the waist, whose panel tops sit 0.27–0.33 above the
+/// pelvis; shoulder capes start far higher.
+pub const WAIST_BAND: f64 = 0.35;
+/// A panel whose weighted root-to-tip line is at least this many degrees from
+/// straight down at rest is modelled flared (a cape spread out from the
+/// waist); long skirts hanging as they are modelled stay well below it.
+pub const FLARED_DEGREES: f64 = 30.;
+/// A flared panel's joints may travel this share of their distance to where
+/// they would hang straight down from the panel's root (measured along the
+/// bones), so gravity can bring the panel down.
+pub const FLARED_HANG_SHARE: f64 = 0.8;
 
 #[derive(Debug, Serialize)]
 pub struct SkirtGroup {
@@ -33,6 +46,10 @@ pub struct SkirtGroup {
     pub(crate) coordinates: BTreeMap<String, f64>,
     #[serde(skip)]
     pub(crate) widths: BTreeMap<String, [f64;3]>,
+    /// Each joint's travel before the body capped it, where the body did
+    /// (for the Fine-tune page's note; never serialized: the plan is hashed).
+    #[serde(skip)]
+    pub(crate) travel_before_body: BTreeMap<String, f64>,
 }
 #[derive(Debug, Serialize)]
 pub struct Link {
@@ -55,6 +72,45 @@ pub struct Plan {
 impl Plan {
     pub(crate) fn group(&self, root: &str) -> Option<&SkirtGroup> {
         self.groups.iter().find(|g| g.root == root)
+    }
+}
+/// Degrees between the line from `top` to `tip` and straight down (the model's
+/// z axis); 0 for a line of no length.
+fn degrees_from_down(top: [f64; 3], tip: [f64; 3]) -> f64 {
+    let d = sub(tip, top);
+    let l = norm(d);
+    if l > 1e-6 { (-d[2] / l).clamp(-1., 1.).acos().to_degrees() } else { 0. }
+}
+/// A joint's travel on a panel standing `flare` degrees from straight down,
+/// `to_hang` inches from where it would hang: unchanged below
+/// [`FLARED_DEGREES`], else at least [`FLARED_HANG_SHARE`] of that distance.
+fn flared_travel(travel: f64, flare: f64, to_hang: f64) -> f64 {
+    if flare >= FLARED_DEGREES { travel.max(FLARED_HANG_SHARE * to_hang) } else { travel }
+}
+/// Whether a panel whose highest weighted joint is `top` above the pelvis
+/// (negative below) starts in the waist band of a body `torso` long.
+fn in_waist_band(top: f64, torso: f64) -> bool {
+    top.abs() <= torso * WAIST_BAND
+}
+/// The chest gate (`deadlock_preparation::cloak_rules`, switched off): the
+/// highest top, in torso lengths above the pelvis, a group may start at and
+/// still be a long skirt when it hangs from a body bone that carries the arms
+/// (`carries_arms`; never the neck or head) standing `anchor_share` torso
+/// lengths above the pelvis, above the waist band. Only cloth, or a group the
+/// user chose as a long skirt; never an unidentified accessory. `None` keeps
+/// the waist band.
+fn chest_gate_top(open: bool, kind: Kind, carries_arms: bool, anchor_share: f64) -> Option<f64> {
+    use deadlock_preparation::cloak_rules::CHEST_GATE_MARGIN;
+    (open && matches!(kind, Kind::Cloth | Kind::LongSkirt) && carries_arms && anchor_share > WAIST_BAND)
+        .then_some(anchor_share + CHEST_GATE_MARGIN)
+}
+/// Whether a top `top` above the pelvis starts where a long skirt may start:
+/// in the waist band, or with a chest gate (`gate`, torso lengths) between the
+/// band's lower edge and the gate.
+fn starts_in_band(top: f64, torso: f64, gate: Option<f64>) -> bool {
+    match gate {
+        Some(bound) => top > -torso * WAIST_BAND && top <= torso * bound,
+        None => in_waist_band(top, torso),
     }
 }
 fn pair(a: usize, b: usize) -> (usize, usize) {
@@ -91,6 +147,29 @@ pub(crate) fn analyze(
         at = sk.parents[at as usize];
     }
     if !body.contains(&pelvis) { return if explicit { Err(missing()) } else { Ok(None) }; }
+    // The chest gate: the body bones that carry the arms are those from the
+    // pelvis up to the lower of the two bones the upper arms hang from.
+    let open = deadlock_preparation::cloak_rules::switches().chest_gate;
+    let mut arm_carriers = BTreeSet::new();
+    if open {
+        let carrier = |arm: &str| {
+            let mut at = *lookup.get(arm)? as i32;
+            while at >= 0 && !body.contains(&(at as usize)) { at = sk.parents[at as usize]; }
+            (at >= 0).then_some(at as usize)
+        };
+        if let (Some(left), Some(right)) = (carrier("arm_upper_L"), carrier("arm_upper_R")) {
+            let mut at = (if height(pos(left)) <= height(pos(right)) { left } else { right }) as i32;
+            while at >= 0 {
+                arm_carriers.insert(at as usize);
+                if at as usize == pelvis { break; }
+                at = sk.parents[at as usize];
+            }
+        }
+    }
+    let gate: Vec<Option<f64>> = groups.iter().zip(parts.iter()).map(|(group, part)| {
+        let anchor = *lookup.get(group.anchor.as_str())?;
+        chest_gate_top(open, part.kind, arm_carriers.contains(&anchor), height(pos(anchor)) / torso)
+    }).collect();
     let mut candidates = BTreeSet::new();
     // Shorter panels (one model's back panel ends higher and starts lower than
     // its neighbors) join the skirt only when they share mesh, directly or
@@ -113,10 +192,10 @@ pub(crate) fn analyze(
         // Weighted joints must start near the waist and extend well down the
         // legs. This excludes shoulder capes and upper-body ribbons even when
         // an exporter leaves very long terminal/helper bones on them.
-        if top.abs() <= torso * 0.25 && bottom <= -torso * SKIRT_REACH && top - bottom >= torso * SKIRT_SPAN {
+        if starts_in_band(top, torso, gate[g]) && bottom <= -torso * SKIRT_REACH && top - bottom >= torso * SKIRT_SPAN {
             candidates.insert(g);
             extents.insert(g, (top, bottom));
-        } else if top.abs() <= torso * 0.25 && bottom <= -torso * JOINED_REACH && top - bottom >= torso * JOINED_SPAN {
+        } else if starts_in_band(top, torso, gate[g]) && bottom <= -torso * JOINED_REACH && top - bottom >= torso * JOINED_SPAN {
             shorter.insert(g);
             extents.insert(g, (top, bottom));
         }
@@ -159,18 +238,18 @@ pub(crate) fn analyze(
     }
     // Require actual visible fabric, not only a misleading long rig. Trim
     // sparse outliers so a distant decoration cannot qualify a short garment.
-    let visible = |points: &mut Vec<f64>, reach: f64, span: f64| {
+    let visible = |points: &mut Vec<f64>, reach: f64, span: f64, g: usize| {
         points.sort_by(f64::total_cmp);
         if points.len() < 12 { return false; }
         let low = points[(points.len()-1)*5/100];
         let high = points[(points.len()-1)*95/100];
-        high.abs() <= torso * 0.35 && low <= -torso * reach && high-low >= torso*span
+        high.abs() <= torso * gate[g].unwrap_or(0.35) && low <= -torso * reach && high-low >= torso*span
     };
     // A panel whose joints qualify but whose visible fabric falls short may
     // still join as a shorter panel.
-    let joints_only: Vec<usize> = candidates.iter().copied().filter(|&g| !visible(&mut samples[g], SKIRT_REACH, SKIRT_SPAN)).collect();
+    let joints_only: Vec<usize> = candidates.iter().copied().filter(|&g| !visible(&mut samples[g], SKIRT_REACH, SKIRT_SPAN, g)).collect();
     for g in joints_only { candidates.remove(&g); shorter.insert(g); }
-    shorter.retain(|&g| visible(&mut samples[g], JOINED_REACH, JOINED_SPAN));
+    shorter.retain(|&g| visible(&mut samples[g], JOINED_REACH, JOINED_SPAN, g));
     // Join panel by panel through shared mesh on the same anchor, starting
     // from the panels that qualify on their own.
     loop {
@@ -249,13 +328,46 @@ pub(crate) fn analyze(
         }
         // A joint with no fabric of its own takes the gap of the nearest joint
         // of its panel that has some.
+        let mut travel_before_body = BTreeMap::new();
         for name in &group.bones {
             let p = pos(lookup[name.as_str()]);
             let gap = gaps.get(&lookup[name.as_str()]).copied().or_else(|| group.bones.iter()
                 .filter_map(|other| gaps.get(&lookup[other.as_str()]).map(|gap| (norm(sub(pos(lookup[other.as_str()]), p)), *gap)))
                 .min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, gap)| gap));
             let limit = travel.get_mut(name).unwrap();
-            *limit = crate::body_colliders::body_capped_skirt_travel(*limit, gap);
+            let free = *limit;
+            *limit = crate::body_colliders::body_capped_skirt_travel(free, gap);
+            if *limit < free {
+                travel_before_body.insert(name.clone(), free);
+            }
+        }
+        // A panel modelled flared (a cape spread out from the waist) is held
+        // in that shape by the travel above. Its joints may travel toward where
+        // they would hang straight down from the panel's root, after the body
+        // cap, so the hang is not cut back to the gap at the hips.
+        let flare = match (parts[g].weighted_chain.first(), parts[g].weighted_chain.last()) {
+            (Some(a), Some(b)) => degrees_from_down(pos(lookup[a.as_str()]), pos(lookup[b.as_str()])),
+            _ => 0.,
+        };
+        if flare >= FLARED_DEGREES {
+            let root_bone = lookup[group.bones[0].as_str()];
+            let root = pos(root_bone);
+            for name in &group.bones {
+                let p = pos(lookup[name.as_str()]);
+                // Length along the hierarchy from the panel's root to this joint.
+                let (mut along, mut at) = (0., lookup[name.as_str()]);
+                while at != root_bone && sk.parents[at] >= 0 {
+                    let up = sk.parents[at] as usize;
+                    along += norm(sub(pos(at), pos(up)));
+                    at = up;
+                }
+                let hang = [root[0], root[1], root[2] - along];
+                let limit = travel.get_mut(name).unwrap();
+                *limit = flared_travel(*limit, flare, norm(sub(p, hang)));
+                if travel_before_body.get(name).is_some_and(|free| *limit >= *free) {
+                    travel_before_body.remove(name);
+                }
+            }
         }
         parts[g].kind = Kind::LongSkirt;
         parts[g].reason = "Waist-height weighted fabric extends down the legs; source mesh verifies neighboring skirt panels".into();
@@ -263,7 +375,7 @@ pub(crate) fn analyze(
         parts[g].roll_locked = false;
         parts[g].strips.clear();
         planned.push(SkirtGroup { root: group.source_root.clone(), weighted_height_inches: top-bottom,
-            torso_length_inches: torso, supporting_positions: samples[g].len(), travel_radius_by_bone: travel, coordinates, widths });
+            torso_length_inches: torso, supporting_positions: samples[g].len(), travel_radius_by_bone: travel, coordinates, widths, travel_before_body });
     }
     let pairs: BTreeSet<_> = links.iter().map(|l| pair(lookup[l.bones[0].as_str()],lookup[l.bones[1].as_str()])).collect();
     let mut shear_cells = Vec::new();
@@ -331,8 +443,9 @@ pub(crate) fn analyze(
         // Ambiguous geometry keeps its native fitting. No invented world axis.
         if norm(cross(width,tangent))<0.55*norm(width)*norm(tangent){continue;}
         frames.push(deadlock_cloth::generated::sheet_frames::Frame {bone:name.to_owned(),
-            along:along.map(str::to_owned),across:across.map(str::to_owned)});
+            along:along.map(str::to_owned),across:across.map(str::to_owned),width_of:None});
     }
+    hanging_frames(&mut frames, groups, &garment_roots, &neighbors, sk, &lookup, &pos);
     let mut seams=crate::fabric_cohesion::seams(d,groups,parts,overrides,&garment_roots,cancel)?;
     // Retain every transverse connection already verified by skirt detection,
     // even when Euclidean matching prefers a different row on a curved hem.
@@ -343,6 +456,46 @@ pub(crate) fn analyze(
     let stability=deadlock_cloth::generated::sheet_stability::Plan {bones:bones.into_iter().collect(),hinges:hinges.into_iter().collect(),seams,frames,..Default::default()};
     Ok(Some(Plan { policy: POLICY.into(), groups: planned, links, shear_cells, stability, stretch_tethers: true, body_collisions_authored: false,
         proxy_structure: "Continuous open fabric sheet with render-supported shear cells and shared surface orientation".into() }))
+}
+
+/// Hem pieces. A weighted joint of a skirt panel with no transverse link of
+/// its own, whose parent has a sheet frame (its own, or one borrowed in turn:
+/// a short chain hanging below the last linked row), borrows the width of the
+/// nearest ancestor with a frame of its own; its frame runs along [parent,
+/// joint]. Without it the joint's bone took its roll from its own narrow
+/// four-point patch, which nothing holds about the strand, and in game such a
+/// piece spun round. A joint whose line runs nearly along that width keeps its
+/// own fit, as in the frame test above. Its rest basis is taken where the cloth
+/// hangs settled (`deadlock_cloth::generated::hang`). Positions, rods and every
+/// value stay as they are.
+fn hanging_frames(
+    frames: &mut Vec<deadlock_cloth::generated::sheet_frames::Frame>, groups: &[Group],
+    garment_roots: &BTreeSet<&str>, neighbors: &BTreeMap<&str, Vec<&str>>,
+    sk: &deadlock_skeleton::Skeleton, lookup: &BTreeMap<&str, usize>, pos: &dyn Fn(usize) -> [f64; 3],
+) {
+    let skirt: BTreeSet<&str> = groups.iter().filter(|g| garment_roots.contains(g.source_root.as_str()))
+        .flat_map(|g| g.weighted_bones.iter().map(String::as_str)).collect();
+    loop {
+        // Each framed joint's width and whose width it is.
+        let framed: BTreeMap<String, ([String; 2], String)> = frames.iter()
+            .map(|f| (f.bone.clone(), (f.across.clone(), f.width_of.clone().unwrap_or_else(|| f.bone.clone())))).collect();
+        let mut added = false;
+        for &name in &skirt {
+            if neighbors.contains_key(name) || framed.contains_key(name) { continue; }
+            let bone = lookup[name];
+            let parent = sk.parents[bone];
+            if parent < 0 { continue; }
+            let parent_name = sk.names[parent as usize].as_str();
+            let Some((across, owner)) = framed.get(parent_name) else { continue; };
+            let tangent = sub(pos(bone), pos(parent as usize));
+            let width = sub(pos(lookup[across[1].as_str()]), pos(lookup[across[0].as_str()]));
+            if norm(cross(width, tangent)) < 0.55 * norm(width) * norm(tangent) { continue; }
+            frames.push(deadlock_cloth::generated::sheet_frames::Frame { bone: name.to_owned(),
+                along: [parent_name.to_owned(), name.to_owned()], across: across.clone(), width_of: Some(owner.clone()) });
+            added = true;
+        }
+        if !added { break; }
+    }
 }
 
 pub(crate) fn couple(s: &mut Surface, slots: &BTreeMap<&str, usize>, plan: &Plan) -> Result<()> {
@@ -396,4 +549,102 @@ pub(crate) fn couple(s: &mut Surface, slots: &BTreeMap<&str, usize>, plan: &Plan
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_waist_band_takes_panels_starting_a_third_of_a_torso_from_the_pelvis() {
+        let torso = 27.29;
+        // Panel tops of a cape modelled flared from the waist: 0.27 to 0.33 torso.
+        for share in [0.27, 0.30, 0.33, 0.35] {
+            assert!(in_waist_band(share * torso, torso), "{share}");
+        }
+        // Above or below the pelvis alike.
+        assert!(in_waist_band(-0.34 * torso, torso));
+        // A shoulder cape starts far higher.
+        assert!(!in_waist_band(0.36 * torso, torso) && !in_waist_band(-0.36 * torso, torso) && !in_waist_band(0.6 * torso, torso));
+    }
+    #[test]
+    fn the_chest_gate_lets_in_only_cloth_hanging_from_a_bone_that_carries_the_arms() {
+        let torso = 27.29;
+        // Switched off, nothing gets a gate, so the waist band decides as before.
+        assert_eq!(chest_gate_top(false, Kind::Cloth, true, 0.55), None);
+        assert!(!starts_in_band(0.62 * torso, torso, chest_gate_top(false, Kind::Cloth, true, 0.55)));
+        // Open: cloth hanging from the chest may start up to its anchor plus 0.1 torso.
+        let gate = chest_gate_top(true, Kind::Cloth, true, 0.55);
+        assert_eq!(gate, Some(0.55 + deadlock_preparation::cloak_rules::CHEST_GATE_MARGIN));
+        assert!(starts_in_band(0.62 * torso, torso, gate) && starts_in_band(0.2 * torso, torso, gate));
+        assert!(!starts_in_band(0.66 * torso, torso, gate) && !starts_in_band(-0.36 * torso, torso, gate));
+        assert_eq!(chest_gate_top(true, Kind::LongSkirt, true, 0.55), gate);
+        // Never from the neck or head (bones that do not carry the arms), an
+        // accessory or another part type, or an anchor inside the waist band.
+        assert_eq!(chest_gate_top(true, Kind::Cloth, false, 0.8), None);
+        assert_eq!(chest_gate_top(true, Kind::Accessory, true, 0.55), None);
+        assert_eq!(chest_gate_top(true, Kind::Streamer, true, 0.55), None);
+        assert_eq!(chest_gate_top(true, Kind::Cloth, true, 0.3), None);
+    }
+    #[test]
+    fn only_panels_flared_at_least_thirty_degrees_get_the_travel_to_hang() {
+        // A panel's weighted line measured from straight down.
+        assert!((degrees_from_down([0., 0., 60.], [0., 0., 20.]) - 0.).abs() < 1e-9);
+        assert!((degrees_from_down([0., 0., 60.], [10., 0., 50.]) - 45.).abs() < 1e-9);
+        assert_eq!(degrees_from_down([1., 2., 3.], [1., 2., 3.]), 0.);
+        let at = |degrees: f64| {
+            let r = degrees.to_radians();
+            degrees_from_down([0., 0., 60.], [30. * r.sin(), 0., 60. - 30. * r.cos()])
+        };
+        // At 29 degrees the joint keeps today's travel, even far from its hang.
+        assert_eq!(flared_travel(1.2, at(29.), 20.), 1.2);
+        // From 30 degrees on it may travel 0.8 of its distance to the hang,
+        // never less than it had.
+        assert!((flared_travel(1.2, at(30.0001), 20.) - 16.).abs() < 1e-9);
+        assert!((flared_travel(1.2, 37., 6.1) - 4.88).abs() < 1e-9);
+        assert_eq!(flared_travel(8.5, 37., 2.), 8.5);
+    }
+    /// Two linked panels (a, b), each three joints straight down; below the
+    /// first panel's last row a hem joint hangs out diagonally with a second
+    /// joint below it; a joint sticks out sideways along the row; the second
+    /// panel has a hem joint of its own, linked to nothing; an ornament of
+    /// another part hangs from the same row; and a joint hangs from a panel's
+    /// first row, whose own frame was left out.
+    #[test]
+    fn hem_joints_below_a_framed_row_borrow_its_width() {
+        use deadlock_cloth::generated::sheet_frames::Frame;
+        let joints: [(&str, i32, [f64; 3]); 12] = [
+            ("a0", -1, [0., 0., 0.]), ("a1", 0, [0., 0., -1.]), ("a2", 1, [0., 0., -2.]),
+            ("b0", -1, [2., 0., 0.]), ("b1", 3, [2., 0., -1.]), ("b2", 4, [2., 0., -2.]),
+            ("hem", 2, [-0.8, 0.3, -2.8]), ("hem_tip", 6, [-1.4, 0.5, -3.4]), ("sideways", 2, [-1., 0., -2.05]),
+            ("b_hem", 5, [2.6, 0.2, -2.9]), ("ornament", 2, [0.1, 0.4, -2.6]), ("first_row", 0, [0.2, 0.3, -0.6]),
+        ];
+        let sk = deadlock_skeleton::Skeleton {
+            names: joints.iter().map(|j| j.0.to_owned()).collect(), parents: joints.iter().map(|j| j.1).collect(),
+            positions: vec![[0.; 3]; 12], rotations: vec![[0., 0., 0., 1.]; 12], scales: vec![1.; 12], flags: vec![0; 12],
+        };
+        let lookup = sk.indices();
+        let pos = |i: usize| joints[i].2;
+        let group = |root: &str, weighted: &[&str]| Group { source_root: root.into(), root: root.into(), anchor: "pelvis".into(),
+            bones: weighted.iter().map(|n| n.to_string()).collect(), weighted_bones: weighted.iter().map(|n| n.to_string()).collect() };
+        let groups = [group("a0", &["a0", "a1", "a2", "hem", "hem_tip", "sideways", "first_row"]), group("b0", &["b0", "b1", "b2", "b_hem"]), group("ornament", &["ornament"])];
+        let roots = BTreeSet::from(["a0", "b0"]);
+        let neighbors: BTreeMap<&str, Vec<&str>> = [("a0", vec!["b0"]), ("b0", vec!["a0"]), ("a1", vec!["b1"]), ("b1", vec!["a1"]), ("a2", vec!["b2"]), ("b2", vec!["a2"])].into_iter().collect();
+        let s = |v: &str| v.to_owned();
+        // The sheet's own frames (a0's left out, as for ambiguous geometry).
+        let mut frames: Vec<Frame> = ["a1", "a2", "b0", "b1", "b2"].iter().map(|&n| {
+            let col = &n[..1];
+            let along = if n.ends_with('2') { [format!("{col}1"), s(n)] } else { [s(n), format!("{col}{}", n[1..].parse::<u8>().unwrap() + 1)] };
+            Frame { bone: s(n), along, across: [format!("a{}", &n[1..]), format!("b{}", &n[1..])], width_of: None }
+        }).collect();
+        hanging_frames(&mut frames, &groups, &roots, &neighbors, &sk, &lookup, &pos);
+        let hanging: Vec<_> = frames.iter().filter(|f| f.width_of.is_some()).map(|f| (f.bone.as_str(), f.along.clone(), f.across.clone(), f.width_of.as_deref().unwrap())).collect();
+        assert_eq!(hanging, [
+            ("b_hem", [s("b2"), s("b_hem")], [s("a2"), s("b2")], "b2"),
+            ("hem", [s("a2"), s("hem")], [s("a2"), s("b2")], "a2"),
+            // A chain keeps the width of the row above it.
+            ("hem_tip", [s("hem"), s("hem_tip")], [s("a2"), s("b2")], "a2"),
+        ]);
+        // Left out: the joint along the row's width, the other part's
+        // ornament, the joint below a row without a frame, and the rows.
+    }
 }

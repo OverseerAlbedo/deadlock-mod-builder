@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from algorithms import identify, estimate_landmarks, normalize_weights, deformation_checks, component_count
-from retarget import rest_maps, anatomical_frames, rigid_attachment_map, NEXT, FIT_MODES, FLOOR_MODES, FLOOR_POLICY, FLOOR_TOLERANCE, floor_corrections, LEG_JOINT_MODES, LEGS_ON_HERO_JOINTS, EVENLY_SCALED, LEG_FLOOR_REFUSED, leg_fit_after_floor
+from retarget import rest_maps, finger_joints_apply, foot_turn_applies, foot_turn_record, hero_toe_out, sole_toe_out, anatomical_frames, rigid_attachment_map, NEXT, FIT_MODES, FLOOR_MODES, FLOOR_POLICY, FLOOR_TOLERANCE, floor_corrections, LEG_JOINT_MODES, LEGS_ON_HERO_JOINTS, EVENLY_SCALED, LEG_FLOOR_REFUSED, leg_fit_after_floor
 from exact_bind import rigid_display_matrix, store_bind_metadata, load_correction_bind, METADATA_KEY
 from blend_source import snapshot_blend
 from clothing import validate_garment_binding
@@ -18,7 +18,7 @@ from source_springs import source_springs
 from source_helpers import mmd_helpers, helper_receipt, remove_workspace_helpers, uses_linked_libraries, physics_bone_bindings, helper_diagnostic
 from source_rigs import resolve_modular_rigs, append_saved_notice
 from source_compatibility import normalize as normalize_source_rig
-from secondary_bones import selection as secondary_selection, extend_target, on_gun as secondary_on_gun
+from secondary_bones import selection as secondary_selection, extend_target, on_gun as secondary_on_gun, chest_carried_rest
 from arm_skinning import plan as arm_skin_plan, redistribute as arm_skin_weights, MODES as ARM_SKIN_MODES, POLICY as ARM_SKIN_POLICY
 from scene_isolation import isolate, last_receipt, apply_pending_modifiers, triangulate_ngons, sampled_uv_first, world_points
 import mesh_export as mx
@@ -39,6 +39,10 @@ def matrix_list(matrix): return [list(row) for row in matrix]
 # saved with the mesh). Without a rig this many weighted groups is a skeleton's
 # worth of weights; one to a few groups are ordinary masks (hair, cloth selections).
 MISSING_SKELETON_POLICY='missing-skeleton-v1'
+# The model's own arms (fit_own_arms): the refusals, equal to own_arms.rs.
+OWN_ARMS_NEEDS_PRESERVE="Model fitting: the model's own arms are made with Preserve source proportions only. In Fit & review → Proportions → Model fitting, choose Preserve source proportions, own arms (new), or one of the other two choices."
+OWN_ARMS_NEEDS_RIG="Model fitting: Preserve source proportions, own arms needs a model with its own skeleton. In Fit & review → Proportions → Model fitting, choose Preserve source proportions or Match hero proportions for a model without a skeleton."
+OWN_ARMS_EXTREME_HERO="Model fitting: Preserve source proportions, own arms is not available on a hero with unusual proportions yet. In Fit & review → Proportions → Model fitting, choose Preserve source proportions or Match hero proportions for this hero."
 MISSING_SKELETON_GROUPS=8
 _SKELETON_SIGNS={'signs':None}
 
@@ -248,6 +252,57 @@ def skin_rows(obj,deform):
     return mx.group_rows(obj,deform)
 
 
+def foot_turn(meshes,rows_by_mesh,source,target,target_matrices,source_roles,target_roles,mapping,unit_scale):
+    """Model fitting -> Turn the feet toward the hero's: per side, the hero's
+    toe-out (its ankle bone -> the ankle's child named ball or toe) and the
+    model's (the sole of the vertices whose strongest bone is matched to the
+    hero's ankle), and the turn retarget.foot_turn_record gives them."""
+    children={}
+    for b in target:children.setdefault(b.get('parent'),[]).append(b['name'])
+    sp=lambda n:np.array(source[n].translation,dtype=float)
+    tp=lambda n:np.array(target_matrices[n].translation,dtype=float)
+    columns=[]
+    for obj in meshes:
+        vindex,names,ws=mx.flat_rows(rows_by_mesh[obj.name])
+        if not len(names):continue
+        # Each vertex's strongest bone (the first of equal weights), in bulk.
+        order=np.lexsort((np.arange(len(ws)),-ws,vindex))
+        first=order[np.r_[True,vindex[order][1:]!=vindex[order][:-1]]]
+        columns.append((world_points(obj)*unit_scale,vindex[first],[names[i] for i in first]))
+    sides={}
+    for side in 'LR':
+        hero_ankle=target_roles.get('foot_'+side);model_ankle=source_roles.get('foot_'+side)
+        if not hero_ankle or not model_ankle:continue
+        balls=[c for c in children.get(hero_ankle,[]) if 'ball' in c.lower() or 'toe' in c.lower()]
+        if not balls:
+            sides[side]={'reason':'no_hero_toe_bone'};continue
+        hero=hero_toe_out(tp(hero_ankle),tp(balls[0]),tp(target_roles['thigh_L']),tp(target_roles['thigh_R']),side)
+        foot_bones={n for n,dest in mapping.items() if dest==hero_ankle}
+        points=[world[vertices[np.fromiter((n in foot_bones for n in strongest),dtype=bool,count=len(strongest))]]
+                for world,vertices,strongest in columns]
+        points=np.concatenate(points) if points else np.zeros((0,3))
+        model,foot,sole,reason=sole_toe_out(points,sp(model_ankle),sp(source_roles['thigh_L']),sp(source_roles['thigh_R']),side)
+        sides[side]={'hero_bone':balls[0],'hero_toe_out':hero,'model_toe_out':model,'foot_vertices':foot,'sole_vertices':sole,'reason':reason}
+    return foot_turn_record(sides)
+
+
+FOOT_SKIPPED={'no_foot':'no foot role','no_hero_toe_bone':'the hero has no toe bone',
+              'too_few_sole_vertices':'too few sole vertices to measure','not_measured':'not measured',
+              'turn_too_large':'the turn would be over 45°','turn_too_small':'already within half a degree'}
+
+
+def foot_turn_note(record):
+    """The Turn the feet toward the hero's line, or None when there is nothing to say."""
+    sides=record.get('sides') or {}
+    turned=[f"{'left' if s=='L' else 'right'} {e['turn_degrees']:.1f}°" for s,e in sides.items() if e.get('applied')]
+    left=[f"{'left' if s=='L' else 'right'} ({FOOT_SKIPPED.get(e.get('skipped'),e.get('skipped'))})" for s,e in sides.items()
+          if not e.get('applied') and e.get('skipped')!='turn_too_small']
+    if not turned and not left:return None
+    line=("Feet turned toward the hero's foot direction ("+', '.join(turned)+')' if turned else "Feet not turned toward the hero's")
+    if left:line+=('; not turned: ' if turned else ': ')+', '.join(left)
+    return line+'.'
+
+
 def non_skin_notice(names):
     return ('Excluded non-deforming vertex groups from skeletal mapping and skin weights: '+', '.join(names)+
             '. These groups do not drive deform bones; the original source file is unchanged.')
@@ -297,6 +352,34 @@ def rest_rig_controls(rig, meshes):
             'baked_object_controls':baked}
 
 
+def append_link(rig, bone):
+    """The bone whose rotation this bone takes, and how much of it, or None.
+
+    An MMD rig imported by MMD Tools stores the PMX "append rotation" as a
+    TRANSFORM constraint named mmd_additional_rotation (rotation to rotation)
+    whose target is a _shadow_ helper that copies a _dummy_ helper parented to
+    the copied bone; some links target the copied bone directly. Ratio =
+    to_max_x_rot / from_max_x_rot (times the constraint's influence). Read from
+    the scene alone, so the add-on is not needed. Links that also move the bone
+    (mmd_additional_location) and muted links are left out.
+    """
+    pose=rig.pose.bones.get(bone)
+    if pose is None or any(c.name=='mmd_additional_location' for c in pose.constraints):return None
+    con=next((c for c in pose.constraints if c.type=='TRANSFORM' and c.name=='mmd_additional_rotation'
+              and c.map_from=='ROTATION' and c.map_to=='ROTATION' and c.target==rig and not c.mute), None)
+    if con is None or abs(con.from_max_x_rot)<=1e-9:return None
+    current=rig.pose.bones.get(con.subtarget);seen=set()
+    while current is not None and current.name not in seen:
+        seen.add(current.name)
+        copy=next((c for c in current.constraints if c.type=='COPY_TRANSFORMS' and c.target==rig and not c.mute), None)
+        if copy is None:break
+        current=rig.pose.bones.get(copy.subtarget)
+    if current is None:return None
+    source=current.parent.name if current.name.startswith('_dummy_') and current.parent else current.name
+    if source==bone:return None
+    return {'from':source,'ratio':round(con.to_max_x_rot/con.from_max_x_rot*con.influence,6)}
+
+
 def describe(meshes,rigs,weapon_model=False):
     bones=[]
     if rigs:
@@ -308,6 +391,9 @@ def describe(meshes,rigs,weapon_model=False):
             bones.append({'name':b.name,'parent':b.parent.name if b.parent else None,'position':list(world.translation),
                           'matrix':matrix_list(world),'deform':b.use_deform})
             if b.name in physics: bones[-1]['physics'] = physics[b.name]
+            # Leg bones that take a leg joint's whole rotation are parallel leg joints (leg_chains).
+            link=append_link(rig,b.name)
+            if link: bones[-1]['append'] = link
     deform,ignored=skin_group_names(meshes,rigs)
     used=set();skin={};chunks=[]
     for o in meshes:
@@ -349,9 +435,6 @@ def describe(meshes,rigs,weapon_model=False):
     receipt=last_receipt()
     if receipt:
         result['scene']=receipt
-    if len(p):
-        height=float(p[:,2].max()-p[:,2].min()) or 1.
-        result['weapons']=weapon_fit.candidates(meshes,rigs,height,weapon_model)
     if bones:
         recovered = normalize_source_rig(rigs[0], meshes)
         hints = recovered['roles'] if recovered else {}
@@ -367,6 +450,15 @@ def describe(meshes,rigs,weapon_model=False):
     else:
         try:result['humanoid']=estimate_landmarks(points)
         except ValueError as ex:result['humanoid']={'status':'Unsupported','errors':[str(ex)]}
+    if len(p):
+        height=float(p[:,2].max()-p[:,2].min()) or 1.
+        # A gun inside a body mesh is looked for below the hands: the hand roles
+        # found here and bones holding finger chains (the native review keeps
+        # only guns below its own hand roles).
+        roles=(result['humanoid'].get('roles') or {}) if bones else {}
+        hands=[roles[h] for h in ('hand_R','hand_L') if roles.get(h)]
+        if rigs:hands+=[h for h in weapon_fit.finger_holders(rigs[0]) if h not in hands]
+        result['weapons']=weapon_fit.candidates(meshes,rigs,height,weapon_model,hands)
     return result
 
 
@@ -568,6 +660,16 @@ def leg_fit_note(audit):
             f"; character size {audit.get('body_scale',1.)*100:.0f}%.")
 
 
+def finger_joint_note(audit):
+    """The Put finger joints on the hero's line, or None when no joint moved."""
+    hands=[h for h in (audit.get('hands') or {}).values() if h.get('joints')]
+    if not hands:return None
+    hand=max(hands,key=lambda h:h.get('largest_move_inches',0.))
+    palm=(f"; palm {hand['model_palm_inches']:.1f} in to the hero's {hand['hero_palm_inches']:.1f} in"
+          if 'model_palm_inches' in hand and 'hero_palm_inches' in hand else '')
+    return f"Finger joints placed on the hero's finger joints (moved up to {hand['largest_move_inches']:.1f} in{palm})."
+
+
 def floor_note(audit):
     """The warning for the Feet on the floor receipt, or None."""
     if not audit.get('measured'):return None
@@ -596,6 +698,8 @@ def prepare(job,meshes,rigs):
     physics_helpers = mmd_helpers(bpy.context.scene.objects)
     mode=job['mode'];target=job['target'];options=job.get('options',{})
     weapon_plan=None if job.get('correction') else job.get('weapon')
+    # A chosen gun inside a body mesh is first moved into an object of its own.
+    meshes=weapon_fit.separate_bone_parts(bpy,meshes,rigs,weapon_plan)
     # Each hand's gun (a dual-wield hero has two); left-out guns are removed.
     meshes,gun_hands=weapon_fit.split_hands(bpy,meshes,weapon_plan)
     removed_hands=[hand for hand,_ in gun_hands if hand.get('action')=='remove']
@@ -612,6 +716,8 @@ def prepare(job,meshes,rigs):
     fit_mode=options.get('fit_mode','match_target')
     fit_arm_joints=options.get('fit_arm_joints',True)
     fit_finger_curl=options.get('fit_finger_curl',True)
+    fit_finger_joints=options.get('fit_finger_joints',True)
+    fit_foot_turn=options.get('fit_foot_turn',True)
     fit_floor=options.get('fit_floor','ankles')
     fit_leg_joints=options.get('fit_leg_joints','pelvis')
     arm_skinning=options.get('arm_skinning','source')
@@ -621,6 +727,19 @@ def prepare(job,meshes,rigs):
         raise ValueError('Align arms to hero joints must be enabled or disabled.')
     if not isinstance(fit_finger_curl,bool):
         raise ValueError('Bend fingers like the hero must be enabled or disabled.')
+    if not isinstance(fit_finger_joints,bool):
+        raise ValueError("Put finger joints on the hero's must be enabled or disabled.")
+    if not isinstance(fit_foot_turn,bool):
+        raise ValueError("Turn the feet toward the hero's must be enabled or disabled.")
+    # Keep the model's own arms (own_arms.rs): the arms are fitted as with Align
+    # arms to hero joints off, and the arm bones are added after this worker.
+    fit_own_arms=options.get('fit_own_arms',False)
+    if not isinstance(fit_own_arms,bool):
+        raise ValueError("Model fitting: the own-arms choice must be on or off.")
+    if fit_own_arms:
+        if fit_mode!='preserve_proportions':raise ValueError(OWN_ARMS_NEEDS_PRESERVE)
+        if mode!='rigged_humanoid':raise ValueError(OWN_ARMS_NEEDS_RIG)
+        fit_arm_joints=False
     if not isinstance(fit_mode,str) or fit_mode not in FIT_MODES:
         raise ValueError('Choose a supported Model fitting option before conversion.')
     if not isinstance(fit_floor,str) or fit_floor not in FLOOR_MODES:
@@ -673,7 +792,12 @@ def prepare(job,meshes,rigs):
     deform,ignored=skin_group_names(meshes,[rig])
     rows_by_mesh={obj.name:skin_rows(obj,deform) for obj in meshes}
     weighted_names = {name for rows in rows_by_mesh.values() for row in rows for name,_ in row}
-    following = dict(options.get('mapping_anchors',{})) if not job.get('correction',False) else {}
+    # Turn the feet toward the hero's: measured before kept moving parts leave
+    # the mapping, and given to every rest_maps call below. Corrections keep
+    # their exact prepared bind.
+    feet=(foot_turn(meshes,rows_by_mesh,source,target,target_matrices,source_roles,target_roles,mapping,unit_scale)
+          if foot_turn_applies(fit_foot_turn,fit_mode,mode=='rigged_humanoid') and not job.get('correction',False) else None)
+    following =dict(options.get('mapping_anchors',{})) if not job.get('correction',False) else {}
     parents = {b['name']:b.get('parent') for b in source_info['bones']} if mode == 'rigged_humanoid' else {b.name:b.parent.name if b.parent else None for b in rig.data.bones}
     kept = None
     if options.get('preserve_physics_bones') and mode != 'rigged_humanoid':
@@ -687,7 +811,7 @@ def prepare(job,meshes,rigs):
             if bone['name'] in (job.get('gun_bones') or {}):
                 bone['weapon'] = list(job['gun_bones'][bone['name']])
         gun_weighted = {name for obj in weapon_meshes for row in skin_rows(obj, deform) for name, _ in row}
-        kept = secondary_selection(options, source_info['bones'], weighted_names | gun_weighted, source_roles, target_roles, target, weapon_plan)
+        kept = secondary_selection(options, source_info['bones'], weighted_names | gun_weighted, source_roles, target_roles, target, weapon_plan, job.get('chest_anchor'))
         if kept:
             for hand, _ in gun_hands:
                 # A copied gun's charms stay with the original gun.
@@ -703,7 +827,7 @@ def prepare(job,meshes,rigs):
         for group in kept['groups']:
             anchor, destination = group['source_anchor'], group['target_anchor']
             if group['root'] not in gun_groups:
-                anchor_transforms.update(rest_maps(source, target_matrices, {anchor: destination}, source_roles, target_roles, parents, fit_mode=fit_mode, source_bones=source_bones, target_bones=target, fit_arm_joints=fit_arm_joints, fit_finger_curl=fit_finger_curl, fit_leg_joints=fit_leg_joints)[0])
+                anchor_transforms.update(rest_maps(source, target_matrices, {anchor: destination}, source_roles, target_roles, parents, fit_mode=fit_mode, source_bones=source_bones, target_bones=target, fit_arm_joints=fit_arm_joints, fit_finger_curl=fit_finger_curl, fit_leg_joints=fit_leg_joints, fit_finger_joints=fit_finger_joints, foot_turn=feet)[0])
             for name in group['source_bones']:
                 following.pop(name, None)
                 mapping.pop(name, None)
@@ -711,12 +835,13 @@ def prepare(job,meshes,rigs):
         raise ValueError('Review body-following mappings and their loss of independent motion before preparation.')
     maps, alignment_audit = rest_maps(source, target_matrices,
                                       {n: d for n, d in mapping.items() if n in weighted_names}, source_roles, target_roles,
-                                      parents, following, mapping, fit_mode=fit_mode, source_bones=source_bones, target_bones=target, fit_arm_joints=fit_arm_joints, fit_finger_curl=fit_finger_curl, fit_leg_joints=fit_leg_joints)
+                                      parents, following, mapping, fit_mode=fit_mode, source_bones=source_bones, target_bones=target, fit_arm_joints=fit_arm_joints, fit_finger_curl=fit_finger_curl, fit_leg_joints=fit_leg_joints, fit_finger_joints=fit_finger_joints, foot_turn=feet)
+    if fit_own_arms and (alignment_audit.get('hero_fit') or {}).get('extremes'):raise ValueError(OWN_ARMS_EXTREME_HERO)
     # Making clips from an animation needs this fit saved (animation_fit.py);
     # guarded, so a failure only leaves the fit file out.
     fit_extra=None
     if mode=='rigged_humanoid' and not job.get('correction',False):
-        try:fit_extra=animation_fit.extra_maps(rest_maps,source,target_matrices,mapping,maps,source_roles,target_roles,parents,following,fit_mode=fit_mode,source_bones=source_bones,target_bones=target,fit_arm_joints=fit_arm_joints,fit_finger_curl=fit_finger_curl,fit_leg_joints=fit_leg_joints)
+        try:fit_extra=animation_fit.extra_maps(rest_maps,source,target_matrices,mapping,maps,source_roles,target_roles,parents,following,fit_mode=fit_mode,source_bones=source_bones,target_bones=target,fit_arm_joints=fit_arm_joints,fit_finger_curl=fit_finger_curl,fit_leg_joints=fit_leg_joints,fit_finger_joints=fit_finger_joints, foot_turn=feet)
         except Exception:fit_extra=None
     # Corrections keep their exact prepared bind (no floor step).
     if not job.get('correction',False):
@@ -749,6 +874,9 @@ def prepare(job,meshes,rigs):
                 transform = anchor_transforms[group['source_anchor']]
                 if (fit_mode == 'preserve_proportions' and (fit_arm_joints or leg_fitted)) or floor_scaled:
                     transform = rigid_attachment_map(transform, np.asarray(source[group['root']])[:3,3], kept_scale)
+                # A long piece the chest carries instead of an arm keeps its own hang (cloak_rules.rs).
+                if job.get('chest_anchor'):
+                    transform = chest_carried_rest(group, transform, maps, source, source_roles, target_roles, kept_scale, parents)
             group_transforms[group['root']] = transform
             for name in group['source_bones']:
                 maps[name] = transform
@@ -776,6 +904,11 @@ def prepare(job,meshes,rigs):
         what={'arms':'a long or uneven arm','legs':'short legs'}
         warnings.append('This hero has unusual proportions ('+' and '.join(what[e] for e in hero_fit['extremes'])+
                         '). Preserve source proportions scaled the body to the hero\'s hips and shoulders, fitted the legs to the hero and spread the arm length over the whole arm. Some stretching or clipping can remain; check the arms in game.')
+    finger_line=(finger_joint_note(alignment_audit.get('finger_joint_fit') or {})
+                 if fit_mode=='preserve_proportions' and finger_joints_apply(fit_finger_joints,fit_arm_joints,fit_own_arms) else None)
+    if finger_line:warnings.append(finger_line)
+    feet_line=foot_turn_note(feet) if feet is not None else None
+    if feet_line:warnings.append(feet_line)
     curl=alignment_audit.get('finger_curl') or {}
     if curl.get('segments'):warnings.append(f"Fingers bent to the hero's resting curl ({len(curl['segments'])} finger segments), so the hero's grip closes them around the gun.")
     if curl.get('skipped'):warnings.append('Finger segments not bent because they point far from their hero finger (check the finger mapping): '+', '.join(s['bone'] for s in curl['skipped'][:6])+'.')

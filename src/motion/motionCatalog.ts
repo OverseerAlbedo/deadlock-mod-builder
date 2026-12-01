@@ -42,8 +42,14 @@ export interface MotionList {
   others: number[];
 }
 
+/** Which clips a page lists: the Motion page every clip but the menu-screen ones, the Select screen
+ * page only those (Rust `ClipDetails.menu_screen`). A saved row of a clip the other page lists is
+ * neither shown nor "other": that page edits it. */
+export type ClipScope = 'motion' | 'menu';
+export const inScope = (entry: AnimationEntry, scope: ClipScope) => (scope === 'menu') === Boolean(entry.menu_screen);
+
 /** The list for a catalog (null: not loaded, every saved row is "other"). */
-export function motionList(catalog: ComponentCatalog | null, rows: ResourceReplacement[]): MotionList {
+export function motionList(catalog: ComponentCatalog | null, rows: ResourceReplacement[], scope: ClipScope = 'motion'): MotionList {
   if (!catalog) return {items: [], folded: [], others: rows.map((_, i) => i)};
   const byTarget = new Map(catalog.animations.map(entry => [fold(entry.target), entry]));
   const saved = new Map<string, number>();
@@ -63,6 +69,7 @@ export function motionList(catalog: ComponentCatalog | null, rows: ResourceRepla
     const row = index >= 0 ? rows[index] : null;
     // A derived copy is not a row of its own (its parent's card names it), unless a row targets it.
     if (entry.derived_from && byTarget.has(fold(entry.derived_from)) && !row) continue;
+    if (!inScope(entry, scope)) continue;
     const item: ClipItem = {entry, row, index, derived: derived.get(key) ?? null, unnamed: !entry.graph_named};
     if (item.unnamed && !row) folded.push(item); else items.push(item);
   }

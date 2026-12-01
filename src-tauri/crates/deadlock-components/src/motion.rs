@@ -845,6 +845,45 @@ pub struct ClipDetails {
     /// the game loops it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ends_where_starts: bool,
+    /// A clip of the hero's menu screens (`menu_only`): the Select screen
+    /// page lists it, the Motion page does not. Absent for every other clip.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub menu_screen: Option<MenuScreen>,
+}
+
+/// How the game plays a menu-screen clip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MenuScreen {
+    /// Played once and held (`hero_clips::is_held_menu_clip`).
+    Held,
+    /// Every other clip of the menu graph (the shop and hero info loops).
+    Moving,
+}
+
+/// The model's animation graph for its menu screens: the graphs its DATA
+/// lists under the identifier "ui" (`m_animGraph2Refs`), compiled and
+/// casefolded. Empty when the DATA cannot be read.
+pub fn menu_graphs(model_data: &Value) -> BTreeSet<String> {
+    model_data
+        .get("m_animGraph2Refs")
+        .and_then(|v| v.array().ok())
+        .into_iter()
+        .flatten()
+        .filter(|g| g.get("m_sIdentifier").and_then(|s| s.string().ok()).is_some_and(|s| s.trim().eq_ignore_ascii_case("ui")))
+        .filter_map(|g| g.get("m_hGraph").and_then(|h| h.string().ok()).and_then(|h| compiled(h).ok()))
+        .map(|h| casefold(&h))
+        .collect()
+}
+
+/// The menu-screen clips: named by a menu graph and by no other graph of the
+/// model (a clip the gameplay graph also names, such as a standing idle the
+/// shop borrows, stays a gameplay clip). `reach` = for each graph the model
+/// names, whether it is a menu graph and the clips it names (casefolded).
+/// The one rule that moves clips from the Motion page to the Select screen page.
+pub fn menu_only(reach: &[(bool, BTreeSet<String>)]) -> BTreeSet<String> {
+    let other: BTreeSet<&String> = reach.iter().filter(|(menu, _)| !menu).flat_map(|(_, clips)| clips).collect();
+    reach.iter().filter(|(menu, _)| *menu).flat_map(|(_, clips)| clips).filter(|c| !other.contains(c)).cloned().collect()
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CatalogClip {
@@ -890,7 +929,14 @@ pub fn catalog(
             "Select a hero model before choosing animation replacements.",
         ));
     }
-    let refs = resource_references(&read(archive, &original)?).map_err(fail)?;
+    let model_raw = read(archive, &original)?;
+    let refs = resource_references(&model_raw).map_err(fail)?;
+    // The menu graph, from the model's own list of graphs (not by a name).
+    let menu_graph_set = deadlock_resource::container::read_blocks(&model_raw, "DATA")
+        .ok()
+        .and_then(|blocks| blocks.into_iter().next())
+        .map(|data| menu_graphs(&data.root))
+        .unwrap_or_default();
     let skeletons: BTreeSet<_> = refs
         .iter()
         .filter(|s| s.ends_with(".vnmskel") || s.ends_with(".vnmskel_c"))
@@ -911,37 +957,50 @@ pub fn catalog(
         .filter(|e| e.path.starts_with(&prefix) && e.path.ends_with(".vnmclip_c"))
         .map(|e| e.path.clone())
         .collect();
-    // Clips an animation graph of the hero names (casefolded).
+    // Clips an animation graph of the hero names (casefolded): each graph the
+    // model names is followed on its own, so the menu graph's clips are known.
     let mut named = BTreeSet::new();
-    let mut pending: Vec<_> = refs
+    let tops: Vec<_> = refs
         .into_iter()
         .filter(|s| s.ends_with(".vnmgraph") || s.ends_with(".vnmgraph_c"))
         .collect();
-    let mut seen = BTreeSet::new();
-    while let Some(current) = pending.pop() {
-        cancel.check()?;
-        let current = compiled(&current)?;
-        if !seen.insert(current.clone()) {
-            continue;
-        }
-        if seen.len() > 20000 {
-            return Err(fail(
-                "Animation dependency discovery exceeded its bounded resource limit.",
-            ));
-        }
-        if !archive.entries.contains_key(&casefold(&current)) {
-            continue;
-        }
-        for reference in resource_references(&read(archive, &current)?).map_err(fail)? {
-            if reference.ends_with(".vnmclip") || reference.ends_with(".vnmclip_c") {
-                let clip = compiled(&reference)?;
-                named.insert(casefold(&clip));
-                candidates.insert(clip);
-            } else if reference.ends_with(".vnmgraph") || reference.ends_with(".vnmgraph_c") {
-                pending.push(reference);
+    let mut reach = Vec::with_capacity(tops.len());
+    let mut visited = 0usize;
+    for top in tops {
+        let top = compiled(&top)?;
+        let menu = menu_graph_set.contains(&casefold(&top));
+        let mut clips = BTreeSet::new();
+        let mut pending = vec![top];
+        let mut seen = BTreeSet::new();
+        while let Some(current) = pending.pop() {
+            cancel.check()?;
+            let current = compiled(&current)?;
+            if !seen.insert(current.clone()) {
+                continue;
+            }
+            visited += 1;
+            if visited > 20000 {
+                return Err(fail(
+                    "Animation dependency discovery exceeded its bounded resource limit.",
+                ));
+            }
+            if !archive.entries.contains_key(&casefold(&current)) {
+                continue;
+            }
+            for reference in resource_references(&read(archive, &current)?).map_err(fail)? {
+                if reference.ends_with(".vnmclip") || reference.ends_with(".vnmclip_c") {
+                    let clip = compiled(&reference)?;
+                    clips.insert(casefold(&clip));
+                    candidates.insert(clip);
+                } else if reference.ends_with(".vnmgraph") || reference.ends_with(".vnmgraph_c") {
+                    pending.push(reference);
+                }
             }
         }
+        named.extend(clips.iter().cloned());
+        reach.push((menu, clips));
     }
+    let menu_clips = menu_only(&reach);
     let mut rows = vec![];
     for target in candidates {
         cancel.check()?;
@@ -970,6 +1029,9 @@ pub fn catalog(
                             graph_named: named.contains(&casefold(&target)),
                             derived_from,
                             ends_where_starts: ends_where_starts(&value),
+                            menu_screen: menu_clips.contains(&casefold(&target)).then(|| {
+                                if crate::hero_clips::is_held_menu_clip(&target) { MenuScreen::Held } else { MenuScreen::Moving }
+                            }),
                         },
                         row: AnimationRow {
                             target: entry.path.clone(),

@@ -13,6 +13,7 @@ import type { MotionHeader, Tuning, Vec3 } from './motion';
 import { effectiveTuning, nodeValues, type ClothPacket } from './clothPacket';
 import { CAPSULE_STRIDE, SOLVER_OPTIONS, createState, seat, step, type ClothModel, type SolverOptions, type SolverState } from './clothSolver';
 import { EASE_SECONDS, ease, type ClothMotion } from './clothMotion';
+import { hangAdjust, quatOf, settle, type HangModel, type HangNodes } from './clothHang';
 
 /** A frame gap (seconds) after which the simulation starts again from the animated pose. */
 export const LONG_GAP = .5;
@@ -50,6 +51,14 @@ export function placeBase(p: ArrayLike<number>, x0: number, x1: number, y0: numb
   return true;
 }
 
+/** Unit quaternion (normalised first) to a rotation matrix as rows (Rust `fitting::rotation`). */
+function rotationRows(q: number[]): number[][] {
+  const n = Math.sqrt(q.reduce((a, v) => a + v * v, 0)), [x, y, z, w] = q.map(v => v / n);
+  return [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+    [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+    [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]];
+}
+
 interface Base {motion: number; target: number; x0: number; x1: number; y0: number; y1: number; adjust: M3; offset: number[]; bindRotation: M3; bindPosition: number[]}
 
 /** Why a packet cannot drive this preview (shown as a quiet line), or null. */
@@ -67,6 +76,11 @@ export class ClothRig {
   private readonly packet: ClothPacket;
   private readonly bones: MotionHeader['bones'];
   private readonly depthOrder: number[];
+  /** Hanging hem pieces (`ClothBase.hang`): the base, its nodes, the row's nodes and
+   * its rest orientation (rows, from the bind rotation as float32). */
+  private readonly hanging: {base: number; own: HangNodes; row: HangNodes; orientation: number[][]}[];
+  /** The values the last settle read (attraction, gravity, travel as float32). */
+  private hangValues: number[] | null = null;
   /** The bone each motion bone is placed by (index into `bases`), or −1. */
   private readonly baseOfBone: Int32Array;
   readonly state: SolverState;
@@ -100,6 +114,12 @@ export class ClothRig {
     this.bases = packet.bases.map(b => {
       const bind = packet.bones[b.bone].bind;
       return {motion: boneMotion[b.bone], target: b.target, x0: b.x[0], x1: b.x[1], y0: b.y[0], y1: b.y[1], adjust: quatMatrix(b.adjust), offset: [...b.offset], bindRotation: quatMatrix(bind, 4), bindPosition: [bind[0], bind[1], bind[2]]};
+    });
+    this.hanging = packet.bases.flatMap((b, base) => {
+      const row = b.hang == null ? undefined : packet.bases.find(r => r.bone === b.hang);
+      if (!row) return [];
+      const q = packet.bones[b.bone].bind.slice(4, 8).map(Math.fround);
+      return [{base, own: {x: b.x, y: b.y}, row: {x: row.x, y: row.y}, orientation: rotationRows(q)}];
     });
     this.colliders = packet.colliders.map(c => {
       const bind = packet.bones[c.bone].bind, r = quatMatrix(bind, 4);
@@ -146,6 +166,30 @@ export class ClothRig {
       const v = nodeValues(motion, motion.kind ? effective[motion.kind] : undefined), i = first + k;
       m.attraction[i] = v.attraction; m.damping[i] = v.damping; m.gravity[i] = v.gravity; m.travel[i] = v.travel;
     });
+    this.hang();
+  }
+
+  /** Each hanging hem piece's `adjust` for the values in effect, as the build
+   * computes it (`clothHang.ts`; inputs as float32, as the compiled model holds
+   * them). A piece whose frames collapse keeps the packet's. */
+  private hang() {
+    if (!this.hanging.length) return;
+    const m = this.model, f = Math.fround, rods = this.packet.rods;
+    const attraction = Array.from(m.attraction, f), gravity = Array.from(m.gravity, f), travel = Array.from(m.travel, f);
+    // The settle reads only these values (never damping): settle again only when one changed.
+    const values = [...attraction, ...gravity, ...travel];
+    if (this.hangValues && this.hangValues.length === values.length && this.hangValues.every((v, i) => v === values[i])) return;
+    this.hangValues = values;
+    const model: HangModel = {
+      static_nodes: m.staticNodes, positions: this.packet.positions.map(p => [f(p[0]), f(p[1]), f(p[2])]),
+      attraction, gravity, travel,
+      rods: rods.a.map((a, k) => ({a, b: rods.b[k], min: f(rods.min[k]), max: f(rods.max[k]), weight0: f(rods.weight0[k])})),
+    };
+    const settled = settle(model, this.hanging.flatMap(h => [...h.own.x, ...h.own.y]));
+    for (const h of this.hanging) {
+      const result = hangAdjust(model.positions, settled, h.own, h.row, h.orientation);
+      this.bases[h.base].adjust = quatMatrix(result ? quatOf(result.adjust) : this.packet.bases[h.base].adjust);
+    }
   }
 
   /** Every node's animated place from rest-to-pose skins, plus `offset`. */

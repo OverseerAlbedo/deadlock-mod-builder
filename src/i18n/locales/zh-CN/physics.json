@@ -229,7 +229,6 @@
   "Save": "保存",
   "Nothing to save yet: every slider is at automatic.": "暂时没有可保存的内容：所有滑块都处于自动。",
   "Type a name to save.": "请输入名称以保存。",
-  "The last Analyze stopped before the moving parts, because mesh mappings on Build & install needed a choice. The parts swing here after those are set and Analyze has run again.": "上次分析在处理活动部件之前停止了，因为“构建与安装”中的网格映射需要你做选择。设置好这些并重新分析后，部件就会在这里摆动。",
   "part kind|hair": "头发",
   "part kind|streamer": "飘带",
   "part kind|tail": "尾巴",
@@ -278,7 +277,6 @@
   },
   "Reset {kind}": "重置{kind}",
   "{name} is off, so these sliders do nothing. Turn it on above to fine-tune {kind}.": "{name}已关闭，因此这些滑块不起作用。请在上方开启它以微调{kind}。",
-  "add {meshes} to the main body node in Build & install → Mesh mapping, then Analyze again": "在“构建与安装 → 网格映射”中将 {meshes} 添加到主身体节点，然后重新分析",
   "complete Mesh mapping, then Analyze again": "完成网格映射，然后重新分析",
   "analyze to check": "分析以检查",
   "Accepted back streamers: flexible along their length, with anti-twist, damping and travel limits. Hair, ears, white cloth and tail keep their accepted tuning. Analyze fits the preset to compatible TangTang conversions, including Preserve source proportions.": "已认可的背部飘带：沿长度方向柔软，带有防扭转、阻尼和移动限制。头发、耳朵、白色布料和尾巴保留已认可的调校。分析会将该预设适配到兼容的 TangTang 转换，包括“保留原模型比例”。",
@@ -337,7 +335,6 @@
   "Fine-tune movement": "微调摆动",
   "This copy of the app was built without the TangTang presets. Choose Automatic; Analyze stops with that message otherwise.": "此版本的应用构建时未包含 TangTang 预设。请选择“自动”；否则分析会以该提示停止。",
   "The fine-tune sliders, the motion switches and the Moving parts tab apply to the Automatic preset only.": "微调滑块、摆动开关和“活动部件”选项卡仅适用于“自动”预设。",
-  "Showing every common part type. After Analyze on Build & install, only the types found in this model are listed.": "正在显示所有常见的部件类型。在“构建与安装”中分析后，只会列出此模型中找到的类型。",
   "Each slider starts at the automatic value. The change applies to every part of that type at the next Analyze and Build; a part's own Movement choice on the Moving parts tab is applied first.": "每个滑块都从自动值开始。更改会在下次分析和构建时应用到该类型的每个部件；“活动部件”选项卡中部件自己的“摆动方式”会先应用。",
   "Streamer / ribbon": "飘带 / 丝带",
   "Tail": "尾巴",
@@ -412,7 +409,6 @@
   "#|Long-skirt support: {count} groups with mesh-verified panel connections, stretch resistance and bounded movement.": {
     "other": "长裙支持：{count} 个组，具有经网格验证的面片连接、抗拉伸和受限的摆动。"
   },
-  "Nothing recorded for this version of the project yet: Analyze on Build & install checks the moving parts.": "此版本的项目还没有记录：在“构建与安装”中分析会检查活动部件。",
   "The movement preview swings what Analyze recorded; nothing is analyzed when this page opens.": "动态预览会摆动分析记录的内容；打开此页面时不会进行分析。",
   "This mode replaces the original hero’s cloth simulation. Skeleton, animations and rigid-body physics are retained.": "此模式会替换原版英雄的布料模拟。骨架、动画和刚体物理会保留。",
   "Body collision for the new moving parts is not added.": "不会为新的活动部件添加身体碰撞。",

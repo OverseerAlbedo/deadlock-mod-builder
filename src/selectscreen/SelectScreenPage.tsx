@@ -1,0 +1,199 @@
+// i18n-area: selectscreen
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { m, tc, tp, useT } from '../i18n';
+import { shownHero } from '../i18n/gameNames';
+import type { ResourceReplacement } from '../models';
+import type { ComponentCatalog } from '../components/AssetCatalog';
+import { changeCustomization } from '../components/customization';
+import { StudioFrame, StudioTopBar } from '../studio/Studio';
+import { useClipEditor, useMotionCatalog, type ClipEditorProps } from '../motion/useClipEditor';
+import { clipState, motionList, seconds, STATE_WORDS, type ClipItem } from '../motion/motionCatalog';
+import { madeOf } from '../motion/madeRows';
+import { takenOf } from '../motion/takenRows';
+import { ReplacementEditor } from '../extras/ExtrasPage';
+import { AssetPreview } from '../extras/AssetPreview';
+import { assetItems, assetLabel, namePictures, newReplacementRow, replacementStatus, rosterEntry, sameTarget } from '../extras/models';
+import { savedHeroTags } from '../extras/heroTags';
+import { HeroTagsEditor } from './HeroTagsEditor';
+import { NamePictureEditor } from './NamePictureEditor';
+import { savedNamePictures, withNamePictureRows } from '../extras/namePicture';
+import { ScreenMap, type ScreenPart } from './ScreenMap';
+import '../motion/motion.css';
+import '../extras/extras.css';
+import './selectScreen.css';
+
+export interface SelectScreenPageProps extends ClipEditorProps {
+  /** A game archive is set in Settings (the lists can be read). */canDiscover?: boolean;
+  /** The hero's assets (Extras' catalog): the roster and name pictures come from its icons. */
+  catalog?: ComponentCatalog | null; discover?: () => void | Promise<void>; discovering?: boolean;
+  expert?: boolean;
+}
+
+/** The legend's part names and what each is (English; drawn with `t`). */
+const PARTS: readonly {id: ScreenPart; mark: string; title: string; what: string}[] = [
+  {id: 'roster', mark: '1', title: m('Roster picture'), what: m('the card in the hero grid')},
+  {id: 'pose', mark: '2', title: m('Menu animations'), what: m('the hero in the scene')},
+  {id: 'name', mark: '3', title: m('Name picture'), what: m('the lettering of the name')},
+  {id: 'tags', mark: '4', title: m('Hero tags'), what: m('the three words under it')},
+];
+
+/** What a menu clip holds now (English; drawn with `t`). */
+function nowWords(item: ClipItem): string {
+  if (!item.row) return item.entry.menu_screen === 'held' ? m('The game’s own pose') : m('The game’s own animation');
+  if (takenOf(item.row)) return m('Another hero’s animation');
+  if (madeOf(item.row)) return m('Made from your animation');
+  return m('Your clip file');
+}
+
+/** The Select screen page: everything a mod can change on the game's hero select screen, under a
+ * small numbered drawing of that screen whose box lights up for the selected part. The menu
+ * animations (the clips Rust marks `menu_screen`) are edited with the Motion page's own player and
+ * card; the roster picture with Extras' replacement editor (an ordinary `icons` row); the three tags
+ * on the hero tags engine; the name picture with `NamePictureEditor` when Rust offers it (else
+ * shown as the game's). Opening the page or selecting anything writes
+ * nothing; the player never remounts. */
+export function SelectScreenPage(props: SelectScreenPageProps) {
+  const t = useT();
+  const {project, update, disabled, canDiscover = true, catalog: assets = null, discover: discoverAssets, discovering: assetsLoading = false} = props;
+  const rows = useMemo(() => project.customization.animations ?? [], [project.customization.animations]);
+  const hero = shownHero(project.hero_name) || project.original_model.split('/').pop()?.replace(/\.vmdl(_c)?$/, '') || t('The hero');
+  const noHero = !project.original_model;
+  // The menu clips: the Motion list's own read, only the clips of the menu screens.
+  const {catalog, error: listError, discovering, discover} = useMotionCatalog(project, canDiscover && !noHero);
+  const list = useMemo(() => motionList(catalog, rows, 'menu'), [catalog, rows]);
+  const clips = useMemo(() => [...list.items].sort((a, b) => Number(a.entry.menu_screen !== 'held') - Number(b.entry.menu_screen !== 'held')), [list.items]);
+  const [part, setPart] = useState<ScreenPart>('pose');
+  const [chosen, setChosen] = useState('');
+  const item = clips.find(i => i.entry.target === chosen) ?? clips.find(i => i.row) ?? clips[0] ?? null;
+  const active = Boolean(project.customization.enabled);
+  const menuChanged = clips.filter(i => i.row && i.row.enabled !== false && (i.row.source || takenOf(i.row))).length;
+  // The card's "Original movement, ready to keep… nothing to do on this page" is the Motion page's
+  // sentence; this page holds more than animations, so it is not said here.
+  const editor = useClipEditor({...props, item, catalog, heroName: hero, nothingReplaced: false});
+  // The hero's assets (Extras' read), once per project and hero when the page opens, as Extras does.
+  const attempted = useRef('');
+  const assetCatalog = assets?.hero_path === project.original_model ? assets : null;
+  useEffect(() => {
+    const key = `${project.id}:${project.original_model}`;
+    if (!noHero && !assetCatalog && discoverAssets && canDiscover && !disabled && !assetsLoading && attempted.current !== key) {
+      attempted.current = key;
+      void discoverAssets();
+    }
+  }, [noHero, assetCatalog, discoverAssets, canDiscover, disabled, assetsLoading, project.id, project.original_model]);
+  // The roster picture: the one icons row Rust marks, edited as Extras edits icons.
+  const roster = rosterEntry(assetCatalog);
+  const iconRows = project.customization.icons ?? [];
+  const rosterItem = roster ? assetItems([roster], iconRows).find(i => !i.missing && sameTarget(i.entry.target, roster.target)) ?? null : null;
+  const [sourceRevision, setSourceRevision] = useState(0);
+  const projectRef = useRef(project); projectRef.current = project;
+  const changeIcons = (next: ResourceReplacement[], activate = true) => update(changeCustomization(projectRef.current, {icons: next}, activate));
+  function addPicture(source: string) {
+    if (!rosterItem) return;
+    const saved = projectRef.current.customization.icons ?? [];
+    if (rosterItem.index >= 0) changeIcons(saved.map((row, i) => i === rosterItem.index ? {...row, source} : row));
+    else if (saved.length < 128) changeIcons([...saved, newReplacementRow('icons', rosterItem.entry, source)]);
+    setSourceRevision(v => v + 1);
+  }
+  const editPicture = (changes: Partial<ResourceReplacement>) => {
+    if (!rosterItem || rosterItem.index < 0) return;
+    changeIcons((projectRef.current.customization.icons ?? []).map((row, i) => i === rosterItem.index ? {...row, ...changes} : row));
+  };
+  const removePicture = () => { if (rosterItem && rosterItem.index >= 0) changeIcons(iconRows.filter((_, i) => i !== rosterItem.index), false); };
+  const names = namePictures(assetCatalog);
+  // The name picture can be replaced only when Rust offers it (the backend's switch).
+  const nameOffered = names.find(entry => entry.supported) ?? null;
+  const nameRows = savedNamePictures(project);
+  const nameRow = nameRows[0] ?? null;
+  const tagCount = savedHeroTags(project).length;
+  const rosterStatus = rosterItem ? replacementStatus(rosterItem, active) : null;
+  const changes = menuChanged + (rosterItem?.row ? 1 : 0) + tagCount + nameRows.length;
+  // Selecting a part (a legend row, a box of the drawing, or using a section) lights its box.
+  const sections = useRef<HTMLDivElement>(null);
+  const pick = (next: ScreenPart, scroll = true) => {
+    setPart(next);
+    if (scroll) sections.current?.parentElement?.querySelector<HTMLElement>(`[data-section="${next}"]`)?.scrollIntoView?.({block: 'nearest', behavior: 'smooth'});
+  };
+  const legendState = (id: ScreenPart): {text: string; changed: boolean} => {
+    switch (id) {
+      case 'roster': return !assetCatalog ? {text: t('loads with the hero’s pictures'), changed: false} : !roster ? {text: t('not named by the game'), changed: false}
+        // The status Extras shows for an icon (`replacementStatus`: Replaced, Paused, Needs attention…), translated where drawn.
+        : rosterItem?.row && rosterStatus ? {text: t(rosterStatus), changed: rosterStatus === 'Replaced'} : {text: t('the game’s picture'), changed: false};
+      case 'pose': return menuChanged ? {text: tp(menuChanged, {one: '{count} of {total} changed', other: '{count} of {total} changed'}, {total: clips.length}), changed: true} : {text: t('the game’s own'), changed: false};
+      case 'name': return !nameOffered ? {text: t('cannot be replaced yet'), changed: false}
+        : nameRow ? (active && nameRow.enabled !== false ? {text: t('Replaced'), changed: true} : {text: t('Paused'), changed: false}) : {text: t('the game’s picture'), changed: false};
+      case 'tags': return tagCount ? {text: tp(tagCount, {one: '{count} changed', other: '{count} changed'}), changed: true} : {text: t('the game’s text'), changed: false};
+    }
+  };
+  const listStatus: ReactNode = noHero ? <p className="hint">{t('Choose the hero your mod replaces in Character & model first.')}</p>
+    : catalog ? (clips.length ? null : <p className="hint">{t('The game names no menu animation for this hero.')}</p>)
+      : discovering ? <p className="hint" role="status">{t('Loading the hero’s menu animations…')}</p>
+        : <div className="clip-list-empty" role="status"><p className="hint">{!canDiscover ? t('Choose the game’s pak01_dir.vpk in Settings to see the hero’s menu animations.') : listError ? t('The hero’s animation list could not be read: {reason}', {reason: listError}) : t('The hero’s animation list is not loaded.')}</p>{canDiscover && <button type="button" onClick={discover}>{listError ? t('Try again') : t('Load the animation list')}</button>}</div>;
+  return <StudioFrame label={t('Select screen')} className="motion-page select-screen-page">
+    <h1 className="sr-only">{t('Select screen')}</h1>
+    <StudioTopBar title={t('Select screen')} badge={changes ? tp(changes, {one: '{count} change', other: '{count} changes'}) : t('As the game has it')} badgeTone={changes ? undefined : 'ok'}
+      status={t('{hero} · what the hero select screen and the menus show of the hero', {hero})}/>
+    {!active && changes > 0 && <p className="hint motion-inactive">{t('Saved changes are inactive while project customization is off. Enable it in Extras to include them.')}</p>}
+    <section className="studio-card ss-overview" aria-label={t('What changes on the hero select screen')}>
+      <ScreenMap lit={part} select={next => pick(next)}/>
+      <div className="ss-overview-text">
+        <h3>{t('What changes on the hero select screen')}</h3>
+        <ol className="ss-legend">
+          {PARTS.map(p => { const state = legendState(p.id); return <li key={p.id}>
+            <button type="button" className={`ss-legend-row ${part === p.id ? 'selected' : ''}`} aria-pressed={part === p.id} onClick={() => pick(p.id)}>
+              <span className="ss-mark" aria-hidden="true">{p.mark}</span>
+              <span className="ss-legend-name"><strong>{t(p.title)}</strong> · {t(p.what)}</span>
+              <span className={`ss-legend-state ${state.changed ? 'changed' : ''}`}>{state.text}</span>
+            </button>
+          </li>; })}
+        </ol>
+        <p className="hint">{t('Not numbered: the background picture behind the hero, the ability pictures and the stat icons stay in Extras → Icons. The menu animations also show on the main menu, matchmaking, hero info and shop screens.')}</p>
+      </div>
+    </section>
+    <div className="motion-grid" ref={sections} data-section="pose" onFocusCapture={() => setPart('pose')} onPointerDownCapture={() => setPart('pose')}>
+      <section className="studio-card ss-list" aria-label={t('Menu animations')}>
+        <div className="clip-list-head"><h3><span className="ss-mark" aria-hidden="true">2</span>{t('Menu animations')}</h3>{clips.length > 0 && <span className="muted ss-count">{tp(menuChanged, {one: '{count} of {total} changed', other: '{count} of {total} changed'}, {total: clips.length})}</span>}</div>
+        <p className="hint ss-intro">{t('What {hero} does on each menu screen. Choose one, then replace it in its card: with a clip file, your own animation or another hero’s.', {hero})}</p>
+        {listStatus ?? <ul className="ss-rows">
+          {clips.map(clip => { const state = clipState(project, clip, editor.fits); const selected = item?.entry.target === clip.entry.target;
+            return <li key={clip.entry.target}><button type="button" className={`ss-row ${selected ? 'selected' : ''}`} aria-pressed={selected} onClick={() => setChosen(clip.entry.target)}>
+              <span className="ss-row-text">
+                <span className="ss-row-title"><span className="ss-row-name" title={clip.entry.name}>{clip.entry.name}</span>{state !== 'original' && <span className={`clip-row-badge ${state}`}>{tc('clip state', STATE_WORDS[state])}</span>}</span>
+                <span className="ss-row-now">{t(nowWords(clip))}</span>
+                <span className="mono ss-row-clip">{clip.entry.label} · {clip.entry.frames <= 1 ? t('a held pose, 1 frame') : clip.entry.menu_screen === 'held' ? t('held after {length}', {length: seconds(clip.entry.duration)}) : seconds(clip.entry.duration)}</span>
+              </span>
+            </button></li>; })}
+        </ul>}
+      </section>
+      <div className="motion-view-slot">{editor.player}</div>
+      {editor.card}
+    </div>
+    <div className="ss-below">
+      <section className="studio-card ss-section ss-picture" aria-label={t('Roster picture')} data-section="roster" onFocusCapture={() => setPart('roster')} onPointerDownCapture={() => setPart('roster')}>
+        <div className="ss-section-head"><div><h3><span className="ss-mark" aria-hidden="true">1</span>{t('Roster picture')}</h3>
+          <p className="hint">{t('The picture of {hero} in the hero grid on the left of the select screen: the card you click to pick the hero. Moved here from Extras → Icons.', {hero})}</p></div></div>
+        {noHero ? null : !assetCatalog
+          ? <div className="ss-wait" role="status"><p className="hint">{assetsLoading ? t('Loading {hero}’s pictures…', {hero}) : !canDiscover ? t('Choose the game’s pak01_dir.vpk in Settings to see the hero’s pictures.') : t('The hero’s pictures are not loaded.')}</p>
+            {!assetsLoading && canDiscover && discoverAssets && <button type="button" disabled={disabled} onClick={() => void discoverAssets()}>{t('Load the hero’s pictures')}</button>}</div>
+          : !rosterItem ? <p className="hint">{t('The game’s definition of this hero names no roster picture.')}</p>
+            : <div className="extras-shell ss-editor"><aside className="extras-inspector" aria-label={t('Roster picture editor')}>
+              <ReplacementEditor item={rosterItem} kind="icons" hero={project.original_model} revision={0} sourceRevision={sourceRevision} disabled={disabled} active={active} full={iconRows.length >= 128}
+                edit={editPicture} add={addPicture} remove={removePicture} chooseDestination={() => undefined} eyebrow={t('ROSTER PICTURE')} title={assetLabel(rosterItem.entry)}/>
+            </aside></div>}
+      </section>
+      <div className="ss-below-right">
+        <HeroTagsEditor project={project} update={update} disabled={disabled} heroName={hero} onFocus={() => setPart('tags')}/>
+        <section className="studio-card ss-section ss-name" aria-label={t('Name picture')} data-section="name" onFocusCapture={() => setPart('name')} onPointerDownCapture={() => setPart('name')}>
+          <div className="ss-section-head"><div><h3><span className="ss-mark" aria-hidden="true">3</span>{t('Name picture')}</h3>
+            <p className="hint">{t('{hero}’s name on the select screen is a vector picture, with a second one for other languages.', {hero})}</p></div>
+            {names[0] && !nameOffered && <span className="studio-badge quiet">{t('Cannot be replaced yet')}</span>}</div>
+          {nameOffered ? <NamePictureEditor project={project} update={update} disabled={disabled} entry={nameOffered} active={active}/>
+          : <>{names[0] ? <div className="ss-name-art extras-shell"><AssetPreview request={{hero_path: project.original_model, target: names[0].target, kind: 'icons', max_dimension: 512}} identity={names[0].original_sha256 ?? ''} kind="icons" label="Original" disabled={disabled}/></div>
+            : <p className="hint">{assetCatalog ? t('The game’s definition of this hero names no name picture.') : t('Shown once the hero’s pictures are loaded.')}</p>}
+          {names[0] && <p className="hint">{t('The app does not write vector pictures yet, so this one stays the game’s. Shown so you know where the name comes from.')}</p>}
+          {nameRow && <p className="hint ss-name-stray">{t('This project holds a replaced name picture that this version cannot build.')} <button type="button" className="extra-text-button" disabled={disabled} onClick={() => update(withNamePictureRows(project, [], false))}>{t('Remove it')}</button></p>}
+          </>}
+        </section>
+      </div>
+    </div>
+  </StudioFrame>;
+}

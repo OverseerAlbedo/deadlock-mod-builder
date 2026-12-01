@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { MeshMapping, addToMainNode, effectiveMappings, suggestedMappings, unusedSourceMeshes } from './MeshMapping';
+import { MeshMapping, addToMainNode, effectiveMappings, nodesNeedingChoice, suggestedMappings, unusedSourceMeshes } from './MeshMapping';
 import type { InspectionReport } from './models';
 
 const node = (name: string, lower_lod = false) => ({ name, filename: null, lower_lod });
@@ -218,5 +218,13 @@ describe('Mesh mapping', () => {
       expect(kept).not.toHaveProperty('ammo_01');
       expect(kept).toMatchObject({ ammo_full: '@keep', ammo_01_lod1: '@disable' });
     });
+  });
+});
+describe('Parts that still need a choice', () => {
+  it('reads an older report without its own rows by what it resolved', () => {
+    const older = { ...report, project_mappings: undefined, mappings: { ghost: 'Body', ghost_armglow: '@disable', gun: '@keep', ghost_lod1: 'Body', gun_lod1: '@keep', ghost_lod2: 'Body' } } as unknown as InspectionReport;
+    expect(nodesNeedingChoice(older, {})).toEqual([]);
+    expect(nodesNeedingChoice(report, {})).toEqual(['ghost', 'ghost_armglow', 'gun', 'ghost_lod1', 'gun_lod1', 'ghost_lod2']);
+    expect(nodesNeedingChoice(report, saved)).toEqual([]);
   });
 });

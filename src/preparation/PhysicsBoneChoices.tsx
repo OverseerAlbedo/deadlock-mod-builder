@@ -2,7 +2,7 @@
 import { useId, type ReactNode } from 'react';
 import { t, tp, useT } from '../i18n';
 import { nextSentence, type PreparationOptions } from './models';
-import { MAX_KEPT_BONES, keptPhysicsBones, type PhysicsGroup } from './secondary-bones';
+import { MAX_KEPT_BONES, MAX_KEPT_GROUPS, groupFamilies, keptPhysicsBones, type GroupFamily, type PhysicsGroup } from './secondary-bones';
 import { BUTTON_NAMES } from './pageNames';
 import { undetectedRoots, keepDetectedGroups } from './savedChoices';
 import { PrepCard, PrepCardHeading } from './panels/PrepCard';
@@ -20,6 +20,8 @@ function breastHint(breasts:BreastChoice,on:boolean):string{
   if(on)return t('This model has no breast bones. Inspect again to add them where the chest has breasts.');
   return breasts.count>0?tp(breasts.count,{one:'Off. {count} breast bone was found; they follow the chest.',other:'Off. {count} breast bones were found; they follow the chest.'}):t("Off. This model has no breast bones; turning this on adds them where the chest has breasts (inspect again afterwards). Breast bones that come with the rig's own physics are kept either way; the Physics & preview page decides whether they bounce.");
 }
+/** A family of groups (one anchor bone, one name stem) gets a row with Untick all / Tick all from this many groups. */
+export const FAMILY_ROW_MIN=6;
 /** The row of a detected group (a label on the character scrolls to it). */
 export const groupRowId=(root:string)=>`prep-group-${Array.from(root).map(c=>/[A-Za-z0-9_-]/.test(c)?c:`-${c.codePointAt(0)!.toString(16)}`).join('')}`;
 
@@ -33,8 +35,9 @@ function SwitchRow({label,value,disabled,onChange,children}:{label:string;value:
   </div>;
 }
 
-export function PhysicsBoneChoices({groups,options,change:apply,busy,breasts,butts,gunParts=[],marked}:{groups:PhysicsGroup[];options:PreparationOptions;change:(values:Partial<PreparationOptions>)=>void;busy:boolean;breasts?:BreastChoice;butts?:ButtChoice;gunParts?:string[];
-  /** Optional: the group a label on the character pointed at (shown marked in the list). */marked?:string}){
+export function PhysicsBoneChoices({groups,options,change:apply,busy,breasts,butts,gunParts=[],marked,motionRoots}:{groups:PhysicsGroup[];options:PreparationOptions;change:(values:Partial<PreparationOptions>)=>void;busy:boolean;breasts?:BreastChoice;butts?:ButtChoice;gunParts?:string[];
+  /** Optional: the group a label on the character pointed at (shown marked in the list). */marked?:string;
+  /** Optional: the Physics & preview page's own saved selection (customization.secondary_motion.roots; not for a TangTang preset). */motionRoots?:string[]}){
   const t=useT();
   // Groups you were shown are remembered, so a group you leave off is not re-added on the next inspection.
   const change=(values:Partial<PreparationOptions>)=>apply({...values,physics_offered:groups.map(g=>g.root)});
@@ -48,6 +51,14 @@ export function PhysicsBoneChoices({groups,options,change:apply,busy,breasts,but
   const charmNames=charms.map(g=>g.root).join(', ');
   // The kept bones against the limit Prepare model's own check uses (it decides; nothing here is disabled by it).
   const kept=keptPhysicsBones(groups,options).size,over=kept-MAX_KEPT_BONES;
+  // The kept groups against automatic motion's limit (the review decides), and the families large enough for a row
+  // of their own: one anchor bone and one name stem, as the review's message names them.
+  // Counted as Analyze counts them (secondary_bones::moving_groups): the Physics page's selection of the kept groups when
+  // any of it is kept, else every kept group.
+  const narrowed=selected.filter(g=>motionRoots?.includes(g.root)),moving=narrowed.length?narrowed.length:selected.length;
+  const automatic=options.automatic_secondary_motion===true,groupsOver=moving-MAX_KEPT_GROUPS;
+  const families=groupFamilies(groups).filter(f=>f.roots.length>=FAMILY_ROW_MIN);
+  const tickFamily=(family:GroupFamily,on:boolean)=>change({physics_roots:on?[...roots,...family.roots.filter(r=>!roots.includes(r))]:roots.filter(r=>!family.roots.includes(r)),reviewed:false});
   return <PrepCard title={t('Hair, cloth and other moving parts')} className="prep-physics-card" sub={t('Hair, cloth, tails and other moving parts in your rig are found and kept automatically. Changes here apply the next time you prepare the model.')}>
     <div className="prep-switches">
       <SwitchRow label={t('Keep existing physics bones (rig only)')} value={enabled} disabled={busy||(!groups.length&&!enabled)} onChange={value=>change({preserve_physics_bones:value,physics_roots:roots.length?roots:groups.map(g=>g.root),reviewed:false})}>
@@ -73,6 +84,20 @@ export function PhysicsBoneChoices({groups,options,change:apply,busy,breasts,but
           <span>{t('Kept bones: {count} of {limit}',{count:kept,limit:MAX_KEPT_BONES})}</span>
           {over>0&&<>{' '}<span>{tp(over,{one:'{count} bone over the limit. Leaving groups out brings it down.',other:'{count} bones over the limit. Leaving groups out brings it down.'})}</span></>}
         </p>}
+        {selected.length>0&&automatic&&<p className={`prep-kept-count prep-kept-groups ${groupsOver>0?'over':''}`} aria-live="polite" aria-atomic="true">
+          <span>{narrowed.length?t('Moving groups: {count} of {limit} (chosen on Physics & preview)',{count:moving,limit:MAX_KEPT_GROUPS}):t('Kept groups: {count} of {limit}',{count:moving,limit:MAX_KEPT_GROUPS})}</span>
+          {groupsOver>0&&<>{' '}<span>{tp(groupsOver,{one:'{count} group over the limit of automatic motion. Unticking a family brings it down.',other:'{count} groups over the limit of automatic motion. Unticking a family brings it down.'})}</span></>}
+        </p>}
+        {families.length>0&&<div className="prep-group-families" role="group" aria-label={t('Families of groups')}>
+          <p className="prep-group-families-title"><strong>{t('Families of groups')}</strong> <small>{t('Groups on one body bone with one name.')}</small></p>
+          {families.map(f=>{const on=f.roots.filter(r=>roots.includes(r)).length;return <div key={`${f.stem}\u0000${f.anchor}`} className="prep-group-family">
+            <span><strong>{f.stem}</strong> <small>{tp(f.roots.length,{other:'{count} groups → {anchor} · {kept} kept'},{anchor:f.anchor,kept:on})}</small></span>
+            <span className="prep-group-family-actions">
+              <button type="button" className="tertiary" disabled={busy||on===0} aria-label={t('Untick all {stem} groups on {anchor}',{stem:f.stem,anchor:f.anchor})} onClick={()=>tickFamily(f,false)}>{t('Untick all')}</button>
+              <button type="button" className="tertiary" disabled={busy||on===f.roots.length} aria-label={t('Tick all {stem} groups on {anchor}',{stem:f.stem,anchor:f.anchor})} onClick={()=>tickFamily(f,true)}>{t('Tick all')}</button>
+            </span>
+          </div>;})}
+        </div>}
         <div className="prep-group-list">{groups.map(g=>{const id=`${groupRowId(g.root)}-check`;return <div key={g.root} id={groupRowId(g.root)} className={`prep-group-row ${roots.includes(g.root)?'kept':''} ${marked===g.root?'marked':''}`}>
           <input id={id} type="checkbox" checked={roots.includes(g.root)} disabled={busy} onChange={event=>change({physics_roots:event.target.checked?[...roots,g.root]:roots.filter(n=>n!==g.root),reviewed:false})}/>
           <label htmlFor={id}><strong>{g.root}</strong><span className="sr-only"> · </span><small>{tp(g.source_bones.length,{other:'{count} bones → {anchor}'},{anchor:anchor(g)})}</small></label>

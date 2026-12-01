@@ -260,6 +260,14 @@ export interface EffectTrees {
   counts: EffectCounts;
   warnings: string[];
 }
+/** A part of one of the hero's ambient effects that hangs from a part of the hero the replacement
+ * model removes (Rust `ambient_effects::AmbientPart`; paths casefolded, `….vpcf_c`). */
+export interface AmbientPart {
+  tree: string;
+  part: string;
+  attachment: string;
+  bone: string;
+}
 
 export interface EffectColorReplacement {
   from: Rgb;

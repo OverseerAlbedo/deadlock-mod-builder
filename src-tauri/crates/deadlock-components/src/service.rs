@@ -50,6 +50,14 @@ pub struct ComponentReceipt {
     /// game files they were made from. Absent from the JSON when there are none.
     #[serde(default, skip_serializing_if = "crate::item_names::NamesReceipt::is_empty")]
     pub item_names: crate::item_names::NamesReceipt,
+    /// The hero's tags on the select screen: the heroes text files written and
+    /// the game files they were made from. Absent from the JSON when there are none.
+    #[serde(default, skip_serializing_if = "crate::hero_tags::TagsReceipt::is_empty")]
+    pub hero_tags: crate::hero_tags::TagsReceipt,
+    /// The hero's name picture: the game's two name pictures written with the
+    /// user's SVG. Absent from the JSON when there is none.
+    #[serde(default, skip_serializing_if = "crate::name_pictures::NameReceipt::is_empty")]
+    pub name_pictures: crate::name_pictures::NameReceipt,
     pub files: Hashes,
     pub original_resources: Hashes,
     pub prepared_content: PathBuf,
@@ -79,6 +87,13 @@ pub struct ComponentInspection {
     /// game does not have (`unknown`, also among the warnings).
     #[serde(default, skip_serializing_if = "crate::item_names::NamesReceipt::is_empty")]
     pub item_names: crate::item_names::NamesReceipt,
+    /// The hero's tags: what a build would write, and why it cannot when it
+    /// cannot (`unknown`, also among the warnings).
+    #[serde(default, skip_serializing_if = "crate::hero_tags::TagsReceipt::is_empty")]
+    pub hero_tags: crate::hero_tags::TagsReceipt,
+    /// The hero's name picture: what a build would write.
+    #[serde(default, skip_serializing_if = "crate::name_pictures::NameReceipt::is_empty")]
+    pub name_pictures: crate::name_pictures::NameReceipt,
     pub clothing: Option<ClothingReadiness>,
     pub native_compile_required: bool,
     pub warnings: Vec<String>,
@@ -143,6 +158,8 @@ struct Selection {
     effect_edits: Vec<deadlock_project::effect_edit::EffectEditRow>,
     ability_objects: Vec<deadlock_project::ability_objects::AbilityObjectRow>,
     item_names: Vec<deadlock_project::item_names::ItemNameRow>,
+    hero_tags: Vec<deadlock_project::hero_tags::HeroTagRow>,
+    name_pictures: Vec<deadlock_project::name_pictures::NamePictureRow>,
     clothing: Option<ClothingReadiness>,
 }
 impl Selection {
@@ -156,6 +173,8 @@ impl Selection {
             || !self.effect_edits.is_empty()
             || !self.ability_objects.is_empty()
             || !self.item_names.is_empty()
+            || !self.hero_tags.is_empty()
+            || !self.name_pictures.is_empty()
     }
     /// The casefolded targets of the user's own effect files (they win over an edit).
     fn effect_files(&self) -> BTreeSet<String> {
@@ -175,6 +194,7 @@ impl Selection {
             .map(|r| casefold(r.target.as_deref().unwrap_or_default()))
             .chain(self.materials.iter().map(|m| casefold(m.target.as_deref().unwrap_or_default())))
             .chain(self.ability_objects.iter().map(|r| casefold(&r.compiled_target().unwrap_or_default())))
+            .chain(self.name_pictures.iter().map(|r| casefold(&r.target)))
             .collect()
     }
 }
@@ -251,6 +271,8 @@ fn chosen(project: &Project) -> Result<Selection> {
         chosen.effect_edits.extend(value.effect_edits.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned());
         chosen.ability_objects.extend(value.ability_objects.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned());
         chosen.item_names.extend(value.item_names.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned());
+        chosen.hero_tags.extend(value.hero_tags.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned());
+        chosen.name_pictures.extend(value.name_pictures.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned());
     }
     for row in &chosen.ability_objects {
         if row.source.trim().is_empty() {
@@ -423,6 +445,15 @@ pub fn input_paths(project: &Project) -> Result<Vec<PathBuf>> {
     }
     paths.extend(
         value
+            .name_pictures
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| !r.source.is_empty())
+            .map(|r| PathBuf::from(&r.source)),
+    );
+    paths.extend(
+        value
             .ability_objects
             .as_deref()
             .unwrap_or_default()
@@ -456,6 +487,7 @@ fn targets(receipt: &ComponentReceipt) -> Result<Vec<String>> {
         .chain(receipt.materials.entries.iter().map(|e| e.target.clone()))
         .chain(receipt.effect_edits.entries.iter().map(|e| e.target.clone()))
         .chain(receipt.ability_objects.entries.iter().map(|e| e.target.clone()))
+        .chain(receipt.name_pictures.files.iter().map(|e| e.target.clone()))
         .collect();
     let mut seen = BTreeSet::new();
     for target in &targets {
@@ -495,6 +527,14 @@ fn packaged(receipt: &ComponentReceipt) -> Result<Vec<String>> {
         let key = casefold(&safety::relative_asset(&file)?);
         if !crate::item_names::is_names_file(&key) || !seen.insert(key) {
             return Err(fail("An item names file is outside its folder or duplicated."));
+        }
+        files.push(file);
+    }
+    // Hero tags: whole language files of the game's heroes text, loose files as above.
+    for file in receipt.hero_tags.packaged() {
+        let key = casefold(&safety::relative_asset(&file)?);
+        if !crate::hero_tags::is_text_file(&key) || !seen.insert(key) {
+            return Err(fail("A hero text file is outside its folder or duplicated."));
         }
         files.push(file);
     }
@@ -538,6 +578,7 @@ fn original_hashes(receipt: &ComponentReceipt) -> Result<Hashes> {
         )
         .chain(receipt.effect_edits.entries.iter().map(|e| (&e.target, &e.original_sha256)))
         .chain(receipt.ability_objects.entries.iter().map(|e| (&e.target, &e.original_sha256)))
+        .chain(receipt.name_pictures.files.iter().map(|e| (&e.target, &e.original_sha256)))
     {
         if result.insert(target.clone(), hash.clone()).is_some() {
             return Err(fail("Duplicate character component target."));
@@ -584,6 +625,12 @@ fn verify_audio_choices(project: &Project, receipt: &ComponentReceipt) -> Result
     }
     if !receipt.item_names.same_rows(&selected.item_names) {
         return Err(fail(crate::item_names::ITEM_NAMES_CHANGED));
+    }
+    if !receipt.hero_tags.same_rows(&selected.hero_tags) {
+        return Err(fail(crate::hero_tags::HERO_TAGS_CHANGED));
+    }
+    if !receipt.name_pictures.same_rows(&selected.name_pictures) {
+        return Err(fail(crate::name_pictures::NAME_CHANGED));
     }
     if !crate::made_clips::same_rows(&selected.animations, &receipt.animations.replacements) {
         return Err(fail(crate::made_clips::CHANGED_SINCE_BUILD));
@@ -686,8 +733,8 @@ fn verify_outputs(
                 "Character component changed after compilation: {target}"
             )));
         }
-        // A names file is text, not a compiled resource: it names nothing.
-        if crate::item_names::is_names_file(target) {
+        // A names or heroes text file is text, not a compiled resource: it names nothing.
+        if crate::item_names::is_names_file(target) || crate::hero_tags::is_text_file(target) {
             continue;
         }
         for dependency in resource_references(&raw).map_err(fail)? {
@@ -800,6 +847,10 @@ pub fn verify_snapshot(
     crate::ability_objects::verify_entries(archive, &receipt.ability_objects, cancel)?;
     // Renamed items: the game's names files are the ones the build read (read only when there are some).
     crate::item_names::verify_entries(&archive.path, &receipt.item_names, directory)?;
+    // Hero tags: the game's heroes text files and the hero's keys are the ones the build read (read only when there are some).
+    crate::hero_tags::verify_entries(archive, &receipt.hero_path, &receipt.hero_tags, directory)?;
+    // The name picture: still the hero's, from the game's current files, only its SVG text replaced (read only when there is one).
+    crate::name_pictures::verify_entries(archive, &receipt.hero_path, &receipt.name_pictures, directory, cancel)?;
     if receipt.effects.hero_path != receipt.hero_path
         || receipt.audio.hero_path != receipt.hero_path
         || (!receipt.materials.entries.is_empty() && receipt.materials.hero_path != receipt.hero_path)
@@ -1110,6 +1161,8 @@ impl<'a> ComponentService<'a> {
                     effect_edits,
                     ability_objects: crate::ability_objects::ObjectReceipt::empty(&project.original_model),
                     item_names: Default::default(),
+                    hero_tags: Default::default(),
+                    name_pictures: Default::default(),
                     files: Hashes::new(),
                     original_resources: Hashes::new(),
                     prepared_content: content.into(),
@@ -1124,9 +1177,11 @@ impl<'a> ComponentService<'a> {
     }
     /// `inspect`, with the reader of the hero's meshes that color ranges for one part need.
     pub fn inspect_with(&self, project: &Project, meshes: Option<&dyn HeroMeshes>) -> Result<ComponentInspection> {
-        self.clock.measure("Analyze character components",None,|span|{let selected=selection(project)?;let mut result=ComponentInspection{model_enabled:project.customization.model_enabled(),icons:vec![],item_icons:vec![],animations:vec![],effects:vec![],audio:vec![],materials:vec![],effect_edits:vec![],ability_objects:vec![],item_names:Default::default(),clothing:selected.clothing.clone(),native_compile_required:false,warnings:vec![],native_validated:false,in_game_validated:false};if selected.any(){let archive=self.archive(project)?;let(content,game)=self.folders(project,"customization-analysis")?;let receipt=self.stage(project,&archive,&selected,&content,&game,Some(span.id()),meshes)?;
+        self.clock.measure("Analyze character components",None,|span|{let selected=selection(project)?;let mut result=ComponentInspection{model_enabled:project.customization.model_enabled(),icons:vec![],item_icons:vec![],animations:vec![],effects:vec![],audio:vec![],materials:vec![],effect_edits:vec![],ability_objects:vec![],item_names:Default::default(),hero_tags:Default::default(),name_pictures:Default::default(),clothing:selected.clothing.clone(),native_compile_required:false,warnings:vec![],native_validated:false,in_game_validated:false};if selected.any(){let archive=self.archive(project)?;let(content,game)=self.folders(project,"customization-analysis")?;let receipt=self.stage(project,&archive,&selected,&content,&game,Some(span.id()),meshes)?;
  /* Ability objects: offered for the hero and prepared (no Blender, no compiler). */ if !selected.ability_objects.is_empty(){self.clock.measure("Check ability objects",Some(span.id()),|_|crate::ability_objects::check_rows(&archive,&project.original_model,&selected.ability_objects,&self.root(project)?,self.cancel))?;result.ability_objects=selected.ability_objects.iter().map(|r|r.target.clone()).collect();}
  /* Renamed items: read from the game's names files beside the archive, unknown items listed (a build refuses them). */ if !selected.item_names.is_empty(){result.item_names=self.clock.measure("Check item names",Some(span.id()),|_|crate::item_names::inspect(&archive.path,&selected.item_names))?;result.warnings.extend(result.item_names.notes());}
+ /* Hero tags: keys from the game's definitions, read from the heroes text files beside the archive (a build refuses what cannot be written). */ if !selected.hero_tags.is_empty(){result.hero_tags=self.clock.measure("Check hero tags",Some(span.id()),|_|crate::hero_tags::inspect(&archive,&project.original_model,&selected.hero_tags))?;result.warnings.extend(result.hero_tags.notes());}
+ /* The name picture: written from the user's SVG into the analysis folder, so a build's refusal shows here first. */ if !selected.name_pictures.is_empty(){result.name_pictures=self.clock.measure("Check the name picture",Some(span.id()),|_|crate::name_pictures::stage(&archive,&project.original_model,&selected.name_pictures,&game,self.cancel))?;}
 result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.animations.compile_sources.is_empty()||receipt.icons.entries.iter().chain(&receipt.item_icons.entries).any(|e|e.method=="native_vtex");result.icons=receipt.icons.entries;result.item_icons=receipt.item_icons.entries;result.animations=receipt.animations.replacements;result.effects=receipt.effects.entries;result.audio=receipt.audio.entries;result.materials=receipt.materials.entries;result.warnings.extend(receipt.effect_edits.notes());result.effect_edits=receipt.effect_edits.trees;if result.materials.iter().any(|m|!m.used_by.is_empty()){result.warnings.push("A recolored hero material is also used by other game models; they change color too.".into());}if !result.animations.is_empty(){result.warnings.push("Animation replacement changes bone poses only. Original timing, events, root motion and skeleton remain required; test movement in game.".into());}if result.native_compile_required{result.warnings.push("Selected image or animation sources need the configured native compiler. Output contracts are checked before packaging.".into());}}
  safety::write_json(&self.root(project)?.join("customization-analysis.json"),&result)?;Ok(result)})
     }
@@ -1326,6 +1381,18 @@ result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.an
                         crate::item_names::stage(&archive.path, &selected.item_names, &game)
                     })?;
                 }
+                // Hero tags: whole heroes text files written from the game's (only with rows).
+                if !selected.hero_tags.is_empty() {
+                    receipt.hero_tags = self.clock.measure("Write hero tags", Some(span.id()), |_| {
+                        crate::hero_tags::stage(&archive, &project.original_model, &selected.hero_tags, &game)
+                    })?;
+                }
+                // The name picture: the game's two name pictures with the user's SVG (only with a row).
+                if !selected.name_pictures.is_empty() {
+                    receipt.name_pictures = self.clock.measure("Write the name picture", Some(span.id()), |_| {
+                        crate::name_pictures::stage(&archive, &project.original_model, &selected.name_pictures, &game, self.cancel)
+                    })?;
+                }
                 receipt.original_resources = self.clock.measure(
                     "Hash character asset dependencies",
                     Some(span.id()),
@@ -1400,6 +1467,6 @@ result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.an
         current_game: &Vpk,
     ) -> Result<()> {
         verify_audio_choices(project, receipt)?;
-        self.clock.measure("Validate installed character components",None,|_|{let selected=selection(project)?;let mut wanted=selected.targets();/* Recolored hero textures are named by the receipt, whose choices verify_audio_choices bound to the project. */wanted.extend(materials::packaged_textures(&receipt.materials).iter().map(|p|casefold(p)));/* Edited effect parts are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.effect_edits.entries.iter().map(|e|casefold(&e.target)));/* Ability objects' own files are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.ability_objects.own_files().iter().map(|p|casefold(p)));/* Item names files are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.item_names.packaged().iter().map(|p|casefold(p)));if wanted!=receipt.files.keys().map(|p|casefold(p)).collect()||casefold(&compiled(&project.original_model)?)!=casefold(&compiled(&receipt.hero_path)?)||receipt.model_enabled!=project.customization.model_enabled(){return Err(fail("Character extras changed since this VPK was built. Rebuild before installing."));}if !receipt.model_enabled&&candidate.entries.keys().cloned().collect::<BTreeSet<_>>()!=wanted{return Err(fail("An asset-only VPK must contain exactly its reviewed character extras."));}let root=self.root(project)?.join(format!("install-customization-{}",uuid::Uuid::new_v4().simple()));deadlock_vpk::check_unlinked_path(&root,true).map_err(fail)?;fs::create_dir_all(&root).map_err(fail)?;let _owner=OwnedMounts{paths:vec![root.clone()],executor:None};for(path,hash)in &receipt.files{self.cancel.check()?;let raw=read(candidate,path)?;if sha(&raw)!=*hash{return Err(fail("Character component package hash differs from its build receipt."));}safety::atomic_write(&safety::inside(&root,path)?,raw)?;}verify_snapshot(current_game,receipt,&root,self.cancel)})
+        self.clock.measure("Validate installed character components",None,|_|{let selected=selection(project)?;let mut wanted=selected.targets();/* Recolored hero textures are named by the receipt, whose choices verify_audio_choices bound to the project. */wanted.extend(materials::packaged_textures(&receipt.materials).iter().map(|p|casefold(p)));/* Edited effect parts are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.effect_edits.entries.iter().map(|e|casefold(&e.target)));/* Ability objects' own files are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.ability_objects.own_files().iter().map(|p|casefold(p)));/* Item names files are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.item_names.packaged().iter().map(|p|casefold(p)));/* Heroes text files likewise (rows bound by verify_audio_choices). */wanted.extend(receipt.hero_tags.packaged().iter().map(|p|casefold(p)));/* The name picture's twin for other languages is named by the receipt (rows bound by verify_audio_choices). */wanted.extend(receipt.name_pictures.packaged().iter().map(|p|casefold(p)));if wanted!=receipt.files.keys().map(|p|casefold(p)).collect()||casefold(&compiled(&project.original_model)?)!=casefold(&compiled(&receipt.hero_path)?)||receipt.model_enabled!=project.customization.model_enabled(){return Err(fail("Character extras changed since this VPK was built. Rebuild before installing."));}if !receipt.model_enabled&&candidate.entries.keys().cloned().collect::<BTreeSet<_>>()!=wanted{return Err(fail("An asset-only VPK must contain exactly its reviewed character extras."));}let root=self.root(project)?.join(format!("install-customization-{}",uuid::Uuid::new_v4().simple()));deadlock_vpk::check_unlinked_path(&root,true).map_err(fail)?;fs::create_dir_all(&root).map_err(fail)?;let _owner=OwnedMounts{paths:vec![root.clone()],executor:None};for(path,hash)in &receipt.files{self.cancel.check()?;let raw=read(candidate,path)?;if sha(&raw)!=*hash{return Err(fail("Character component package hash differs from its build receipt."));}safety::atomic_write(&safety::inside(&root,path)?,raw)?;}verify_snapshot(current_game,receipt,&root,self.cancel)})
     }
 }

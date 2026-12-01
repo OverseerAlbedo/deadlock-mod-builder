@@ -3,6 +3,9 @@
 //! `src/preparation/pageNames.ts` (checked by `tests/page_names.rs`); rename a tab
 //! or button in both places. The help steps in `src-tauri/src/troubleshooting.rs`
 //! (rule on these messages) spell them out too; its test reads these constants.
+/// The step of the app that holds the mesh mapping (step 4 of 6): its name in the sidebar and
+/// on its page (`STEP_NAMES.meshMapping` in `pageNames.ts`). Analyze's notes send the user there.
+pub const MESH_MAPPING_STEP: &str = "Mesh mapping";
 pub const MOVING_PARTS_TAB: &str = "Moving parts";
 pub const JOINT_MATCHES_TAB: &str = "Joint matches";
 pub const GUN_TAB: &str = "Gun";

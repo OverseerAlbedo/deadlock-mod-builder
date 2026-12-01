@@ -41,6 +41,8 @@ export interface Project {
   skeleton_reference: string;
   expected_dmx_sha256: string;
   meshes: Record<string, string | string[]>;
+  /** The hero's own pieces kept beside the replacement, as switched on Mesh mapping: render node to piece id to kept (absent when none was switched). */
+  mesh_pieces?: Record<string, Record<string, boolean>>;
   materials: Record<string, Material>;
   lod_strategy: string;
   ag2_mode: string;
@@ -124,7 +126,7 @@ export interface Capabilities { tangtang_presets: boolean; vindicta_reference: b
 export type AttachmentConvention = 'current' | 'previous' | 'unknown' | 'no_attachments';
 export interface ModModel { path: string; hero?: string | null; convention: AttachmentConvention }
 /** The kind of change a file in a VPK makes, from its path (backend vpk_contents.rs `Kind`). */
-export type VpkKind = 'character_model' | 'gun' | 'ability_object' | 'other_model' | 'model_data' | 'material' | 'texture' | 'sound' | 'sound_event' | 'icon' | 'item_icon' | 'item_names' | 'effect' | 'animation' | 'game_data' | 'map' | 'menu' | 'text' | 'other';
+export type VpkKind = 'character_model' | 'gun' | 'ability_object' | 'other_model' | 'model_data' | 'material' | 'texture' | 'sound' | 'sound_event' | 'icon' | 'item_icon' | 'item_names' | 'hero_text' | 'effect' | 'animation' | 'game_data' | 'map' | 'menu' | 'text' | 'other';
 export interface VpkContents {
   files: number; kinds: Partial<Record<VpkKind, number>>; heroes: { name: string; files: number }[];
   every_hero: number; unattributed: number;
@@ -216,7 +218,7 @@ export interface CopyReport { carried: string[]; not_carried: string[]; remade: 
 export interface HeroCopy { project: Project; report: CopyReport }
 export interface HeroRecord { name: string; path: string; likely_hero: boolean; hero?: string; game?: GameTarget }
 export type AssetKind = 'icons' | 'animations' | 'effects' | 'audio';
-export type PathKind = 'texture_directory' | 'texture' | 'physics' | 'garment' | 'icon' | 'animation' | 'effect' | 'audio' | 'prop' | 'variant_project' | 'weapon';
+export type PathKind = 'texture_directory' | 'texture' | 'physics' | 'garment' | 'icon' | 'animation' | 'effect' | 'audio' | 'prop' | 'variant_project' | 'weapon' | 'vector_picture';
 export interface ResourceReplacement {
   enabled?: boolean; source?: string; target?: string; allow_shared?: boolean;
   original_sha256?: string; fit?: 'contain' | 'cover' | 'stretch';
@@ -296,5 +298,9 @@ export interface Customization {
   ability_objects?: import('./extras/objectTypes').AbilityObjectRow[];
   /** Extras → Items: renamed shop items, the same for every hero (absent unless set; kept when the hero changes). */
   item_names?: import('./extras/itemNames').ItemNameRow[];
+  /** The hero's tags on the select screen (absent unless set; emptied when the hero changes). */
+  hero_tags?: import('./extras/heroTags').HeroTagRow[];
+  /** The hero's name picture on the select screen (absent unless set; emptied when the hero changes). */
+  name_pictures?: import('./extras/namePicture').NamePictureRow[];
   [key: string]: unknown;
 }

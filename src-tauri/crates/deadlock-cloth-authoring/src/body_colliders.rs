@@ -98,6 +98,13 @@ fn quantile95(mut samples: Vec<f64>) -> f64 {
 /// skeleton), within the limits of `clear` (the automatic proxy at rest, in
 /// model space). Legs the skeleton or the mesh does not have are skipped.
 pub fn leg_colliders(d: &Dmx, clear: &Clearance, cancel: &CancellationToken) -> Result<Vec<ColliderProposal>> {
+    leg_colliders_with(d, clear, &std::collections::BTreeSet::new(), cancel)
+}
+/// [`leg_colliders`] for a model prepared with its own arms: `twins` are the
+/// stored plan's twins (`secondary::own_arm_twins`). The arm skin sits on them,
+/// so each arm capsule is measured on and attached to the twins of its bone and
+/// tip; the hero's own arm bones then get none.
+pub fn leg_colliders_with(d: &Dmx, clear: &Clearance, twins: &std::collections::BTreeSet<String>, cancel: &CancellationToken) -> Result<Vec<ColliderProposal>> {
     let bind = surface::binds(d)?;
     let skeleton = &bind.skeleton;
     let state = transforms::bind_state(skeleton)?;
@@ -105,7 +112,17 @@ pub fn leg_colliders(d: &Dmx, clear: &Clearance, cancel: &CancellationToken) -> 
     let palette: Vec<Option<usize>> = bind.palette.iter().map(|&e| lookup.get(d.elements[e].name.as_str()).copied()).collect();
     let meshes = surface::mesh_data(d)?;
     let mut out = vec![];
-    for (bone, tip, start) in LEGS.into_iter().chain([NECK]).chain(ARMS) {
+    let own = |name: &str| format!("{}{name}", deadlock_preparation::own_arms::PREFIX);
+    let arms = ARMS.map(|(bone, tip, start)| {
+        if twins.contains(&own(bone)) {
+            (own(bone), if twins.contains(&own(tip)) { own(tip) } else { String::new() }, start)
+        } else {
+            (bone.to_string(), tip.to_string(), start)
+        }
+    });
+    let named = |list: &[(&str, &str, f64)]| list.iter().map(|&(b, t, s)| (b.to_string(), t.to_string(), s)).collect::<Vec<_>>();
+    for (bone, tip, start) in named(&LEGS).into_iter().chain(named(&[NECK])).chain(arms) {
+        let (bone, tip) = (bone.as_str(), tip.as_str());
         let (Some(&index), Some(&tip_index)) = (lookup.get(bone), lookup.get(tip)) else { continue };
         let joint = |i: usize| -> V { std::array::from_fn(|row| state.world[i][row][3]) };
         let (top, bottom) = (joint(index), joint(tip_index));

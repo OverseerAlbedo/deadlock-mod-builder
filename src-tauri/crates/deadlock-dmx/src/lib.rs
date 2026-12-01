@@ -680,6 +680,75 @@ impl Dmx {
             meshes,
         })
     }
+    /// Per material path (as [`DmxSummary::materials`] names it), how its
+    /// stored corner normals sit against its polygons' own facing, over every
+    /// mesh's face sets. Meshes without stored normals count nothing: their
+    /// normals are made from the winding, so none can oppose it.
+    pub fn normal_facing_with_cancel(
+        &self,
+        cancel: &CancellationToken,
+    ) -> Result<BTreeMap<String, NormalFacing>> {
+        let check = || cancel.check().map_err(DmxError::from_core);
+        let floats = |value: &Value| -> Result<Vec<[f32; 3]>> {
+            let bytes = self.value_bytes(value).ok_or_else(|| DmxError::at(0, "Expected a DMX vector array"))?;
+            if bytes.len() % 12 != 0 {
+                return Err(DmxError::at(0, "Expected a DMX vector array"));
+            }
+            Ok(bytes.chunks_exact(12).map(|v| std::array::from_fn(|i| f32::from_le_bytes(v[i * 4..i * 4 + 4].try_into().unwrap()))).collect())
+        };
+        let mut facing = BTreeMap::<String, NormalFacing>::new();
+        for mesh in self.elements.iter().filter(|e| e.kind == "DmeMesh") {
+            check()?;
+            let Some(state) = mesh
+                .get("bindState")
+                .and_then(Value::as_ref_index)
+                .filter(|&i| i >= 0)
+                .or_else(|| mesh.get("currentState").and_then(Value::as_ref_index).filter(|&i| i >= 0))
+                .and_then(|i| self.elements.get(i as usize))
+            else {
+                continue;
+            };
+            fn stream<'a>(state: &'a Element, names: &[&'static str]) -> Option<(&'static str, &'a Value)> {
+                names.iter().find_map(|&name| state.get(name).map(|v| (name, v)))
+            }
+            let stream = |names: &[&'static str]| stream(state, names);
+            let (Some((position_name, positions)), Some((normal_name, normals))) =
+                (stream(&["position$0", "positions"]), stream(&["normal$0", "normals"]))
+            else {
+                continue;
+            };
+            let indices = |name: &str, count: usize| -> Result<Vec<i32>> {
+                match state.get(&format!("{name}Indices")) {
+                    Some(value) => self.integer_values(value),
+                    None => Ok((0..count as i32).collect()),
+                }
+            };
+            let (positions, normals) = (floats(positions)?, floats(normals)?);
+            let (position_indices, normal_indices) =
+                (indices(position_name, positions.len())?, indices(normal_name, normals.len())?);
+            let Some(face_refs) = mesh.get("faceSets") else { continue };
+            for index in self.integer_values(face_refs)? {
+                check()?;
+                let Some(face) = (index >= 0).then(|| self.elements.get(index as usize)).flatten() else { continue };
+                let Some(faces) = face.get("faces") else { continue };
+                let material = match face.get("material").and_then(Value::as_ref_index).filter(|&i| i >= 0) {
+                    Some(m) => {
+                        let m = self.elements.get(m as usize).ok_or_else(|| DmxError::at(0, "Face set references an out-of-range element"))?;
+                        match m.get("mtlName") {
+                            Some(Value::String(s)) => s.clone(),
+                            _ => m.name.clone(),
+                        }
+                    }
+                    None => face.name.clone(),
+                };
+                let counted = normal_facing(&self.integer_values(faces)?, &positions, &position_indices, &normals, &normal_indices)?;
+                let entry = facing.entry(material.replace('\\', "/")).or_default();
+                entry.corners += counted.corners;
+                entry.opposed += counted.opposed;
+            }
+        }
+        Ok(facing)
+    }
     pub fn single_mesh(&self, name: &str) -> Result<Vec<u8>> {
         if !self.summary()?.meshes.iter().any(|m| m.name == name) {
             return Err(DmxError::at(
@@ -748,6 +817,79 @@ impl Dmx {
         {
             return Err(DmxError::at(0, "Isolated DMX validation failed"));
         }
+        Ok(output)
+    }
+    /// The same file drawing only some of its polygons. `faces` maps each
+    /// `DmeFaceSet` element (by index) that stays to its new `faces` list
+    /// (corner indices, each polygon ended by -1); every other face set is
+    /// left out, with the materials only those used. Vertices, meshes and
+    /// every other element stay as they are.
+    pub fn only_faces(&self, faces: &BTreeMap<usize, Vec<i32>>) -> Result<Vec<u8>> {
+        let material_of = |e: &Element| -> Option<usize> {
+            e.get("material").and_then(Value::as_ref_index).and_then(|i| usize::try_from(i).ok())
+        };
+        let mut dropped = BTreeSet::new();
+        let mut kept_materials = BTreeSet::new();
+        for (i, e) in self.elements.iter().enumerate() {
+            if e.kind != "DmeFaceSet" {
+                continue;
+            }
+            if faces.get(&i).is_some_and(|f| !f.is_empty()) {
+                kept_materials.extend(material_of(e));
+            } else {
+                dropped.insert(i);
+            }
+        }
+        if let Some(i) = faces.keys().find(|i| self.elements.get(**i).is_none_or(|e| e.kind != "DmeFaceSet")) {
+            return Err(DmxError::at(0, format!("Element {i} is not a face set")));
+        }
+        for &i in &dropped.clone() {
+            if let Some(m) = material_of(&self.elements[i]) {
+                if !kept_materials.contains(&m) {
+                    dropped.insert(m);
+                }
+            }
+        }
+        let element_array = if self.version == 9 { 33 } else { 15 };
+        let keep: Vec<usize> = (0..self.elements.len()).filter(|i| !dropped.contains(i)).collect();
+        let mapping: BTreeMap<i32, i32> = keep.iter().enumerate().map(|(new, &old)| (old as i32, new as i32)).collect();
+        let pool: BTreeMap<_, _> = self.strings.iter().enumerate().map(|(i, s)| (s.as_str(), i)).collect();
+        let mut output = self.data[..self.pool_end].to_vec();
+        put_count(&mut output, keep.len())?;
+        for &i in &keep {
+            let e = &self.elements[i];
+            put_pool(&mut output, &pool, &e.kind, self.version)?;
+            put_pool(&mut output, &pool, &e.name, self.version)?;
+            output.extend(e.uuid);
+        }
+        for &i in &keep {
+            let e = &self.elements[i];
+            put_count(&mut output, e.attributes.len())?;
+            for a in &e.attributes {
+                put_pool(&mut output, &pool, &a.name, self.version)?;
+                output.push(a.type_code);
+                if a.type_code == 1 {
+                    let at = a.value.as_ref_index().ok_or_else(|| DmxError::at(a.raw.start, "Expected element reference"))?;
+                    output.extend(mapping.get(&at).copied().unwrap_or(-1).to_le_bytes());
+                } else if a.type_code == element_array {
+                    let refs: Vec<i32> = self.integer_values(&a.value)?.into_iter().filter(|at| usize::try_from(*at).map_or(true, |at| !dropped.contains(&at))).collect();
+                    put_count(&mut output, refs.len())?;
+                    for at in refs {
+                        output.extend(mapping.get(&at).copied().unwrap_or(-1).to_le_bytes());
+                    }
+                } else if let (Some(list), "faces") = (faces.get(&i), a.name.as_str()) {
+                    // Same type as before: the corner indices are an integer array.
+                    self.integer_values(&a.value)?;
+                    put_count(&mut output, list.len())?;
+                    for v in list {
+                        output.extend(v.to_le_bytes());
+                    }
+                } else {
+                    output.extend(self.raw_attribute(a));
+                }
+            }
+        }
+        Self::parse(output.clone())?;
         Ok(output)
     }
     /// Overrides contain complete serialized attribute payloads, including array
@@ -897,6 +1039,103 @@ pub struct MeshGeometry {
 pub struct GeometryCounts {
     pub meshes: Vec<MeshGeometry>,
     pub source_triangles: u64,
+}
+/// How one material's stored corner normals sit against the facing of their
+/// own polygons (the winding of its corners).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NormalFacing {
+    /// Corners of polygons with a measurable facing.
+    pub corners: u64,
+    /// Of those, the corners whose stored normal points against the facing.
+    pub opposed: u64,
+}
+impl NormalFacing {
+    /// The share of corners whose stored normal opposes the polygon (0 when
+    /// there are none).
+    pub fn share(&self) -> f64 {
+        if self.corners == 0 { 0. } else { self.opposed as f64 / self.corners as f64 }
+    }
+    /// Counts one polygon, given as its corners' (position, stored normal) in
+    /// winding order: a corner opposes when its normal's dot product with the
+    /// polygon's own normal (Newell's method) is below zero. A polygon without
+    /// area counts no corner.
+    pub fn add(&mut self, corners: &[([f64; 3], [f64; 3])]) {
+        let mut normal = [0f64; 3];
+        for (i, (a, _)) in corners.iter().enumerate() {
+            let b = corners[(i + 1) % corners.len()].0;
+            normal[0] += (a[1] - b[1]) * (a[2] + b[2]);
+            normal[1] += (a[2] - b[2]) * (a[0] + b[0]);
+            normal[2] += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+        if !normal.iter().any(|&v| v != 0.) || normal.iter().any(|v| !v.is_finite()) {
+            return;
+        }
+        for (_, n) in corners {
+            self.corners += 1;
+            if n[0] * normal[0] + n[1] * normal[1] + n[2] * normal[2] < 0. {
+                self.opposed += 1;
+            }
+        }
+    }
+}
+/// [`NormalFacing::add`] for every polygon of one face list (corners separated
+/// by -1).
+fn normal_facing(
+    faces: &[i32],
+    positions: &[[f32; 3]],
+    position_indices: &[i32],
+    normals: &[[f32; 3]],
+    normal_indices: &[i32],
+) -> Result<NormalFacing> {
+    let bad = || DmxError::at(0, "Face corner outside its vertex streams");
+    let mut facing = NormalFacing::default();
+    let mut polygon = Vec::new();
+    for &corner in faces {
+        if corner >= 0 {
+            polygon.push(corner as usize);
+            continue;
+        }
+        let mut corners = Vec::with_capacity(polygon.len());
+        for &c in &polygon {
+            let at = |indices: &[i32]| indices.get(c).copied().filter(|&i| i >= 0).map(|i| i as usize).ok_or_else(bad);
+            let p = *positions.get(at(position_indices)?).ok_or_else(bad)?;
+            let n = *normals.get(at(normal_indices)?).ok_or_else(bad)?;
+            corners.push((p.map(f64::from), n.map(f64::from)));
+        }
+        polygon.clear();
+        facing.add(&corners);
+    }
+    Ok(facing)
+}
+
+#[cfg(test)]
+mod normal_facing_tests {
+    use super::*;
+    #[test]
+    fn corners_whose_normals_point_against_their_polygon_are_counted() {
+        // A quad facing +z (counter-clockwise seen from above) and the same quad
+        // wound the other way, both with normals stored pointing up: the second
+        // is an inward-facing copy whose normals were kept.
+        let positions = [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.], [0., 1., 0.]];
+        let normals = [[0., 0., 1.]];
+        let faces = [0, 1, 2, 3, -1, 7, 6, 5, 4, -1];
+        let position_indices = [0, 1, 2, 3, 0, 1, 2, 3];
+        let normal_indices = [0; 8];
+        let facing = normal_facing(&faces, &positions, &position_indices, &normals, &normal_indices).unwrap();
+        assert_eq!(facing, NormalFacing { corners: 8, opposed: 4 });
+        assert_eq!(facing.share(), 0.5);
+        let lining = normal_facing(&faces[5..], &positions, &position_indices, &normals, &normal_indices).unwrap();
+        assert_eq!(lining.share(), 1.);
+        // A normal lying in the polygon's plane does not oppose it; a polygon
+        // without area counts nothing.
+        let mut flat = NormalFacing::default();
+        flat.add(&[([0., 0., 0.], [1., 0., 0.]), ([1., 0., 0.], [1., 0., 0.]), ([0., 1., 0.], [1., 0., 0.])]);
+        flat.add(&[([0., 0., 0.], [0., 0., -1.]), ([1., 0., 0.], [0., 0., -1.]), ([2., 0., 0.], [0., 0., -1.])]);
+        assert_eq!(flat, NormalFacing { corners: 3, opposed: 0 });
+        assert_eq!(NormalFacing::default().share(), 0.);
+        // A corner outside its streams is an error.
+        assert!(normal_facing(&[0, 1, 9, -1], &positions, &[0, 1, 2], &normals, &[0, 0, 0]).is_err());
+    }
 }
 
 #[cfg(test)]

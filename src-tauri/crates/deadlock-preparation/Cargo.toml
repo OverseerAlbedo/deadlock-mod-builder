@@ -3,6 +3,13 @@ name = "deadlock-preparation"
 version = "0.1.0"
 edition = "2024"
 license = "AGPL-3.0-or-later"
+[features]
+# Test builds only: a harness may give the own arms' form and elbow points
+# (never in the app's own build; enabled through the app crate's dev-dependencies).
+own-arms-test-overrides = []
+# Test builds only: a test may open the switched-off cloak rules (cloak_rules.rs;
+# never in the app's own build; enabled through the app crate's dev-dependencies).
+cloak-test-switches = []
 [dependencies]
 deadlock-core = { path = "../deadlock-core" }
 deadlock-project = { path = "../deadlock-project" }

@@ -326,3 +326,25 @@ fn item_names_files_are_their_own_kind_and_say_when_the_game_has_more_names() {
     assert_eq!(by("pak11_dir.vpk").note, "2 of the game's item names are missing from this file (german): those items show without a name until the mod is built again.");
     assert_eq!(by("pak12_dir.vpk").note, "");
 }
+
+#[test]
+fn hero_text_files_are_their_own_kind_and_say_that_one_copy_is_used() {
+    use deadlock_components::vpk_contents::Kind;
+    let temp = tempfile::tempdir().unwrap();
+    let game_root = temp.path().join("Deadlock");
+    let addons = game_root.join("game/citadel/addons");
+    std::fs::create_dir_all(&addons).unwrap();
+    let game_pak = vpk(temp.path(), "original_dir.vpk", &[(MODEL, &current())]);
+    let text = names_file(&[("Citadel_Sample_HeroTag_1", "New Tag")]);
+    vpk(&addons, "pak10_dir.vpk", &[("resource/localization/citadel_heroes/citadel_heroes_english.txt", &text)]);
+    vpk(&addons, "pak11_dir.vpk", &[("resource/localization/citadel_mods/citadel_mods_english.txt", &text)]);
+    let settings = Settings { deadlock: game_root.display().to_string(), pak: game_pak.display().to_string(), ..Settings::default() };
+    let scan = mod_update::scan(&settings, &CancellationToken::new()).unwrap();
+    let by = |name: &str| scan.iter().find(|m| m.file == name).unwrap();
+    let tags = by("pak10_dir.vpk");
+    assert_eq!(tags.contents.kinds.get(&Kind::HeroText), Some(&1));
+    assert_eq!((tags.contents.every_hero, tags.contents.unattributed), (1, 0), "every hero's text");
+    assert_eq!(tags.note, deadlock_components::hero_tags::ONE_COPY_NOTE);
+    let other = by("pak11_dir.vpk");
+    assert!(other.contents.kinds.contains_key(&Kind::Text) && other.note.is_empty());
+}

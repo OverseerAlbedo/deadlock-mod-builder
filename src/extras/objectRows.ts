@@ -72,10 +72,18 @@ export const withBase = (fit: ObjectFit | undefined, onBase: boolean): ObjectFit
 /** The size slider's percent for a saved scale. */
 export const percentOf = (fit: ObjectFit | undefined) => Math.round(cleanScale(fit?.scale) * 100);
 
-/** One row as the backend takes it: exactly these keys. */
-function row(target: string, enabled: boolean, source: string, fit: ObjectFit | undefined, follow?: ObjectFollow): AbilityObjectRow {
+/** One row as the backend takes it: exactly these keys (`follow` and `with_frame` only when set). */
+function row(target: string, enabled: boolean, source: string, fit: ObjectFit | undefined, follow?: ObjectFollow, withFrame = false): AbilityObjectRow {
   const clean = cleanFollow(follow);
-  return clean ? { target, enabled, source, fit: cleanFit(fit), follow: clean } : { target, enabled, source, fit: cleanFit(fit) };
+  const out: AbilityObjectRow = clean ? { target, enabled, source, fit: cleanFit(fit), follow: clean } : { target, enabled, source, fit: cleanFit(fit) };
+  if (withFrame) out.with_frame = true;
+  return out;
+}
+/** Whether a saved row chose the frame too. */
+const framed = (r: AbilityObjectRow) => r.with_frame === true;
+/** The rows with `target` replacing its frame too (true) or the object alone (false: the key goes). */
+export function withFrame(rows: AbilityObjectRow[], target: string, on: boolean): AbilityObjectRow[] {
+  return rows.map((r) => (fold(r.target) === fold(target) ? row(r.target, r.enabled !== false, r.source ?? "", r.fit, r.follow, on) : r));
 }
 /** A follow setting as the backend takes it (exactly its keys; the bone only in one piece, parts only by parts). */
 export function cleanFollow(follow: ObjectFollow | undefined): ObjectFollow | undefined {
@@ -89,7 +97,7 @@ export function cleanFollow(follow: ObjectFollow | undefined): ObjectFollow | un
 }
 /** The rows with `target`'s follow setting set (nothing happens without a row). */
 export function withFollow(rows: AbilityObjectRow[], target: string, follow: ObjectFollow): AbilityObjectRow[] {
-  return rows.map((r) => (fold(r.target) === fold(target) ? row(r.target, r.enabled !== false, r.source ?? "", r.fit, follow) : r));
+  return rows.map((r) => (fold(r.target) === fold(target) ? row(r.target, r.enabled !== false, r.source ?? "", r.fit, follow, framed(r)) : r));
 }
 /** The follow setting with one part following `bone` (the way becomes by parts). */
 export function withPartBone(follow: ObjectFollow | undefined, part: string, bone: string): ObjectFollow {
@@ -107,18 +115,19 @@ export function withSource(rows: AbilityObjectRow[], target: string, source: str
   const at = rows.findIndex((r) => fold(r.target) === fold(target));
   if (at < 0) return rows.length >= MAX_ABILITY_OBJECTS ? rows : [...rows, row(target, true, source, {})];
   const old = rows[at];
-  return rows.map((r, i) => (i === at ? row(old.target, old.enabled !== false, source, old.fit, old.follow) : r));
+  return rows.map((r, i) => (i === at ? row(old.target, old.enabled !== false, source, old.fit, old.follow, framed(old)) : r));
 }
 /** The rows with `target`'s fit set (nothing happens without a row). */
 export function withFit(rows: AbilityObjectRow[], target: string, fit: ObjectFit): AbilityObjectRow[] {
-  return rows.map((r) => (fold(r.target) === fold(target) ? row(r.target, r.enabled !== false, r.source ?? "", fit, r.follow) : r));
+  return rows.map((r) => (fold(r.target) === fold(target) ? row(r.target, r.enabled !== false, r.source ?? "", fit, r.follow, framed(r)) : r));
 }
 export function withEnabled(rows: AbilityObjectRow[], target: string, enabled: boolean): AbilityObjectRow[] {
-  return rows.map((r) => (fold(r.target) === fold(target) ? row(r.target, enabled, r.source ?? "", r.fit, r.follow) : r));
+  return rows.map((r) => (fold(r.target) === fold(target) ? row(r.target, enabled, r.source ?? "", r.fit, r.follow, framed(r)) : r));
 }
 export const withoutRow = (rows: AbilityObjectRow[], target: string) => rows.filter((r) => fold(r.target) !== fold(target));
-/** Pause all extras (false) / Resume all extras (true). */
-export const pausedObjectRows = (rows: AbilityObjectRow[], enabled: boolean) => rows.map((r) => row(r.target, enabled, r.source ?? "", r.fit));
+/** Pause all extras (false) / Resume all extras (true): only whether each row is included
+ * changes; its file, fit, follow setting and frame choice stay. */
+export const pausedObjectRows = (rows: AbilityObjectRow[], enabled: boolean) => rows.map((r) => row(r.target, enabled, r.source ?? "", r.fit, r.follow, framed(r)));
 /** The project with these rows; the key is left out when there are none. */
 export function withObjectRows(project: Project, rows: AbilityObjectRow[], activate: boolean): Project {
   const next = changeCustomization(project, { ability_objects: rows }, activate);

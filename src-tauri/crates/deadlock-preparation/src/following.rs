@@ -89,7 +89,7 @@ pub fn proposals(
     };
     let height = distance(head.position, foot.position);
     let mut output = BTreeMap::new();
-    let equivalents = crate::leg_chains::equivalents(bones, roles);
+    let equivalents = crate::leg_chains::equivalents(bones, weighted, roles);
     for name in weighted {
         if roles.values().any(|n| n == name) || equivalents.contains_key(name) {
             continue;

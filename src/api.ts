@@ -1,7 +1,7 @@
 import type { ComponentCatalog } from './components/AssetCatalog';
 import type { ExtraPreviewRequest } from './extras/models';
 import type { FitReport, MotionCatalog } from './motion/motionTypes';
-import type { EffectEdit, EffectPickRequest, EffectPreview, EffectTrees } from './extras/effectTypes';
+import type { AmbientPart, EffectEdit, EffectPickRequest, EffectPreview, EffectTrees } from './extras/effectTypes';
 import type { PlayerAnswer, PlayerControl, PlayerState, PlayerView } from './extras/effectPlayerTypes';
 import type { PreparationAnalysis, PreparationOptions, PreparationResult, ResumedPreparation, ReviewIssue, Suggestions, Vec3, WeaponPreview } from './preparation/models';
 import type { BuildResponse, InspectionResult, OriginalValidation, PrepareResult } from './build/models';
@@ -37,6 +37,8 @@ export const api = {
   itemCatalog: (reload = false) => invoke<import('./extras/itemCatalog').ItemCatalog>('item_catalog',{reload}),
   /** Extras → Items, renamed items: the game's item names (token → English name), the languages a build writes, and each saved row's state (`src/extras/itemNames.ts`). No lease; kept per game names folder. */
   itemNamesState: (rows: import('./extras/itemNames').ItemNameRow[]) => invoke<import('./extras/itemNames').ItemNamesState>('item_names_state',{rows}),
+  /** The hero's tags on the select screen for the hero whose model is `hero` (the project's `original_model`): whether they can be set and why not, the game's English tags (placeholders), the languages a build writes and the limits (`src/extras/heroTags.ts`). No lease; kept per game archive, hero and text folder. */
+  heroTagsState: (hero: string) => invoke<import('./extras/heroTags').HeroTagsState>('hero_tags_state',{hero}),
   /** Hero and item names as the game writes them in an interface language (`src/i18n/gameNames.ts`), for display only. Lease-free and never an error: English, an unknown language or a game that is not set up give empty maps. Never called while the interface is English. */
   gameNames: (language: string) => invoke<import('./i18n/gameNames').GameNames>('game_names',{language}),
   /** Extras → Objects: the hero's ability objects (`src/extras/objectTypes.ts`), read when the page opens and kept per game archive and hero; no lease. `reload` reads them again. */
@@ -52,6 +54,8 @@ export const api = {
   replacementColorScene: (project:Project) => invoke<ArrayBuffer>('replacement_color_scene',{project}),
   /** The hero's effect trees for Extras → Effects (groups, parts, color strips, palette, main color, "Also used by"). Needs `discoverExtras` first; takes the operation lease and is slow only the first time per loaded catalog. */
   effectTrees: (project:Project) => invoke<EffectTrees>('effect_trees',{project}),
+  /** The parts of the hero's ambient effects that hang from hero parts the replacement model removes (no lease, never decompiles; empty when it cannot tell). Needs `discoverExtras` first. */
+  ambientEffects: (project:Project) => invoke<AmbientPart[]>('ambient_effects',{project}),
   /** One effect before and after an edit (fast, no lease; call while a slider moves). `main`: the main color the user chose (the answer's `main` and a pick use it). With `pick`, the edit's hue, saturation and brightness become the shift that maps the main color (`pick.main`, else `main`, else the detected one) onto `pick.color`. Needs `effectTrees` first. */
   effectPreview: (project:Project,target:string,edit:EffectEdit,pick?:EffectPickRequest|null,main?:[number,number,number]|null) => invoke<EffectPreview>('effect_preview',{project,target,edit,pick:pick??null,main:main??null}),
   /** Extras → Effects player: plays `target` with the page's current edit (saved or not); starts the helper when needed. Never takes the operation lease. */
@@ -100,7 +104,8 @@ export const api = {
   showProjectFile: (path: string) => invoke<void>('show_project_file', { path }),
   checkSettingFields: (settings: Settings) => invoke<FieldCheck[]>('check_setting_fields', { settings }),
   heroProportions: (path: string) => invoke<HeroProportions | null>('hero_proportions', { path }),
-  prebuildWarnings: () => invoke<string[]>('prebuild_warnings'),
+  /** Warnings before Build; the running game is named only for a build that installs its VPK. */
+  prebuildWarnings: (installs:boolean) => invoke<string[]>('prebuild_warnings',{installs}),
   operationDurations: () => invoke<Record<string, number>>('operation_durations'),
   fixSettingFields: (settings: Settings) => invoke<Settings>('fix_setting_fields', { settings }),
   /** Autosave and recovery (plain file writes; never blocks other work). */

@@ -11,7 +11,7 @@ import { isMessage, messageOf } from './madeRows';
 import { NewestQueue, isDropped } from './madeQueue';
 import { latestTakenStart, takenOf, takenRow, takenSetRows, takenSetUnchanged, withTaken, type TakenChange } from './takenRows';
 import { TAKEN_SUPERSEDED, type SourceClip, type SourceHero, type TakenClipCheck, type TakenReport, type TakenSources } from './takenTypes';
-import { armsWords, clipSections, initials, setWords, takenLines, timingWords } from './takenWords';
+import { armsWords, clipSections, heldPoseWords, initials, isOneFrame, setWords, takenLines, timingWords } from './takenWords';
 
 /** What the page remembers for this session (never saved): the hero picked before an animation
  * of it is chosen, per project and clip, and the lists already read, so coming back to a clip asks
@@ -199,7 +199,7 @@ export function TakeClip({ project, entry, entries, heroName, row, disabled, wri
       </>}
       {saved && !pending && <>
         <span className="made-key">{t('Timing')}</span>
-        <div className="made-value">
+        {isOneFrame(entry.frames) ? <div className="made-value"><p className="hint taken-held">{heldPoseWords(otherName || t('the other hero'), heroName)}</p></div> : <div className="made-value">
           <span className="studio-view-group made-seg" role="group" aria-label={t('Timing')}>
             {TIMING.map(([value, label]) => <button key={value} type="button" aria-pressed={(saved.timing ?? 'stretched') === value} disabled={disabled}
               onClick={() => option(value === 'stretched' ? { timing: 'stretched', start_seconds: null } : { timing: 'own_speed' })}>{t(label)}</button>)}
@@ -207,7 +207,7 @@ export function TakeClip({ project, entry, entries, heroName, row, disabled, wri
           {!stretched && <StartField key={`${saved.start_seconds ?? 0}`} value={saved.start_seconds ?? 0} latest={shown ? latestTakenStart(shown.made.action_seconds, shown.made.clip_seconds) : null} disabled={disabled}
             commit={value => option({ start_seconds: value })}/>}
           {shown && <p className="hint">{timingWords(shown, heroName, stretched)}</p>}
-        </div>
+        </div>}
         <span className="made-key">{t('Arms and hands')}</span>
         <div className="made-value">
           <span className="studio-view-group made-seg" role="group" aria-label={t('Arms and hands')}>

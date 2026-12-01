@@ -141,6 +141,11 @@ pub fn check_rows(
                 None => format!("{NOT_OFFERED}: {target}"),
             }));
         }
+        // The frame chosen too: only where the catalog offers it (its rule found the object and
+        // its switch is open).
+        if row.with_frame && !listed.rows.iter().any(|r| casefold(&r.target) == casefold(&target) && r.kind.as_ref().is_some_and(|k| k.frame.is_some())) {
+            return Err(fail(format!("{}: {target}", crate::object_parts::FRAME_NOT_OFFERED)));
+        }
         let folder = deadlock_preparation::ability_object::folder(project_root, &target);
         out.push(deadlock_preparation::ability_object::load(&folder, Path::new(&row.source), &object_root(&target), cancel).map_err(fail)?);
     }
@@ -1018,6 +1023,14 @@ pub struct Switches {
     /// and unbound resting turns written back (`write_back::WrittenKind::UnboundRestSigns`).
     #[serde(default)]
     pub parts_kept_in_levels: bool,
+    /// Parts shown together with the object (`object_parts::together`) that draw a material the
+    /// replaced mesh also draws (`object_parts::frame_parts`: a door's frame, whose trim is drawn
+    /// in the leaves' own material): a row may choose to have the user's model stand in for them
+    /// too (`AbilityObjectRow::with_frame`), split by the bone each part follows; the other parts
+    /// stay the game's own. With it open the preview looks that turn the whole object into one
+    /// material reach the user's materials too, with or without the frame.
+    #[serde(default)]
+    pub frame_parts: bool,
 }
 /// What the build writes in place of a level's extra meshes (outline shells).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1070,6 +1083,7 @@ impl Switches {
         kept_collision_reordered: false,
         kept_cloth_proxy: false,
         parts_kept_in_levels: false,
+        frame_parts: false,
     };
     /// Every kind the engine can carry by compiling alone (tests and development
     /// builds only), without the kinds that keep the game's own blocks (`ALL_KEPT`
@@ -1112,6 +1126,7 @@ impl Switches {
         kept_collision_reordered: false,
         kept_cloth_proxy: false,
         parts_kept_in_levels: false,
+        frame_parts: false,
     };
     /// `ALL` with every kind that keeps the game's own blocks too: every kind
     /// enabled in the app (tests and development builds only). It opens nothing `SWITCHES` does not, but `outline_shells` is
@@ -1144,6 +1159,7 @@ impl Switches {
         kept_collision_reordered: true,
         parts_kept_in_levels: true,
         kept_cloth_proxy: true,
+        frame_parts: true,
         ..Switches::ALL
     };
     /// `ALL_KEPT` with the kinds not yet switched on in the app opened as well:
@@ -1178,7 +1194,9 @@ impl Switches {
 /// game's own physics block on a skeleton that is the game's bone by bone; a morph block left
 /// out beside bones, with the game's collision kept on a skeleton a rebuild lists in another
 /// order; parts of another body group kept as the game's own in every level of detail; cloth made
-/// from a cloth proxy mesh, its bones given the game's names back).
+/// from a cloth proxy mesh, its bones given the game's names back; a frame shown together
+/// with the object, drawing a material the object also draws, standing in for the user's
+/// model too when a row chooses it).
 /// Every object these switches
 /// offer was built through the real build path (offered must equal buildable).
 /// The one object `written_rest_signs` would offer that does not build is held closed by
@@ -1224,6 +1242,7 @@ pub const SWITCHES: Switches = Switches {
     // Built with its own bone-constraint bound (write_back::CLOTH_PROXY_CONSTRAINT_ROUNDING).
     kept_cloth_proxy: true,
     parts_kept_in_levels: true,
+    frame_parts: true,
 };
 
 #[cfg(feature = "object-test-switches")]
@@ -2146,6 +2165,14 @@ pub const GAME_LOOK_SOMETIMES: &str = "Some of the game's effects draw this obje
 /// each drawing with its override material and the looks its renderer picks (`None`: no
 /// `m_nSkin`); `live` marks the live ones. `None` when no drawing can show a game look.
 pub fn game_look(facts: &ModelFacts, drawn: &[(bool, bool, Option<Looks>)]) -> Option<GameLook> {
+    game_look_with(facts, drawn, false, &switches())
+}
+/// `game_look` under `switches`: with `Switches::frame_parts` open, an object `object_parts::frame_parts`
+/// finds has its whole-object looks pointed at the user's materials too (`deadlock_pipeline`'s
+/// `object_frame::looks`), so they can reach them although the kept parts draw every material.
+/// Such an object the game also places itself (`placed`: a door standing in its first look) never
+/// counts as always drawn in a look of the game's.
+pub fn game_look_with(facts: &ModelFacts, drawn: &[(bool, bool, Option<Looks>)], placed: bool, switches: &Switches) -> Option<GameLook> {
     let groups = facts.material_groups.len() as i64;
     if !facts.remaps_material_groups() || groups < 2 {
         return None;
@@ -2153,7 +2180,8 @@ pub fn game_look(facts: &ModelFacts, drawn: &[(bool, bool, Option<Looks>)]) -> O
     // The build leaves every look's change of a material the kept parts draw with as the game's
     // (`KeptParts::drawn_materials`): when every material the model's meshes draw with is one of
     // them, no look reaches the user's materials, and every look shows the user's own colors.
-    if let Some(parts) = parts_kept_as_games(facts) {
+    let frame_looks = switches.frame_parts && crate::object_parts::frame_parts(facts).is_some();
+    if let Some(parts) = parts_kept_as_games(facts).filter(|_| !frame_looks) {
         let kept = parts.drawn_materials(facts);
         if facts.meshes.iter().flat_map(|m| &m.materials).all(|m| kept.contains(m)) {
             return None;
@@ -2166,7 +2194,7 @@ pub fn game_look(facts: &ModelFacts, drawn: &[(bool, bool, Option<Looks>)]) -> O
         return None;
     }
     let live: Vec<_> = drawn.iter().filter(|(live, _, _)| *live).collect();
-    let every = !live.is_empty() && live.iter().all(|(_, overridden, l)| *overridden || always(l)) && live.iter().any(|(_, _, l)| always(l));
+    let every = !live.is_empty() && live.iter().all(|(_, overridden, l)| *overridden || always(l)) && live.iter().any(|(_, _, l)| always(l)) && !(frame_looks && placed);
     Some(GameLook { always: every, line: if every { GAME_LOOK_ALWAYS } else { GAME_LOOK_SOMETIMES }.to_owned() })
 }
 /// The kind of an offered object beyond the first proven kind (the page shows it as it is).
@@ -2189,6 +2217,47 @@ pub struct ObjectKind {
     /// other kind, so such rows keep their bytes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub game_blocks: Vec<String>,
+    /// A frame the user's model may stand in for too (`object_parts::frame_parts`, behind
+    /// `Switches::frame_parts`); absent for every other object and while the switch is closed,
+    /// so such rows keep their bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<FrameOffer>,
+}
+/// What the page says about a frame the user's model may stand in for (`ObjectKind::frame`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FrameOffer {
+    /// The frame parts' names (the game's mesh names), in mesh order.
+    pub parts: Vec<String>,
+    /// The items of `ObjectKind::kept` that name those parts: with the frame chosen they are the
+    /// user's, so the page leaves them out of what stays the game's.
+    pub kept_lines: Vec<String>,
+    /// The parts that stay the game's own either way (the game's mesh names).
+    pub kept_parts: Vec<String>,
+    /// Their size: the two largest sides of their bounds, in whole inches (a door's portal opening).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_size: Option<[f64; 2]>,
+    /// The boxes the game's collision is made of (hulls of eight points), which stay the game's.
+    pub collision_boxes: usize,
+}
+/// The frame offer of an object (`ObjectKind::frame`): `None` unless `object_parts::frame_parts` finds it.
+pub fn frame_offer(facts: &ModelFacts) -> Option<FrameOffer> {
+    let frame = crate::object_parts::frame_parts(facts)?;
+    let names = frame.frame_names(facts);
+    let kept_lines = crate::object_parts::together(facts).map(|t| t.kept.iter().filter(|p| frame.frame.contains(&p.mesh)).map(crate::object_parts::kept_line).collect()).unwrap_or_default();
+    let mut size: Option<Bounds> = None;
+    for b in frame.parts.kept.iter().filter_map(|p| facts.meshes.get(p.mesh)).filter_map(|m| m.bounds) {
+        let s = size.get_or_insert(b);
+        for k in 0..3 {
+            s.min[k] = s.min[k].min(b.min[k]);
+            s.max[k] = s.max[k].max(b.max[k]);
+        }
+    }
+    let kept_size = size.map(|b| {
+        let mut sides = b.size();
+        sides.sort_by(|a, b| b.total_cmp(a));
+        [sides[0].round(), sides[1].round()]
+    });
+    Some(FrameOffer { parts: names, kept_lines, kept_parts: frame.parts.names(), kept_size, collision_boxes: facts.physics_shapes.get("hull of 8 points").copied().unwrap_or(0) })
 }
 /// Items of `ObjectKind::game_blocks`.
 pub const GAME_BLOCKS_ANIMATION: &str = "animation";
@@ -2360,7 +2429,7 @@ pub fn object_kind(facts: &ModelFacts, placed: bool) -> Option<ObjectKind> {
     if game_collision {
         game_blocks.push(GAME_BLOCKS_COLLISION.to_owned());
     }
-    Some(ObjectKind { features: found.iter().copied().collect(), label, kept, collision, stands_on, moving, game_blocks })
+    Some(ObjectKind { features: found.iter().copied().collect(), label, kept, collision, stands_on, moving, game_blocks, frame: None })
 }
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Counts {
@@ -2502,7 +2571,8 @@ pub fn hero_catalog_with(game: &dyn Game, defs: &Definitions, names: &Names, use
                     f.bounds,
                     offer,
                     // Only objects a switch opened carry a kind; the first kind's rows keep their bytes.
-                    offer.ok().filter(|()| first_profile(&f, placed).is_err()).and_then(|()| object_kind(&f, placed)),
+                    // A frame the user's model may stand in for, only with its own switch open.
+                    offer.ok().filter(|()| first_profile(&f, placed).is_err()).and_then(|()| object_kind(&f, placed)).map(|kind| ObjectKind { frame: if switches.frame_parts { frame_offer(&f) } else { None }, ..kind }),
                 )
             }
         };
@@ -2517,7 +2587,7 @@ pub fn hero_catalog_with(game: &dyn Game, defs: &Definitions, names: &Names, use
                     found.into_iter().reduce(|a, b| Looks { picks: a.picks.zip(b.picks).map(|((l1, h1), (l2, h2))| (l1.min(l2), h1.max(h2))) })
                 };
                 let drawn: Vec<(bool, bool, Option<Looks>)> = live.iter().map(|d| (true, d)).chain(drawn_by.iter().filter(|d| !live.contains(*d)).map(|d| (false, d))).map(|(l, d)| (l, d.override_material.is_some(), looks_of(d))).collect();
-                game_look(&f, &drawn)
+                game_look_with(&f, &drawn, placed, switches)
             }
             _ => None,
         };
@@ -2953,6 +3023,15 @@ fn compare_rows(label: &str, block: &str, theirs: &BTreeMap<String, String>, our
 /// the build's variant; with `Dropped`, compiled mesh `k` is compared with the
 /// game's body mesh of level `k`.
 pub fn carried_check(original: &[u8], compiled: &[u8], shells: Option<Shells>) -> Result<CarriedCheck> {
+    carried_check_for(original, compiled, shells, false)
+}
+/// `carried_check` for a row that chose the frame too or not (`AbilityObjectRow::with_frame`):
+/// with the frame, the parts kept are those `object_parts::frame_parts` keeps, and on top
+/// (`frame_check`) the meshes keep the game's names, each frame part is bound exactly as the
+/// game binds it, the replaced mesh to a non-empty part of the game's binding, the replaced mesh
+/// and the frame draw only the build's own materials, every kept part exactly the game's, and the
+/// looks keep the game's names in the game's order.
+pub fn carried_check_for(original: &[u8], compiled: &[u8], shells: Option<Shells>, with_frame: bool) -> Result<CarriedCheck> {
     let mut check = CarriedCheck::default();
     let (theirs, ours) = (facts(original)?, facts(compiled)?);
     let several = theirs.several_bones();
@@ -3030,7 +3109,10 @@ pub fn carried_check(original: &[u8], compiled: &[u8], shells: Option<Shells>) -
     let (want, got) = (bones(original), bones(compiled));
     // Parts kept as the game's own (`kept_parts`): bound exactly as the game binds them,
     // in the same place, with the same name.
-    if let Some(parts) = parts_kept_as_games(&theirs) {
+    if with_frame {
+        frame_check(&theirs, &ours, &want, &got, &mut check);
+    }
+    if let Some(parts) = crate::object_parts::parts_kept_for(&theirs, with_frame) {
         for part in &parts.kept {
             if want.get(part.mesh) != got.get(part.mesh) {
                 check.differs.push(format!("MDAT[{}] (kept part {}) bound to {:?}, the game's to {:?}", part.mesh, part.name, got.get(part.mesh), want.get(part.mesh)));
@@ -3098,6 +3180,39 @@ pub fn carried_check(original: &[u8], compiled: &[u8], shells: Option<Shells>) -
     Ok(check)
 }
 
+/// The read-back of a build with the frame chosen too (see `carried_check_for`): `want` and `got`
+/// are each mesh's bones in the game's file and in the compiled one.
+fn frame_check(theirs: &ModelFacts, ours: &ModelFacts, want: &[Vec<String>], got: &[Vec<String>], check: &mut CarriedCheck) {
+    let Some(frame) = crate::object_parts::frame_parts(theirs) else {
+        check.differs.push(crate::object_parts::FRAME_NOT_OFFERED.to_owned());
+        return;
+    };
+    let (mut rows, mut same) = (0, 0);
+    let mut row = |ok: bool, what: String, check: &mut CarriedCheck| {
+        rows += 1;
+        if ok { same += 1 } else { check.differs.push(what) }
+    };
+    row(ours.mesh_names == theirs.mesh_names, format!("mesh names {:?}, the game's {:?}", ours.mesh_names, theirs.mesh_names), check);
+    row(ours.material_groups == theirs.material_groups, format!("looks {:?}, the game's {:?}", ours.material_groups, theirs.material_groups), check);
+    let bound = |m: usize| got.get(m).cloned().unwrap_or_default();
+    let leaves = bound(frame.leaves);
+    let game_leaves = want.get(frame.leaves).cloned().unwrap_or_default();
+    row(!leaves.is_empty() && leaves.iter().all(|b| game_leaves.contains(b)), format!("MDAT[{}] (replaced) bound to {leaves:?}, not to some of the game's {game_leaves:?}", frame.leaves), check);
+    for m in &frame.frame {
+        row(bound(*m) == want.get(*m).cloned().unwrap_or_default(), format!("MDAT[{m}] (frame) bound to {:?}, the game's to {:?}", bound(*m), want.get(*m)), check);
+    }
+    // Materials: the user's own where the user's model stands, the game's where its parts stay.
+    let drawn = |facts: &ModelFacts, m: usize| facts.meshes.get(m).map(|x| x.materials.clone()).unwrap_or_default();
+    for m in &frame.parts.replaced {
+        let materials = drawn(ours, *m);
+        row(!materials.is_empty() && materials.iter().all(|x| own_file(x)), format!("MDAT[{m}] draws {materials:?}, not only the build's own materials"), check);
+    }
+    for part in &frame.parts.kept {
+        row(drawn(ours, part.mesh) == drawn(theirs, part.mesh), format!("MDAT[{}] (kept part {}) draws {:?}, the game's {:?}", part.mesh, part.name, drawn(ours, part.mesh), drawn(theirs, part.mesh)), check);
+    }
+    check.compared.insert("frame".into(), (rows, same));
+}
+
 // ------------------------------------------------------------------ receipts
 
 /// One built object.
@@ -3126,6 +3241,9 @@ pub struct ObjectEntry {
     /// The row's follow setting (several bones), absent unless the row has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow: Option<deadlock_project::ability_objects::Follow>,
+    /// The row chose the frame too (`AbilityObjectRow::with_frame`); absent unless it did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub with_frame: bool,
 }
 /// What the build carried from the game's object, and its read-back.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -3159,6 +3277,10 @@ pub struct CarriedEntry {
     /// with digests of their values; absent for every other kind.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub written: Vec<crate::write_back::Written>,
+    /// The game's parts the user's model stood in for besides the replaced mesh (`object_parts::frame_parts`,
+    /// their names); absent for every other build.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frame_parts: Vec<String>,
 }
 /// Build and install messages of the kinds that keep the game's own blocks
 /// (matched by `troubleshooting.rs`).
@@ -3200,6 +3322,7 @@ impl ObjectReceipt {
                         && e.fit.turns == row.fit.turns
                         && e.fit.on_base == row.fit.on_base
                         && e.follow == row.follow
+                        && e.with_frame == row.with_frame
                         && near(e.fit.scale, row.fit.scale)
                 })
             })
@@ -3247,10 +3370,13 @@ pub fn verify_compiled(archive: &Vpk, receipt: &ObjectReceipt, game: &Path, canc
             if !kept.is_empty() {
                 return Err(fail(format!("{KEPT_BLOCKS_CHANGED} ({}): {}", kept.join("; "), entry.target)));
             }
-            // The parts kept as the game's own: the ones the game's object has now.
-            let parts = parts_kept_as_games(&facts(&original)?).map(|p| p.names()).unwrap_or_default();
-            if carried.kept_parts != parts {
-                return Err(fail(format!("{KEPT_PARTS_CHANGED} (the build kept {:?}, the game's object has {parts:?}): {}", carried.kept_parts, entry.target)));
+            // The parts kept as the game's own: the ones the game's object has now (with the frame
+            // chosen, the ones `object_parts::frame_parts` keeps, and the frame parts the same).
+            let game_facts = facts(&original)?;
+            let parts = crate::object_parts::parts_kept_for(&game_facts, entry.with_frame).map(|p| p.names()).unwrap_or_default();
+            let frame = if entry.with_frame { crate::object_parts::frame_parts(&game_facts).map(|f| f.frame_names(&game_facts)).unwrap_or_default() } else { vec![] };
+            if carried.kept_parts != parts || carried.frame_parts != frame || entry.with_frame && frame.is_empty() {
+                return Err(fail(format!("{KEPT_PARTS_CHANGED} (the build kept {:?} and replaced the frame {:?}, the game's object has {parts:?} and the frame {frame:?}): {}", carried.kept_parts, carried.frame_parts, entry.target)));
             }
             // The fields written back: the values the build wrote, still the game's own, and the
             // ones the game's object needs now.
@@ -3262,7 +3388,7 @@ pub fn verify_compiled(archive: &Vpk, receipt: &ObjectReceipt, game: &Path, canc
             if !written.is_empty() {
                 return Err(fail(format!("{WRITTEN_CHANGED} ({}): {}", written.join("; "), entry.target)));
             }
-            let check = carried_check(&original, &compiled, carried.shells)?;
+            let check = carried_check_for(&original, &compiled, carried.shells, entry.with_frame)?;
             if !check.differs.is_empty() {
                 return Err(fail(format!("{COMPILED_DIFFERS} ({}): {}", check.differs.iter().take(6).cloned().collect::<Vec<_>>().join("; "), entry.target)));
             }
@@ -3288,6 +3414,11 @@ pub fn verify_ways(receipt: &ObjectReceipt, switches: &Switches) -> Result<()> {
         let way = entry.follow.as_ref().map(|f| f.way).or_else(|| entry.carried.as_ref().and_then(|c| c.binding.as_ref()).map(|b| b.way));
         if way == Some(FollowWay::SameSkeleton) && !switches.same_skeleton {
             return Err(fail(format!("{}: {}", crate::object_follow::SAME_SKELETON_CLOSED, entry.target)));
+        }
+        // The frame chosen too: its own switch (whether the rule finds the object is checked
+        // with the game's file, `verify_compiled`).
+        if entry.with_frame && !switches.frame_parts {
+            return Err(fail(format!("{}: {}", crate::object_parts::FRAME_NOT_OFFERED, entry.target)));
         }
     }
     Ok(())
@@ -3452,6 +3583,8 @@ mod tests {
                 kept_cloth_proxy: true,
                 // The pigeon with its shawl kept in every level of detail.
                 parts_kept_in_levels: true,
+                // The door with its frame standing in for the user's model too.
+                frame_parts: true,
             }
         );
         assert_eq!(switches(), SWITCHES);
@@ -3500,6 +3633,7 @@ mod tests {
                 kept_collision_reordered: false,
                 kept_cloth_proxy: false,
                 parts_kept_in_levels: false,
+                frame_parts: false,
             }
         );
     }
@@ -4045,7 +4179,14 @@ mod tests {
         // frame's material, which the build keeps as the game's in every look.
         let door = three_parts(&["default_@0_#&open", "default_@1_#&closed"], [1, 3, 3], [&["m/leaf.vmat"], &["m/leaf.vmat", "m/brick.vmat"], &["m/plane.vmat"]], ["leaves", "frame", "plane"]);
         assert!(crate::object_parts::together(&door).is_some() && door.remaps_material_groups());
-        assert_eq!(game_look(&door, &[(true, false, looks)]), None, "every look shows the user's own colors");
+        let closed = Switches { frame_parts: false, ..SWITCHES };
+        assert_eq!(game_look_with(&door, &[(true, false, looks)], false, &closed), None, "every look shows the user's own colors");
+        // With the frame parts open (the app's switches) the looks that turn the whole object into
+        // one material reach the user's materials too; an object the game places is never always
+        // drawn in such a look.
+        assert!(crate::object_parts::frame_parts(&door).is_some());
+        assert_eq!(game_look(&door, &[(true, false, looks)]).map(|l| l.always), Some(true));
+        assert_eq!(game_look_with(&door, &[(true, false, looks)], true, &SWITCHES).map(|l| l.always), Some(false));
         // Leaves with a material of their own: a look reaches the user's materials, as before.
         let own = three_parts(&["default_@0_#&open", "default_@1_#&closed"], [1, 3, 3], [&["m/own.vmat"], &["m/leaf.vmat", "m/brick.vmat"], &["m/plane.vmat"]], ["leaves", "frame", "plane"]);
         assert_eq!(game_look(&own, &[(true, false, looks)]).map(|l| l.always), Some(true));
@@ -4267,7 +4408,7 @@ mod tests {
     #[test]
     fn receipts_compare_rows_by_target_source_and_fit() {
         use deadlock_project::ability_objects::{AbilityObjectRow, FitSize};
-        let row = AbilityObjectRow { target: "models/abilities/sample_dagger.vmdl".into(), enabled: true, source: "C:/files/shape.fbx".into(), fit: ObjectFit { scale: 1.25, ..Default::default() }, follow: None };
+        let row = AbilityObjectRow { target: "models/abilities/sample_dagger.vmdl".into(), enabled: true, source: "C:/files/shape.fbx".into(), fit: ObjectFit { scale: 1.25, ..Default::default() }, follow: None, with_frame: false };
         let entry = ObjectEntry {
             target: "models/abilities/sample_dagger.vmdl_c".into(),
             original_sha256: "a".into(),
@@ -4280,8 +4421,10 @@ mod tests {
             bounds: None,
             carried: None,
             follow: None,
+            with_frame: false,
         };
         assert!(serde_json::to_value(&entry).unwrap().get("carried").is_none(), "the first kind's entries keep their keys");
+        assert!(serde_json::to_value(&entry).unwrap().get("with_frame").is_none(), "entries without the frame keep their keys");
         let receipt = ObjectReceipt { entries: vec![entry], ..ObjectReceipt::empty("models/heroes_staging/haze/haze.vmdl") };
         assert!(receipt.same_rows(std::slice::from_ref(&row)));
         // A project saved again may spell the same file with other separators.
@@ -4293,6 +4436,7 @@ mod tests {
         assert!(!receipt.same_rows(&[]));
         let follow = deadlock_project::ability_objects::Follow { way: deadlock_project::ability_objects::FollowWay::OnePiece, bone: None, parts: BTreeMap::new() };
         assert!(!receipt.same_rows(&[AbilityObjectRow { follow: Some(follow), ..row.clone() }]), "how it follows is part of the row");
+        assert!(!receipt.same_rows(&[AbilityObjectRow { with_frame: true, ..row.clone() }]), "the frame choice is part of the row");
         assert!(ObjectReceipt::empty("x").is_empty());
     }
 
@@ -4311,6 +4455,7 @@ mod tests {
             bounds: None,
             carried: None,
             follow,
+            with_frame: false,
         };
         let way = |way| Some(Follow { way, bone: None, parts: BTreeMap::new() });
         let receipt = |follow| ObjectReceipt { entries: vec![entry(follow)], ..ObjectReceipt::empty("models/heroes_wip/sample/sample.vmdl") };
@@ -4325,15 +4470,21 @@ mod tests {
         // A receipt whose binding says so is refused the same way.
         let check = CarriedCheck::default();
         let binding = crate::object_follow::Binding { way: FollowWay::SameSkeleton, parts: BTreeMap::new(), suggested: BTreeMap::new() };
-        let carried = CarriedEntry { features: vec![], shells: None, shell_material: None, staged: 0, attachments_taken: 0, check, binding: Some(binding), state_bindings: vec![], kept_blocks: vec![], kept_parts: vec![], written: vec![] };
+        let carried = CarriedEntry { features: vec![], shells: None, shell_material: None, staged: 0, attachments_taken: 0, check, binding: Some(binding), state_bindings: vec![], kept_blocks: vec![], kept_parts: vec![], written: vec![], frame_parts: vec![] };
         let bound = ObjectReceipt { entries: vec![ObjectEntry { carried: Some(carried), ..entry(None) }], ..receipt(None) };
         assert!(verify_ways(&bound, &Switches::OFF).is_err());
+        // The frame chosen too: refused at install while its switch is closed, open in the app.
+        let framed = ObjectReceipt { entries: vec![ObjectEntry { with_frame: true, ..entry(way(FollowWay::ByParts)) }], ..receipt(None) };
+        let closed = verify_ways(&framed, &Switches { frame_parts: false, ..SWITCHES }).unwrap_err().to_string();
+        assert!(closed.contains(&format!("{}: models/abilities/sample_canister.vmdl_c", crate::object_parts::FRAME_NOT_OFFERED)), "{closed}");
+        assert!(verify_ways(&framed, &SWITCHES).is_ok());
+        assert!(verify_ways(&framed, &switches()).is_ok());
     }
 
     #[test]
     fn state_bindings_are_recorded_only_for_a_states_object() {
         let binding = crate::object_follow::Binding { way: deadlock_project::ability_objects::FollowWay::ByParts, parts: BTreeMap::from([("lower".to_owned(), "body".to_owned())]), suggested: BTreeMap::new() };
-        let entry = |state_bindings| CarriedEntry { features: vec![], shells: None, shell_material: None, staged: 1, attachments_taken: 0, check: CarriedCheck::default(), binding: Some(binding.clone()), state_bindings, kept_blocks: vec![], kept_parts: vec![], written: vec![] };
+        let entry = |state_bindings| CarriedEntry { features: vec![], shells: None, shell_material: None, staged: 1, attachments_taken: 0, check: CarriedCheck::default(), binding: Some(binding.clone()), state_bindings, kept_blocks: vec![], kept_parts: vec![], written: vec![], frame_parts: vec![] };
         // Every other kind: the receipt's bytes as before the field existed.
         let plain = serde_json::to_string(&entry(vec![])).unwrap();
         assert!(!plain.contains("state_bindings"), "{plain}");

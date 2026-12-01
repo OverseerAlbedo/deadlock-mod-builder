@@ -324,7 +324,15 @@ impl Application {
             let lease=deadlock_pipeline::workspace::WorkspaceLease::acquire_for_runner(&root,&lease_runner)?;
             let(compiled,skeleton,_)=self.preparation_original(&settings,&project,clock,cancel,&runner)?;
             self.step(clock,"Verify reviewed target against current game",||{cancel.check()?;if skeleton!=analysis.target_skeleton{return Err(AppError::validation("Target skeleton changed","Import and analyze the original replacement again before preparing."));}Ok(())})?;
-            let service=self.preparation_service(&settings,&project,clock,runner)?.with_cancel(cancel.clone());
+            // Keep the model's own arms: the hero's arms in its own animations, read once here.
+            let poses=if !correction&&project.model_input_mode!=deadlock_project::ModelInputMode::Weapon&&deadlock_preparation::fitting::own_arms(&options).unwrap_or(false){
+                Some(self.step(clock,"Read the hero's arm movement",||{
+                    cancel.check()?;
+                    let archive=deadlock_vpk::Vpk::open(&settings.pak).map_err(|_|AppError::validation("The hero's animations could not be read",deadlock_preparation::own_arms::NO_POSES))?;
+                    deadlock_pipeline::own_arms_poses::sample(&archive,&project.original_model,&skeleton,cancel).map_err(|e|AppError::validation("The hero's animations could not be read",e))
+                })?)
+            }else{None};
+            let service=self.preparation_service(&settings,&project,clock,runner)?.with_cancel(cancel.clone()).with_arm_poses(poses);
             let result=service.prepare(&project,&analysis,options,correction,&compiled).map_err(|e|failure(e,cancel))?;
             cancel.check()?;
             // Older unaccepted results of this run are replaced by this one.

@@ -20,7 +20,7 @@ pub use cache::{
 pub use deadlock_project::MaterialChoices;
 pub use overlay::{effective_sources, texture_references, validate_materials, MaterialAudit};
 pub use native_paths::{check_native_paths, NATIVE_PATH_LIMIT};
-pub use planner::{generate, material_text, plan, plan_with_bindings, texture_candidates, CHANNELS, PRESETS};
+pub use planner::{generate, generate_with, material_text, plan, plan_with_bindings, texture_candidates, CHANNELS, INWARD_FACING_SHARE, PRESETS};
 pub use source_zip::{import_zip, SourcePackageSelection};
 pub use texture_size::{normalize_staged_textures, TextureResize, TextureSizeReceipt, TEXTURE_SIZE_POLICY};
 pub type Plans = std::collections::BTreeMap<String, MaterialChoices>;

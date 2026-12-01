@@ -95,6 +95,10 @@ describe("ability object rows", () => {
     expect(objectCounts(project(rows))).toEqual({ saved: 2, enabled: 1 });
     expect(pausedObjectRows(rows, false).map((r) => r.enabled)).toEqual([false, false]);
     expect(pausedObjectRows(rows, true)).toEqual([{ ...rows[0] }, { ...rows[1], enabled: true }]);
+    // Only whether a row is included changes: its follow setting stays through pause and resume.
+    const moving: AbilityObjectRow[] = [{ target: DAGGER, enabled: true, source: "a.fbx", fit: {}, follow: { way: "by_parts", parts: { lid: "main" } } }, { target: TRIANGLE, enabled: true, source: "b.fbx", fit: {}, follow: { way: "one_piece", bone: "arm" } }];
+    expect(pausedObjectRows(moving, false)).toEqual(moving.map((r) => ({ ...r, enabled: false })));
+    expect(pausedObjectRows(pausedObjectRows(moving, false), true)).toEqual(moving);
   });
   it("accepts .blend, .fbx, .glb and .gltf files only", () => {
     expect(["a.blend", "B.FBX", "c.glb", "d.gltf", "e.pmx", "f.obj", "blend"].map(acceptedSource)).toEqual([true, true, true, true, false, false, false]);
@@ -209,5 +213,27 @@ describe("how a model follows an object with several bones", () => {
     expect(followed[0].follow).toEqual({ way: "by_parts", parts: { bar: "full_bottom" } });
     expect(rowsWithFit(followed, target, { scale: 2 })[0].follow).toEqual(followed[0].follow);
     expect(partOn({ way: "one_piece", bone: "main" }, "column", "main")).toEqual({ way: "by_parts", parts: { column: "main" } });
+  });
+});
+
+import { withFrame as rowsWithFrame, withEnabled as rowsEnabled, pausedObjectRows as paused } from "./objectRows";
+
+describe("replacing the frame too", () => {
+  const target = "models/heroes_wip/doorman/doorman_door.vmdl";
+  const plain = [{ target, enabled: true, source: "C:/art/door.gltf", fit: {} }];
+  it("is absent unless chosen, written as true only, and the key goes again", () => {
+    const framed = rowsWithFrame(plain, target, true);
+    expect(framed[0]).toEqual({ target, enabled: true, source: "C:/art/door.gltf", fit: {}, with_frame: true });
+    expect(Object.keys(rowsWithFrame(framed, target, false)[0])).toEqual(["target", "enabled", "source", "fit"]);
+    expect(rowsWithFrame(plain, "models/other.vmdl", true)).toEqual(plain);
+  });
+  it("survives every other edit of the row", () => {
+    const framed = rowsWithFrame(rowsWithFollow(plain, target, { way: "by_parts" }), target, true);
+    expect(rowsWithFit(framed, target, { scale: 2 })[0].with_frame).toBe(true);
+    expect(rowsWithFollow(framed, target, { way: "same_skeleton" })[0].with_frame).toBe(true);
+    expect(rowsWithSource(framed, target, "C:/art/b.gltf")[0].with_frame).toBe(true);
+    expect(rowsEnabled(framed, target, false)[0].with_frame).toBe(true);
+    expect(paused(framed, false)[0].with_frame).toBe(true);
+    expect(rowsWithFrame(framed, target, true)[0].follow).toEqual({ way: "by_parts" });
   });
 });

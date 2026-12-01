@@ -47,7 +47,7 @@ const toolsetPathFields: PathField[] = [
 ];
 
 /** Shortcuts handled in App.tsx. */
-const SHORTCUTS: [string,string][] = [['Ctrl+S',m('Save the project')],['Ctrl+Shift+S',m('Save the project as…')],['Ctrl+O',m('Open a project')],['Ctrl+N',m('New project')],['Ctrl+B',m('Open Build & install and build when nothing blocks it')],['Ctrl+1 … Ctrl+5',m('Go to step 1 to 5')]];
+const SHORTCUTS: [string,string][] = [['Ctrl+S',m('Save the project')],['Ctrl+Shift+S',m('Save the project as…')],['Ctrl+O',m('Open a project')],['Ctrl+N',m('New project')],['Ctrl+B',m('Open Build & install and build when nothing blocks it')],['Ctrl+1 … Ctrl+6',m('Go to step 1 to 6')]];
 /** The check under a path field, with a one-click fix when one is known. */
 function FieldStatus({check, apply, busy}: {check?: FieldCheck; apply: (value: string) => void; busy: boolean}) {
   const t = useT();
@@ -83,7 +83,7 @@ export function SetupTestPanel({ test, busy, go }: { test: () => Promise<SetupTe
   </div>;
 }
 
-/** Settings → About this build (Expert): version, licence and where the source is. */
+/** Settings → About this build (both modes; the sidebar's link opens it): version, licence and where the source is. */
 export function AboutBuild({ version }: { version: string }) {
   const t = useT();
   return <Disclosure title={t('About this build')} hint={t('Version, license and source code')} id="app-about"><p>Deadlock Mod Builder {version}</p><p className="hint"><T text="Licensed under the GNU Affero General Public License v3.0 or later. Source code of this version: <code>{url}</code>, tag <code>v{version}</code>. Third-party notices are in the <code>licenses</code> folder beside the app." tags={{code: chunk => <code>{chunk}</code>}} values={{url: 'https://github.com/OverseerAlbedo/deadlock-mod-builder', version}}/></p></Disclosure>;
@@ -149,7 +149,7 @@ export function SettingsPage({ settings, update, persist, busy, dirty, fail, det
         <ThemeCards active={theme} customs={customThemes} disabled={busy} onChoose={chooseTheme} onCustomize={() => setEditor({start: themeById(theme, customThemes)})} onEdit={preset => setEditor({start: themeById(preset.id, customThemes), editing: preset})} onDelete={id => { if (saveCustomThemes) { saveCustomThemes(customThemes.filter(custom => custom.id !== id)); if (id === theme) chooseTheme('original'); } }}/>
         {editor && <ThemeCustomizer start={editor.start} editing={editor.editing} customs={customThemes} disabled={busy} onCancel={() => setEditor(null)} onSave={preset => { saveCustomThemes?.([...customThemes.filter(custom => custom.id !== preset.id), preset]); chooseTheme(preset.id); setEditor(null); }}/>}
         <p className="hint">{t('A theme changes at once and is kept with your settings, so it survives restarts and reinstalls. The mark in the sidebar and the window icon (title bar and taskbar) follow it. Customize… makes your own from any theme: a color picker or a hex code for each color, with a live preview.')}</p>
-        {setGuideShown && <><Check label={t('Show New-user setup in the sidebar (Getting started)')} value={guideShown !== false} onChange={setGuideShown} disabled={busy}/><p className="hint">{t("Hide it once you know the five steps; Done on the guide's last step hides it as well. It stays available from Open new-user setup below.")}</p></>}
+        {setGuideShown && <><Check label={t('Show New-user setup in the sidebar (Getting started)')} value={guideShown !== false} onChange={setGuideShown} disabled={busy}/><p className="hint">{t("Hide it once you know the six steps; Done on the guide's last step hides it as well. It stays available from Open new-user setup below.")}</p></>}
         {savePreference && <div className="settings-preferences">
           <div className="field"><label htmlFor="settings-default-fit">{t('Default fit for new models')}</label>
             <select id="settings-default-fit" disabled={busy} value={defaultFit(settings)} onChange={event => savePreference({default_fit_mode: event.target.value})}>

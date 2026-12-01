@@ -14,6 +14,13 @@ pub struct Frame {
     pub along:[String;2],
     /// One-sided at a real edge, spanning both neighbors inside the sheet.
     pub across:[String;2],
+    /// For a joint with no transverse link of its own hanging below a framed
+    /// sheet joint (a hem piece below the last linked row): the nearest
+    /// ancestor with a frame of its own, whose width `across` is; `along` is
+    /// then [its parent, the joint]. Its rest basis is taken where the cloth
+    /// hangs settled (`hang`), not at its modelled pose.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_of:Option<String>,
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 pub struct FrameProof {
@@ -21,6 +28,10 @@ pub struct FrameProof {
     pub along:[usize;2],
     pub across:[usize;2],
     pub rest_axis_angle_degrees:f64,
+    /// A hanging frame's turn (x, y, z, w): its compact basis at rest times its
+    /// adjustment is this turn times the native rest orientation (`hang`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hang_turn:Option<[f64;4]>,
 }
 fn pair<T:Ord>(a:T,b:T)->[T;2] {if a<b {[a,b]}else{[b,a]}}
 
@@ -85,15 +96,25 @@ pub(super) fn apply(fe:&Value,selected:&[String],seams:&[[String;2]],frames:&[Fr
                 return Err(invalid("Surface tangent crosses an unrelated skeleton branch."));
             }
         }
+        // A borrowed width is checked against the joint whose width it is.
+        let width_owner=f.width_of.as_ref().unwrap_or(&f.bone);
+        if f.width_of.is_some() && f.along[1]!=f.bone {return Err(invalid("Invalid borrowed fabric surface frame."));}
+        let (width_ctrl,_)=control(width_owner)?;
         for (i,name) in f.across.iter().enumerate() {
             let (_,p)=control(name)?;across[i]=p;
-            if name!=&f.bone && !seams.contains(&pair(f.bone.as_str(),name.as_str())) {
+            if name!=width_owner && !seams.contains(&pair(width_owner.as_str(),name.as_str())) {
                 return Err(invalid("Surface width crosses a seam without render evidence."));
             }
         }
-        for name in f.along.iter().chain(&f.across).filter(|n|*n!=&f.bone) {
+        for name in f.along.iter().filter(|n|*n!=&f.bone) {
             let (other,_)=control(name)?;
             if !connected.contains(&pair(ctrl as i128,other as i128)) {
+                return Err(invalid("Surface frame crosses disconnected native fabric."));
+            }
+        }
+        for name in f.across.iter().filter(|n|*n!=width_owner) {
+            let (other,_)=control(name)?;
+            if !connected.contains(&pair(width_ctrl as i128,other as i128)) {
                 return Err(invalid("Surface frame crosses disconnected native fabric."));
             }
         }
@@ -103,6 +124,9 @@ pub(super) fn apply(fe:&Value,selected:&[String],seams:&[[String;2]],frames:&[Fr
         let transverse=sub(raw_x,y.map(|v|v*dot(raw_x,y)));
         let ratio=dot(transverse,transverse)/dot(raw_x,raw_x);
         if !ratio.is_finite() || ratio<0.25 {
+            // A hanging joint whose line runs nearly along the width it would
+            // borrow keeps its own fit (no proof, no turn).
+            if f.width_of.is_some() {continue;}
             return Err(invalid(format!("Fabric surface axes are too nearly parallel: {}",f.bone)));
         }
         let x=unit(transverse)?;let z=cross(x,y);
@@ -116,7 +140,7 @@ pub(super) fn apply(fe:&Value,selected:&[String],seams:&[[String;2]],frames:&[Fr
             *field_mut(row,key)?=Value::new(Kind::I64(node as i64));
         }
         *field_mut(row,"qAdjust")?=Value::new(Kind::Array(adjust.into_iter().map(|q|Value::new(Kind::F32(q as f32))).collect()));
-        proofs.push(FrameProof{bone:f.bone.clone(),along,across,rest_axis_angle_degrees:ratio.clamp(0.,1.).sqrt().asin().to_degrees()});
+        proofs.push(FrameProof{bone:f.bone.clone(),along,across,rest_axis_angle_degrees:ratio.clamp(0.,1.).sqrt().asin().to_degrees(),hang_turn:None});
     }
     Ok((Some(Value::new(Kind::Array(bases))),proofs))
 }

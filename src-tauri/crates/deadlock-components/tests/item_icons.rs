@@ -267,6 +267,11 @@ fn item_icon_rows_build_freeze_and_install_with_and_without_a_replacement_model(
         assert!(serde_json::to_value(&inspection).unwrap().get("item_names").is_none());
         assert!(!serde_json::to_string(&project).unwrap().contains("item_names"));
         assert_eq!(deadlock_components::item_names::file_reads(), 0);
+        // Nor hero tags: no hero_tags key, and the game's heroes text files are never read.
+        assert!(serde_json::to_value(&receipt).unwrap().get("hero_tags").is_none());
+        assert!(serde_json::to_value(&inspection).unwrap().get("hero_tags").is_none());
+        assert!(!serde_json::to_string(&project).unwrap().contains("hero_tags"));
+        assert_eq!(deadlock_components::hero_tags::file_reads(), 0);
         // Hero model changes keep item icons: they are the same for every hero.
         assert!(clock.report().steps.iter().any(|s| s.name == "Stage item icons"));
         // A game update whose item no longer names the picture keeps it an item

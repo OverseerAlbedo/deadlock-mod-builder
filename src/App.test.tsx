@@ -312,6 +312,16 @@ describe('Connected desktop workspace', () => {
     expect(about).toHaveTextContent('Third-party notices are in the licenses folder beside the app.');
     expect(about).not.toHaveTextContent(/reported working|qualification/);
   });
+  it('opens About this build from the sidebar in Simple mode too', async () => {
+    localStorage.setItem('dmb.uiMode','simple');
+    render(<App/>);await screen.findByLabelText('Project name');
+    fireEvent.click(screen.getByRole('button',{name:'About this build'}));
+    await waitFor(()=>expect(document.getElementById('app-about')).toBeInstanceOf(HTMLDetailsElement));
+    const about=document.getElementById('app-about') as HTMLDetailsElement;
+    await waitFor(()=>expect(about.open).toBe(true));
+    expect(about).toHaveTextContent(`Deadlock Mod Builder ${APP_VERSION}`);
+    expect(about).toHaveTextContent('GNU Affero General Public License v3.0 or later');
+  });
   it('does not claim Blender is saved when validation cannot persist the path', async () => {
     const path = 'C:\\Blender 5.2\\blender.exe';
     mocks.invoke.mockRejectedValue({kind:'io',message:'Settings could not be saved',details:'The settings folder could not be written.'});
@@ -472,10 +482,15 @@ describe('Phase 1 helpers in the app', () => {
     render(<App/>);await screen.findByLabelText('Project name');
     expect(screen.queryByRole('heading',{name:'New-user setup'})).not.toBeInTheDocument();
   });
-  it('opens the five steps with Ctrl+1 to Ctrl+5', async () => {
+  it('opens the six steps with Ctrl+1 to Ctrl+6, Mesh mapping fourth', async () => {
     render(<App/>);await screen.findByLabelText('Project name');
-    fireEvent.keyDown(window,{key:'5',ctrlKey:true});
+    fireEvent.keyDown(window,{key:'6',ctrlKey:true});
     expect(await screen.findByRole('heading',{name:'Build & install'})).toBeInTheDocument();
+    fireEvent.keyDown(window,{key:'4',ctrlKey:true});
+    expect(await screen.findByRole('heading',{name:'Mesh mapping'})).toBeInTheDocument();
+    expect(screen.getByText('Step 4 of 6')).toBeVisible();
+    fireEvent.keyDown(window,{key:'5',ctrlKey:true});
+    expect(await screen.findByRole('heading',{name:'Physics & preview'})).toBeInTheDocument();
     fireEvent.keyDown(window,{key:'1',ctrlKey:true});
     expect(await screen.findByRole('heading',{name:'Character & model'})).toBeInTheDocument();
   });
@@ -488,12 +503,13 @@ describe('Phase 1 helpers in the app', () => {
 });
 
 describe('Simple and Expert interface', () => {
-  it('starts Simple with the five steps and Extras, and the top bar switches to Expert', async () => {
+  it('starts Simple with the six steps and Extras, and the top bar switches to Expert', async () => {
     localStorage.removeItem('dmb.uiMode');
     render(<App/>);await screen.findByLabelText('Project name');
     for (const name of ['Motion','Step timings']) expect(screen.queryByRole('button',{name})).not.toBeInTheDocument();
-    // Extras (and its section) stays in Simple; Motion is Expert only.
+    // Extras and Select screen (and their section) stay in Simple; Motion is Expert only.
     expect(screen.getByRole('button',{name:'Extras'})).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Select screen'})).toBeInTheDocument();
     expect(screen.getByText('More customization')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:'Settings'}));
     expect(screen.queryByText('Tool diagnostics',{selector:'summary span'})).not.toBeInTheDocument();
@@ -518,6 +534,25 @@ describe('Gun file before automatic preparation', () => {
     await waitFor(()=>expect(seen).toEqual(['C:\Models\hero.blend']));
     expect(mocks.ask).toHaveBeenCalledWith(expect.stringContaining('Is your gun in a separate file'),expect.objectContaining({okLabel:'Choose gun file…'}));
     expect(mocks.validateAssetPath).toHaveBeenCalledWith('C:\Models\gun.blend','weapon');
+    window.removeEventListener('dmb-model-source', listener);
+  });
+  it('ignores further clicks on Choose model file… while its gun question is open', async () => {
+    mocks.newProject.mockResolvedValue({path:null,project:{...structuredClone(draft),original_model:'models/heroes_staging/haze/haze.vmdl_c',hero_name:'haze'}});
+    mocks.open.mockResolvedValueOnce('C:\\Models\\hero.blend');
+    let answer:(value:boolean)=>void = () => undefined;
+    mocks.ask.mockImplementationOnce(() => new Promise<boolean>(resolve => { answer = resolve; }));
+    const seen:string[] = [];const listener=(event:Event)=>seen.push((event as CustomEvent<{path:string}>).detail.path);
+    window.addEventListener('dmb-model-source', listener);
+    render(<App/>);await screen.findByLabelText('Project name');
+    const button = screen.getAllByRole('button',{name:'Choose model file…'})[0];
+    fireEvent.click(button);
+    await waitFor(()=>expect(mocks.ask).toHaveBeenCalledOnce());
+    fireEvent.click(button);fireEvent.click(button);
+    await act(async () => { await Promise.resolve(); });
+    expect(mocks.open).toHaveBeenCalledOnce();
+    expect(mocks.ask).toHaveBeenCalledOnce();
+    await act(async () => { answer(false); });
+    await waitFor(()=>expect(seen).toEqual(['C:\\Models\\hero.blend']));
     window.removeEventListener('dmb-model-source', listener);
   });
   it('takes a dropped MMD model like any other source, and offers MMD files in the pickers', async () => {
@@ -593,7 +628,7 @@ describe('Sidebar notifications', () => {
 
   it('sits between the navigation and the version, outside the navigation, and starts empty', async () => {
     render(<App/>);await screen.findByLabelText('Project name');
-    expect(navNames()).toEqual(['New-user setup','1Character & model','2Prepare model','3Appearance & weapons','4Physics & preview','5Build & install','Motion','Extras','Step timings','Logs','Settings']);
+    expect(navNames()).toEqual(['New-user setup','1Character & model','2Prepare model','3Appearance & weapons','4Mesh mapping','5Physics & preview','6Build & install','Motion','Select screen','Extras','Step timings','Logs','Settings']);
     expect(region().closest('nav')).toBeNull();
     expect(region().parentElement).toHaveClass('sidebar');
     expect(region().previousElementSibling?.tagName).toBe('NAV');

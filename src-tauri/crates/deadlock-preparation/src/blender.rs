@@ -265,6 +265,10 @@ pub enum Request {
         /// The gun-file request the inspection used, repeated here.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         weapon_source: Option<crate::weapon::GunFile>,
+        /// The chest anchor of `cloak_rules`, always written, so the worker
+        /// follows the switch in force (its own default is not used).
+        #[serde(default)]
+        chest_anchor: bool,
     },
 }
 /// What an inspection repeats besides the source and its rotation.

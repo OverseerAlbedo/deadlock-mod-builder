@@ -398,6 +398,18 @@ fn rgba(value: &[f64; 3]) -> String {
     format!("[{:.6} {:.6} {:.6} 1.000000]", value[0], value[1], value[2])
 }
 pub fn material_text(config: &MaterialChoices, paths: &BTreeMap<String, String>) -> Result<String> {
+    material_text_with(config, paths, true)
+}
+/// A generated material whose stored normals point against its polygons on at
+/// least this share of corners faces inward: a lining made as a copy of an
+/// outer layer with its faces turned but its normals kept. The game's outline
+/// pass pushes each surface out along its stored normals, which would wrap the
+/// outer layer in the lining's colour, so such a material draws no outline.
+/// Ordinary materials stay far below it (hair, lashes and eye whites at most
+/// about half).
+pub const INWARD_FACING_SHARE: f64 = 0.75;
+/// [`material_text`], with the outline switched off when `outline` is false.
+fn material_text_with(config: &MaterialChoices, paths: &BTreeMap<String, String>, outline: bool) -> Result<String> {
     let preset = config.preset.as_deref().unwrap_or("generic");
     let (_, roughness, metalness) = PRESETS
         .iter()
@@ -416,9 +428,12 @@ pub fn material_text(config: &MaterialChoices, paths: &BTreeMap<String, String>)
         ("shader", "pbr.vfx".into()),
         ("F_USE_NPR_LIGHTING", "1".into()),
         ("F_USE_STATUS_EFFECTS_PROXY", "1".into()),
-        ("TextureColor1", rgba(&[1.0; 3])),
-        ("g_vColorTint1", rgba(&color)),
     ];
+    if !outline {
+        params.push(("F_DISABLE_NPR_OUTLINE", "1".into()));
+    }
+    params.push(("TextureColor1", rgba(&[1.0; 3])));
+    params.push(("g_vColorTint1", rgba(&color)));
     for (channel, choice, fallback) in [
         ("roughness", config.roughness.as_ref(), *roughness),
         ("metalness", config.metalness.as_ref(), *metalness),
@@ -479,6 +494,18 @@ pub fn generate(
     plans: &Plans,
     content: &Path,
     hero_root: &str,
+    cancel: &CancellationToken,
+) -> Result<Vec<String>> {
+    generate_with(plans, content, hero_root, &BTreeSet::new(), cancel)
+}
+/// [`generate`], where the materials named in `inward` (see
+/// [`INWARD_FACING_SHARE`]) are written without the outline. A material kept as
+/// its own source is never written, so never changed.
+pub fn generate_with(
+    plans: &Plans,
+    content: &Path,
+    hero_root: &str,
+    inward: &BTreeSet<String>,
     cancel: &CancellationToken,
 ) -> Result<Vec<String>> {
     safety::relative_asset(hero_root)?;
@@ -545,7 +572,7 @@ pub fn generate(
         staged.push((
             material.clone(),
             inside(content, material)?,
-            material_text(config, &paths)?,
+            material_text_with(config, &paths, !inward.contains(material))?,
         ));
     }
     for (source, destination) in copies {

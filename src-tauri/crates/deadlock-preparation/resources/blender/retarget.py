@@ -18,6 +18,30 @@ FOLLOWING_POLICY = 'ancestor-offset-preservation-v2'
 ARM_FIT_POLICY = 'joint-centered-arm-fit-v1'
 FINGER_CURL_POLICY = 'hero-finger-rest-curl-v1'
 FINGER = re.compile(r'^finger_(thumb|index|middle|ring|pinky)_(\d+)_([LR])$')
+# Model fitting -> Put finger joints on the hero's (`fit_finger_joints`,
+# Preserve source proportions only; Match hero proportions always does it).
+# Recorded as `finger_joint_fit`; must equal fitting.rs FINGER_JOINT_POLICY.
+FINGER_JOINT_POLICY = 'finger-joint-fit-v1'
+# Model fitting -> Turn the feet toward the hero's (`fit_foot_turn`, Preserve
+# source proportions on a rigged source only). Recorded as `foot_turn`; the
+# policy and the share must equal fitting.rs FOOT_TURN_POLICY / FOOT_TURN_SHARE.
+FOOT_TURN_POLICY = 'foot-turn-v1'
+# Each foot turns this share of the way from its own toe direction to the
+# hero's (the whole way would look strong standing; two thirds keeps the
+# run close to the hero's foot line).
+FOOT_TURN_SHARE = 2 / 3
+# A turn larger than this (degrees, the applied turn) points at a measuring
+# fault (a sole read across the foot, a wrong foot role): no turn on that side.
+FOOT_TURN_MAX_DEGREES = 45.
+# A turn smaller than this (degrees) is not applied.
+FOOT_TURN_MIN_DEGREES = 0.5
+# The model's sole needs at least this many foot vertices below the ankle; its
+# lowest FOOT_SOLE_PERCENT % (at least FOOT_SOLE_LEAST of them) give the axis.
+FOOT_SOLE_MIN_VERTICES = 20
+FOOT_SOLE_PERCENT = 15
+FOOT_SOLE_LEAST = 10
+# Foot vertices are taken up to this far (inches) above the model's ankle joint.
+FOOT_SOLE_ABOVE_ANKLE = 0.5
 # A finger turned further than this is mapped to the wrong hero finger.
 FINGER_MAX_DEGREES = 100.
 FIT_MODES = {'match_target', 'preserve_proportions'}
@@ -243,8 +267,114 @@ def leg_fit_after_floor(audit, every, leg):
     audit['measured_after_floor'] = True
 
 
+def foot_turn_applies(fit_foot_turn, fit_mode, rigged):
+    """Whether Turn the feet toward the hero's takes effect: the choice is on,
+    the fit is Preserve source proportions and the source has its own rig
+    (Match hero proportions and unrigged sources keep their foot direction)."""
+    return bool(fit_foot_turn) and fit_mode == 'preserve_proportions' and bool(rigged)
+
+
+def _toe_out(direction, forward, left, side):
+    """Degrees a horizontal direction turns outward from the body's forward
+    (+ toward the foot's own side)."""
+    lateral = 1. if side == 'L' else -1.
+    return float(np.degrees(np.arctan2(lateral * (direction @ left), direction @ forward)))
+
+
+def _ground_frame(left_point, right_point):
+    """The body's forward and left in the ground plane, from its thigh joints."""
+    left = np.asarray(left_point, dtype=float) - np.asarray(right_point, dtype=float)
+    left[2] = 0.
+    left /= np.linalg.norm(left)
+    return np.cross(left, np.array([0., 0., 1.])), left
+
+
+def hero_toe_out(ankle, ball, thigh_l, thigh_r, side):
+    """The hero's toe-out: its ankle -> ball line in the ground plane against the
+    body's forward (from the thigh joints), degrees."""
+    forward, left = _ground_frame(thigh_l, thigh_r)
+    return _toe_out(np.asarray(ball, dtype=float) - np.asarray(ankle, dtype=float), forward, left, side)
+
+
+def sole_toe_out(foot_points, ankle, thigh_l, thigh_r, side):
+    """The model's toe-out from its skin: the main horizontal axis of the sole
+    (the lowest FOOT_SOLE_PERCENT % of the foot vertices below the ankle joint plus
+    FOOT_SOLE_ABOVE_ANKLE), against the body's forward from its thigh joints.
+    A model's toe bone can point off its own foot, so the bones are not used.
+    Returns (degrees or None, foot vertices, sole vertices, reason or None)."""
+    forward, left = _ground_frame(thigh_l, thigh_r)
+    points = np.asarray(foot_points, dtype=float).reshape(-1, 3)
+    points = points[points[:, 2] < float(np.asarray(ankle, dtype=float)[2]) + FOOT_SOLE_ABOVE_ANKLE]
+    if len(points) < FOOT_SOLE_MIN_VERTICES:
+        return None, int(len(points)), 0, 'too_few_sole_vertices'
+    sole = points[np.argsort(points[:, 2])[:max(FOOT_SOLE_LEAST, len(points) * FOOT_SOLE_PERCENT // 100)]]
+    xy = sole[:, :2] - sole[:, :2].mean(0)
+    _, vectors = np.linalg.eigh(xy.T @ xy)
+    axis = np.r_[vectors[:, -1], 0.]
+    if axis @ forward < 0:
+        axis = -axis
+    return _toe_out(axis, forward, left, side), int(len(points)), int(len(sole)), None
+
+
+def foot_turn_record(sides):
+    """The `foot_turn` record and the turn applied per side, from the measured
+    toe-outs. `sides`: side -> {'hero_bone', 'hero_toe_out', 'model_toe_out',
+    'foot_vertices', 'sole_vertices', 'reason'} (a toe-out of None: not
+    measured, with its reason). The turn is FOOT_TURN_SHARE of the hero's
+    toe-out minus the model's (degrees, + = toes outward), rounded to 0.001°;
+    a side is left as it is when it was not measured, when the turn is larger
+    than FOOT_TURN_MAX_DEGREES or smaller than FOOT_TURN_MIN_DEGREES."""
+    record = {'policy': FOOT_TURN_POLICY, 'enabled': True, 'share': FOOT_TURN_SHARE,
+              'max_turn_degrees': FOOT_TURN_MAX_DEGREES, 'min_turn_degrees': FOOT_TURN_MIN_DEGREES, 'sides': {}}
+    for side in ('L', 'R'):
+        found = sides.get(side) or {'reason': 'no_foot'}
+        entry = {'hero_bone': found.get('hero_bone'), 'foot_vertices': int(found.get('foot_vertices', 0)),
+                 'sole_vertices': int(found.get('sole_vertices', 0)), 'turn_degrees': 0., 'applied': False}
+        hero, model = found.get('hero_toe_out'), found.get('model_toe_out')
+        # A degenerate measurement (zero-length lines) is not measured.
+        hero = hero if hero is not None and np.isfinite(hero) else None
+        model = model if model is not None and np.isfinite(model) else None
+        if hero is not None:
+            entry['hero_toe_out_degrees'] = round(hero, 3)
+        if model is not None:
+            entry['model_toe_out_degrees'] = round(model, 3)
+        reason = found.get('reason')
+        if reason is None and (hero is None or model is None):
+            reason = 'not_measured'
+        if reason is None:
+            turn = round((hero - model) * FOOT_TURN_SHARE, 3)
+            entry['turn_degrees'] = turn
+            if abs(turn) > FOOT_TURN_MAX_DEGREES:
+                reason = 'turn_too_large'
+            elif abs(turn) < FOOT_TURN_MIN_DEGREES:
+                reason = 'turn_too_small'
+            else:
+                entry['applied'] = True
+        if reason is not None:
+            entry['skipped'] = reason
+        record['sides'][side] = entry
+    return record
+
+
+def turn_feet(role_maps, sp, source_roles, foot_turn):
+    """Turn each foot role's rest map about the vertical through the model's own
+    fitted ankle joint, toes outward, by the record's applied turn. Everything
+    that follows the foot role takes this map; the ankle stays where it is."""
+    for side, entry in ((foot_turn or {}).get('sides') or {}).items():
+        if not entry.get('applied'):
+            continue
+        role = 'foot_' + side
+        angle = np.radians(entry['turn_degrees']) * (1. if side == 'L' else -1.)
+        spin = np.eye(4)
+        spin[:2, :2] = [[np.cos(angle), -np.sin(angle)], [np.sin(angle), np.cos(angle)]]
+        pivot = (role_maps[role] @ np.r_[sp[source_roles[role]], 1.])[:3]
+        to_pivot, from_pivot = np.eye(4), np.eye(4)
+        to_pivot[:3, 3], from_pivot[:3, 3] = pivot, -pivot
+        role_maps[role] = to_pivot @ spin @ from_pivot @ role_maps[role]
+
+
 def proportion_maps(source, target, mapping, source_roles, target_roles, source_parents,
-                    follow_anchors, sf, tf, parallel, matched, fit_arm_joints, fit_leg_joints='pelvis'):
+                    follow_anchors, sf, tf, parallel, matched, fit_arm_joints, fit_leg_joints='pelvis', foot_turn=None):
     """Retain source torso/legs, with optional joint-centered arm fitting.
 
     Torso, neck and head share one rigid transform. Each limb starts at its
@@ -316,6 +446,9 @@ def proportion_maps(source, target, mapping, source_roles, target_roles, source_
                 transform[:3, 3] = pivot - transform[:3, :3] @ origin
                 role_maps[role] = transform
                 parent_map = transform
+    # Turn the feet toward the hero's (`foot_turn`, foot_turn_record): a turn
+    # about the vertical keeps every height, so the floor step below is unchanged.
+    turn_feet(role_maps, sp, source_roles, foot_turn)
     floor = min(tp[target_roles['foot_' + side]][2] for side in ('L', 'R'))
     fitted_floor = min((role_maps['foot_' + side] @ np.r_[sp[source_roles['foot_' + side]], 1.])[2]
                        for side in ('L', 'R'))
@@ -542,11 +675,66 @@ def finger_curl(result, source, target, mapping, source_parents, follow_anchors,
     return {'policy': FINGER_CURL_POLICY, 'segments': segments, 'skipped': skipped}
 
 
-def rest_maps(source, target, mapping, source_roles, target_roles, source_parents, follow_anchors=None, anchor_mapping=None, fit_mode='match_target', source_bones=None, target_bones=None, fit_arm_joints=True, fit_finger_curl=True, fit_leg_joints='pelvis'):
+def finger_joints_apply(fit_finger_joints, fit_arm_joints, fit_own_arms=False):
+    """Whether Put finger joints on the hero's takes effect under Preserve source
+    proportions: the choice is on AND the arms are aligned to the hero's joints
+    (only then does the hand sit on the hero's hand joint) AND the model's own
+    arms are off (they keep the model's own finger joints). Must equal
+    fitting.rs finger_joints_apply."""
+    return bool(fit_finger_joints) and bool(fit_arm_joints) and not fit_own_arms
+
+
+def finger_joint_fit(result, source, target, mapping, follow_anchors, source_roles, target_roles, before=None):
+    """Put each mapped finger joint on its hero finger joint (Preserve source
+    proportions; Match hero proportions places every joint so already).
+
+    The fit otherwise carries the fingers rigidly with the hand. A model whose
+    palm is shorter or longer than the hero's then has its finger joints away
+    from the hero's, by up to a whole finger segment, and the hero's grip bends
+    the finger skin in the wrong places. Each directly mapped finger bone keeps
+    its rest map's rotation (the hand's) and is moved so the model's joint lands
+    on the hero's; the skin between the palm and the first finger joints
+    stretches or shortens to reach them. Target bind matrices are unchanged.
+    Returns the `finger_joint_fit` record: per hand the joints moved, the
+    largest move and the palm lengths (wrist to middle knuckle) before the move,
+    in inches. A move is measured from where the joint would be without this
+    choice: `before`, the maps with the finger bend applied about the model's
+    own joints, when given."""
+    sp = lambda n: np.asarray(source[n], dtype=float)[:3, 3]
+    tp = lambda n: np.asarray(target[n], dtype=float)[:3, 3]
+    placed = lambda n, maps=result: np.asarray(maps[n], dtype=float)[:3, :3] @ sp(n) + np.asarray(maps[n], dtype=float)[:3, 3]
+    first = {}
+    for name, dest in mapping.items():
+        if name in result and name not in follow_anchors and FINGER.match(dest) and dest in target and name in source:
+            first.setdefault(dest, name)
+    hands = {}
+    for side in 'LR':
+        model_hand, hero_hand = source_roles.get('hand_' + side), target_roles.get('hand_' + side)
+        middle = first.get(f'finger_middle_0_{side}')
+        if middle and model_hand in result and model_hand in source and hero_hand in target:
+            hands[side] = {'joints': 0, 'largest_move_inches': 0.,
+                           'model_palm_inches': round(float(np.linalg.norm(placed(middle) - placed(model_hand))), 4),
+                           'hero_palm_inches': round(float(np.linalg.norm(tp(f'finger_middle_0_{side}') - tp(hero_hand))), 4)}
+    for dest, name in first.items():
+        matrix = np.asarray(result[name], dtype=float).copy()
+        moved_from = placed(name, before if before is not None and name in before else result)
+        matrix[:3, 3] = tp(dest) - matrix[:3, :3] @ sp(name)
+        result[name] = matrix
+        side = FINGER.match(dest).group(3)
+        hand = hands.setdefault(side, {'joints': 0, 'largest_move_inches': 0.})
+        hand['joints'] += 1
+        hand['largest_move_inches'] = max(hand['largest_move_inches'], round(float(np.linalg.norm(tp(dest) - moved_from)), 4))
+    return {'policy': FINGER_JOINT_POLICY, 'enabled': True, 'hands': hands}
+
+
+def rest_maps(source, target, mapping, source_roles, target_roles, source_parents, follow_anchors=None, anchor_mapping=None, fit_mode='match_target', source_bones=None, target_bones=None, fit_arm_joints=True, fit_finger_curl=True,
+              foot_turn=None, fit_leg_joints='pelvis', fit_finger_joints=True):
     """Return rigid anatomical transforms; never copy foreign bone roll.
 
     Non-primary weighted bones inherit the closest reviewed ancestor's rotation
     and retain their own mapped joint pivot. Unanchored bones are rejected.
+    `foot_turn` (Preserve source proportions only): the foot_turn_record whose
+    applied turns are given to the feet; None leaves the feet as fitted.
     """
     if not isinstance(fit_mode, str) or fit_mode not in FIT_MODES:
         raise ValueError('Choose a supported Model fitting option before conversion.')
@@ -556,9 +744,11 @@ def rest_maps(source, target, mapping, source_roles, target_roles, source_parent
     anchor_mapping = mapping if anchor_mapping is None else anchor_mapping
     # Production supplies deform flags from inspection. Non-deforming control
     # rigs must not become anatomical anchors for otherwise unrelated weights.
-    parallel = equivalents(source_bones if source_bones is not None else
-                           [{'name': n, 'position': np.asarray(m)[:3, 3],
-                             'parent': source_parents.get(n)} for n, m in source.items()], source_roles)
+    # Weighted bones are those the inspection found skin for (a bone list
+    # without skin records, as built here, has no whole-rotation links either).
+    bones = (source_bones if source_bones is not None else
+             [{'name': n, 'position': np.asarray(m)[:3, 3], 'parent': source_parents.get(n)} for n, m in source.items()])
+    parallel = equivalents(bones, source_roles, [b['name'] for b in bones if b.get('skin')])
     for name, primary in parallel.items():
         if name in mapping and (anchor_mapping.get(name) != anchor_mapping.get(primary)
                                 or name in follow_anchors):
@@ -594,10 +784,26 @@ def rest_maps(source, target, mapping, source_roles, target_roles, source_parent
     matched = {n: m for n, m in matched.items() if anchor_mapping.get(n) == m['target'] and n not in follow_anchors}
     if fit_mode == 'preserve_proportions':
         result, audit = proportion_maps(source, target, mapping, source_roles, target_roles, source_parents,
-                               follow_anchors, sf, tf, parallel, matched, fit_arm_joints, fit_leg_joints)
+                               follow_anchors, sf, tf, parallel, matched, fit_arm_joints, fit_leg_joints, foot_turn)
         audit.update(arm_deformation_policy=ARM_POLICY, arm_deformation=matched)
+        if foot_turn is not None:
+            audit['foot_turn'] = foot_turn
+        # The finger joints go onto the hero's only where the hand itself sits on
+        # the hero's hand joint: with Align arms to hero joints (proportion_maps
+        # then places every hand, also on heroes with extreme proportions, on the
+        # hero's hand). Without it the hand keeps the model's own place and the
+        # choice does nothing.
+        fingers_on_joints = finger_joints_apply(fit_finger_joints, fit_arm_joints)
+        if fingers_on_joints:
+            # Where the joints would be without this choice, for the record only.
+            today = None
+            if fit_finger_curl:
+                today = dict(result)
+                finger_curl(today, source, target, mapping, source_parents, follow_anchors, snapped=False)
+            audit['finger_joint_fit'] = finger_joint_fit(result, source, target, mapping, follow_anchors, source_roles, target_roles, today)
         if fit_finger_curl:
-            audit['finger_curl'] = finger_curl(result, source, target, mapping, source_parents, follow_anchors, snapped=False)
+            # With the joints on the hero's, each segment turns about its hero joint.
+            audit['finger_curl'] = finger_curl(result, source, target, mapping, source_parents, follow_anchors, snapped=fingers_on_joints)
         return result, audit
     source_role = {name: role for role, name in source_roles.items()}
     source_role.update({name: source_role[primary] for name, primary in parallel.items()})

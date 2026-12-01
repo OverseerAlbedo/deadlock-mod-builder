@@ -663,10 +663,11 @@ pub fn free_space(path: &Path) -> Option<u64> {
 }
 
 /// Common causes of failed builds, checked right before Build starts. The
-/// user can build anyway; each warning says what to do.
-pub fn prebuild_warnings_with(settings: &Settings, running: bool, free: Option<u64>) -> Vec<String> {
+/// user can build anyway; each warning says what to do. A running game only
+/// matters to a build that installs (it locks the installed mods).
+pub fn prebuild_warnings_with(settings: &Settings, installs: bool, running: bool, free: Option<u64>) -> Vec<String> {
     let mut out = vec![];
-    if running {
+    if installs && running {
         out.push("Deadlock is running. Close the game first: it locks the installed mods, so installing the new VPK will fail.".into());
     }
     if let Some(free) = free.filter(|f| *f < BUILD_FREE_BYTES) {
@@ -684,9 +685,9 @@ pub fn prebuild_warnings_with(settings: &Settings, running: bool, free: Option<u
     out
 }
 
-/// `prebuild_warnings_with` for this PC.
-pub fn prebuild_warnings(settings: &Settings) -> Vec<String> {
-    prebuild_warnings_with(settings, game_running(), free_space(Path::new(&settings.workspace)))
+/// `prebuild_warnings_with` for this PC, for a build that installs its VPK or not.
+pub fn prebuild_warnings(settings: &Settings, installs: bool) -> Vec<String> {
+    prebuild_warnings_with(settings, installs, installs && game_running(), free_space(Path::new(&settings.workspace)))
 }
 
 /// DepotDownloader.exe from what the user chose: the program, its folder, or
@@ -926,13 +927,15 @@ mod tests {
     #[test]
     fn prebuild_warnings_name_the_game_low_space_and_onedrive_folders() {
         let clean = Settings { workspace: r"C:\DMB\work".into(), csdk: r"C:\CSDK12".into(), ..Default::default() };
-        assert!(prebuild_warnings_with(&clean, false, Some(50 << 30)).is_empty());
+        assert!(prebuild_warnings_with(&clean, true, false, Some(50 << 30)).is_empty());
         let synced = Settings { workspace: r"C:\Users\a\OneDrive\work".into(), csdk: r"C:\Users\a\OneDrive\Desktop\CSDK".into(), ..Default::default() };
-        let warnings = prebuild_warnings_with(&synced, true, Some(3 << 30));
+        let warnings = prebuild_warnings_with(&synced, true, true, Some(3 << 30));
         assert_eq!(warnings.len(), 3);
         assert!(warnings[0].contains("Deadlock is running"));
         assert!(warnings[1].contains("3.0 GB"));
         assert!(warnings[2].contains("workspace and Community SDK are inside OneDrive"));
+        // A build that installs nothing is not stopped by the running game; the other warnings stay.
+        assert_eq!(prebuild_warnings_with(&synced, false, true, Some(3 << 30)), warnings[1..].to_vec());
         assert!(free_space(Path::new(r"C:\definitely\missing\folder")).is_some() || !cfg!(windows));
     }
 

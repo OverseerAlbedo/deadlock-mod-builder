@@ -23,6 +23,7 @@
 .studio-option-title strong { font-size: 13.5px; color: var(--text); }
 .studio-option.selected .studio-option-title strong { color: var(--accent-strong); }
 .studio-option-help { color: var(--secondary); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.studio-option-reason { color: var(--warn-text); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
 .studio-option-badge { display: inline-flex; align-items: center; min-height: 20px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .studio-option-badge.ok { border-color: var(--ok-border); background: var(--ok-faint); color: var(--ok-text); }
 .studio-option-badge.quiet { border-color: var(--border); background: transparent; color: var(--secondary); }

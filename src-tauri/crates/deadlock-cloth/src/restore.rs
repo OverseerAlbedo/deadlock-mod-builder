@@ -88,6 +88,7 @@ fn kept_binds(
     canonical: &[u8],
     expected: &RuntimeAudit,
     source: &SourceBinding,
+    constrained: &std::collections::BTreeSet<String>,
 ) -> Result<(Vec<u8>, Option<crate::generated::bind_repair::Proof>)> {
     let actual = audit_resource(canonical)?;
     if !needs_extension(expected, &actual)
@@ -95,7 +96,7 @@ fn kept_binds(
     {
         return Ok((canonical.to_vec(), None));
     }
-    match crate::generated::bind_repair::prepare_kept(original, canonical, source) {
+    match crate::generated::bind_repair::prepare_kept(original, canonical, source, constrained) {
         Ok((output, proof)) if !proof.corrected_bones.is_empty() => {
             unchanged_blocks(canonical, &output, &["DATA"])?;
             Ok((output, Some(proof)))
@@ -108,18 +109,28 @@ pub fn restore(
     candidate: &[u8],
     source: Option<&SourceBinding>,
 ) -> Result<(Vec<u8>, RestorationReceipt)> {
+    restore_with(original, candidate, source, &std::collections::BTreeSet::new())
+}
+/// `restore` for a model whose own arms add bones that bone constraints move
+/// (`deadlock_skeleton::extensions::permitted_flags`).
+pub fn restore_with(
+    original: &[u8],
+    candidate: &[u8],
+    source: Option<&SourceBinding>,
+    constrained: &std::collections::BTreeSet<String>,
+) -> Result<(Vec<u8>, RestorationReceipt)> {
     // Resources with no cloth (including no PHYS block) need no restoration.
     // Audit external dependencies before allowing the no-op path.
     let expected = audit_resource(original)?;
     // Before the alias repair, which checks the kept bones against the source.
     let (reconciled, kept_bind_repair) = match source {
-        Some(source) => kept_binds(original, candidate, &expected, source)?,
+        Some(source) => kept_binds(original, candidate, &expected, source, constrained)?,
         None => (candidate.to_vec(), None),
     };
     let (canonical, names) = if expected.cloth_nodes == 0 && source.is_none() {
         (reconciled, None)
     } else {
-        aliases::repair_aliases_with_source(original, &reconciled, true, source)?
+        aliases::repair_aliases_with_constraints(original, &reconciled, true, source, constrained)?
     };
     let actual = audit_resource(&canonical)?;
     let mut receipt = RestorationReceipt {
@@ -153,7 +164,7 @@ pub fn restore(
         return Err(invalid("compiled output lost required custom source bones"));
     }
     let identity = if extended {
-        let proof = audit_extension(original, &canonical, &expected, &actual, source)?;
+        let proof = audit_extension(original, &canonical, &expected, &actual, source, constrained)?;
         let identity = proof.identity.original_identity.clone();
         receipt.skeleton_extension = Some(proof);
         identity
@@ -165,7 +176,7 @@ pub fn restore(
     let original_physics_block = container::unique(&original_layout.blocks, "PHYS")?;
     let physics = decode_unique(original, &original_layout.blocks, "PHYS")?;
     crate::tested::require_body_bones(&physics.root, &actual.skeleton)?;
-    let check = validate_motion(original, &canonical, source)?;
+    let check = crate::runtime::validate_motion_with(original, &canonical, source, constrained)?;
     if check.passed {
         receipt.status = "already_preserved".into();
         receipt.skeleton_extension = check.skeleton_extension;
@@ -217,7 +228,7 @@ pub fn restore(
         return Err(invalid("original PHYS payload not preserved exactly"));
     }
     receipt.unchanged_blocks = unchanged_blocks(&canonical, &output, &["DATA", "PHYS"])?;
-    let result = validate_motion(original, &output, source)?;
+    let result = crate::runtime::validate_motion_with(original, &output, source, constrained)?;
     if !result.passed {
         return Err(invalid(format!(
             "post-restoration motion verification failed: {}",

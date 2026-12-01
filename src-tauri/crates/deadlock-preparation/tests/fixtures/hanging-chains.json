@@ -972,5 +972,53 @@
   "foreign_breast_bones": ["Xiongbu.R"],
   "unnamed": {"Xiongbu.L": "Bone_P.L", "Xiongbu.R": "Bone_P.R"},
   "unnamed_breast_bones": []
+ },
+ "sided_chest": {
+  "_comment": "A rig whose breast bones are named Chest_L and Chest_R and sit on the chest wall: the main rig's two breast bones renamed and moved to 0.005 in front of Bip001_Spine1 (0.009 torso lengths, closer than the 0.02 an unnamed pair needs), so only their sided chest name makes them breasts; the same pair 0.005 behind the chest bone is not. Names: exactly the word chest and one side word, in either order, trailing digits ignored.",
+  "renamed": {"Bone_Breast_L_00": "Chest_L", "Bone_Breast_R_00": "Chest_R"},
+  "in_front_y": -0.005,
+  "behind_y": 0.005,
+  "breast_bones_in_front": ["Chest_L", "Chest_R", "lPectoral", "rPectoral"],
+  "breast_bones_behind": ["lPectoral", "rPectoral"],
+  "own_chest_breasts_in_front": ["Chest_L", "Chest_R"],
+  "names": {
+   "chest": ["Chest_L", "Chest.R", "L_Chest", "ChestL", "Chest_R_01", "Left_Chest", "chest_l", "Right.Chest", "ChestLeft01"],
+   "not_chest": ["Chest", "Chest_Ribbon_L", "UpperChest_L", "Chest_L_Mid", "LChest", "Chest_Spine_L", "Spine_Chest_L", "ChestBelt_R", "ChestArmor_L", "Chest_Mid"]
+  }
+ },
+ "chest_anchor": {
+  "_comment": "The chest anchor (switched on in the app): two long front panels hang from the upper half of each upper arm, within 30 degrees of straight down and below the hands; with the chest anchor on they hang from the chest (source anchor, and the chest role's hero bone as target), with it off, or without a chest role, from the arm like every other group. Near misses that stay on the arm: a sleeve whose root is in the lower half of the upper arm, a ribbon that ends above the hand, a cape slanting 44 degrees from straight down.",
+  "bones": [
+   {"name": "Hips", "parent": null, "position": [0, 0, 0.95]},
+   {"name": "Spine", "parent": "Hips", "position": [0, 0, 1.05]},
+   {"name": "Chest", "parent": "Spine", "position": [0, 0, 1.2]},
+   {"name": "Head", "parent": "Chest", "position": [0, 0, 1.5]},
+   {"name": "UpperArm_L", "parent": "Chest", "position": [0.18, 0, 1.38]},
+   {"name": "LowerArm_L", "parent": "UpperArm_L", "position": [0.38, 0, 1.24]},
+   {"name": "Hand_L", "parent": "LowerArm_L", "position": [0.54, 0, 1.1]},
+   {"name": "UpperArm_R", "parent": "Chest", "position": [-0.18, 0, 1.38]},
+   {"name": "LowerArm_R", "parent": "UpperArm_R", "position": [-0.38, 0, 1.24]},
+   {"name": "Hand_R", "parent": "LowerArm_R", "position": [-0.54, 0, 1.1]},
+   {"name": "Cloth_Front_L_0", "parent": "UpperArm_L", "position": [0.22, 0.06, 1.36]},
+   {"name": "Cloth_Front_L_1", "parent": "Cloth_Front_L_0", "position": [0.23, 0.08, 1]},
+   {"name": "Cloth_Front_L_2", "parent": "Cloth_Front_L_1", "position": [0.24, 0.08, 0.6]},
+   {"name": "Cloth_Front_R_0", "parent": "UpperArm_R", "position": [-0.22, 0.06, 1.36]},
+   {"name": "Cloth_Front_R_1", "parent": "Cloth_Front_R_0", "position": [-0.23, 0.08, 1]},
+   {"name": "Cloth_Front_R_2", "parent": "Cloth_Front_R_1", "position": [-0.24, 0.08, 0.6]},
+   {"name": "Cloth_Sleeve_L_0", "parent": "UpperArm_L", "position": [0.33, 0, 1.28]},
+   {"name": "Cloth_Sleeve_L_1", "parent": "Cloth_Sleeve_L_0", "position": [0.34, 0, 0.9]},
+   {"name": "Cloth_Sleeve_L_2", "parent": "Cloth_Sleeve_L_1", "position": [0.35, 0, 0.6]},
+   {"name": "Ribbon_R_0", "parent": "UpperArm_R", "position": [-0.21, -0.04, 1.37]},
+   {"name": "Ribbon_R_1", "parent": "Ribbon_R_0", "position": [-0.22, -0.05, 1.25]},
+   {"name": "Ribbon_R_2", "parent": "Ribbon_R_1", "position": [-0.22, -0.05, 1.15]},
+   {"name": "Cape_R_0", "parent": "UpperArm_R", "position": [-0.2, -0.06, 1.37]},
+   {"name": "Cape_R_1", "parent": "Cape_R_0", "position": [-0.2, -0.4, 1]},
+   {"name": "Cape_R_2", "parent": "Cape_R_1", "position": [-0.2, -0.6, 0.8]}
+  ],
+  "weighted": ["Hips", "Spine", "Chest", "Head", "UpperArm_L", "LowerArm_L", "Hand_L", "UpperArm_R", "LowerArm_R", "Hand_R", "Cloth_Front_L_0", "Cloth_Front_L_1", "Cloth_Front_L_2", "Cloth_Front_R_0", "Cloth_Front_R_1", "Cloth_Front_R_2", "Cloth_Sleeve_L_0", "Cloth_Sleeve_L_1", "Cloth_Sleeve_L_2", "Ribbon_R_0", "Ribbon_R_1", "Ribbon_R_2", "Cape_R_0", "Cape_R_1", "Cape_R_2"],
+  "roles": {"pelvis": "Hips", "spine": "Spine", "chest": "Chest", "head": "Head", "upperarm_L": "UpperArm_L", "forearm_L": "LowerArm_L", "hand_L": "Hand_L", "upperarm_R": "UpperArm_R", "forearm_R": "LowerArm_R", "hand_R": "Hand_R"},
+  "target_roles": {"pelvis": "pelvis", "spine": "spine_1", "chest": "spine_3", "head": "head", "upperarm_L": "arm_upper_L", "forearm_L": "arm_lower_L", "hand_L": "hand_L", "upperarm_R": "arm_upper_R", "forearm_R": "arm_lower_R", "hand_R": "hand_R"},
+  "source_anchors_off": {"Cape_R_0": "UpperArm_R", "Cloth_Front_L_0": "UpperArm_L", "Cloth_Front_R_0": "UpperArm_R", "Cloth_Sleeve_L_0": "UpperArm_L", "Ribbon_R_0": "UpperArm_R"},
+  "source_anchors_on": {"Cape_R_0": "UpperArm_R", "Cloth_Front_L_0": "Chest", "Cloth_Front_R_0": "Chest", "Cloth_Sleeve_L_0": "UpperArm_L", "Ribbon_R_0": "UpperArm_R"}
  }
 }

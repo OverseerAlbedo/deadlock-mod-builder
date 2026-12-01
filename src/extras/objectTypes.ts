@@ -28,6 +28,9 @@ export interface AbilityObjectRow {
   fit?: ObjectFit;
   /** How the model follows an object with several bones (Rust `Follow`); absent unless set. */
   follow?: ObjectFollow;
+  /** Your model stands in for the object's frame too (Rust `with_frame`); offered only where the
+   * catalog's kind has `frame`. Absent unless set. */
+  with_frame?: boolean;
 }
 /** The three ways the user's model follows the game object's bones. */
 export type ObjectFollowWay = "one_piece" | "by_parts" | "same_skeleton";
@@ -73,6 +76,21 @@ export interface ObjectKind {
   moving?: ObjectMoving;
   /** What the build keeps of the game's own compiled data unchanged (Rust `GAME_BLOCKS_*`); absent for other kinds. */
   game_blocks?: ObjectGameBlock[];
+  /** A frame your model may stand in for too (Rust `FrameOffer`); absent for every other object. */
+  frame?: ObjectFrameOffer;
+}
+/** What the page says about a frame your model may stand in for (Rust `ability_objects::FrameOffer`). */
+export interface ObjectFrameOffer {
+  /** The frame parts' names (the game's mesh names). */
+  parts: string[];
+  /** The items of `kind.kept` that name those parts (left out of "Stays the game's" when the frame is chosen). */
+  kept_lines: string[];
+  /** The parts that stay the game's either way. */
+  kept_parts: string[];
+  /** Their two largest sides in whole inches (the glowing doorway's opening). */
+  kept_size?: [number, number];
+  /** The boxes the game's collision is made of, which stay the game's. */
+  collision_boxes: number;
 }
 /** Rust `ability_objects::GAME_BLOCKS_ANIMATION` / `GAME_BLOCKS_COLLISION`. */
 export type ObjectGameBlock = "animation" | "collision";

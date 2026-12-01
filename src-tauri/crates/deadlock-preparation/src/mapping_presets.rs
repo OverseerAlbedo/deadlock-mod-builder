@@ -29,6 +29,9 @@ pub fn fingerprint(
     // recalculated on every inspection and are not conversion authority.
     for bone in &mut source {
         bone.details.remove("skin");
+        // Read from the rig since presets were first saved; leaving it out keeps
+        // every saved preset's key.
+        bone.details.remove("append");
     }
     let mut weighted = weighted.to_vec();
     weighted.sort();
@@ -80,6 +83,9 @@ pub fn capture(analysis: &Analysis, options: &PreparationOptions) -> Result<Pres
         "fit_mode",
         "fit_arm_joints",
         "fit_finger_curl",
+        "fit_finger_joints",
+        "fit_foot_turn",
+        "fit_own_arms",
         "fit_floor",
         "fit_leg_joints",
         "arm_skinning",
@@ -113,6 +119,9 @@ pub fn restore(preset: Preset, fingerprint: &str) -> Result<PreparationOptions> 
         "fit_mode",
         "fit_arm_joints",
         "fit_finger_curl",
+        "fit_finger_joints",
+        "fit_foot_turn",
+        "fit_own_arms",
         "fit_floor",
         "fit_leg_joints",
         "arm_skinning",

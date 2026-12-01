@@ -233,7 +233,7 @@ impl MotionService<'_> {
                             "Tested cloth needs a qualified build contract. Analyze and rebuild.",
                         ));
                     }
-                    let audit = deadlock_cloth::validate_motion(original, candidate, source)
+                    let audit = deadlock_cloth::validate_motion_with(original, candidate, source, &crate::secondary_motion::own_arm_slaves(project)?)
                         .map_err(|e| invalid(e.to_string()))?;
                     if !audit.passed {
                         return Err(invalid(format!(
@@ -273,7 +273,7 @@ impl MotionService<'_> {
                 (raw,Restoration::Tested{receipt,native_model_backup:native_model_backup.clone()})
             }else{
                 if selection(project)?.is_some(){return Err(invalid("Tested cloth has no qualified analysis contract."));}
-                let(raw,receipt)=deadlock_cloth::restore(original,&candidate,source).map_err(|e|invalid(e.to_string()))?;
+                let(raw,receipt)=deadlock_cloth::restore_with(original,&candidate,source,&crate::secondary_motion::own_arm_slaves(project)?).map_err(|e|invalid(e.to_string()))?;
                 (raw,Restoration::Preserve{receipt,native_model_backup:native_model_backup.clone()})
             };
             let audit=self.validate(project,original,&changed,tested,source)?;
@@ -360,6 +360,10 @@ pub fn selection(project: &Project) -> Result<Option<PathBuf>> {
         return Err(invalid(
             "Tested cloth is not selected for this hero. Select its tested model again in Motion.",
         ));
+    }
+    // The model's own arms add bones no tested setup was compiled with.
+    if matches!(deadlock_preparation::service::own_arms_plan(project), Ok(Some(_))) {
+        return Err(invalid(deadlock_preparation::own_arms::TESTED_CLOTH));
     }
     let source = config.source.as_deref().unwrap_or("").trim();
     if source.is_empty() {

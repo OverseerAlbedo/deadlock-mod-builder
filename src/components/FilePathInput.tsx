@@ -8,7 +8,7 @@ import { m, useT } from '../i18n';
 
 /** Same lists as Rust `intake.rs` (MMD models only as the character and as a gun file). */
 export const extensions: Record<PathKind, string[]> = {
-  texture_directory:[],texture:['png','tga','jpg','jpeg','tif','tiff','exr'],physics:['vmdl_c'],garment:['blend','glb','gltf','fbx'],icon:['png','jpg','jpeg'],
+  texture_directory:[],texture:['png','tga','jpg','jpeg','tif','tiff','exr'],physics:['vmdl_c'],garment:['blend','glb','gltf','fbx'],icon:['png','jpg','jpeg'],vector_picture:['svg'],
   animation:['vnmclip_c','vnmclip'],effect:['vpcf_c'],audio:['wav','mp3','flac','ogg','vsnd_c'],
   prop:['blend','glb','gltf','fbx'],variant_project:['json'],weapon:['blend','glb','gltf','fbx','pmx','pmd'],
 };

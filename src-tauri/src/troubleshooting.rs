@@ -45,6 +45,40 @@ const RULES: &[Rule] = &[
         cause: "The build checked the project again before starting, and something still needs a choice: a mesh mapping, a material, the detail levels, meshes without skin weights, or a mesh over the vertex limit.",
         steps: &["Open Build & install and click Analyze project: the list there shows what is left, each item with a button that opens the place to fix it.", "Fix the items on the list, then build again."],
         action: Some(("Open Build & install", "build")) },
+    // The model's own arms (deadlock-preparation own_arms.rs; the first three
+    // are also raised by worker.py inside a Blender run, so before the Blender rules).
+    Rule { any: &["the model's own arms are made with preserve source proportions only"], all: &[],
+        cause: "The model's own arms are kept only when the model keeps its own proportions.",
+        steps: &["Open Prepare model → Fit & review → Proportions and choose Model fitting → Preserve source proportions, own arms (new), or one of the other two choices.", "Click Prepare model again."],
+        action: Some(("Open Prepare model", "prepare")) },
+    Rule { any: &["own arms needs a model with its own skeleton"], all: &[],
+        cause: "The model's own arms are made from the model's own arm bones, and this model has no skeleton.",
+        steps: &["Choose a model file that includes its skeleton (armature) on Prepare model, or open Fit & review → Proportions and choose Model fitting → Preserve source proportions or Match hero proportions.", "Click Prepare model again."],
+        action: Some(("Open Prepare model", "prepare")) },
+    Rule { any: &["own arms is not available on a hero with unusual proportions"], all: &[],
+        cause: "This hero has unusually long or uneven arms or short legs, and the model's own arms are not made for such a hero yet.",
+        steps: &["Open Prepare model → Fit & review → Proportions and choose Model fitting → Preserve source proportions or Match hero proportions, or choose another hero.", "Click Prepare model again."],
+        action: Some(("Open Prepare model", "prepare")) },
+    Rule { any: &["a corrected scene cannot be re-exported with preserve source proportions, own arms"], all: &[],
+        cause: "A corrected Blender scene cannot be exported again while the model keeps its own arms.",
+        steps: &["Make the correction in the model's own source file instead.", "Open Prepare model, choose that file and click Prepare model."],
+        action: Some(("Open Prepare model", "prepare")) },
+    Rule { any: &["own arms needs the hero's animations"], all: &[],
+        cause: "The model's own arms are fitted to the hero's own animations, and the game's animations could not be read.",
+        steps: &["Open Settings and click Check paths: the Deadlock folder and game archive must be green.", "Open Prepare model and click Prepare model again."],
+        action: Some(("Open Settings", "settings")) },
+    Rule { any: &["own arms needs the fit of the model's skeleton"], all: &[],
+        cause: "The preparation did not save the fit of the model's skeleton, which the model's own arms are made from.",
+        steps: &["Open Prepare model and click Prepare model again.", "If it happens again, open Logs and send the lines around the failure."],
+        action: Some(("Open Prepare model", "prepare")) },
+    Rule { any: &["own arms adds arm bones that a tested cloth setup was not made with"], all: &[],
+        cause: "A tested cloth setup is compiled for one replacement model, and the model's own arms add bones that setup was not made with.",
+        steps: &["Open Physics & preview → Physics mode and choose Automatic secondary motion or Preserve original physics, or open Prepare model → Fit & review → Proportions, choose another Model fitting choice and prepare the model again.", "Click Analyze project again."],
+        action: Some(("Open Physics & preview", "physics")) },
+    Rule { any: &["the own arms of this prepared model are missing or changed"], all: &[],
+        cause: "The record of the model's own arms beside the prepared model is missing or was changed after the model was prepared, so the build cannot trust it.",
+        steps: &["Open Prepare model and click Prepare model again.", "Click Use prepared model, then Analyze and build."],
+        action: Some(("Open Prepare model", "prepare")) },
     Rule { any: &["not included in this build"], all: &["tangtang"],
         cause: "This copy of the app was built without the TangTang presets.",
         steps: &["Open Physics & preview → Automatic motion and choose Automatic — match movement to each part.", "Click Analyze project again. Automatic authors the movement from your model; the TangTang presets only ever applied to the accepted Haze conversion."],
@@ -73,6 +107,15 @@ const RULES: &[Rule] = &[
                  "Click the button next to each item: Refresh the matches (the same as Refresh suggestions using my roles on the Joint matches tab) or Use the detected groups (also on the Moving parts tab). Your body roles stay as you chose them.",
                  "Click Prepare model again."],
         action: Some(("Open Prepare model", "prepare")) },
+    // A saved match makes a parallel leg joint (a second leg chain, or a bone that
+    // takes a leg joint's whole rotation in the source rig) follow another joint
+    // (algorithms.rs review, retarget.py rest_maps). A saved preparation reopened
+    // from before the rig's rotation links were read reaches the conversion first.
+    Rule { any: &["is a parallel leg joint of", "must use the same joint as"], all: &[],
+        cause: "A saved joint match makes a leg bone of your model follow another joint than the leg joint it moves with in your rig (for example a model's extra thigh or knee bone that copies the leg joint, saved while it followed the pelvis).",
+        steps: &["Open Prepare model, open Model file & orientation at the top and click Load and check only: your model is checked again and those leg bones are matched to their leg joints.",
+                 "Click Prepare model again."],
+        action: Some(("Open Prepare model", "prepare")) },
     // More kept moving-part bones than the limit (deadlock-preparation
     // secondary_bones::too_many_bones_message, also raised by secondary_bones.py
     // inside a Blender run). Older reports and logs hold the earlier sentence that
@@ -82,6 +125,15 @@ const RULES: &[Rule] = &[
         steps: &["Open Prepare model → Moving parts and read the kept bones count under Detected groups.",
                  "Untick the largest groups that matter least to you (the message names the largest ones) until the count is at or under the limit. A part that is left out follows the body and stays still.",
                  "Click Prepare model again."],
+        action: Some(("Open Prepare model", "prepare")) },
+    // More kept groups than automatic motion moves (deadlock-preparation
+    // secondary_bones::too_many_groups_message: Prepare model's review, and
+    // Analyze as the last check).
+    Rule { any: &["automatic motion can move at most"], all: &["moving-part groups"],
+        cause: "Automatic motion moves a limited number of moving-part groups, and your model keeps more. Models with many one-bone groups (a sleeve or poncho made of hundreds of loose bones) reach it first. The message gives the count, the limit and the largest families of groups.",
+        steps: &["Open Prepare model → Moving parts and read the kept groups count under Detected groups (it counts only the parts chosen on Physics & preview when you chose some there).",
+                 "Under Families of groups, click Untick all for the large families that matter least to you (the message names the largest ones), or untick single groups, until the count is at or under the limit. A part that is left out follows the body and stays still.",
+                 "Click Prepare model again, then Analyze."],
         action: Some(("Open Prepare model", "prepare")) },
     // Two kept moving parts that share bones (secondary_bones::shared_bones_message,
     // also raised by secondary_bones.py).
@@ -116,6 +168,60 @@ const RULES: &[Rule] = &[
     Rule { any: &["type a name for the item", "an item name is at most", "an item name is one line", "an item name cannot", "an item name has no spaces", "two renamed item rows name the same item", "invalid item in a renamed item row", "item names support at most"], all: &[],
         cause: "A renamed item's new name or row is not one the game's names file can carry.",
         steps: &["Open Extras → Items and change the name: one line of at most 32 characters, without \" \\ < > { } or %, not starting with #.", "Save, then build again."],
+        action: Some(("Open Extras", "extras")) },
+    // The hero's name picture (deadlock-components name_pictures.rs,
+    // deadlock-project name_pictures.rs).
+    Rule { any: &["the name picture holds a picture inside it"], all: &[],
+        cause: "The SVG file chosen for the hero's name picture holds a picture (embedded or linked). The game draws only the vector shapes of a name picture, so the lettering would not show.",
+        steps: &["Export the lettering again as vector shapes only: text turned into paths, no embedded or linked picture (in Inkscape: Path → Object to Path; a traced picture works too, with Path → Trace Bitmap).", "Open the Select screen page and choose the new file for the name picture."],
+        action: Some(("Open Select screen", "select")) },
+    Rule { any: &["the name picture is not an svg file", "the name picture holds a script", "the name picture's file is larger than", "the name picture has no size"], all: &[],
+        cause: "The SVG file chosen for the hero's name picture cannot be used as it is (the message says why).",
+        steps: &["Export the lettering again as a plain SVG: vector shapes only (text turned into paths), no pictures inside it, no scripts, no links to other files, no animation, under 2 MB, with a viewBox or a width and height in pixels.", "Open the Select screen page and choose the new file for the name picture."],
+        action: Some(("Open Select screen", "select")) },
+    Rule { any: &["cannot replace the hero's name picture yet"], all: &[],
+        cause: "The project holds a replaced name picture, which this version of the app does not write yet.",
+        steps: &["Open the Select screen page and remove the name picture.", "Build again."],
+        action: Some(("Open Select screen", "select")) },
+    Rule { any: &["the name picture row does not name this hero's name picture", "the game names no name picture for this hero", "a name picture row names one of the game's name pictures", "a name picture row needs an svg file", "invalid original name picture fingerprint", "a hero has one name picture to replace"], all: &[],
+        cause: "The saved name picture does not fit the project's hero (the hero changed, or the game no longer names that picture), or its row is not one the app can read.",
+        steps: &["Check that the project's hero is the one you want and that Settings points at the current Deadlock pak01_dir.vpk.", "Open the Select screen page, remove the name picture and choose your SVG file again.", "Build again."],
+        action: Some(("Open Select screen", "select")) },
+    Rule { any: &["the game's name picture is stored in a way this version", "the written name picture did not read back"], all: &[],
+        cause: "The game's name picture file is not laid out the way the app writes it (a game update may have changed it), so the app did not replace it.",
+        steps: &["Open the Select screen page and remove the name picture, then build again to keep the game's lettering.", "Let Steam verify the game files if the game was just updated."],
+        action: Some(("Open Select screen", "select")) },
+    Rule { any: &["the game's name picture changed since this mod was built", "the name picture changed since this mod was built"], all: &[],
+        cause: "The game's name picture or your replacement changed after this mod was built, so the package is not the build of the project as it is now.",
+        steps: &["Open Build & install and build the mod again, then install the new build."],
+        action: Some(("Open Build & install", "build")) },
+    // The hero's tags on the select screen (deadlock-components hero_tags.rs,
+    // deadlock-project hero_tags.rs, hero_tags.rs).
+    Rule { any: &["the game's hero text changed since this mod was built"], all: &[],
+        cause: "A game update changed the game's hero text files (or the hero's tags in the game's data) after this mod was built. The mod carries the game's whole hero text, so installing it now would bring back the old text.",
+        steps: &["Open Build & install and build the mod again: it is made from the game's current text.", "Then install the new build."],
+        action: Some(("Open Build & install", "build")) },
+    // Install of a package whose saved project or extras differ from the open
+    // project (build.rs, checked before the per-kind install checks).
+    Rule { any: &["this package's saved project or component selection differs from the current project"], all: &[],
+        cause: "The project was changed after this package was built (for example a tag, a name or another extra), so the package is not the build of the project as it is now.",
+        steps: &["Open Build & install and build again, then install the new build."],
+        action: Some(("Open Build & install", "build")) },
+    Rule { any: &["hero tags changed since this mod was built"], all: &[],
+        cause: "The hero tags in the project are not the ones this build was made with.",
+        steps: &["Open Build & install and build again, then install the new build."],
+        action: Some(("Open Build & install", "build")) },
+    Rule { any: &["the tags of this project's hero cannot be renamed", "a hero tag is not in the game's english hero text now"], all: &[],
+        cause: "The game's data gives the project's hero no three tags the app can change now (the message says why), or a game update removed one of them.",
+        steps: &["Check that the project's hero is the one you want and that Settings points at the current Deadlock pak01_dir.vpk.", "If the hero has no tags in the game, remove the hero tags from the project (or switch them off) in Extras.", "Build again."],
+        action: Some(("Open Extras", "extras")) },
+    Rule { any: &["the game's hero text was not found beside the game archive", "the game's hero text file could not be read and written back exactly", "to see the hero's tags"], all: &[],
+        cause: "The app makes the hero's tags from the game's own hero text files (Deadlock\\game\\citadel\\resource\\localization\\citadel_heroes), and could not find or read them.",
+        steps: &["Open Settings and check that the game archive is the current Deadlock pak01_dir.vpk (in Deadlock\\game\\citadel); the text folder sits beside it.", "If it is, let Steam verify the game files, then build again.", "To build without hero tags, switch them off in Extras."],
+        action: Some(("Open Settings", "settings")) },
+    Rule { any: &["type a tag for the hero", "a hero tag is at most", "a hero tag is one line", "a hero tag cannot", "a hero tag has no spaces", "two hero tag rows name the same tag", "a hero tag row names tag", "a hero has at most"], all: &[],
+        cause: "A hero tag's text or row is not one the game's hero text can carry.",
+        steps: &["Open Extras and change the tag: one line of at most 24 characters, without \" \\ < > { } or %, not starting with #.", "Save, then build again."],
         action: Some(("Open Extras", "extras")) },
     Rule { any: &["the item list is not loaded", "since the items were loaded", "the game's item icon changed after it was chosen"], all: &[],
         cause: "The game's items were read before the game files changed, or not read yet.",
@@ -201,6 +307,19 @@ const RULES: &[Rule] = &[
     Rule { any: &["your model can follow only a bone that carries part of the game object's mesh"], all: &[],
         cause: "A part of your model is set to follow a bone that carries none of the game object's mesh (the message lists the bones that do).",
         steps: &["Open Extras → Objects and select the object.", "Under Your parts (or Follows, in one piece), choose one of the bones the message lists.", "Build again."],
+        action: Some(("Open Extras", "extras")) },
+    // A row that chose the frame too (deadlock-components object_parts.rs, frame_parts).
+    Rule { any: &["replacing the frame as well is not offered for this ability object"], all: &[],
+        cause: "This ability object row is set to replace the object's frame too, and the app does not offer that for this object (or not yet).",
+        steps: &["Open Extras → Objects and select the object named in the message.", "Under Replace, choose the door only (the object without its frame).", "Build again."],
+        action: Some(("Open Extras", "extras")) },
+    Rule { any: &["with its frame, your model is split between the frame and the parts that move, so it cannot follow in one piece"], all: &[],
+        cause: "With the frame chosen too, each part of your file goes either to the frame or to one of the parts that move, so the whole model cannot follow one bone.",
+        steps: &["Open Extras → Objects and select the object.", "Under How your model moves, choose By parts (or the same skeleton for a rigged file).", "Or, under Replace, choose the door only.", "Build again."],
+        action: Some(("Open Extras", "extras")) },
+    Rule { any: &["no part of your model follows the frame's bone, so the frame would be left empty", "every part of your model follows the frame's bone, so the parts that move would be left empty", "each part of your file is weighted either to the frame's bones or to the bones of the parts that move, never to both"], all: &[],
+        cause: "With the frame chosen too, your model is split by the bone each part follows: the frame and the parts that move each need at least one part of their own, and no part may be weighted to both.",
+        steps: &["Open Extras → Objects and select the object.", "Under Your parts, let at least one part follow the frame's bone and at least one follow a moving part (the message names the bones).", "With your own skeleton, weight each separate object of your file either to the frame's bones or to the moving parts' bones; then prepare the file again.", "Or, under Replace, choose the door only.", "Build again."],
         action: Some(("Open Extras", "extras")) },
     Rule { any: &["the game's object has no bone that carries its mesh"], all: &[],
         cause: "The game's object has bones, but none of them carries its mesh, so there is nothing for your model to follow.",
@@ -408,6 +527,13 @@ const RULES: &[Rule] = &[
     Rule { any: &["model compiler is not set up", "model compiler is missing", "model game configuration is missing", "model compiler executable must be"], all: &[],
         cause: "No model compiler is selected (Reduced CSDK 13 as the Community SDK compiles the hero model), or the selected one is incomplete.",
         steps: MODEL_TOOLSET_STEPS, action: Some(("Open Settings", "settings")) },
+    // A hero model decompiled into a source revision this version of the app does
+    // not know (modeldoc.rs source_format): a newer Source 2 Viewer CLI than the
+    // app was made for.
+    Rule { any: &["source format/guid; refusing an unreviewed conversion", "unsupported modeldoc source version"], all: &[],
+        cause: "Your Source 2 Viewer CLI is newer than this version of the app knows: it extracted the hero's model in a newer source format, which the app does not read yet.",
+        steps: &["Update Deadlock Mod Builder to its latest version (About this build, at the bottom left, shows the version you have), then build again.", "Or use the previous Source 2 Viewer CLI: download the earlier release (Settings → Get programs opens the list of releases), replace Source2Viewer-CLI.exe with it or choose it in Settings → Source 2 Viewer CLI, and click Save settings.", "Build again. The app extracts the hero's files again with the Source 2 Viewer CLI you chose."],
+        action: Some(("Open Settings", "settings")) },
     Rule { any: &["no valid format conversion"], all: &["modeldoc"],
         cause: "The selected model compiler is not the version the app needs (it cannot read ModelDoc 41).",
         steps: &["Open Settings → Advanced configuration → Downloaded model toolset → Set up model compiler….", "Download the pinned toolset, or click Verify existing acquisition for the one you have.", "Click Test original hero compatibility, then Use this toolset in settings.", "Build again."],
@@ -548,8 +674,14 @@ const RULES: &[Rule] = &[
     // the message names the mesh and the value).
     Rule { any: &["invalid compiled mesh remapping table"], all: &[],
         cause: "The model compiler wrote a mesh whose bone list does not fit the compiled skeleton, so the build cannot check how that mesh moves. The message names the mesh.",
-        steps: &["Open Build & install → Analysis details and fix any note about meshes without skin weights or meshes no render node uses (Mesh mapping).", "Prepare the model again (Model preparation → Convert, then Use prepared model), then Analyze and build.", "If it still happens, send the Copy for support text and the saved log (Logs → Save log)."],
+        steps: &["Open Build & install → Analysis details and fix any note about meshes without skin weights or meshes no render node uses (step 4, Mesh mapping).", "Prepare the model again (Model preparation → Convert, then Use prepared model), then Analyze and build.", "If it still happens, send the Copy for support text and the saved log (Logs → Save log)."],
         action: Some(("Open Build & install", "build")) },
+    // The hero's own pieces kept beside the replacement (deadlock-pipeline built_in.rs):
+    // the compiled model must draw exactly the hero's faces of them.
+    Rule { any: &["the compiled model is missing the hero's own pieces kept beside your meshes", "the compiled model draws the hero's own kept pieces differently", "kept pieces:", "so its own pieces cannot be kept beside"], all: &[],
+        cause: "The build keeps some of the hero's own pieces (a weapon built into its body mesh) beside your meshes, and the compiled model did not draw them exactly as the hero's model does, so the build stopped instead of making a mod with a broken weapon.",
+        steps: &["Build again; the pieces are cut again from the hero's model.", "If it happens again, open step 4, Mesh mapping, switch off the Keep switch of the pieces listed under the part, then Analyze and build.", "If you need the pieces, send the Copy for support text and the saved log (Logs → Save log)."],
+        action: Some(("Open Mesh mapping", "mapping")) },
     // A face of the prepared model crosses itself (deadlock-preview triangulate.rs);
     // flat folded faces are no longer refused.
     Rule { any: &["cannot triangulate"], all: &[],
@@ -676,6 +808,68 @@ mod tests {
         let blender = help("tool", "Blender preparation failed", &format!("Traceback (most recent call last):\n  File \"worker.py\", line 1\nValueError: {groups}")).unwrap();
         assert_eq!(blender.action.unwrap().page, "prepare");
     }
+    /// Every refusal of the model's own arms, as Rust gives it and (for the three
+    /// the worker raises) inside a Blender failure, points to the page that fixes it.
+    #[test]
+    fn own_arms_refusals_point_to_the_page_that_fixes_them() {
+        use deadlock_preparation::own_arms::*;
+        for (message, page) in [(NEEDS_PRESERVE, "prepare"), (NEEDS_RIG, "prepare"), (EXTREME_HERO, "prepare"), (NO_CORRECTION, "prepare"),
+                                (NO_POSES, "settings"), (NO_FIT_FILE, "prepare"), (STALE, "prepare"), (TESTED_CLOTH, "physics")] {
+            let help = help("validation", message, "").unwrap_or_else(|| panic!("no help: {message}"));
+            assert_eq!(help.action.as_ref().map(|a| a.page.as_str()), Some(page), "{message}");
+            // The choice is the Model fitting card: the sentences and the help name it.
+            assert!((message == STALE || message.contains("Model fitting")) && !message.contains("turn the own arms off"), "{message}");
+            if [NEEDS_PRESERVE, NEEDS_RIG, EXTREME_HERO, TESTED_CLOTH].contains(&message) {
+                assert!(message.contains("Fit & review → Proportions") && help.steps.iter().any(|s| s.contains("Model fitting")), "{message}: {help:?}");
+            }
+        }
+        let worker = include_str!("../crates/deadlock-preparation/resources/blender/worker.py");
+        for message in [NEEDS_PRESERVE, NEEDS_RIG, EXTREME_HERO] {
+            let blender = help("tool", "Blender preparation failed", &format!("Traceback (most recent call last):\n  File \"worker.py\", line 1\nValueError: {message}")).unwrap();
+            assert_eq!(blender.action.unwrap().page, "prepare", "{message}");
+            assert!(worker.contains(&format!("=\"{message}\"")), "worker.py must raise exactly: {message}");
+        }
+    }
+    /// The refusals about the hero's own pieces kept beside the replacement, as the
+    /// build gives them, point to Mesh mapping, where their Keep switches are.
+    #[test]
+    fn kept_hero_piece_refusals_point_to_mesh_mapping() {
+        use deadlock_pipeline::built_in::{check_kept, CompiledMesh, KeptMesh};
+        use std::collections::{BTreeMap, BTreeSet};
+        let kept = KeptMesh {
+            name: "body_kept".into(),
+            beside: "body".into(),
+            file: "models/heroes/sample/dmx/body_kept.dmx".into(),
+            pieces: vec!["sample_gun:weapon".into()],
+            triangles: BTreeMap::from([("models/heroes/sample/materials/sample_gun.vmat".to_owned(), 12)]),
+            bones: BTreeSet::from(["weapon".to_owned()]),
+            bytes: vec![],
+        };
+        let missing = check_kept(&BTreeMap::new(), std::slice::from_ref(&kept)).unwrap_err().to_string();
+        let drawn = CompiledMesh { triangles: BTreeMap::from([("models/heroes/sample/materials/sample_gun.vmat".to_owned(), 10)]), bones: BTreeSet::from(["weapon".to_owned()]) };
+        let changed = check_kept(&BTreeMap::from([("body_kept".to_owned(), drawn)]), std::slice::from_ref(&kept)).unwrap_err().to_string();
+        let unbound = CompiledMesh { triangles: BTreeMap::from([("models/heroes/sample/materials/sample_gun.vmat".to_owned(), 12)]), bones: BTreeSet::new() };
+        let unbound = check_kept(&BTreeMap::from([("body_kept".to_owned(), unbound)]), std::slice::from_ref(&kept)).unwrap_err().to_string();
+        assert!(missing.contains(deadlock_pipeline::built_in::KEPT_MISSING) && changed.contains(deadlock_pipeline::built_in::KEPT_CHANGED) && unbound.contains("is not bound to the bone weapon"), "{missing} / {changed} / {unbound}");
+        let named = "Integrity check failed: The hero already has a render node named body_kept, so its own pieces cannot be kept beside body.";
+        for message in [missing, changed, unbound, named.to_owned(), "Kept pieces: body_kept was not written".to_owned()] {
+            let help = help("validation", &message, "").unwrap_or_else(|| panic!("no help: {message}"));
+            assert_eq!(help.action.as_ref().map(|a| a.page.as_str()), Some("mapping"), "{message}");
+            assert!(help.steps.iter().any(|s| s.contains("Mesh mapping") && s.contains("Keep")), "{help:?}");
+        }
+    }
+    /// A saved match that makes a parallel leg joint follow another joint, as the
+    /// review gives it and as the Blender conversion refuses it.
+    #[test]
+    fn parallel_leg_joints_with_old_matches_point_to_checking_the_model_again() {
+        let review = "Humanoid review needs attention before Blender starts:\n足D.L is a parallel leg joint of 足.L; re-detect body mapping so both skin chains use the same leg joint.";
+        let blender = "Traceback (most recent call last):\n  File \"retarget.py\", line 1\nValueError: Parallel leg joint 足D.L must use the same joint as 足.L. Re-detect body mapping before preparation.";
+        for (kind, message, details) in [("validation", review, ""), ("tool", "Blender preparation failed", blender)] {
+            let help = help(kind, message, details).unwrap();
+            assert_eq!(help.action.as_ref().map(|a| a.page.as_str()), Some("prepare"), "{message}");
+            assert!(help.steps.iter().any(|s| s.contains(deadlock_preparation::page_names::LOAD_AND_CHECK)), "{help:?}");
+        }
+    }
     /// The kept moving parts as a whole: too many bones, or two groups that share
     /// bones, as the review, a refused conversion and the Blender copy deliver
     /// them; and the earlier sentence that older reports and logs may hold.
@@ -702,6 +896,29 @@ mod tests {
         assert!(help("validation", &shared, "").unwrap().steps.iter().any(|s| s.contains(USE_DETECTED_GROUPS) && s.contains(LOAD_AND_CHECK)));
         // The page's count line is what the first step tells the user to read.
         assert!(help("validation", &too_many, "").unwrap().steps[0].contains("kept bones count"));
+    }
+    /// More kept groups than automatic motion moves, as the review and Analyze
+    /// deliver it: its own rule, not the kept-bones one.
+    #[test]
+    fn kept_group_limit_points_to_the_families_on_the_moving_parts_tab() {
+        use deadlock_preparation::{page_names::MOVING_PARTS_TAB, secondary_bones::{self, MAX_KEPT_GROUPS}};
+        let roots: Vec<String> = (0..=MAX_KEPT_GROUPS).map(|i| format!("sleeve_L_{i:03}")).collect();
+        let message = secondary_bones::too_many_groups_message(roots.iter().map(|r| (r.as_str(), "arm_lower_L")));
+        assert!(message.contains(&format!("sleeve_L on arm_lower_L ({})", MAX_KEPT_GROUPS + 1)), "{message}");
+        for (kind, text) in [("validation", message.clone()),
+            ("validation", format!("Humanoid review needs attention before Blender starts:\nMoving parts: {message}"))] {
+            let help = help(kind, &text, "").unwrap();
+            assert!(help.cause.contains("moving-part groups"), "{text}: {help:?}");
+            assert!(!help.cause.contains("more bones in total"), "{help:?}");
+            assert_eq!(help.action.as_ref().map(|a| a.page.as_str()), Some("prepare"));
+            assert!(help.steps.iter().any(|s| s.contains(MOVING_PARTS_TAB) && s.contains("kept groups count")), "{help:?}");
+            assert!(help.steps.iter().any(|s| s.contains("Families of groups") && s.contains("Untick all")), "{help:?}");
+        }
+        // The labels the steps name are the page's own (Moving parts tab).
+        let page = include_str!("../../src/preparation/PhysicsBoneChoices.tsx");
+        for label in ["t('Families of groups')", "t('Untick all')", "t('Kept groups: {count} of {limit}'"] {
+            assert!(page.contains(label), "PhysicsBoneChoices.tsx no longer has {label}");
+        }
     }
     /// Messages copied from real failure logs.
     #[test]
@@ -825,6 +1042,29 @@ mod tests {
         // Another tool's unknown option is not taken for Source 2 Viewer.
         let other = help("tool", "External tool failed", "Tool C:\\Tools\\x.exe failed (exit code 1).\nstdout:\nArgument '--y' is not recognized.\n").unwrap();
         assert_eq!(other.action.unwrap().page, "logs");
+    }
+    /// A hero model that a newer Source 2 Viewer CLI decompiled into a source revision
+    /// the app does not know (GitHub issue 13: 0.14.5 and Source 2 Viewer 21.2's
+    /// ModelDoc30), as the build reported it, and the check's other refusal (both
+    /// worded in `deadlock-model` modeldoc.rs `source_format`, whose own tests pin them).
+    #[test]
+    fn a_newer_source_2_viewer_source_format_says_to_update_the_app_or_use_the_previous_cli() {
+        for message in [
+            "Unsupported ModelDoc30 source format/GUID; refusing an unreviewed conversion.",
+            "Unsupported ModelDoc31 source format/GUID; refusing an unreviewed conversion.",
+            "Unsupported ModelDoc source version.",
+        ] {
+            for found in [
+                help("validation", "Integrity check failed", message),
+                help("validation", &format!("{message}: Integrity check failed: {message}"), ""),
+            ] {
+                let found = found.unwrap_or_else(|| panic!("no help for {message}"));
+                assert!(found.cause.contains("Source 2 Viewer CLI is newer than this version of the app"), "{message}: {found:?}");
+                assert!(found.steps[0].starts_with("Update Deadlock Mod Builder"), "{found:?}");
+                assert!(found.steps[1].contains("previous Source 2 Viewer CLI"), "{found:?}");
+                assert_eq!(found.action.unwrap().page, "settings");
+            }
+        }
     }
     /// A model file Blender cannot read, as model preparation reports it: the cause and
     /// the file come first, never the Blender setup.
@@ -1033,6 +1273,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
     #[test]
     fn ability_object_follow_messages_have_help() {
         use deadlock_components::object_follow as follow;
+        use deadlock_components::object_parts as parts;
         let canister = "models/heroes_wip/sample/sample_canister.vmdl_c";
         for (message, words) in [
             (format!("Integrity check failed: {}: {canister}", follow::SAME_SKELETON_CLOSED), "In one piece or By parts"),
@@ -1045,13 +1286,20 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             (format!("Integrity check failed: {} (main): metal_mid", follow::NOT_A_CARRIER), "bones the message lists"),
             (format!("Integrity check failed: {}", follow::NO_CARRIERS), "Remove this row"),
             (format!("Integrity check failed: {}: sweep_body follows mine_base.", deadlock_pipeline::object_states::STATE_BONES), "bones that every state"),
+            // A row that chose the frame too.
+            (format!("Integrity check failed: {}: models/heroes_wip/sample/sample_door.vmdl", parts::FRAME_NOT_OFFERED), "Under Replace"),
+            (format!("Integrity check failed: {}: {canister}", parts::FRAME_NOT_OFFERED), "Under Replace"),
+            (format!("Integrity check failed: {}", parts::FRAME_ONE_PIECE), "choose By parts"),
+            (format!("Integrity check failed: {}: root.", parts::FRAME_NOT_FOLLOWED), "Under Your parts"),
+            (format!("Integrity check failed: {} (hinge_l, hinge_r).", parts::FRAME_LEAVES_EMPTY), "Under Your parts"),
+            (format!("Integrity check failed: {}: body follows {{\"hinge_l\", \"root\"}}.", parts::FRAME_MIXED), "Under Your parts"),
         ] {
             let found = help("validation", &message, "").unwrap_or_else(|| panic!("no help for {message}"));
             assert!(found.steps.iter().any(|s| s.contains(words)), "{message}: {found:?}");
             assert_eq!(found.action.unwrap().page, "extras", "{message}");
         }
         // The fit view shows the same sentences without the prefix.
-        for message in [follow::SAME_SKELETON_NONE, follow::SAME_SKELETON_CLOSED, follow::NO_CARRIERS] {
+        for message in [follow::SAME_SKELETON_NONE, follow::SAME_SKELETON_CLOSED, follow::NO_CARRIERS, parts::FRAME_NOT_OFFERED, parts::FRAME_ONE_PIECE, parts::FRAME_NOT_FOLLOWED, parts::FRAME_LEAVES_EMPTY, parts::FRAME_MIXED] {
             assert_eq!(help("validation", message, "").unwrap().action.unwrap().page, "extras", "{message}");
         }
     }
@@ -1316,6 +1564,137 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         let chars: Vec<String> = rules::REFUSED_CHARS.iter().map(|c| c.to_string()).collect();
         assert!(types.contains(&format!("export const REFUSED_CHARS = {} as const;", serde_json::to_string(&chars).unwrap())));
         assert!(types.contains("Item names support at most ${MAX_ITEM_NAMES} renamed items."));
+    }
+    /// Hero tags: the real messages of the build, the install check, the page's
+    /// command and the project check.
+    #[test]
+    fn hero_tag_messages_have_help() {
+        use deadlock_components::hero_tags;
+        use deadlock_project::hero_tags::{HeroTagRow, clean_tag, validate_rows};
+        let temp = tempfile::tempdir().unwrap();
+        let row = |slot: u8| HeroTagRow { slot, enabled: true, text: "Sample".into() };
+        let model = "models/heroes_wip/sample/sample.vmdl";
+        let archive = |definitions: Option<&str>| {
+            let tree = temp.path().join("tree");
+            let _ = std::fs::remove_dir_all(&tree);
+            let mut names = vec!["readme.txt".to_owned()];
+            deadlock_core::safety::atomic_write(&tree.join("readme.txt"), b"sample".to_vec()).unwrap();
+            if let Some(text) = definitions {
+                deadlock_core::safety::atomic_write(&tree.join("scripts/heroes.vdata"), text.as_bytes().to_vec()).unwrap();
+                names.push("scripts/heroes.vdata".into());
+            }
+            let pak = temp.path().join("game/pak18_dir.vpk");
+            std::fs::create_dir_all(pak.parent().unwrap()).unwrap();
+            let _ = std::fs::remove_file(&pak);
+            deadlock_vpk::write_vpk(&tree, &names, &pak, None, 2, &mut || Ok(())).unwrap();
+            deadlock_vpk::Vpk::open(&pak).unwrap()
+        };
+        let out = temp.path().join("out");
+        let unknown = hero_tags::stage(&archive(None), model, &[row(1)], &out).unwrap_err().to_string();
+        assert!(unknown.contains(hero_tags::TAGS_UNKNOWN) && unknown.contains(hero_tags::KEYS_NO_DEFINITIONS), "{unknown}");
+        let definitions = format!(r##"{{ hero_sample = {{ m_strModelName = "{model}" m_vecHeroTags = [ "#Citadel_Sample_HeroTag_1", "#Citadel_Sample_HeroTag_2", "#Citadel_Sample_HeroTag_3" ] }} }}"##);
+        let vpk = archive(Some(&definitions));
+        let missing = hero_tags::stage(&vpk, model, &[row(1)], &out).unwrap_err().to_string();
+        let folder = hero_tags::folder(&vpk.path);
+        std::fs::create_dir_all(&folder).unwrap();
+        let english = "\u{feff}\"lang\"\r\n{\r\n\t\"Tokens\"\r\n\t{\r\n\t\t\"Citadel_Sample_HeroTag_1\"\t\"One\"\r\n\t}\r\n}\r\n";
+        std::fs::write(folder.join("citadel_heroes_english.txt"), english).unwrap();
+        let tag_missing = hero_tags::stage(&vpk, model, &[row(2)], &out).unwrap_err().to_string();
+        assert!(tag_missing.contains(hero_tags::TAG_MISSING) && tag_missing.contains("Citadel_Sample_HeroTag_2"), "{tag_missing}");
+        std::fs::write(folder.join("citadel_heroes_english.txt"), english.replace("\t}\r\n}", "\t\t\"Citadel_Sample_HeroTag_1\"\t\"Twice\"\r\n\t}\r\n}")).unwrap();
+        let not_carried = hero_tags::stage(&vpk, model, &[row(1)], &out).unwrap_err().to_string();
+        assert!(not_carried.contains(hero_tags::NOT_CARRIED), "{not_carried}");
+        for (message, step, page) in [
+            (unknown, "pak01_dir.vpk", "extras"),
+            (tag_missing, "remove the hero tags", "extras"),
+            (missing, "pak01_dir.vpk", "settings"),
+            (not_carried, "pak01_dir.vpk", "settings"),
+            (crate::hero_tags::TAGS_NO_GAME.to_owned(), "pak01_dir.vpk", "settings"),
+            (format!("Integrity check failed: {}", hero_tags::GAME_TEXT_CHANGED), "build the mod again", "build"),
+            (format!("Integrity check failed: {}", hero_tags::HERO_TAGS_CHANGED), "build again", "build"),
+            (format!("Validation failed: {}", hero_tags::HERO_TAGS_CHANGED), "build again", "build"),
+            // What installing a package whose tags differ from the project's says first (build.rs).
+            ("Integrity check failed: This package's saved project or component selection differs from the current project. Rebuild first.".to_owned(), "build again", "build"),
+        ] {
+            let found = help("validation", &message, "").unwrap_or_else(|| panic!("no help for {message}"));
+            assert!(found.steps.iter().any(|s| s.contains(step)), "{message}: {found:?}");
+            assert_eq!(found.action.unwrap().page, page, "{message}");
+        }
+        let mut project_messages: Vec<String> = ["", &"a".repeat(25), "two\nlines", "a%b", "#a"].iter().map(|n| clean_tag(n).unwrap_err().to_string()).collect();
+        project_messages.push(validate_rows(&[row(1), row(1)]).unwrap_err().to_string());
+        project_messages.push(validate_rows(&[row(4)]).unwrap_err().to_string());
+        project_messages.push(validate_rows(&[HeroTagRow { text: " A".into(), ..row(1) }]).unwrap_err().to_string());
+        project_messages.push(validate_rows(&[row(1), row(2), row(3), row(1)]).unwrap_err().to_string());
+        for message in project_messages {
+            let found = help("validation", &message, "").unwrap_or_else(|| panic!("no help for {message}"));
+            assert_eq!(found.action.unwrap().page, "extras", "{message}");
+        }
+    }
+    /// The hero's name picture: the real messages of the SVG check, the build,
+    /// the install check and the project check.
+    #[test]
+    fn name_picture_messages_have_help() {
+        use deadlock_components::name_pictures as names;
+        use deadlock_project::name_pictures::{validate_rows, NamePictureRow};
+        let refused = |text: &[u8]| names::check_svg(text).unwrap_err().to_string();
+        let row = |target: &str, source: &str| NamePictureRow { target: target.into(), enabled: true, source: source.into(), original_sha256: None };
+        const TARGET: &str = "panorama/images/heroes/hero_names/sample.vsvg_c";
+        let mut fingerprint = row(TARGET, "a.svg");
+        fingerprint.original_sha256 = Some("ab".into());
+        let empty: Vec<u8> = vec![];
+        let mut layout = vec![0u8; 16];
+        layout[4] = 12;
+        for (message, step, page) in [
+            (refused(b"not a picture"), "plain svg", "select"),
+            (refused(b"<svg viewBox=\"0 0 1 1\" xmlns=\"http://www.w3.org/2000/svg\"><script/></svg>"), "plain svg", "select"),
+            (refused(&vec![b' '; names::MAX_SVG_BYTES as usize + 1]), "under 2 mb", "select"),
+            (refused(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), "viewbox", "select"),
+            (refused(b"<svg viewBox=\"0 0 1 1\" xmlns=\"http://www.w3.org/2000/svg\"><image href=\"data:image/png;base64,iVBORw0KGgo=\"/></svg>"), "no embedded or linked picture", "select"),
+            (format!("Integrity check failed: {}", names::SWITCHED_OFF), "remove the name picture", "select"),
+            (format!("Integrity check failed: {}", names::NOT_THE_NAME), "choose your svg file again", "select"),
+            (format!("Integrity check failed: {}", names::NO_NAME), "pak01_dir.vpk", "select"),
+            (names::write(&layout, "<svg/>").unwrap_err().to_string(), "keep the game's lettering", "select"),
+            (names::check_written(&layout, &empty, b"").unwrap_err().to_string(), "keep the game's lettering", "select"),
+            (format!("Integrity check failed: {}", names::GAME_CHANGED), "build the mod again", "build"),
+            (format!("Integrity check failed: {}", names::NAME_CHANGED), "build the mod again", "build"),
+            (format!("Validation failed: {}", names::NAME_CHANGED), "build the mod again", "build"),
+            (validate_rows(&[row("panorama/images/heroes/sample_psd.vtex_c", "a.svg")]).unwrap_err().to_string(), "choose your svg file again", "select"),
+            (validate_rows(&[row(TARGET, "a.png")]).unwrap_err().to_string(), "choose your svg file again", "select"),
+            (validate_rows(&[fingerprint]).unwrap_err().to_string(), "choose your svg file again", "select"),
+            (validate_rows(&[row(TARGET, "a.svg"), row(TARGET, "b.svg")]).unwrap_err().to_string(), "choose your svg file again", "select"),
+        ] {
+            let found = help("validation", &message, "").unwrap_or_else(|| panic!("no help for {message}"));
+            assert!(found.steps.iter().any(|s| s.to_lowercase().contains(step)), "{message}: {found:?}");
+            assert_eq!(found.action.unwrap().page, page, "{message}");
+        }
+    }
+    /// The page's row helpers hold the same limits and messages as Rust.
+    #[test]
+    fn the_page_knows_the_hero_tag_rules() {
+        use deadlock_project::hero_tags as rules;
+        let types = include_str!("../../src/extras/heroTags.ts");
+        for (name, text) in [
+            ("TAG_EMPTY", rules::TAG_EMPTY),
+            ("TAG_TOO_LONG", rules::TAG_TOO_LONG),
+            ("TAG_ONE_LINE", rules::TAG_ONE_LINE),
+            ("TAG_REFUSED_CHAR", rules::TAG_REFUSED_CHAR),
+            ("TAG_LEADING_HASH", rules::TAG_LEADING_HASH),
+            ("TAG_SLOT", rules::TAG_SLOT),
+            ("KEYS_NO_DEFINITIONS", deadlock_components::hero_tags::KEYS_NO_DEFINITIONS),
+            ("KEYS_NOT_LOADED", deadlock_components::hero_tags::KEYS_NOT_LOADED),
+            ("KEYS_DISABLED", deadlock_components::hero_tags::KEYS_DISABLED),
+            ("KEYS_NOT_THREE", deadlock_components::hero_tags::KEYS_NOT_THREE),
+            ("KEYS_DIFFERENT", deadlock_components::hero_tags::KEYS_DIFFERENT),
+            ("TEXT_MISSING", deadlock_components::hero_tags::TEXT_MISSING),
+            ("ONE_COPY_NOTE", deadlock_components::hero_tags::ONE_COPY_NOTE),
+        ] {
+            assert!(types.contains(&format!("export const {name} = {};", serde_json::to_string(text).unwrap())), "{name}");
+        }
+        for (name, value) in [("MAX_HERO_TAGS", rules::MAX_HERO_TAGS), ("MAX_TAG_CHARS", rules::MAX_TAG_CHARS)] {
+            assert!(types.contains(&format!("export const {name} = {value};")), "{name}");
+        }
+        let chars: Vec<String> = deadlock_project::item_names::REFUSED_CHARS.iter().map(|c| c.to_string()).collect();
+        assert!(types.contains(&format!("export const REFUSED_CHARS = {} as const;", serde_json::to_string(&chars).unwrap())));
     }
     #[test]
     fn extras_and_effect_editor_messages_lead_to_reload_assets() {

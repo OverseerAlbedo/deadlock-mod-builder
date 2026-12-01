@@ -13,7 +13,9 @@ from my animation** or **Another hero’s animation**.
 *Motion: the hero's clips in groups on the left, the selected clip playing on your character.*
 
 Opening the page, selecting a clip or switching a view never changes your
-project.
+project. The animations of the hero's menu screens (hero select, main menu,
+matchmaking, hero info, shop and the like) are not listed here: they are on the
+[Select screen](#select-screen) page, which edits them the same three ways.
 
 ## Browsing and playing clips
 
@@ -136,9 +138,23 @@ what comes from the other hero and what stays. A move the game makes of several
 animations (a dash is five, a slide three) says so, and **Take all** takes every
 one of them from the other hero in one step.
 
+The body is placed so the feet stand on this hero's floor, except on the menu
+poses the game plays once and holds (hero select, main menu, matchmaking, hero
+reveal and the menu pose some heroes use for them; not the shop and hero info,
+which loop). There the body is placed where this hero's own menu pose has it:
+the head at the same height and the hips over the same spot, so the camera of
+this hero's menu scene frames it. Another hero's menu pose may sit or stand on
+something in its own scene; on this hero it then sits or stands on nothing, and
+**What you get** says so when the feet end well above or below this hero's own.
+
+A menu pose the game stores as a single frame (several heroes' hero select or
+menu pose) holds the last pose of the other hero's animation; it has no timing
+to choose, and the player shows it still.
+
 Some clips cannot be taken: additive clips (a lean or a layer the game adds on
-top of other clips), and clips the game stores as a single pose, with bones
-sampled in the model's space or bones that change size. The page says why, and a
+top of other clips), and clips the game stores as a single pose (other than the
+held menu poses above), with bones sampled in the model's space or bones that
+change size. The page says why, and a
 compiled clip file can still replace them (**Use a compiled clip file
 instead**). If the other hero or its animation leaves the game after an update,
 the build says so; choose another one on the Motion page.
@@ -156,3 +172,38 @@ the build says so; choose another one on the Motion page.
 - Clip replacements are not carried by
   [Make a copy for another hero](PROJECTS.md#make-a-copy-for-another-hero),
   because they belong to the first hero's clips.
+
+## Select screen
+
+![The Select screen page with its numbered drawing and the menu animations](images/select-screen.png)
+*Select screen: the numbered drawing of the hero select screen, the list of its parts, and the hero's menu pose playing on your character.*
+
+The **Select screen** page (in the sidebar under More customization, in Simple
+and Expert mode) gathers what a mod can change on the game's hero select
+screen. At the top is a small drawing of that screen with its parts numbered:
+**1** the roster picture, **2** the hero in the scene, **3** the name picture
+and **4** the hero tags. Selecting a part in the list beside the drawing, in the
+drawing itself, or by using its card below lights its box. Opening the page or
+selecting a part never changes your project.
+
+- **Menu animations** lists the clips the game's menu animation graph plays for
+  this hero: the poses it plays once and holds (hero select, main menu,
+  matchmaking) and the moving ones (hero info, shop). A hero has only the ones
+  the game gives it. Each is replaced exactly as on the Motion page, with the same
+  player and the same three ways.
+- **Roster picture** is the hero's picture in the hero grid on the left of the
+  screen. Replace it with a picture of your own as in Extras → Icons (drop a file,
+  choose how it fits). The normal, gloat and injured card pictures stay in
+  Extras → Icons.
+- **Hero tags** are the three short words under the hero's name. Type your own
+  (up to 24 characters each); an empty field keeps the game's text, shown faded,
+  and **Use the game's text** puts it back. Nothing is written until **Save**.
+  The same text is written for every language of the game; another mod that
+  changes the game's hero text may not combine with yours (the game uses only
+  one of them); after a game update, build the mod again.
+- **Name picture** is the lettering of the hero's name. Replace it with your own
+  SVG file: it is fitted into the game picture's box, centred and keeping its
+  shape, and written for every language of the game. Draw the lettering as
+  vector shapes (text turned into paths): the game does not draw a picture
+  inside the name picture, so an SVG that holds an embedded or linked picture
+  is refused. No scripts, no links to other files, no animation; at most 2 MB.

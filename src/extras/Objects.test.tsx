@@ -13,9 +13,9 @@ import { HELPER, HELPER_ATTACHED, HELPER_KIND, KEPT_GAME_CLOTH, remObjects } fro
 import { babaObjects, calicoObjects, CAT_FORM, CAT_FORM_KIND, KEPT_SHAWL, PIGEON, PIGEON_KIND } from "./objectFixtures";
 import { ASSISTANT, ASSISTANT_KIND, KEPT_COLLISION, sinclairObjects } from "./objectFixtures";
 import { deadmanDannyObjects, MISSILE, MISSILE_KIND, missileAnswer, PER_STATE_LINE } from "./objectFixtures";
-import { abramsObjects, doormanObjects, DOOR, DOOR_KIND, GROUND_IMPACT, GROUND_IMPACT_KIND, gravesHandObjects, HAND, HAND_KIND, KEPT_DOOR_FRAME, KEPT_DOOR_PORTAL, KEPT_PIECES } from "./objectFixtures";
+import { abramsObjects, doormanObjects, DOOR, DOOR_FRAME_KIND, DOOR_KIND, GROUND_IMPACT, GROUND_IMPACT_KIND, gravesHandObjects, HAND, HAND_KIND, KEPT_DOOR_FRAME, KEPT_DOOR_PORTAL, KEPT_PIECES } from "./objectFixtures";
 import { GAME_LOOK_ALWAYS, GAME_LOOK_SOMETIMES, KEPT_GAME_ANIMATIONS, KEPT_MATERIAL_ANIMATION_JITTER, LAUNCHPAD, LAUNCHPAD_KIND, mcginnisWallObjects, WALL, WALL_FOUND_BY, WALL_KIND, WALL_PHYSICS } from "./objectFixtures";
-import { OBJECT_MOTION_KEPT, OBJECT_MOTION_NOT_READ, OBJECT_NOT_PREPARED, SCENERY_NOTE, type AbilityObjectRow, type ObjectFit } from "./objectTypes";
+import { OBJECT_MOTION_KEPT, OBJECT_MOTION_NOT_READ, OBJECT_NOT_PREPARED, SCENERY_NOTE, type AbilityObjectRow, type ObjectFit, type ObjectMovingView } from "./objectTypes";
 import { ObjectPlayer } from "./ObjectMoving";
 import { itemCatalogFixture } from "./itemFixtures";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
@@ -370,8 +370,10 @@ describe("Extras → Objects", () => {
     fireEvent.click(door);
     expect(kept()).toEqual([...DOOR_KIND.kept, FIRST_KIND_KEPT[1]]);
     expect(kept()).toEqual(expect.arrayContaining([KEPT_DOOR_FRAME, KEPT_DOOR_PORTAL, KEPT_BODY_GROUP_PARTS]));
+    // The green and red placement looks draw it in the game's materials: a quiet note, not a warning.
     expect(panel().queryByText(GAME_LOOK_ALWAYS)).toBeNull();
-    expect(panel().queryByText(GAME_LOOK_SOMETIMES)).toBeNull();
+    expect(panel().getByText(GAME_LOOK_SOMETIMES)).toHaveClass("objects-note");
+    // No file chosen yet: no "Replace" choice either.
     expect(inputs()).toEqual(before);
     // The ground impact: each state shows your object, the second one's other pieces the game's own.
     const ground = list.getByRole("button", { name: "Ground impact" });
@@ -388,6 +390,95 @@ describe("Extras → Objects", () => {
     expect(kept()).toEqual([FIRST_KIND_KEPT[0], KEPT_GAME_ANIMATIONS, "Its bones: each part of yours moves and turns with the bone it follows", FIRST_KIND_KEPT[1]]);
     expect(inputs()).toEqual(before);
     expect([DOOR, GROUND_IMPACT, HAND]).toEqual(["models/heroes_wip/doorman/doorman_door.vmdl", "models/particle/ground_impact_fx_model.vmdl", "models/heroes_wip/necro/hand/necro_hand.vmdl"]);
+  });
+
+  it("offers the door's frame only where the engine says so, writes the choice as one step, and leaves the frame out of what stays the game's", async () => {
+    const door = (kind: typeof DOOR_KIND) => ({ ...doormanObjects(), hero_path: haze.original_model, rows: doormanObjects().rows.map((r) => ({ ...r, kind })) });
+    const start = withRows([{ target: DOOR, enabled: true, source: "C:/art/door.gltf", fit: {} }]);
+    native.abilityObjectCatalog.mockImplementation(async () => door(DOOR_FRAME_KIND));
+    const list = await open({ start });
+    fireEvent.click(await list.findByRole("button", { name: /^Door/ }));
+    const choice = await panel().findByRole("radiogroup", { name: "Replace" });
+    expect(within(choice).getAllByRole("radio").map((r) => r.querySelector("strong")?.textContent)).toEqual(["The door only", "The door and its frame"]);
+    expect(within(choice).getByRole("radio", { name: /The door only/ })).toHaveAttribute("aria-checked", "true");
+    expect(panel().getByText("The collision stays the game's own: 4 boxes.")).toBeInTheDocument();
+    expect(panel().getByText("The glowing doorway plane stays the game's own (its opening is about 130 × 179 in).")).toBeInTheDocument();
+    const kept = () => panel().getAllByRole("listitem").map((li) => li.textContent);
+    expect(kept()).toContain(KEPT_DOOR_FRAME);
+    // Choosing the frame is one step; the frame is then yours, the portal still the game's.
+    fireEvent.click(within(choice).getByRole("radio", { name: /The door and its frame/ }));
+    expect(rows()).toEqual([{ target: DOOR, enabled: true, source: "C:/art/door.gltf", fit: {}, with_frame: true }]);
+    expect(kept()).not.toContain(KEPT_DOOR_FRAME);
+    expect(kept()).toContain(KEPT_DOOR_PORTAL);
+    act(() => controls().undo());
+    expect(rows()![0].with_frame).toBeUndefined();
+    expect(kept()).toContain(KEPT_DOOR_FRAME);
+  });
+
+  it("offers no frame choice without the engine's offer, and none before a file is chosen", async () => {
+    native.abilityObjectCatalog.mockImplementation(async () => ({ ...doormanObjects(), hero_path: haze.original_model, rows: doormanObjects().rows.map((r) => ({ ...r, kind: DOOR_KIND })) }));
+    const list = await open({ start: withRows([{ target: DOOR, enabled: true, source: "C:/art/door.gltf", fit: {} }]) });
+    fireEvent.click(await list.findByRole("button", { name: /^Door/ }));
+    await panel().findByText("Fit");
+    expect(panel().queryByRole("radiogroup", { name: "Replace" })).toBeNull();
+    cleanup();
+    forgetObjects();
+    native.abilityObjectCatalog.mockImplementation(async () => ({ ...doormanObjects(), hero_path: haze.original_model, rows: doormanObjects().rows.map((r) => ({ ...r, kind: DOOR_FRAME_KIND })) }));
+    const again = await open();
+    fireEvent.click(await again.findByRole("button", { name: /^Door/ }));
+    await panel().findByText("Your object");
+    expect(panel().queryByRole("radiogroup", { name: "Replace" })).toBeNull();
+  });
+
+  it("lets a saved frame choice the engine no longer offers be set back to the door only", async () => {
+    native.abilityObjectCatalog.mockImplementation(async () => ({ ...doormanObjects(), hero_path: haze.original_model, rows: doormanObjects().rows.map((r) => ({ ...r, kind: DOOR_KIND })) }));
+    const list = await open({ start: withRows([{ target: DOOR, enabled: true, source: "C:/art/door.gltf", fit: {}, with_frame: true }]) });
+    fireEvent.click(await list.findByRole("button", { name: /^Door/ }));
+    const choice = await panel().findByRole("radiogroup", { name: "Replace" });
+    expect(within(choice).getByRole("radio", { name: /The door and its frame/ })).toBeDisabled();
+    fireEvent.click(within(choice).getByRole("radio", { name: /The door only/ }));
+    expect(rows()).toEqual([{ target: DOOR, enabled: true, source: "C:/art/door.gltf", fit: {} }]);
+    expect(panel().queryByRole("radiogroup", { name: "Replace" })).toBeNull();
+  });
+
+  it("keeps the frame and the way the user chose when the frame cannot follow in one piece, and shows the engine's sentence", async () => {
+    // The engine's sentence (Rust `object_parts::FRAME_ONE_PIECE`), as the fit view answers it.
+    const ONE_PIECE = "With its frame, your model is split between the frame and the parts that move, so it cannot follow in one piece; choose By parts or the same skeleton, or choose The door only under Replace";
+    const moving = { carriers: [{ name: "doorhinge_r", points: 40, centre: [0, 26, 70] as [number, number, number], share: 0.5 }, { name: "doorhinge_l", points: 40, centre: [0, -26, 70] as [number, number, number], share: 0.45 }, { name: "root", points: 5, centre: [0, 0, 91] as [number, number, number], share: 0.05 }],
+      default_bone: "doorhinge_r", parts: ["frame", "leaf_left", "leaf_right"], armature: [], same_skeleton_open: true };
+    native.abilityObjectCatalog.mockImplementation(async () => ({ ...doormanObjects(), hero_path: haze.original_model }));
+    native.abilityObjectFit.mockImplementation(async (p: Project, _t: string, source: string | null) => {
+      const way = p.customization.ability_objects?.[0]?.follow?.way;
+      const parts: Record<string, string> = { frame: "root", leaf_left: "doorhinge_l", leaf_right: "doorhinge_r" };
+      const view: ObjectMovingView = way === "one_piece"
+        ? { ...moving, way: "one_piece", bound: {}, suggested: {}, refused: ONE_PIECE }
+        : { ...moving, way: "by_parts", bound: parts, suggested: parts };
+      return fitAnswer(DOOR, [blockPacket()], source ? blockPacket() : null, {}, { min: [-10, -70, -1], max: [7, 70, 186] }, source ? { moving: view } : {});
+    });
+    native.abilityObjectMotion.mockImplementation(async () => motionAnswer());
+    const list = await open({ auto: true, start: withRows([{ target: DOOR, enabled: true, source: "C:/art/door.gltf", fit: {}, with_frame: true }]) });
+    fireEvent.click(await list.findByRole("button", { name: /^Door/ }));
+    const replace = await panel().findByRole("radiogroup", { name: "Replace" });
+    expect(within(replace).getByRole("radio", { name: /The door and its frame/ })).toHaveAttribute("aria-checked", "true");
+    const ways = await panel().findByRole("radiogroup", { name: "How your model moves" });
+    await waitFor(() => expect(within(ways).getByRole("radio", { name: /By parts/ })).toHaveAttribute("aria-checked", "true"));
+    expect(panel().queryByText(ONE_PIECE)).toBeNull();
+    // In one piece: one step, the frame stays chosen, and the engine's sentence says why it cannot build.
+    fireEvent.click(within(ways).getByRole("radio", { name: /In one piece/ }));
+    expect(rows()).toEqual([{ target: DOOR, enabled: true, source: "C:/art/door.gltf", fit: {}, follow: { way: "one_piece" }, with_frame: true }]);
+    expect(await panel().findByText(ONE_PIECE)).toHaveClass("objects-warn");
+    expect(within(replace).getByRole("radio", { name: /The door and its frame/ })).toHaveAttribute("aria-checked", "true");
+    // Pausing every extra keeps both choices.
+    fireEvent.click(screen.getByRole("button", { name: "Pause all extras" }));
+    expect(rows()).toEqual([{ target: DOOR, enabled: false, source: "C:/art/door.gltf", fit: {}, follow: { way: "one_piece" }, with_frame: true }]);
+    fireEvent.click(screen.getByRole("button", { name: "Resume all extras" }));
+    // Undo takes back one step at a time: the resume, the pause, then the way; the frame stays chosen.
+    act(() => controls().undo());
+    act(() => controls().undo());
+    expect(rows()![0]).toEqual({ target: DOOR, enabled: true, source: "C:/art/door.gltf", fit: {}, follow: { way: "one_piece" }, with_frame: true });
+    act(() => controls().undo());
+    expect(rows()).toEqual([{ target: DOOR, enabled: true, source: "C:/art/door.gltf", fit: {}, with_frame: true }]);
+    await waitFor(() => expect(panel().queryByText(ONE_PIECE)).toBeNull());
   });
 
   it("lists the glow shell made from your object under what stays the game's", async () => {

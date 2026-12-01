@@ -1,4 +1,5 @@
-import type { Bone, PreparationOptions, Vec3 } from './models';
+import type { Bone, PreparationAnalysis, PreparationOptions, Vec3 } from './models';
+import type { Project, SecondaryMotionChoices } from '../models';
 export const PHYSICS_BINDING_POLICY='verified-rigid-body-bone-binding-v1';
 export const SECONDARY_PREFIX='dmb_secondary_';
 export interface PhysicsGroup {root:string;source_anchor:string;target_anchor:string;source_bones:string[];weighted_bones:string[]}
@@ -169,16 +170,37 @@ function branchedBreasts(bones:Bone[],names:Map<string,Bone>,children:Map<string
       &&branch.slice(1).every(n=>breastWord(n)&&!namedSecondary(n)&&!rigidNamed(n)&&!namedButt(n));};
   return new Set(bones.filter(b=>b.parent!==null&&parents.includes(b.parent)&&!roleNames.has(b.name)&&weighted.has(b.name)&&namedBreast(b.name)&&compact(b)).map(b=>b.name));
 }
+/** A sided chest name: exactly the word chest and one side word, in either order, trailing digits ignored (Chest_L, L_Chest,
+ * ChestLeft01; never Chest, Chest_Mid or ChestArmor_L). The word chest also names the body role, so the name alone never makes a
+ * breast (namedBreast does not use it): only a mirrored pair so named on the upper chest counts. Same as secondary_bones.rs. */
+export function sidedChest(name:string):boolean{
+  const w=tokens(name);
+  return w.length===2&&((w[0]==='chest'&&SIDE_WORDS.includes(w[1]))||(w[1]==='chest'&&SIDE_WORDS.includes(w[0])));
+}
+/** The breast floor: the spine role bone or 35% of the way from the pelvis to the shoulders, whichever is higher. */
+function breastFloor(names:Map<string,Bone>,sourceRoles:Partial<Record<string,string>>,pelvis:number,high:number):number{
+  const spine=names.get(sourceRoles.spine??''),low=spine?spine.position[2]:pelvis;return Math.max(low,pelvis+0.35*(high-pelvis));
+}
+/** Options that may form an unnamed pair: not on the pelvis, and not named as a butt or as another moving part (chest ribbons
+ * over the breasts, hair, a cape). */
+const upperOptions=(options:Bone[],sourceRoles:Partial<Record<string,string>>)=>options.filter(b=>b.parent!==sourceRoles.pelvis&&!namedButt(b.name)&&!namedSecondary(b.name));
+/** Breasts named Chest_L / Chest_R (sidedChest): among the unnamed pair options, a mirrored pair so named that is not behind its
+ * torso bone, between the breast floor and the neck. Same as secondary_bones.rs sided_chest_pairs. */
+function sidedChestPairs(bones:Bone[],names:Map<string,Bone>,children:Map<string,string[]>,weighted:Set<string>,sourceRoles:Partial<Record<string,string>>):Set<string>{
+  const found=bodyPairOptions(bones,names,children,weighted,sourceRoles);if(!found)return new Set();
+  const {options,torso,pelvis,high}=found,floor=breastFloor(names,sourceRoles,pelvis,high);
+  return mirroredPairs(upperOptions(options,sourceRoles).filter(b=>sidedChest(b.name)),names,children,sourceRoles,torso,(forward,z)=>forward>=0&&z>floor&&z<high);
+}
 /** Breast bones: weighted, short, non-role children of a torso bone that are named as breasts (or carry a compact branch),
- * or form a mirrored pair in front of the chest in the upper torso (never on the pelvis, never a butt). */
+ * or form a mirrored pair in front of the chest in the upper torso, or a mirrored pair named Chest_L / Chest_R on the upper
+ * chest (never on the pelvis, never a butt). */
 function breastRoots(bones:Bone[],names:Map<string,Bone>,children:Map<string,string[]>,weighted:Set<string>,sourceRoles:Partial<Record<string,string>>):Set<string>{
   const found=bodyPairOptions(bones,names,children,weighted,sourceRoles);if(!found)return new Set();
-  const {options,torso,pelvis,high}=found,spine=names.get(sourceRoles.spine??''),low=spine?spine.position[2]:pelvis,floor=Math.max(low,pelvis+0.35*(high-pelvis));
+  const {options,torso,pelvis,high}=found,floor=breastFloor(names,sourceRoles,pelvis,high);
   const output=new Set(options.filter(b=>namedBreast(b.name)).map(b=>b.name));
   for(const name of branchedBreasts(bones,names,children,weighted,sourceRoles,torso))output.add(name);
-  // An unnamed pair whose own name says it is another moving part (chest ribbons over the breasts, hair, a cape) is never a breast.
-  const above=options.filter(b=>b.parent!==sourceRoles.pelvis&&!namedButt(b.name)&&!namedSecondary(b.name));
-  for(const name of mirroredPairs(above,names,children,sourceRoles,torso,(forward,z)=>forward>=0.02*torso&&z>floor&&z<high))output.add(name);
+  for(const name of mirroredPairs(upperOptions(options,sourceRoles),names,children,sourceRoles,torso,(forward,z)=>forward>=0.02*torso&&z>floor&&z<high))output.add(name);
+  for(const name of sidedChestPairs(bones,names,children,weighted,sourceRoles))output.add(name);
   return output;
 }
 /** Butt bones: short weighted children of a torso bone named as a butt, or a mirrored pair low on the hips that is not in front. */
@@ -201,6 +223,13 @@ export function breastBones(bones:Bone[],weighted:string[],sourceRoles:Partial<R
   for(const bone of bones){if(bone.parent)children.set(bone.parent,[...(children.get(bone.parent)??[]),bone.name]);}
   return [...breastRoots(bones,names,children,new Set(weighted),sourceRoles)].sort();
 }
+/** The model's own breast bones named Chest_L / Chest_R: the breast pairs found by their sided chest name, sorted.
+ * Same as secondary_bones.rs own_chest_breasts. */
+export function ownChestBreasts(bones:Bone[],weighted:string[],sourceRoles:Partial<Record<string,string>>):string[]{
+  const names=new Map(bones.map(b=>[b.name,b])),children=new Map<string,string[]>();
+  for(const bone of bones){if(bone.parent)children.set(bone.parent,[...(children.get(bone.parent)??[]),bone.name]);}
+  return [...sidedChestPairs(bones,names,children,new Set(weighted),sourceRoles)].sort();
+}
 /** Unnamed hanging part: a non-role chain of at least three weighted bones on the pelvis/spine/chest/neck/head spanning a quarter of the torso. */
 function hangingChain(bone:Bone,names:Map<string,Bone>,children:Map<string,string[]>,weighted:Set<string>,sourceRoles:Partial<Record<string,string>>):boolean{
   const roles=new Set(Object.values(sourceRoles).filter((n):n is string=>Boolean(n)));
@@ -214,7 +243,30 @@ function hangingChain(bone:Bone,names:Map<string,Bone>,children:Map<string,strin
 }
 /** Verified physics first; otherwise named, weighted chains with distinct pivots. Breast bones join only with breast motion on
  * (`breast_motion: false` also leaves source-physics breasts on the body; unset keeps the earlier behavior). */
-export function physicsGroups(bones:Bone[],weighted:string[],options:PreparationOptions):PhysicsGroup[]{
+/** The chest anchor of cloak_rules.rs (switched on). The same value as CHEST_ANCHOR in secondary_bones.py and
+ * SWITCHES.chest_anchor in cloak_rules.rs (deadlock-preparation tests/cloak_rules.rs reads this line). */
+export const CHEST_ANCHOR=true;
+export const CHEST_HANG_DEGREES=30;
+export const CHEST_SHOULDER_SHARE=0.5;
+/** The chest's source and hero bones when the group rooted at root, found under the upper arm of role, is carried by
+ * the chest instead: its root lies in the upper half of the upper arm, it hangs within CHEST_HANG_DEGREES of straight
+ * down and reaches below that side's hand (same as cloak_rules.rs chest_carrier). Undefined keeps the arm. */
+function chestCarrier(role:string,root:string,used:string[],names:Map<string,Bone>,sourceRoles:Partial<Record<string,string>>,targetRoles:Partial<Record<string,string>>):[string,string]|undefined{
+  if(!role.startsWith('upperarm_'))return undefined;
+  const side=role.slice('upperarm_'.length),p=(n:string|undefined)=>n===undefined?undefined:names.get(n)?.position;
+  const r=p(root),shoulder=p(sourceRoles['upperarm_'+side]),elbow=p(sourceRoles['forearm_'+side]),hand=p(sourceRoles['hand_'+side]);
+  if(!r||!shoulder||!elbow||!hand)return undefined;
+  let lowest:Vec3|undefined;for(const n of used){const q=p(n);if(q&&(!lowest||q[2]<lowest[2]))lowest=q;}
+  const low=lowest??r;
+  const d=[low[0]-r[0],low[1]-r[1],low[2]-r[2]],l=Math.sqrt(d[0]*d[0]+d[1]*d[1]+d[2]*d[2]);
+  const down=l>1e-9?Math.acos(Math.max(-1,Math.min(1,-d[2]/l)))*180/Math.PI:180;
+  const a=[elbow[0]-shoulder[0],elbow[1]-shoulder[1],elbow[2]-shoulder[2]];
+  const along=((r[0]-shoulder[0])*a[0]+(r[1]-shoulder[1])*a[1]+(r[2]-shoulder[2])*a[2])/Math.max(a[0]*a[0]+a[1]*a[1]+a[2]*a[2],1e-12);
+  if(!(down<=CHEST_HANG_DEGREES&&low[2]<hand[2]&&along<CHEST_SHOULDER_SHARE))return undefined;
+  const chest=sourceRoles.chest,target=targetRoles.chest;
+  return chest&&target?[chest,target]:undefined;
+}
+export function physicsGroups(bones:Bone[],weighted:string[],options:PreparationOptions,chestAnchor:boolean=CHEST_ANCHOR):PhysicsGroup[]{
   const names=new Map(bones.map(b=>[b.name,b])),sourceRoles=options.source_roles??{},targetRoles=options.target_roles??{};
   if(names.size!==bones.length)return [];
   const children=new Map<string,string[]>();for(const bone of bones){if(bone.parent)children.set(bone.parent,[...(children.get(bone.parent)??[]),bone.name]);}
@@ -243,7 +295,8 @@ export function physicsGroups(bones:Bone[],weighted:string[],options:Preparation
     while(pending.length){const name=pending.shift()!;if(branch.includes(name)||branch.length>=512){invalid=true;break;}branch.push(name);pending.push(...bones.filter(b=>b.parent===name).map(b=>b.name).sort());}
     if(invalid||branch.some(n=>roles.has(n)))continue;
     const used=branch.filter(n=>weights.has(n)).sort(),role=Object.keys(sourceRoles).find(r=>sourceRoles[r as keyof typeof sourceRoles]===anchor) as keyof typeof targetRoles|undefined,destination=role?targetRoles[role]:undefined;
-    if(used.length&&destination)groups.push({root,source_anchor:anchor,target_anchor:destination,source_bones:branch,weighted_bones:used});
+    const carrier=used.length&&destination&&chestAnchor&&role?chestCarrier(role,root,used,names,sourceRoles,targetRoles):undefined;
+    if(used.length&&destination)groups.push({root,source_anchor:carrier?carrier[0]:anchor,target_anchor:carrier?carrier[1]:destination,source_bones:branch,weighted_bones:used});
   }
   // Moving parts on a gun that is left out go with it (as in secondary_bones.rs selection_for).
   const removed=removedGuns(options,bones);
@@ -265,14 +318,17 @@ export function gunChoiceOptions(bones:Bone[],weighted:string[],options:Preparat
   const unchanged=roots.length===(next.physics_roots??[]).length&&roots.every((root,i)=>root===(next.physics_roots??[])[i]);
   return unchanged?values:{...values,physics_roots:roots};
 }
-/** Groups hanging from a gun get the light charm part type, and kept butt bones (butt motion on) the butt part type,
- * unless a type was already chosen. */
-function withCharmKinds(bones:Bone[],options:PreparationOptions,groups:PhysicsGroup[]):PreparationOptions{
+/** Groups hanging from a gun get the light charm part type, kept butt bones (butt motion on) the butt part type, and the
+ * model's own breast bones named Chest_L / Chest_R (ownChestBreasts, kept with breast motion on) the breast part type, unless
+ * a type was already chosen. Preparation types those breasts the same way (secondary_bones.rs own_breast_kinds). */
+function withCharmKinds(bones:Bone[],weighted:string[],options:PreparationOptions,groups:PhysicsGroup[]):PreparationOptions{
   const roles=options.source_roles??{},kinds=options.physics_kinds??{};
   const kept=groups.map(g=>g.root).filter(root=>options.physics_roots?.includes(root)&&!kinds[root]);
   const charms=kept.filter(root=>hangsFromGun(root,bones,roles));
   const butts=options.butt_motion===true?kept.filter(root=>!charms.includes(root)&&buttBones(bones,groups.flatMap(g=>g.weighted_bones),roles).includes(root)):[];
-  const added=[...charms.map(root=>[root,'charm']),...butts.map(root=>[root,'butt'])];
+  const own=options.breast_motion===true?ownChestBreasts(bones,weighted,roles):[];
+  const breasts=kept.filter(root=>!charms.includes(root)&&!butts.includes(root)&&own.includes(root));
+  const added=[...charms.map(root=>[root,'charm']),...butts.map(root=>[root,'butt']),...breasts.map(root=>[root,'breast'])];
   return added.length?{...options,physics_kinds:{...kinds,...Object.fromEntries(added)}}:options;
 }
 /** New models keep every detected group. When automatic motion is already on, groups detected for the
@@ -283,12 +339,74 @@ export function automaticPhysicsOptions(bones:Bone[],weighted:string[],options:P
   // A new model starts with butt motion off (projects from before it existed keep their saved groups).
   if(options.preserve_physics_bones===undefined){
     const fresh=options.butt_motion===undefined?{...options,butt_motion:false}:options,kept=physicsGroups(bones,weighted,fresh);
-    return kept.length?withCharmKinds(bones,{...fresh,preserve_physics_bones:true,physics_roots:kept.map(g=>g.root),automatic_secondary_motion:true},kept):fresh;
+    return kept.length?withCharmKinds(bones,weighted,{...fresh,preserve_physics_bones:true,physics_roots:kept.map(g=>g.root),automatic_secondary_motion:true},kept):fresh;
   }
   if(!options.automatic_secondary_motion)return options;
   const roots=options.physics_roots??[],offered=new Set(Array.isArray(options.physics_offered)?options.physics_offered.filter((n):n is string=>typeof n==='string'):roots);
-  const fresh=groups.map(g=>g.root).filter(root=>!offered.has(root)&&!roots.includes(root));
-  return withCharmKinds(bones,fresh.length?{...options,physics_roots:[...roots,...fresh]}:options,groups);
+  // A project that uses the added breast bones keeps them: the model's own Chest_L / Chest_R pair is only suggested
+  // (ownBreastsSuggestion), never kept by itself. Once it uses its own pair, the added bones that an inspection made
+  // before the switch still shows never come back by themselves either.
+  const own=ownChestBreasts(bones,weighted,options.source_roles??{});
+  const held=usesGeneratedBreasts(options)?own:options.breast_motion===true&&own.some(root=>roots.includes(root))?GENERATED_BREAST_BONES:[];
+  const fresh=groups.map(g=>g.root).filter(root=>!offered.has(root)&&!roots.includes(root)&&!held.includes(root));
+  return withCharmKinds(bones,weighted,fresh.length?{...options,physics_roots:[...roots,...fresh]}:options,groups);
+}
+/** The breast bones the builder adds in Blender (resources/blender/breast_bones.py NAMES). */
+export const GENERATED_BREAST_BONES=['DMB_Breast_L','DMB_Breast_R'];
+/** A project uses breast bones added by the builder: breast motion is on and the kept moving parts (`physics_roots`) hold
+ * DMB_Breast_L or DMB_Breast_R. Same as secondary_bones.rs uses_generated_breasts. */
+export const usesGeneratedBreasts=(options:PreparationOptions)=>options.breast_motion===true&&(options.physics_roots??[]).some(root=>GENERATED_BREAST_BONES.includes(root));
+/** The model's own breast bones (Chest_L / Chest_R) to suggest instead of the added ones: a project that uses the added
+ * breast bones (usesGeneratedBreasts) on a rig that has its own pair (ownChestBreasts). Empty otherwise. Nothing changes by
+ * itself: preparation keeps adding the bones until the user switches (switchToOwnBreasts). */
+export function ownBreastsSuggestion(bones:Bone[],weighted:string[],options:PreparationOptions):string[]{
+  return usesGeneratedBreasts(options)?ownChestBreasts(bones,weighted,options.source_roles??{}):[];
+}
+/** The held inspection added breast bones while the choices now keep the model's own Chest_L / Chest_R pair with breast
+ * motion and no longer the added bones (after switchToOwnBreasts): the source must be checked again, which adds none. */
+export function staleAddedBreasts(analysis:PreparationAnalysis,options:PreparationOptions):boolean{
+  if(!analysis.breast_generation||options.breast_motion!==true||usesGeneratedBreasts(options))return false;
+  const kept=options.physics_roots??[];
+  return ownChestBreasts(analysis.analysis.bones,analysis.analysis.weighted_bones,options.source_roles??{}).some(root=>kept.includes(root));
+}
+/** The side word of a sided chest name ('L' or 'R'), or null. */
+function chestSide(name:string):'L'|'R'|null{
+  const w=tokens(name).find(t=>SIDE_WORDS.includes(t));
+  return w===undefined?null:w==='l'||w==='left'?'L':'R';
+}
+/** Switches a project from the added breast bones to the model's own (`own`, from ownBreastsSuggestion), in one write:
+ * the own pair is kept (in the added bones' places in `physics_roots`) and typed as breasts unless a type was chosen; the
+ * added pair leaves the kept roots, the offered list, the part types, the joint matches and their anchors; the Physics
+ * page's own choices for the added bones (`secondary_motion` roots, profiles and part types) move to the own bones of the
+ * same side. The next check then adds no breast bones. */
+export function switchToOwnBreasts(project:Project,own:string[]):Project{
+  const options=project.preparation_options as PreparationOptions;
+  const bySide=new Map(own.map(name=>[chestSide(name),name] as const));
+  const rename=(root:string)=>GENERATED_BREAST_BONES.includes(root)?bySide.get(root.endsWith('_L')?'L':'R')??null:root;
+  const generated=(root:string)=>GENERATED_BREAST_BONES.includes(root);
+  const renamed=(roots:string[])=>{const out:string[]=[];for(const root of roots){const next=rename(root);if(next&&!out.includes(next))out.push(next);}return out;};
+  const roots=renamed(options.physics_roots??[]);
+  for(const name of own)if(!roots.includes(name))roots.push(name);
+  const kinds:Record<string,string>=Object.fromEntries(Object.entries(options.physics_kinds??{}).filter(([root])=>!generated(root)));
+  for(const name of own)if(!kinds[name])kinds[name]='breast';
+  const next:PreparationOptions={...options,physics_roots:roots,physics_kinds:kinds,reviewed:false};
+  if(Array.isArray(options.physics_offered)){const offered=options.physics_offered.filter(root=>typeof root!=='string'||!generated(root));for(const name of own)if(!offered.includes(name))offered.push(name);next.physics_offered=offered;}
+  for(const key of ['mapping','mapping_anchors'] as const){const map=options[key];if(map)next[key]=Object.fromEntries(Object.entries(map).filter(([name])=>!generated(name))) as typeof map;}
+  const choice=project.customization.secondary_motion;
+  let customization=project.customization;
+  if(choice){
+    const motion:SecondaryMotionChoices={...choice};
+    if(choice.roots)motion.roots=renamed(choice.roots);
+    for(const key of ['profiles','part_kinds'] as const){
+      const map=choice[key];if(!map)continue;
+      // The added bone's setting is the one in use: it wins over a leftover one of the own bone.
+      const entries=Object.entries(map),out:Record<string,unknown>={};
+      for(const [root,value] of [...entries.filter(([r])=>!generated(r)),...entries.filter(([r])=>generated(r))]){const name=rename(root);if(name)out[name]=value;}
+      (motion as Record<string,unknown>)[key]=out;
+    }
+    customization={...customization,secondary_motion:motion};
+  }
+  return {...project,preparation_options:next as Project['preparation_options'],customization};
 }
 /** The most moving-part bones one preparation keeps, all kept groups together (the Moving parts tab counts against it;
  * Prepare model's own check decides). The same number is MAX_KEPT_BONES in secondary_bones.rs and secondary_bones.py
@@ -296,6 +414,24 @@ export function automaticPhysicsOptions(bones:Bone[],weighted:string[],options:P
 export const MAX_KEPT_BONES=1024;
 export function keptPhysicsBones(groups:PhysicsGroup[],options:PreparationOptions):Set<string>{
   return new Set(options.preserve_physics_bones?groups.filter(g=>options.physics_roots?.includes(g.root)).flatMap(g=>g.source_bones):[]);
+}
+/** The most kept groups automatic motion moves (kept bones without it have no such limit; Prepare model's review and
+ * Analyze check it). The same number is MAX_KEPT_GROUPS in secondary_bones.rs and secondary_bones.py
+ * (deadlock-preparation tests/kept_bone_limit.rs reads this line). */
+export const MAX_KEPT_GROUPS=128;
+/** The name stem of a group's root: the root without its trailing ASCII digits and separators (_ . - space), or the whole
+ * root when nothing else is left. Same as secondary_bones.rs group_stem (shared cases in
+ * deadlock-preparation/tests/fixtures/group-stems.json). */
+export const groupStem=(root:string)=>root.replace(/[0-9_.\- ]+$/,'')||root;
+/** Groups with one anchor bone and one name stem, as the review's message names them. */
+export interface GroupFamily {anchor:string;stem:string;roots:string[]}
+/** The families of `groups`, the largest first, then by stem and anchor (as secondary_bones.rs group_families). */
+export function groupFamilies(groups:PhysicsGroup[]):GroupFamily[]{
+  const families=new Map<string,GroupFamily>();
+  for(const g of groups){const stem=groupStem(g.root),key=JSON.stringify([stem,g.target_anchor]);
+    const family=families.get(key)??{anchor:g.target_anchor,stem,roots:[]};family.roots.push(g.root);families.set(key,family);}
+  const order=(a:string,b:string)=>a<b?-1:a>b?1:0;
+  return [...families.values()].sort((a,b)=>b.roots.length-a.roots.length||order(a.stem,b.stem)||order(a.anchor,b.anchor));
 }
 /** Optional breast motion, off by default. Turning it on keeps the detected breast bones as moving parts with the gentle
  * breast part type (other groups are unchanged); turning it off returns them to the body. Convert again afterwards. */

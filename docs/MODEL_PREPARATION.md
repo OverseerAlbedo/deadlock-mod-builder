@@ -1,14 +1,15 @@
 # Model preparation and gun customization
 
 This guide explains how a character file becomes a Deadlock hero replacement. It
-covers what each of the five steps does, what the preparation step fixes by
+covers what each of the six steps does, what the preparation step fixes by
 itself so that almost any rigged humanoid works, which choices are yours, and
 where the limits are.
 
-## The five steps
+## The six steps
 
-The sidebar leads through five numbered steps, and a check mark shows a finished
-step. Motion and Extras are optional (see [Motion](MOTION.md), and the Extras
+The sidebar leads through six numbered steps, and a check mark shows a finished
+step. Motion, Select screen and Extras are optional (see [Motion](MOTION.md),
+[Select screen](MOTION.md#select-screen), and the Extras
 sections from [Hero sounds](#hero-sounds) to [Colors](#colors)); Step timings,
 Logs and Settings are tools. Undo, Redo, copying a project to another hero and
 the installed-mods list are in [Projects and installed mods](PROJECTS.md).
@@ -19,8 +20,9 @@ the installed-mods list are in [Projects and installed mods](PROJECTS.md).
 | 1. Character & model | Pick the hero model to replace, your model file and, optionally, a gun file. |
 | 2. Prepare model | Turn your file into a DMX bound to the hero's exact skeleton. |
 | 3. Appearance & weapons | Tabs for materials, face, the gun, and accessories and props; the model, mesh options, texture folder and saved inputs are menus in the top bar. |
-| 4. Physics & preview | Secondary motion (hair, cloth, breasts, gun charms) and a 3D view of the prepared character. |
-| 5. Build & install | Inspect the project, compile the model and materials, pack the VPK and install it. |
+| 4. Mesh mapping | Which of your meshes each part of the hero shows, with a live preview of the model as the game will show it; **Analyze and continue**. |
+| 5. Physics & preview | Secondary motion (hair, cloth, breasts, gun charms) and a 3D view of the prepared character. |
+| 6. Build & install | Inspect the project, compile the model and materials, pack the VPK and install it. |
 
 Blender runs in the background as a geometry engine. Your own file is never
 written.
@@ -85,9 +87,9 @@ automatic motion, breast and butt bones, and the list of detected groups.
 bone's suggested joint, keeping offsets), then the remaining groups, the
 filters (*Needs a match*, *Body-following*, *All*), tools to give several
 bones one hero bone, and one row per weighted bone. **Fit & review**
-groups its choices as **Proportions** (Model fitting), **Feet**, **Legs** (Leg
-joints), **Arms & hands** (arm skinning, arm alignment, finger bend, skin
-influences) and **Shape keys**; each chip shows the current choice and opens
+groups its choices as **Proportions** (Model fitting), **Feet** (Feet on the
+floor, foot direction), **Legs** (Leg joints), **Arms & hands** (arm skinning, arm alignment, finger bend, finger
+joints, skin influences) and **Shape keys**; each chip shows the current choice and opens
 its group.
 
 Preparation has two phases:
@@ -101,16 +103,16 @@ Preparation has two phases:
    roles, the vertices are moved into the hero's rest pose, the weights are
    mapped to hero bones, and the result is exported and validated.
 
-### Steps 3 to 5
+### Steps 3 to 6
 
-Steps 3 and 4 are covered in the sections below. In step 3, **Apply gun
-changes** prepares the model again in one click. In step 5, Build checks the
+Steps 3 to 6 are covered in the sections below. In step 3, **Apply gun
+changes** prepares the model again in one click. In step 6, Build checks the
 compiler's paths before compiling and says whether preparing again or a shorter
 CSDK folder fixes a path that is too long.
 
 After **Analyze project**, the list of what still needs a choice (detail
 levels, materials, mesh mappings, meshes without skin weights) stays on Build &
-install while you work. Choices you make tick their item off; mapping and mesh
+install while you work; its mesh mapping and detail-level items open step 4. Choices you make tick their item off; mapping and mesh
 results are checked again by the next Build or Analyze. When nothing is left
 you can build directly, because the build checks the project again before it
 starts. Choosing another model or hero clears the list.
@@ -209,6 +211,12 @@ agree, otherwise from the direction the toes point. An MMD rig with every bone
 renamed `node0` to `nodeN` is recognised the same as its named version. Your
 choices in **Body roles** always win.
 
+Extra leg bones that carry skin next to the legs (an MMD rig's 足D, ひざD and
+足首D) move with the leg joint they belong to: a whole second chain beside the
+leg, or any bone that takes the full rotation of a leg joint in your rig (the
+rotation link MMD models store), wherever it sits. Bones that take only part of
+a joint's rotation (twist helpers) keep following their body joint as before.
+
 ### Joint matches
 
 Every other weighted bone follows its body joint (or the nearest one), so
@@ -232,12 +240,64 @@ the legs follow the hero's leg joints. With **Align arms to hero joints**, the
 elbow may sit up to 8% of the arm's length from the hero's elbow, and the hand
 still lands on the hero's hand. Other heroes are unchanged.
 
+### Preserve source proportions, own arms (new)
+
+The third **Model fitting** choice is *Preserve source proportions* with one
+change: your model keeps its own shoulder width, arm lengths and hands. Its arms
+get bones of their own beside the hero's. The hands follow the hero's hands, so a
+gun sits in your model's palm (a smaller or larger palm is allowed for) and is put
+away when the hero puts it away; the shoulders stay where your model has them, and
+the upper arm and forearm bend to reach the hand from there. The fingers keep your
+model's own joints and bend as the hero's do. The hero's own skeleton, guns and
+attachments are not changed.
+
+The elbow point is fitted once, when the model is prepared, from the hero's own
+animations, and stored beside the prepared model; the build uses that record and
+never fits again. Because your arms are longer or shorter than the hero's, the
+forearm cannot always reach the hand exactly, and a small gap can show at the
+wrist: in a typical pose it is under an inch, and in deep bends it can be a few
+inches. The closer your arm lengths are to the hero's, the smaller it is.
+
+With this choice, **Align arms to hero joints** and **Put finger joints on the
+hero's** do not apply and are shown greyed out (their saved values come back when
+you choose another card). **Leg joints**, **Feet on the floor**, **Turn the feet
+toward the hero's** and **Arm skinning** work as with Preserve source proportions.
+Moving parts that hang from an arm (sleeves, bands) hang from your model's own arm
+bones, and the automatic-motion arm colliders sit on them. The result notes give
+your model's shoulder width beside the hero's and how many moving parts hang from
+the own arms. The movement preview on Physics & preview and the Motion page's
+player show the arms following the hero's hands.
+
+It is not available yet for heroes with unusual proportions (such as Shiv and
+Wraith) or for a model without its own skeleton: the card says so and cannot be
+chosen. It cannot be used with a tested cloth setup (Physics & preview →
+Replacement cloth setup), or to re-export a corrected Blender scene. It is never
+the default for new models. Choosing it, or leaving it, needs a new preparation.
+
 ### Bend fingers like the hero
 
 **Bend fingers like the hero** (Fit & review → Arms & hands, on by default) bends mapped
 finger segments to the hero's resting direction, so they close around the gun. A
 segment that would turn more than 100° is left as it is and reported (a finger
 mapped to the wrong hero finger).
+
+### Put finger joints on the hero's
+
+**Put finger joints on the hero's** (Fit & review → Arms & hands, on by default,
+shown with Preserve source proportions) places each mapped finger joint on the
+hero's finger joint. The hero's animations bend the fingers at the hero's
+knuckles, so this lets them bend your model's fingers at the right places and
+wrap them around the gun. The skin between the palm and the first finger joints
+stretches or shortens to reach the hero's knuckles, so a palm shorter than the
+hero's looks a little longer. Turned off, your model's fingers keep their own
+joints and ride with the hand; when your model's palm is longer or shorter than
+the hero's, the fingers can then bend in the wrong places and splay on the gun.
+It applies only with **Align arms to hero joints**, which puts the hand on the
+hero's hand joint; with the arms not aligned the hand keeps its own place, so the
+tick is shown greyed out and the fingers stay with the hand. Match hero
+proportions always places the finger joints on the hero's. The result
+notes say how far the joints moved and give both palm lengths. Projects prepared
+before this choice existed keep their prepared model until you prepare it again.
 
 ### Feet on the floor
 
@@ -257,6 +317,36 @@ the correction:
 Moving parts kept on a scaled leg stay rigid and follow their attachment point.
 Within 0.05 in nothing is corrected. A scale outside 0.2 to 3 leaves the fit
 alone with a note. Changing this choice needs a new conversion.
+
+### Turn the feet toward the hero's
+
+Most heroes stand with their feet turned outward (Venator about 27°, Vindicta
+about 17°, Haze about 8°), and their animations are made for that. Most models
+point their feet straight ahead. Your model's foot skin follows the hero's ankle
+bone but keeps its own direction, so in every animation its toes point inward of
+the hero's, and the soles look turned inward when the legs move.
+
+**Turn the feet toward the hero's** (Fit & review → Feet, on by default, shown
+with Preserve source proportions) turns each foot outward, about the upright line
+through your model's own ankle joint, two thirds of the way from its own
+direction to the hero's: the whole way would look strong when standing, and
+two thirds keeps the run close to the hero's foot line. Nothing else of the foot
+moves: the ankle stays where it was, and the sole keeps its height, so every
+**Feet on the floor** choice works as before. Moving parts kept on the foot turn
+with it.
+
+The hero's direction is the line from its ankle bone to its toe bone. Your
+model's is read from its sole (the lowest vertices that move with the foot),
+because a model's toe bone can point away from its own foot. A side is left as
+it is when its sole has too few vertices to measure, when the hero has no toe
+bone, or when the turn would be more than 45°; the result notes say so. A turn
+of less than half a degree is not made. The result notes give each turn.
+
+Turned off, your model's feet keep their own direction; the soles can then look
+turned inward when the legs move. Match hero proportions and models without a
+skeleton keep their own foot direction. Changing this choice needs a new
+conversion. Projects prepared before this choice existed keep their prepared
+model until you prepare it again.
 
 ### Leg joints
 
@@ -285,6 +375,11 @@ chooses how to deal with that:
 The two choices that resize the character can stretch the shoulders while the
 arms are aligned to the hero's joints; try them only when the others do not
 suit your character.
+
+When your model's pelvis bone sits more than 5% of its height away from the
+middle of its hip joints (some MMD rigs place it well behind the hips) and Leg
+joints is on the default, the check results on Prepare model say so and offer
+the recommended choice; nothing changes unless you choose it.
 
 The more the legs follow the hero, the more the upper body moves relative to
 the hero's skeleton, so the hands and head sit a little differently. After
@@ -355,17 +450,75 @@ names keep exactly the name they had. Bone names are not changed.
 
 ## Mesh mapping
 
-Mesh mapping is on the Build page. Every source mesh is a checkbox under each of
-the original model's render nodes. Prepared characters name their meshes after
+![The Mesh mapping step with the live preview and the In game list](images/mesh-mapping.png)
+*Mesh mapping: the live preview of your model as the game will show it on the left, the suggestion and the In game list on the right.*
+
+Mesh mapping is step 4, between Appearance & weapons and Physics & preview,
+because the movement preview needs it: an Analyze that meets a part without a
+choice stops before the moving parts. Every source mesh is a checkbox under each
+of the original model's render nodes. Prepared characters name their meshes after
 your source (Body, Face), not after the hero's render nodes, so the page offers
 a **suggested mapping**: all your meshes on the main body node and its lower
 detail levels (also when only some of your meshes are named like the hero's
 parts), the original's other parts hidden, and its weapon parts (whatever they
 are named) and the things the hero carries (a turret being placed, a canister
 in the hand) kept. Nothing is applied until you click **Apply suggested
-mapping**. Source meshes that no render node uses are named in
-a warning (and by Analyze), because they would be missing in game, with a button
-that adds them to the main node.
+mapping**, the green button at the top of the right-hand column; it turns plain
+once there is nothing left to apply. The **In game** list says, from the same
+rows, which of your meshes are **not shown in game** (no part uses them; its
+button adds them to the main node), which parts **need a choice**, which of
+your meshes are shown, and which parts of the hero are **kept** or **switched
+off**. The **Detail levels** strategy and its acknowledgement are on the same
+page.
+
+The preview on the left shows how your model turns out with the mapping as it
+stands, and follows every tick and **Action** change at once, without an
+Analyze: your meshes in the accent colour, meshes no part shows in red outline,
+parts that still need a choice in yellow, and a part set to **Disable** gone
+(faint with **Show switched-off parts**). The hero's own parts are drawn after
+you load them once (**Show <hero>'s own parts**, or by themselves with **Load 3D
+previews automatically**); a part set to **Keep original** is drawn as the
+hero's part. Pointing at a row lights its parts, and clicking a part marks its
+row. Parts the hero shows only while carrying something (another body-group
+choice) and a gun the game places by animation are not drawn; the page names
+them. Lower detail levels are not drawn.
+
+### The hero's own pieces of a part
+
+On some heroes a weapon is not a part of its own but faces of the body's mesh
+(Venator's crossbow, its bolt and his second gun; Doorman's gun; Mina's gun;
+Paige's books; Violet's brush; the piece in Baba's off hand; the glass on
+Deadman Danny's weapon), so a part that shows your meshes would lose it.
+Analyze cuts each such part of the hero into its separable pieces (connected
+faces whose skin is on bones of their own) and calls a piece a **weapon** only
+from the game's data: nearly all of its skin is on bones the body does not use,
+and either nearly all of it is on the hero's weapon bones or the hero's
+animations move it onto a weapon bone (the crossbow from the back into the
+hands). Bags, backpacks, a mechanical arm, eyes, teeth and the like are not
+weapons and go with the body as before.
+
+Under a part that shows your meshes, **The hero's own pieces in this part**
+lists every piece with its size, a **weapon** tag where the rule says so, and a
+**Keep** switch. Weapons are kept by default; every other piece is off and can
+be kept by hand. When you fitted your own gun file on the bones a built-in gun
+uses, that gun is off by default so two guns are not drawn (a crossbow an
+ability shows stays on). A kept piece is the hero's own geometry with its own
+materials, moved by the hero's bones and animations as in the game, drawn beside
+your meshes in every detail level that shows them; it is listed as kept in the
+**In game** list and named by the suggestion, but the preview does not draw it.
+The build checks that the compiled model draws each kept piece with the same
+number of triangles per material as the hero's model. A mod built before on
+such a hero gains the hero's weapon after a new build, and needs that new build
+before it can be installed.
+
+**Analyze and continue** runs Analyze and goes on to Physics & preview. It is
+the main (coloured) button while the mapping, or anything else Analyze reads,
+changed since the last Analyze; when the analysis is current a click just goes
+on. When the new analysis still lists parts without a choice, the page stays
+open. Before the first Analyze the page offers **Analyze**, which lists the
+hero's parts and the suggestion. Nothing is analyzed by a tick, by opening the
+page or by loading the preview. Build & install keeps the **Model mapping**
+checklist row and one line with a link to step 4.
 
 ## Moving parts
 
@@ -377,6 +530,13 @@ cape, tail, robe, sash, scarf, shawl, mantle, cloak, tassel, veil, and Japanese
 and Chinese equivalents), or when it is a long unnamed chain: at least three
 weighted bones in a single line, hanging from the pelvis, spine, chest, neck or
 head, spanning a quarter of the torso. Fingers and toes never qualify.
+
+A long panel that hangs from the shoulder (its root in the upper half of the
+upper arm, hanging within 30° of straight down and reaching below the hand,
+such as the front panels of a cloak) is carried by the chest instead of the arm,
+and keeps your model's own hanging direction, so it does not turn with the arms
+when they are fitted to the hero's. A project prepared before gets this when the
+model is prepared again.
 
 New models keep every detected group. In projects with automatic motion, groups
 detected for the first time are added, and groups you were shown and left off
@@ -417,10 +577,13 @@ parts**; an explicit choice always wins.
 - **Cloth.** Panels, for example a cloak. Long strips that hang from a cloak or
   cape (at least 0.6 torso lengths, at least twice as long as wide) move like
   streamers while the shared top keeps cloth values.
-- **Long skirt.** A panel that reaches 0.45 torso lengths below the pelvis and
-  spans 0.6. A shorter panel (reaching 0.4, spanning 0.5) joins the skirt when
-  it shares mesh with it, panel by panel. Each skirt joint's travel is capped by
-  the gap between its fabric and the body.
+- **Long skirt.** A panel that starts within 0.35 torso lengths of the pelvis,
+  reaches 0.45 torso lengths below it and spans 0.6. A shorter panel (reaching
+  0.4, spanning 0.5) joins the skirt when it shares mesh with it, panel by panel.
+  Each skirt joint's travel is capped by the gap between its fabric and the
+  body. A panel modelled flared out (its weighted line at least 30° from straight
+  down, such as a cape spread out from the waist) may also travel 0.8 of each
+  joint's distance to where it would hang straight down, so it can fall.
 - **Charm.** Names with charm, keychain, keyring, pendant, lanyard or dangle
   (and Japanese and Chinese equivalents) move wherever they hang. A charm word
   beats the rigid accessory words, so a dangle earring moves.
@@ -456,7 +619,20 @@ models.
   says why. A rig that already has weighted breast-named bones never gets extra
   bones. Breast names in Chinese pinyin count too (for example `Xiongbu.L`,
   `Xiong_R`, `RuFang_L`), also when each breast bone carries a base bone and a
-  ring of surface bones; such a breast is kept as one breast part.
+  ring of surface bones; such a breast is kept as one breast part. A left and
+  right pair named only "chest" and a side (`Chest_L` and `Chest_R`, `L_Chest`)
+  counts as the model's own breast bones when it hangs from the upper chest and
+  is not behind it, as many MMD models have them; kept with breast motion on,
+  it moves as breasts. The word "chest" alone never makes a breast. When the
+  app does add breast bones, the skin of the rig's own left and right bones on
+  the front of the chest counts as chest skin, also when those bones have
+  rigid bodies; bones that do not deform are left out.
+- **A project that already uses added breast bones** on a model that has its
+  own pair keeps them, exactly as before. Prepare model's check results then
+  suggest **Use my model's breast bones**, which keeps the model's own pair as
+  breasts instead, moves your breast settings to them and removes the added
+  bones from your choices in one step (Undo takes it back). The next check or
+  Prepare model reads the model again without adding bones.
 - **On Physics & preview → Fine-tune:** the **Breast motion** and **Butt motion** switches
   decide whether those parts move, with one amount control for both sides.
   Turning a switch off makes the parts Rigid but leaves them in the model. This
@@ -545,7 +721,15 @@ Switching **Moving parts** on or off redraws the view at once, also while it is
 paused. The line above the Fine-tune sliders and the Moving parts list says when
 the sliders cannot be seen working (for example while the view is on Still) and
 offers the button that fixes it: **Show my character**, **See it move** (which
-analyzes first when needed) or **Go to Build & install**.
+analyzes first when needed) or **Go to Mesh mapping**. While the mesh mapping
+changed since the last Analyze, the Movement notice and that line each show one
+large **Analyze now** button (or **Go to Mesh mapping** while a part still needs
+a choice): what swings until then is from the last Analyze.
+
+Fine-tune lists every part type. A type your model had at the last Analyze
+shows how many parts it has; a type without a number is not in the model, and
+its values are kept for a model that has it. The list stays the same when a
+slider makes the analysis out of date.
 
 Both views of the preview show the colours of your assigned base-color images,
 with your colour edits; face details that are switched off are not drawn.
@@ -562,6 +746,11 @@ Deadlock heroes carry their gun in one of three ways:
   and each hand's gun is measured on its own.
 - **A separate weapon model:** the hero model has no gun mesh; the gun is its
   own `.vmdl`.
+
+Your gun can be its own object, or part of one merged mesh (as in every MMD
+model): a bone below a hand whose bones carry at least 200 vertices that move
+with them alone is offered as a gun, named after that bone. When it is used,
+those vertices and their materials are moved out of the body before the fit.
 
 ### The Gun tab
 
@@ -816,6 +1005,23 @@ When two edited effects share a part, the effect that comes first decides that
 part. **Replace a file** swaps one effect file for your own compiled `.vpcf_c`
 as before, and your own file wins for that part.
 
+## Hero pictures
+
+**Extras → Icons** lists the pictures of the hero your mod replaces. Each one is
+named after what it is and says where the game shows it, from the game's own
+data: the hero card in the bar at the top of a match (normal, gloating and
+injured), the small portrait, the minimap icon, the background behind the hero
+on the select screen and the weapon picture in the shop. An
+ability's picture carries the ability's name and its place 1 to 4 in the
+ability bar. The list is grouped the same way: the hero's pictures, the
+abilities in their order, the weapon, then the other pictures the game names
+for the hero (shared ones such as the weapon and melee pictures say which
+definition names them). A picture the game's data does not name keeps a name
+made from its file name. Search finds a picture by its name, by where it shows
+or by its file name. The roster picture of the hero grid and the name picture
+(the lettering of the hero's name, replaced by your own SVG drawn as vector
+shapes) are replaced on the **Select screen** page.
+
 ## Item icons
 
 **Extras → Items** lists the game's items from the game's own files: each
@@ -939,7 +1145,15 @@ Some models hold a second part that shows beside the object: your model
 replaces the object, and the list names the part that stays the game's own
 (McGinnis's Mini Turret keeps its range markers). The same goes for an object
 made of several pieces that show together (Doorman's door): your model
-replaces the first piece and the other pieces stay the game's own. An object
+replaces the first piece and the other pieces stay the game's own. For
+Doorman's door, **Replace** chooses **The door only** (your model replaces the
+two door leaves) or **The door and its frame**: each separate object in your
+file then follows a door leaf or the frame, so choose **By parts** or **My
+model has the same skeleton** under **How your model moves** (**In one piece**
+cannot carry both, and the panel says so). The door's collision and its
+glowing doorway plane stay the game's either way. In the green and red
+placement preview your door takes the game's preview look, as the game's door
+does. An object
 whose shape the game changes while its animation plays (Kelvin's ice path,
 Viscous's Puddle Punch) shows your model in its own shape throughout. An
 object with cloth of its own (Rem's helper, Calico's cat form, Sinclair's

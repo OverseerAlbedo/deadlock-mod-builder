@@ -1,7 +1,9 @@
 """Parallel deform-leg equivalence, mirrored by the Rust suggestion/review gate.
 
 Every joint must match a complete same-side chain within 0.5% of leg length.
-Unrelated helper, IK, shadow and secondary names do not qualify.
+Unrelated helper, IK, shadow and secondary names do not qualify. A weighted
+bone that takes a leg joint's whole rotation in the source rig (`append`,
+ratio 1) is parallel to that joint wherever it sits.
 """
 from algorithms import name_role
 import numpy as np
@@ -36,7 +38,73 @@ def role(name):
         return found
 
 
-def equivalents(bones, roles):
+WHOLE_COPY = 1e-3
+
+
+def _copied(bone):
+    """(copied bone, ratio) from the inspection's `append` record, or None."""
+    link = bone.get('append')
+    if not isinstance(link, dict) or not isinstance(link.get('from'), str):
+        return None
+    ratio = link.get('ratio')
+    if isinstance(ratio, bool) or not isinstance(ratio, (int, float)) or not np.isfinite(ratio):
+        return None
+    return link['from'], float(ratio)
+
+
+def equivalents(bones, roles, weighted):
+    """Parallel joints of whole chains, then bones that take the whole rotation
+    of a leg joint (or of a joint already parallel to one) when their parent
+    moves like the copied joint's parent. Keep in sync with leg_chains.rs."""
+    result = equivalent_chains(bones, roles)
+    if not roles.get('pelvis'):
+        return result
+    names = {b['name']: b for b in bones}
+    weighted = set(weighted)
+    legs = [roles[p + '_' + side] for side in ('L', 'R') for p in PARTS if roles.get(p + '_' + side)]
+    role_bones = set(roles.values())
+
+    def whole(bone):
+        link = _copied(bone)
+        return link[0] if link and abs(link[1] - 1.) <= WHOLE_COPY else None
+
+    def moves_like(name):
+        if name is None:
+            return None
+        current = name
+        for _ in range(len(bones) + 1):
+            if current in result:
+                return result[current]
+            source = whole(names[current]) if current in names else None
+            if source is None or source not in names:
+                break
+            current = source
+        return current
+    while True:
+        changed = False
+        for bone in bones:
+            name = bone['name']
+            if (name in result or name in role_bones or bone.get('deform', True) is False
+                    or name not in weighted):
+                continue
+            source = whole(bone)
+            if source is None or source not in names:
+                continue
+            if source in legs:
+                primary = source
+            elif result.get(source) in legs:
+                primary = result[source]
+            else:
+                continue
+            if moves_like(bone.get('parent')) != moves_like(names[source].get('parent')):
+                continue
+            result[name] = primary
+            changed = True
+        if not changed:
+            return result
+
+
+def equivalent_chains(bones, roles):
     names = {b['name']: b for b in bones}
     def ancestor(parent, child):
         seen = set()

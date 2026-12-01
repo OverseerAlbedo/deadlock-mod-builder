@@ -49,10 +49,12 @@ describe('Default fit for new models',()=>{
     expect(current().preparation_options.fit_mode).toBe('preserve_proportions');
     fireEvent.click(screen.getByRole('tab',{name:/Fit & review/}));
     expect(chosen('Model fitting')).toBe('preserve_proportions');
-    // Match hero proportions stays first; the badge goes with the setting.
-    expect(radios('Model fitting').map(radio=>radio.value)).toEqual(['match_target','preserve_proportions']);
+    // Match hero proportions stays first; the badge goes with the setting, never to the own-arms card.
+    expect(radios('Model fitting').map(radio=>radio.value)).toEqual(['match_target','preserve_proportions','own_arms']);
     expect(screen.getByRole('radio',{name:/Preserve source proportions\s*default/})).toBeInTheDocument();
     expect(screen.queryByRole('radio',{name:/Match hero proportions\s*default/})).toBeNull();
+    expect(screen.queryByRole('radio',{name:/own arms \(new\)\s*default/})).toBeNull();
+    expect(current().preparation_options).not.toHaveProperty('fit_own_arms');
     openGroup('Legs');expect(chosen('Leg joints')).toBe('pelvis');
     fireEvent.click(screen.getByRole('button',{name:'Prepare model'}));await screen.findByText('Prepared output');
     expect(native.preparationConvert.mock.calls.at(-1)![2]).toMatchObject({fit_mode:'preserve_proportions'});

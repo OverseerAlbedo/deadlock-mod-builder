@@ -455,10 +455,12 @@ pub(crate) fn append(
     partner: Option<[f64; 3]>,
     body: Option<&Body>,
 ) -> Result<Option<[usize; 3]>> {
-    append_capped(s, group, part, slots, lookup, sk, state, choice, skirt, maps, partner, body, &mut BTreeMap::new())
+    append_capped(s, group, part, slots, lookup, sk, state, choice, skirt, maps, partner, body, &mut BTreeMap::new(), &mut BTreeMap::new())
 }
 /// The part's proxy points and maps. `caps` receives the travel limits that
-/// must hold after Fine-tune, by bone slot (`TravelCap`).
+/// must hold after Fine-tune, by bone slot (`TravelCap`); `body_capped` the
+/// travel a dense strand's joint had before the body shortened it, by bone
+/// slot (only where it did; for the Fine-tune page's note, never a value).
 pub(crate) fn append_capped(
     s: &mut Surface,
     group: &Group,
@@ -473,6 +475,7 @@ pub(crate) fn append_capped(
     partner: Option<[f64; 3]>,
     body: Option<&Body>,
     caps: &mut BTreeMap<usize, TravelCap>,
+    body_capped: &mut BTreeMap<usize, f64>,
 ) -> Result<Option<[usize; 3]>> {
     if let Some(skirt) = skirt {
         return crate::skirt_surface::append(s,group,part,slots,lookup,sk,state,choice,skirt,maps).map(|_| None);
@@ -763,7 +766,11 @@ pub(crate) fn append_capped(
             // the cap where it always acted.)
             let short_hair = part.kind == Kind::Hair && hair_length.is_none();
             if dense && !root && !level_tail && !short_hair && skirt.is_none() && matches!(part.kind, Kind::Hair | Kind::Tail | Kind::Accessory) {
-                settings[4] = body_capped_travel(settings[4], body.and_then(|b| b.clearance(p)), radius);
+                let free = settings[4];
+                settings[4] = body_capped_travel(free, body.and_then(|b| b.clearance(p)), radius);
+                if settings[4] < free {
+                    body_capped.insert(slots[name.as_str()], free);
+                }
             }
             // The two joints below a held hair root travel no further than
             // their distance to the body (at least an inch), and never further
@@ -1387,6 +1394,28 @@ mod hair_ear_tests {
     const DOWN: [f64; 3] = [0., -0.2, -0.98];
     const UP: [f64; 3] = [0.3, 0., 0.95];
     fn body() -> Body { Body { points: vec![[0., -4., 55.], [0., -5., 45.], [0., -4., 35.]] } }
+    /// The travel a dense strand had before the body shortened it is handed
+    /// out by bone slot, and only where the body did shorten it; the authored
+    /// rows are the same as without asking for it.
+    #[test]
+    fn a_body_capped_strand_reports_its_travel_before_the_cap() {
+        let (sk, group, part) = chain_rig(Kind::Accessory, 9, 2., DOWN);
+        let lookup: BTreeMap<&str, usize> = sk.names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
+        let state = deadlock_skeleton::transforms::bind_state(&sk).unwrap();
+        let (mut s, mut maps, mut caps, mut before) = (surface(), vec![], BTreeMap::new(), BTreeMap::new());
+        append_capped(&mut s, &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut maps, None, Some(&body()), &mut caps, &mut before).unwrap();
+        assert_eq!(maps, run(&sk, &group, &part, None, Some(&body())).0);
+        assert!(!before.is_empty());
+        for (slot, free) in &before {
+            let travel = maps.iter().zip(&s.influences).find(|(_, inf)| inf.contains_key(slot)).unwrap().0[4];
+            assert!(*free > travel, "{}: {free} against {travel}", sk.names[*slot]);
+        }
+        // Far from the body nothing is shortened and nothing is reported.
+        before.clear();
+        let far = Body { points: vec![[0., 200., 0.]] };
+        append_capped(&mut surface(), &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut vec![], None, Some(&far), &mut BTreeMap::new(), &mut before).unwrap();
+        assert!(before.is_empty());
+    }
     /// Parts the hair and ear rules must not touch, with the digest of what
     /// `append` authored for them before those rules (hair jump protection on
     /// short strands, hair gravity, the held ear base) were added. A deliberate
@@ -1456,7 +1485,7 @@ mod hair_ear_tests {
         let body = scalp();
         let lookup: BTreeMap<&str, usize> = sk.names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
         let (mut s, mut maps, mut caps) = (surface(), vec![], BTreeMap::new());
-        append_capped(&mut s, &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut maps, None, Some(&body), &mut caps).unwrap();
+        append_capped(&mut s, &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut maps, None, Some(&body), &mut caps, &mut BTreeMap::new()).unwrap();
         let rows = rows(&maps);
         assert_eq!(rows.len(), 4);
         let radius = (1.5f64 * 0.08).clamp(0.05, 0.45);

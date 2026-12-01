@@ -144,6 +144,12 @@ fn proportion_choice_survives_presets_project_save_and_corrections_and_rejects_s
     // Shortening the legs to the floor would take them off the hero's joints again.
     let mut floor_legs=options.clone();floor_legs.values.insert("fit_floor".into(),json!("legs"));
     assert!(service::review_issues(&project,&analysis,&floor_legs).unwrap().iter().any(|i|i.tab=="model fitting"&&i.message.contains("Leg joints")));
+    // The own arms: a model without a skeleton is refused by the check, before converting.
+    let mut own=options.clone();own.values.insert("fit_own_arms".into(),json!(true));
+    let refused=|p:&Project,o:&PreparationOptions|service::review_issues(p,&analysis,o).unwrap().iter().any(|i|i.tab=="model fitting"&&i.message==deadlock_preparation::own_arms::NEEDS_RIG);
+    assert!(!refused(&project,&own));
+    let mut unrigged=project.clone();unrigged.model_input_mode=ModelInputMode::UnriggedHumanoid;
+    assert!(refused(&unrigged,&own)&&!refused(&unrigged,&options));
     assert_eq!(before, tool.calls.lock().unwrap().len());
     let preset = mapping_presets::capture(&analysis, &options).unwrap();
     let restored = mapping_presets::restore(preset, &mapping_presets::key(&analysis).unwrap()).unwrap();
@@ -338,6 +344,7 @@ fn inspect_prepare_handoff_correction_relocation_and_revocation() {
         project_root: root.clone(),
         cancel: deadlock_core::CancellationToken::new(),
         weapon_reference: None,
+        arm_poses: None,
         timing: Some(service::PreparationTimings {
             recorder: timing.clone(),
             parent_id: None,
@@ -602,4 +609,108 @@ fn a_copy_for_another_hero_keeps_material_and_motion_choices_through_its_first_p
     // The original project and its files are untouched.
     assert_eq!(serde_json::to_string(&accepted).unwrap(), original);
     assert!(Path::new(&accepted.preparation_report).is_file() && Path::new(&accepted.dmx).is_file());
+}
+#[test]
+fn finger_joint_choice_reaches_the_worker_is_recorded_and_a_change_needs_a_new_conversion() {
+    use deadlock_preparation::{fitting, mapping_presets};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project"); fs::create_dir(&root).unwrap();
+    let source = root.join("source.gltf"); fs::write(&source, b"{}").unwrap();
+    let compiled = root.join("hero.vmdl_c"); fs::write(&compiled, b"target fixture").unwrap();
+    let executable = root.join("blender.exe"); fs::write(&executable, b"fixture").unwrap();
+    let mut data = fixture();
+    // The worker's record for a model whose palm is shorter than the hero's.
+    data["report"]["rest_alignment"]["policy"] = json!(fitting::PROPORTIONS_POLICY);
+    let record = json!({"policy": fitting::FINGER_JOINT_POLICY, "enabled": true,
+        "hands": {"R": {"joints": 15, "largest_move_inches": 2.38, "model_palm_inches": 3.9, "hero_palm_inches": 5.62}}});
+    data["report"]["rest_alignment"]["finger_joint_fit"] = record.clone();
+    let tool = Arc::new(FixtureTool {data: data.clone(), calls: Mutex::new(vec![]), emit: true});
+    let svc = PreparationService::new(root, BlenderBridge {executable, executor: tool.clone()});
+    let mut project = Project::default();
+    project.original_model = "models/test/hero.vmdl_c".into();
+    project.model_input_mode = ModelInputMode::RiggedHumanoid;
+    let analysis = svc.inspect(&project, source.to_str().unwrap(), [0.; 3], &compiled,
+        serde_json::from_value(data["skeleton"].clone()).unwrap()).unwrap();
+    let options: PreparationOptions = serde_json::from_value(json!({
+        "reviewed": true, "fit_mode": "preserve_proportions", "fit_finger_joints": false,
+        "source_roles": analysis.suggestions.source.as_ref().unwrap().roles,
+        "target_roles": analysis.suggestions.target.roles, "mapping": analysis.suggestions.mapping
+    })).unwrap();
+    let before = tool.calls.lock().unwrap().len();
+    let mut invalid = options.clone(); invalid.values.insert("fit_finger_joints".into(), json!("on"));
+    assert!(service::review_issues(&project, &analysis, &invalid).unwrap().iter().any(|i| i.tab == "model fitting"));
+    assert!(svc.prepare(&project, &analysis, invalid, false, &compiled).unwrap_err().to_string().contains("finger joints"));
+    assert_eq!(before, tool.calls.lock().unwrap().len());
+    let preset = mapping_presets::capture(&analysis, &options).unwrap();
+    let restored = mapping_presets::restore(preset, &mapping_presets::key(&analysis).unwrap()).unwrap();
+    assert_eq!(restored.values["fit_finger_joints"], false);
+    let result = svc.prepare(&project, &analysis, options.clone(), false, &compiled).unwrap();
+    assert_eq!(tool.calls.lock().unwrap().last().unwrap()["options"]["fit_finger_joints"], false);
+    // The worker's record stays in the preparation report beside the other fit records.
+    let report: Value = serde_json::from_slice(&fs::read(&result.report).unwrap()).unwrap();
+    assert_eq!(report["rest_alignment"]["finger_joint_fit"], record);
+    let accepted = service::handoff(&project, &result).unwrap();
+    let saved: Project = serde_json::from_slice(&serde_json::to_vec(&accepted).unwrap()).unwrap();
+    service::check_handoff(&saved).unwrap();
+    for other in [json!(true), Value::Null] {
+        let mut changed = saved.clone();
+        match other {
+            Value::Null => { changed.preparation_options.values.remove("fit_finger_joints"); }
+            value => { changed.preparation_options.values.insert("fit_finger_joints".into(), value); }
+        }
+        assert!(service::check_handoff(&changed).unwrap_err().to_string().contains("Model fitting changed"));
+    }
+}
+#[test]
+fn foot_turn_choice_reaches_the_worker_is_recorded_and_a_change_needs_a_new_conversion() {
+    use deadlock_preparation::{fitting, mapping_presets};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project"); fs::create_dir(&root).unwrap();
+    let source = root.join("source.gltf"); fs::write(&source, b"{}").unwrap();
+    let compiled = root.join("hero.vmdl_c"); fs::write(&compiled, b"target fixture").unwrap();
+    let executable = root.join("blender.exe"); fs::write(&executable, b"fixture").unwrap();
+    let mut data = fixture();
+    // The worker's record for a model whose feet point straight ahead on a hero whose feet toe out.
+    data["report"]["rest_alignment"]["policy"] = json!(fitting::PROPORTIONS_POLICY);
+    let side = |bone: &str| json!({"hero_bone": bone, "foot_vertices": 2600, "sole_vertices": 390, "turn_degrees": 17.807,
+        "applied": true, "hero_toe_out_degrees": 27.193, "model_toe_out_degrees": 0.482});
+    let record = json!({"policy": fitting::FOOT_TURN_POLICY, "enabled": true, "share": fitting::FOOT_TURN_SHARE,
+        "max_turn_degrees": 45.0, "min_turn_degrees": 0.5, "sides": {"L": side("ball_L"), "R": side("ball_R")}});
+    data["report"]["rest_alignment"]["foot_turn"] = record.clone();
+    let tool = Arc::new(FixtureTool {data: data.clone(), calls: Mutex::new(vec![]), emit: true});
+    let svc = PreparationService::new(root, BlenderBridge {executable, executor: tool.clone()});
+    let mut project = Project::default();
+    project.original_model = "models/test/hero.vmdl_c".into();
+    project.model_input_mode = ModelInputMode::RiggedHumanoid;
+    let analysis = svc.inspect(&project, source.to_str().unwrap(), [0.; 3], &compiled,
+        serde_json::from_value(data["skeleton"].clone()).unwrap()).unwrap();
+    let options: PreparationOptions = serde_json::from_value(json!({
+        "reviewed": true, "fit_mode": "preserve_proportions", "fit_foot_turn": false,
+        "source_roles": analysis.suggestions.source.as_ref().unwrap().roles,
+        "target_roles": analysis.suggestions.target.roles, "mapping": analysis.suggestions.mapping
+    })).unwrap();
+    let before = tool.calls.lock().unwrap().len();
+    let mut invalid = options.clone(); invalid.values.insert("fit_foot_turn".into(), json!("on"));
+    assert!(service::review_issues(&project, &analysis, &invalid).unwrap().iter().any(|i| i.tab == "model fitting"));
+    assert!(svc.prepare(&project, &analysis, invalid, false, &compiled).unwrap_err().to_string().contains("Turn the feet"));
+    assert_eq!(before, tool.calls.lock().unwrap().len());
+    let preset = mapping_presets::capture(&analysis, &options).unwrap();
+    let restored = mapping_presets::restore(preset, &mapping_presets::key(&analysis).unwrap()).unwrap();
+    assert_eq!(restored.values["fit_foot_turn"], false);
+    let result = svc.prepare(&project, &analysis, options.clone(), false, &compiled).unwrap();
+    assert_eq!(tool.calls.lock().unwrap().last().unwrap()["options"]["fit_foot_turn"], false);
+    // The worker's record stays in the preparation report beside the other fit records.
+    let report: Value = serde_json::from_slice(&fs::read(&result.report).unwrap()).unwrap();
+    assert_eq!(report["rest_alignment"]["foot_turn"], record);
+    let accepted = service::handoff(&project, &result).unwrap();
+    let saved: Project = serde_json::from_slice(&serde_json::to_vec(&accepted).unwrap()).unwrap();
+    service::check_handoff(&saved).unwrap();
+    for other in [json!(true), Value::Null] {
+        let mut changed = saved.clone();
+        match other {
+            Value::Null => { changed.preparation_options.values.remove("fit_foot_turn"); }
+            value => { changed.preparation_options.values.insert("fit_foot_turn".into(), value); }
+        }
+        assert!(service::check_handoff(&changed).unwrap_err().to_string().contains("Model fitting changed"));
+    }
 }

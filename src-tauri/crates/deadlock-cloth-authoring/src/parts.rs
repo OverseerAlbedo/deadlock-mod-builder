@@ -452,8 +452,15 @@ struct Basis {
     own_streamer: bool,
     bones: usize,
     length: f64,
+    /// Typed accessory only by the last fallback ([`NO_IDENTITY`]): nothing
+    /// about the part itself pointed to a type.
+    fallback: bool,
+    /// The bone the group hangs from, and its number of bones.
+    anchor: String,
+    group_bones: usize,
 }
 const JOINED_PANEL: &str = "Weighted mesh joins adjacent moving groups into one cloth panel";
+const NO_IDENTITY: &str = "No unambiguous part identity; conservative accessory support";
 
 /// The name with its side marker replaced (L/R, Left/Right as a word, 左/右),
 /// when it has exactly one: L_sleeveD_01_jnt_1 and R_sleeveD_01_jnt_1 match.
@@ -509,6 +516,27 @@ fn harmonize_mirrors(mut decided: Vec<(Part, Basis)>) -> Vec<Part> {
         part.review_recommended = false;
         part.level_rest = None;
         part.reason = format!("Same type as its mirror twin {twin}: a thin, elongated chain whose mesh also touches a moving group the other side does not have");
+    }
+    // A side with no evidence of its own (typed accessory only by the fallback)
+    // takes the type of a twin typed cloth panel automatically, when both hang
+    // from the same or the mirrored bone with the same number of bones. Mirrored
+    // hem pieces are not always weighted alike: one side's mesh may join its
+    // neighbor's while the other side's weights stay below that threshold.
+    for i in 0..decided.len() {
+        let Some(key) = &keys[i] else { continue };
+        let Some(j) = (0..decided.len()).find(|&j| j != i && keys[j].as_ref() == Some(key)) else { continue };
+        let ((a, sa), (b, sb)) = (&decided[i], &decided[j]);
+        let anchors = sa.anchor == sb.anchor || mirror_key(&sa.anchor).is_some_and(|k| mirror_key(&sb.anchor) == Some(k));
+        if sa.explicit || sb.explicit || !sa.fallback || a.kind != Kind::Accessory || b.kind != Kind::Cloth || !anchors || sa.group_bones != sb.group_bones {
+            continue;
+        }
+        let twin = b.root.clone();
+        let part = &mut decided[i].0;
+        part.kind = Kind::Cloth;
+        part.roll_locked = false;
+        part.review_recommended = false;
+        part.level_rest = None;
+        part.reason = format!("Same type as its mirror twin {twin}, a cloth panel");
     }
     decided.into_iter().map(|(p, _)| p).collect()
 }
@@ -630,7 +658,7 @@ pub fn analyze(
         // A long, round, unnamed strand on the hips is a tail.
         else if is_hips(&g.anchor)&&supported&&chain.len()>=4&&slender&&!flat{(Kind::Tail,"Unnamed long round strand on the hips; tail motion".into(),false)}
         else if supported&&slender&&flat{(Kind::Streamer,"Thin, elongated weighted mesh on one connected joint chain".into(),false)}
-        else{(Kind::Accessory,"No unambiguous part identity; conservative accessory support".into(),true)};
+        else{(Kind::Accessory,NO_IDENTITY.into(),true)};
         // Hair buns stay still (a moving bun flung around).
         let (kind,mut reason,mut review)=if explicit.is_none()&&kind==Kind::Hair&&hair_bun(&g.source_root,g.weighted_bones.len(),shape)
             {(Kind::Rigid,"Hair bun (one round piece of hair, or a bun name); stays still".into(),false)} else {(kind,reason,review)};
@@ -643,7 +671,8 @@ pub fn analyze(
             review=true;
             reason.push_str(if kind==Kind::Hair {"; shared hair movement and twist protection need one non-collapsed chain of at least two weighted bones"} else {"; twist protection needs one non-collapsed chain of at least two weighted bones"});
         }
-        let basis=Basis{explicit:explicit.is_some(),by_join:reason==JOINED_PANEL,own_streamer:supported&&slender&&flat,bones:chain.len(),length};
+        let basis=Basis{explicit:explicit.is_some(),by_join:reason==JOINED_PANEL,own_streamer:supported&&slender&&flat,bones:chain.len(),length,
+            fallback:explicit.is_none()&&kind==Kind::Accessory&&reason.starts_with(NO_IDENTITY),anchor:g.anchor.clone(),group_bones:g.bones.len()};
         // Panels whose mesh joins their neighbors stay one sheet (panels such as PF_0_*).
         let strips=if explicit.is_none()&&kind==Kind::Cloth&&reason!=JOINED_PANEL {
             let shape=|bones:&[String]|radii(&bones.iter().flat_map(|b|bone_points.get(b).into_iter().flatten().copied()).collect::<Vec<_>>());
@@ -668,7 +697,7 @@ mod tests {
         Part { root: root.into(), kind, reason: String::new(), weighted_chain: vec![], chain_length_inches: 56.2, shape_radii_inches: [0.; 3], roll_locked: kind == Kind::Streamer, review_recommended: false, strips: vec![], level_rest: None }
     }
     fn basis(explicit: bool, by_join: bool, own_streamer: bool, bones: usize, length: f64) -> Basis {
-        Basis { explicit, by_join, own_streamer, bones, length }
+        Basis { explicit, by_join, own_streamer, bones, length, fallback: false, anchor: "spine_3".into(), group_bones: bones }
     }
     fn group(bones: &[&str]) -> Group {
         let names: Vec<String> = bones.iter().map(|n| format!("dmb_secondary_{n}")).collect();
@@ -802,6 +831,47 @@ mod tests {
         // The chains differ (bone count or length).
         assert_eq!(kinds(vec![(part("L_sleeve", Kind::Cloth), basis(false, true, true, 12, 56.)), (part("R_sleeve", Kind::Streamer), basis(false, false, true, 30, 56.))]), [Kind::Cloth, Kind::Streamer]);
         assert_eq!(kinds(vec![(part("L_sleeve", Kind::Cloth), basis(false, true, true, 30, 30.)), (part("R_sleeve", Kind::Streamer), basis(false, false, true, 30, 56.))]), [Kind::Cloth, Kind::Streamer]);
+    }
+    #[test]
+    fn a_side_typed_only_by_the_fallback_follows_its_cloth_twin() {
+        // Mirrored hem pieces: the left one's mesh joins its neighbor and is a
+        // cloth panel; the right one's weights never reach that, so nothing
+        // about it pointed to a type.
+        let side = |root: &str, kind: Kind, explicit: bool, fallback: bool, anchor: &str, group_bones: usize| {
+            let mut basis = basis(explicit, kind == Kind::Cloth, false, 5, 20.);
+            basis.fallback = fallback;
+            basis.anchor = anchor.into();
+            basis.group_bones = group_bones;
+            let mut part = part(root, kind);
+            part.review_recommended = fallback;
+            (part, basis)
+        };
+        let parts = harmonize_mirrors(vec![
+            side("hem_L_01", Kind::Cloth, false, false, "leg_L", 6),
+            side("hem_R_01", Kind::Accessory, false, true, "leg_R", 6),
+            side("hem_C_01", Kind::Accessory, false, true, "pelvis", 6),
+        ]);
+        assert_eq!(parts.iter().map(|p| p.kind).collect::<Vec<_>>(), [Kind::Cloth, Kind::Cloth, Kind::Accessory]);
+        assert!(!parts[1].review_recommended && !parts[1].roll_locked && parts[1].reason.contains("hem_L_01"));
+        // The same anchor on both sides counts too.
+        let kinds = |rows: Vec<(Part, Basis)>| harmonize_mirrors(rows).into_iter().map(|p| p.kind).collect::<Vec<_>>();
+        assert_eq!(kinds(vec![side("hem_L_01", Kind::Cloth, false, false, "pelvis", 6), side("hem_R_01", Kind::Accessory, false, true, "pelvis", 6)]), [Kind::Cloth, Kind::Cloth]);
+        // A type the user chose, on either side, stays.
+        assert_eq!(kinds(vec![side("hem_L_01", Kind::Cloth, true, false, "leg_L", 6), side("hem_R_01", Kind::Accessory, false, true, "leg_R", 6)]), [Kind::Cloth, Kind::Accessory]);
+        assert_eq!(kinds(vec![side("hem_L_01", Kind::Cloth, false, false, "leg_L", 6), side("hem_R_01", Kind::Accessory, true, false, "leg_R", 6)]), [Kind::Cloth, Kind::Accessory]);
+        // A different number of bones, or another anchor, is not the same part.
+        assert_eq!(kinds(vec![side("hem_L_01", Kind::Cloth, false, false, "leg_L", 6), side("hem_R_01", Kind::Accessory, false, true, "leg_R", 5)]), [Kind::Cloth, Kind::Accessory]);
+        assert_eq!(kinds(vec![side("hem_L_01", Kind::Cloth, false, false, "leg_L", 6), side("hem_R_01", Kind::Accessory, false, true, "spine_3", 6)]), [Kind::Cloth, Kind::Accessory]);
+        // An accessory typed by something else than the fallback, and a twin that
+        // is not cloth, stay.
+        assert_eq!(kinds(vec![side("hem_L_01", Kind::Cloth, false, false, "leg_L", 6), side("hem_R_01", Kind::Accessory, false, false, "leg_R", 6)]), [Kind::Cloth, Kind::Accessory]);
+        assert_eq!(kinds(vec![side("hem_L_01", Kind::Streamer, false, false, "leg_L", 6), side("hem_R_01", Kind::Accessory, false, true, "leg_R", 6)]), [Kind::Streamer, Kind::Accessory]);
+        // The streamer rule above keeps its result with the new fields.
+        let parts = harmonize_mirrors(vec![
+            (part("L_sleeveD_01_jnt_1", Kind::Cloth), basis(false, true, true, 30, 56.2)),
+            (part("R_sleeveD_01_jnt_1", Kind::Streamer), basis(false, false, true, 30, 56.2)),
+        ]);
+        assert_eq!(parts.iter().map(|p| p.kind).collect::<Vec<_>>(), [Kind::Streamer, Kind::Streamer]);
     }
     #[test]
     fn generic_group_uses_consistent_descendants_but_never_overrides_a_known_part() {

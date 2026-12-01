@@ -55,7 +55,7 @@ describe('Weapon tab',()=>{
     native.preparationWeaponPreview.mockResolvedValue({fitted:[[0,0,0]],reference:[[0,0,0]],fit:fitOf(26.5,14.8)});
     render(<Harness analysis={analysis} start={{weapon:weaponDefaults(analysis,undefined)}}/>);
     expect(screen.getByText(/gun is part of .*model, so your gun can replace it directly/)).toBeVisible();
-    expect(screen.getByText(/Your character file has a gun: Pistol \(in your character file\)/)).toBeVisible();
+    expect(screen.getByText('Your character file has a gun: Pistol.')).toBeVisible();
     expect(screen.getByLabelText(/Use my gun instead of/)).toBeChecked();
     expect(screen.getByText(/Your gun replaces .* gun\. It is fitted to the original gun's grip, barrel and size/)).toBeVisible();
     // The preview appears without a button and follows every change.

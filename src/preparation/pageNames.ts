@@ -5,6 +5,8 @@ import { m } from '../i18n';
  * `deadlock-preparation/src/page_names.rs` must stay equal (its `tests/page_names.rs` reads this file).
  * The values stay English (Rust messages quote them); they are translated where they are drawn. */
 export const TAB_NAMES={roles:m('Body roles'),physics:m('Moving parts'),mapping:m('Joint matches'),weapon:m('Gun'),review:m('Fit & review')} as const;
+/** The app's step names that messages mention (the sidebar and the page title use them too). */
+export const STEP_NAMES={meshMapping:m('Mesh mapping')} as const;
 export const BUTTON_NAMES={
   /** Joint matches tab: suggestions again from the current body roles. */
   refreshMatches:m('Refresh suggestions using my roles'),

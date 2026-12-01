@@ -3,6 +3,10 @@ name = "deadlock-cloth-authoring"
 version = "0.1.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
+[features]
+# Test builds and development aids only: opens the switched-off cloak rules
+# (deadlock-preparation cloak_rules.rs); never in the app's own build.
+cloak-test-switches = ["deadlock-preparation/cloak-test-switches"]
 [dependencies]
 deadlock-preparation = { path = "../deadlock-preparation" }
 deadlock-preview = { path = "../deadlock-preview" }

@@ -86,12 +86,16 @@ fn string<'a>(node: &'a Node, key: &str) -> Option<&'a str> {
 }
 pub fn supported_source_format(source: &str) -> Result<u32> {
     let version = modeldoc::source_format(source)?;
-    if ![28, 40, 41].contains(&version) {
+    if ![28, 30, 40, 41].contains(&version) {
         return Err(invalid(
-            "Direct cloth authoring supports ModelDoc28/40/41; the header will not be relabelled.",
+            "Direct cloth authoring supports ModelDoc28/30/40/41; the header will not be relabelled.",
         ));
     }
     Ok(version)
+}
+/// Cloth goes into legacy containers (ModelDoc28 and ModelDoc30) or a Softbody.
+fn legacy(version: u32) -> bool {
+    modeldoc::cloth_container_schema(version)
 }
 fn proxy(path: &str, name: &str, version: u32) -> Fields {
     let mut fields = vec![
@@ -140,7 +144,7 @@ fn proxy(path: &str, name: &str, version: u32) -> Fields {
             field("exception_list", json!([])),
         ]),
     ));
-    if version == 28 {
+    if legacy(version) {
         fields.retain(|(key, _)| {
             ![
                 "lock_friction_0",
@@ -254,7 +258,7 @@ fn capsules(
             field("point0", json!(item.endpoints_local[0])),
             field("point1", json!(item.endpoints_local[1])),
         ]);
-        if version == 28 {
+        if legacy(version) {
             fields.retain(|(key, _)| {
                 ![
                     "vertex_map",
@@ -450,10 +454,10 @@ pub fn author_direct_proxy(
         }
         Ok(existing.first().copied())
     };
-    let (proxy_owner, shape_owner, softbody_owner) = if version == 28 {
+    let (proxy_owner, shape_owner, softbody_owner) = if legacy(version) {
         if !doc.objects(Some("Softbody")).is_empty() {
             return Err(invalid(
-                "ModelDoc28 cannot mix modern Softbody with legacy cloth containers.",
+                "ModelDoc28 and ModelDoc30 cannot mix modern Softbody with legacy cloth containers.",
             ));
         }
         (owner("ClothProxyMeshList")?, owner("ClothShapeList")?, None)
@@ -497,7 +501,7 @@ pub fn author_direct_proxy(
         "\n"
     };
     let mut edits = vec![];
-    if version == 28 {
+    if legacy(version) {
         let mut lists = vec![];
         for (class, owner, additions) in [
             ("ClothProxyMeshList", proxy_owner, &nodes[..1]),
@@ -582,12 +586,12 @@ pub fn author_direct_proxy(
             offset_units: "unicode_codepoints".into(),
             segments,
         },
-        cloth_containers: if version == 28 {
+        cloth_containers: if legacy(version) {
             vec!["ClothProxyMeshList".into(), "ClothShapeList".into()]
         } else {
             vec!["Softbody".into()]
         },
-        native_format_migration_pending: version == 28,
+        native_format_migration_pending: legacy(version),
         capsules: capsule_report,
         units: UNITS.into(),
         millimeters_per_unit: 25.4,
@@ -627,7 +631,7 @@ pub fn configure_joint_driven_proxy(
     source: &str,
     proxy_name: &str,
 ) -> Result<(String, JointReceipt)> {
-    if modeldoc::source_format(source)? != 28 {
+    if !legacy(modeldoc::source_format(source)?) {
         return Err(invalid(
             "Joint-driven diagnostics require the captured ModelDoc28 schema.",
         ));

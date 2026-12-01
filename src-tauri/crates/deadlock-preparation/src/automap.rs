@@ -662,11 +662,16 @@ pub fn suggest(
     }
     // Both chains can carry real skin weights. Map proven parallel joints to
     // the same limb, including stale ancestor-follow choices from old projects.
-    let equivalents = crate::leg_chains::equivalents(source, &sr.roles);
+    let equivalents = crate::leg_chains::equivalents(source, weighted, &sr.roles);
+    let chains = crate::leg_chains::equivalent_chains(source, &sr.roles);
     for (name, primary) in &equivalents {
         if let Some(dest) = mapping.get(primary).cloned() {
             mapping.insert(name.clone(), dest);
-            automatic.insert(name.clone(), "Equivalent leg joint: complete chain, side, ancestry and rest positions agree".into());
+            automatic.insert(name.clone(), if !chains.contains_key(name) {
+                format!("Equivalent leg joint: takes the whole rotation of {primary} in the source rig")
+            } else {
+                "Equivalent leg joint: complete chain, side, ancestry and rest positions agree".into()
+            });
         }
     }
     let mut anchors = map("mapping_anchors")?;

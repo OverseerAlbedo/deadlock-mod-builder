@@ -89,7 +89,8 @@ export function MaterialThumb({texture,material,size=36,label}:{texture?:Texture
   return <span className={`material-thumb ${material?.mode!=='keep'&&!image?'no-image':''} ${image?'has-image':''}`} style={{width:size,height:size,background:material?.mode==='keep'?undefined:image?undefined:rgb(material?.color??[.5,.5,.5])}} title={image?t('Image assigned. Show Textures in the 3D view to see it here.'):undefined} aria-hidden="true"/>;
 }
 
-export function MaterialEditor({project,update,disabled,fail,analyze,checked=false,selected:chosen,select:choose,thumbs,openColors,labelHint}:Props&{analyze:()=>void;checked?:boolean;
+export function MaterialEditor({project,update,disabled,fail,analyze,checked=false,selected:chosen,select:choose,thumbs,openColors,labelHint,inward}:Props&{analyze:()=>void;checked?:boolean;
+  /** Materials the last analysis found facing inward (`inward_materials`): built without the outline. */inward?:Record<string,number>;
   /** The selected material, when the page holds it (the 3D view picks it too). */selected?:string|null;select?:(name:string|null)=>void;
   /** Loaded base-color images by material (from the 3D view), for the pictures in the list. */thumbs?:Record<string,Texture>;
   /** Opens Extras → Colors. */openColors?:()=>void;
@@ -132,7 +133,7 @@ export function MaterialEditor({project,update,disabled,fail,analyze,checked=fal
       <ul className="material-list">{materials.map(name=>{const material=project.materials[name],status=materialStatus(material);return <li key={name}><button className={selected===name?'selected':''} aria-current={selected===name?'true':undefined} disabled={disabled} onClick={()=>setSelected(name)}>
         <MaterialThumb texture={thumbs?.[name]} material={material}/>
         <span className="material-row-text"><span className="file-name" title={name}>{basename(name)}</span><span className={`material-status ${status.tone}`}>{t(status.text)}</span>
-        <small>{tpc('materials',Object.values(material.textures??{}).filter(Boolean).length,{other:'{count} textures'})} · {material.mode==='keep'?t('Keep source material'):presetName(material.preset??'generic')}</small></span></button></li>;})}</ul></>}
+        <small>{tpc('materials',Object.values(material.textures??{}).filter(Boolean).length,{other:'{count} textures'})} · {material.mode==='keep'?t('Keep source material'):presetName(material.preset??'generic')}</small>{material.mode!=='keep'&&inward?.[name]!==undefined&&<small className="material-inward">{t('Faces inward: drawn without an outline')}</small>}</span></button></li>;})}</ul></>}
     <div className="material-list-options">
       <Check label={t('Generate missing materials')} value={project.generate_materials} onChange={generate_materials=>update({...project,generate_materials})} disabled={disabled}/>
       <Check label={t('Include surface changes')} value={appearance.enabled??false} onChange={enabled=>update(includeSurfaces(project,enabled))} disabled={disabled}/>

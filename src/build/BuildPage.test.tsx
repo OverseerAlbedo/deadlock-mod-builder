@@ -76,6 +76,8 @@ function Workflow({initial,first,next=inspected,build=vi.fn(),inspect=vi.fn(),bu
  const fresh=analysis.project===JSON.stringify(project);
  const previous=fresh?null:{analyzed:JSON.parse(analysis.project) as Project,verified:built};
  return <>
+  {/* Mesh mapping → Detail levels, as its acknowledgement box writes it. */}
+  <button onClick={()=>setProject({...project,review_lods:true})}>Acknowledge detail levels on Mesh mapping</button>
   {/* Appearance → Materials, as the material editor writes a confirmed choice. */}
   <button onClick={()=>setProject({...project,materials:Object.fromEntries(Object.entries(project.materials).map(([name,material])=>[name,{...material,confirmed:true}]))})}>Confirm materials on Appearance</button>
   <BuildPage {...base} project={project} update={setProject} report={analysis.report} fresh={fresh} previous={previous} build={build} inspect={()=>{inspect();setAnalysis({report:next,project:JSON.stringify(project)});}}/>
@@ -92,7 +94,7 @@ describe('The list of the last analysis',()=>{
   expect(screen.getByRole('heading',{name:'2 issues blocking build'})).toBeInTheDocument();
   expect(screen.getByRole('button',{name:'Build mod'})).toBeDisabled();
   // Tick the LOD box: the LOD item is done, the material item stays, no new analysis.
-  fireEvent.click(screen.getByLabelText('I have reviewed the LOD appearance and performance tradeoffs'));
+  fireEvent.click(screen.getByRole('button',{name:'Acknowledge detail levels on Mesh mapping'}));
   expect(screen.getByRole('heading',{name:'1 of 2 left on the list from the last analysis'})).toBeInTheDocument();
   expect(item(/detail-level strategy/)).toHaveClass('review-item-done');
   expect(within(item(/detail-level strategy/)).getByText('Done')).toBeInTheDocument();
@@ -206,5 +208,21 @@ describe('Rebuilding into the same slot',()=>{
   render(<BuildPage {...base} build={build} report={report} fresh slots={{...own,configured_slot_own_install:false}}/>);
   fireEvent.click(screen.getByRole('button',{name:'Build mod'}));
   expect(build).toHaveBeenLastCalledWith(true,false);
+ });
+});
+describe('Mesh mapping is step 4',()=>{
+ it('keeps only the checklist row and one line with a link to step 4',()=>{
+  const go=vi.fn();
+  render(<BuildPage {...base} project={{...reviewedProject,meshes:{}} as unknown as Project} report={{...inspected,project_mappings:{},unresolved_meshes:['body'],needs_review:true}} fresh go={go}/>);
+  expect(screen.queryByLabelText('Action for body')).toBeNull();
+  expect(screen.queryByLabelText('LOD strategy')).toBeNull();
+  expect(screen.queryByRole('button',{name:'Apply suggested mapping'})).toBeNull();
+  expect(screen.getByText('Step 6 of 6')).toBeInTheDocument();
+  const line=screen.getByText('on step 4, Mesh mapping',{exact:false}).closest('.mapping-link')!;
+  expect(line).toHaveTextContent('Needs a choice');
+  fireEvent.click(within(line as HTMLElement).getByRole('button',{name:'Open Mesh mapping'}));
+  expect(go).toHaveBeenCalledWith('mapping','mesh-mapping');
+  fireEvent.click(screen.getByRole('button',{name:'Configure model mapping'}));
+  expect(go).toHaveBeenLastCalledWith('mapping','mesh-mapping');
  });
 });

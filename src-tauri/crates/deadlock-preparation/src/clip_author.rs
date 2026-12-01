@@ -5,7 +5,8 @@
 //! them, ready for `clip_encode::reencode_with`.
 //!
 //! Time: the clip keeps its own frame count n and length L; frame f is at
-//! t = f / (n − 1) × L. `Timing::Stretch` plays the whole action over L;
+//! t = f / (n − 1) × L. A clip of one frame (`Options::one_frame`) holds
+//! the action's last pose (or its pose at `start`). `Timing::Stretch` plays the whole action over L;
 //! `Timing::Part { start }` plays L seconds of it from `start` at its own
 //! speed. Between the action's samples rotations are slerped and positions
 //! interpolated linearly. `loop_blend` (seconds) eases the last part of the
@@ -138,6 +139,43 @@ pub struct Options {
     /// takes the game's grip relative to the gun hand, and the off arm is
     /// solved to reach it.
     pub off_hand: bool,
+    /// A held pose (a menu clip the game plays once and holds): instead of
+    /// the floor lift, ONE move for the whole clip, measured on the last
+    /// (held) frame, so that the head bone (`head_bone`) is at the height the
+    /// game's clip gives it there and the pelvis stands over the game's
+    /// pelvis. Without a pelvis or a single head bone the floor lift applies
+    /// as usual and `Report::held_pose_skipped` says why.
+    pub held_pose: bool,
+    /// A clip the game stores as a single frame may be authored (it holds
+    /// the action's last pose, or its pose at the part's start).
+    pub one_frame: bool,
+}
+
+/// What the held-pose move did (`Options::held_pose`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct HeldPose {
+    /// The move of the whole body the clip holds (inches, model space: x
+    /// forward, y left, z up), measured on the last frame.
+    pub moved_inches: [f64; 3],
+    /// The bone whose height was matched.
+    pub head_bone: String,
+    /// The lowest point of the feet on the last frame against the game's
+    /// clip there (inches; positive: above where the game's pose has them).
+    pub feet_inches: f64,
+}
+
+/// Why the held-pose move did not run although it was asked for.
+pub const HELD_NO_PELVIS: &str = "No pelvis bone: the pose was put on the floor instead";
+pub const HELD_NO_HEAD: &str = "No single head bone (named head, or one bone ending in _head): the pose was put on the floor instead";
+
+/// The head bone of a held pose: `head`, else the one bone whose name ends
+/// in `_head`; None when there is no such bone or more than one.
+pub fn head_bone(names: &[String]) -> Option<usize> {
+    if let Some(i) = names.iter().position(|n| n == "head") {
+        return Some(i);
+    }
+    let ends: Vec<usize> = names.iter().enumerate().filter(|(_, n)| n.ends_with("_head")).map(|(i, _)| i).collect();
+    (ends.len() == 1).then(|| ends[0])
 }
 
 /// What the off-hand pass did (`Options::off_hand`).
@@ -196,6 +234,9 @@ pub struct Report {
     /// `off_hand`: what the pass did, or why it did not run.
     pub off_hand: Option<OffHand>,
     pub off_hand_skipped: Option<String>,
+    /// `held_pose`: what the move did, or why it did not run.
+    pub held_pose: Option<HeldPose>,
+    pub held_pose_skipped: Option<String>,
 }
 
 pub fn conj(q: Q) -> Q {
@@ -316,7 +357,7 @@ pub fn author(skel: &Skeleton, clip: &Clip, export: &Export, still: &[(bool, boo
         return Err("clips with model-space sampled bones are not covered".into());
     }
     let n = clip.frames.len();
-    if n < 2 || export.samples.is_empty() {
+    if (n < 2 && !(options.one_frame && n == 1)) || export.samples.is_empty() {
         return Err("needs a clip with at least two frames and an action with samples".into());
     }
     if still.len() != skel.names.len() || clip.frames.iter().any(|f| f.len() != skel.names.len()) {
@@ -366,11 +407,16 @@ pub fn author(skel: &Skeleton, clip: &Clip, export: &Export, still: &[(bool, boo
     // relative to the game's pose of it, as the action turns it relative to
     // its own anchor (a wave over the game's stance).
     let clip_length = clip.duration;
-    let times: Vec<f64> = (0..n).map(|f| f as f64 / (n - 1) as f64 * clip_length).collect();
+    let times: Vec<f64> = if n == 1 { vec![0.] } else { (0..n).map(|f| f as f64 / (n - 1) as f64 * clip_length).collect() };
     let source: Vec<f64> = match options.timing {
         Timing::Stretch => {
             report.stretch = if clip_length > 0. { export.length / clip_length } else { 1. };
-            times.iter().map(|t| if clip_length > 0. { t / clip_length * export.length } else { 0. }).collect()
+            if n == 1 {
+                // One held frame: the action's last pose.
+                vec![export.length]
+            } else {
+                times.iter().map(|t| if clip_length > 0. { t / clip_length * export.length } else { 0. }).collect()
+            }
         }
         Timing::Part { start } => {
             if !start.is_finite() || start < 0. || start + clip_length > export.length + 1e-6 {
@@ -382,7 +428,7 @@ pub fn author(skel: &Skeleton, clip: &Clip, export: &Export, still: &[(bool, boo
     };
     report.source_span = (source[0], source[n - 1]);
     let mut sampled: Vec<BTreeMap<String, SampleBone>> = source.iter().map(|&s| sample_at(export, s)).collect();
-    if options.in_place {
+    if options.in_place && n > 1 {
         let names: Vec<String> = sampled[0].iter().filter(|(_, b)| b.position.is_some()).map(|(k, _)| k.clone()).collect();
         for name in names {
             let (Some(a), Some(b)) = (sampled[0][&name].position, sampled[n - 1].get(&name).and_then(|x| x.position)) else { continue };
@@ -460,7 +506,16 @@ pub fn author(skel: &Skeleton, clip: &Clip, export: &Export, still: &[(bool, boo
         }
         let best = candidates.iter().map(|c| c.0).fold(f64::INFINITY, f64::min);
         if best <= RIGID && best <= best_unchanged {
-            let &(dev, _, c) = candidates.iter().filter(|c| c.0 <= best + 0.005).min_by_key(|c| c.1).unwrap();
+            let tied = candidates.iter().filter(|c| c.0 <= best + 0.005);
+            let &(dev, _, c) = if n == 1 {
+                // One frame: every pair of bones holds still against each
+                // other, so rigidity tells nothing; the nearest changed bone
+                // in the game's pose leads (a hand's IK target its hand).
+                let near = |c: &&(f64, usize, usize)| length(sub(game[0][c.2].1, game[0][t].1));
+                tied.min_by(|a, b| near(a).total_cmp(&near(b)).then(a.1.cmp(&b.1))).unwrap()
+            } else {
+                tied.min_by_key(|c| c.1).unwrap()
+            };
             followers.push((t, c));
             report.followers.push((skel.names[t].clone(), skel.names[c].clone(), dev));
         }
@@ -507,8 +562,10 @@ pub fn author(skel: &Skeleton, clip: &Clip, export: &Export, still: &[(bool, boo
         None
     };
     // Everything from here to the still tracks runs once, or twice for the
-    // floor lift (once to measure, once with the lift).
-    let build = |lift: f64, report: &mut Report| -> Result<(Vec<Vec<Local>>, Option<OffHand>)> {
+    // floor lift or the held-pose move (once to measure, once moved). The
+    // move is added only on its non-zero axes, so the floor lift (z alone)
+    // keeps exactly the values it always gave.
+    let build = |lift: V, report: &mut Report| -> Result<(Vec<Vec<Local>>, Option<OffHand>)> {
     report.kept_game_fixed.clear();
     // The off arm's joints keep what the pass gave them.
     let solved = |i: usize| arm.as_ref().is_some_and(|a| [a.shoulder, a.elbow, a.hand].contains(&i));
@@ -542,8 +599,10 @@ pub fn author(skel: &Skeleton, clip: &Clip, export: &Export, still: &[(bool, boo
                     let p = match (anchor, bone.position) {
                         (None, Some(p)) => {
                             let mut w = add(new[0].1, rotate(new[0].0, p));
-                            if lift != 0. {
-                                w[2] += lift;
+                            for k in 0..3 {
+                                if lift[k] != 0. {
+                                    w[k] += lift[k];
+                                }
                             }
                             w
                         }
@@ -663,8 +722,39 @@ pub fn author(skel: &Skeleton, clip: &Clip, export: &Export, still: &[(bool, boo
     Ok((frames, grip))
     };
     let feet: Vec<usize> = export.feet.iter().filter_map(|n| index.get(n.as_str()).copied()).collect();
-    let (mut frames, grip) = build(0., &mut report)?;
-    if options.floor_lift && !feet.is_empty() && export.bones.iter().any(|r| r.anchor.is_none() && driven[index.get(r.hero.as_str()).copied().unwrap_or(0)].is_some()) {
+    let (mut frames, grip) = build([0.; 3], &mut report)?;
+    // The held pose's bones (the pelvis and the head), when it was asked for.
+    let held = if options.held_pose {
+        match (index.get("pelvis").copied(), head_bone(&skel.names)) {
+            (None, _) => {
+                report.held_pose_skipped = Some(HELD_NO_PELVIS.into());
+                None
+            }
+            (_, None) => {
+                report.held_pose_skipped = Some(HELD_NO_HEAD.into());
+                None
+            }
+            (Some(pelvis), Some(head)) => Some((pelvis, head)),
+        }
+    } else {
+        None
+    };
+    if let Some((pelvis, head)) = held {
+        // Where the game's own held pose puts the body, on the last frame:
+        // the pelvis over the game's pelvis, the head at the game's head
+        // height. One move for the whole clip; no floor lift.
+        let mine = worlds(skel, &frames[n - 1])?;
+        let theirs = &game[n - 1];
+        let lift = [theirs[pelvis].1[0] - mine[pelvis].1[0], theirs[pelvis].1[1] - mine[pelvis].1[1], theirs[head].1[2] - mine[head].1[2]];
+        let (moved, moved_grip) = build(lift, &mut report)?;
+        let after = worlds(skel, &moved[n - 1])?;
+        let points: BTreeSet<usize> = feet.iter().flat_map(|&i| subtree(skel, i)).collect();
+        let low = |w: &[(Q, V)]| points.iter().map(|&i| w[i].1[2]).fold(f64::INFINITY, f64::min);
+        let feet_inches = if points.is_empty() { 0. } else { low(&after) - low(theirs) };
+        report.held_pose = Some(HeldPose { moved_inches: sub(after[pelvis].1, mine[pelvis].1), head_bone: skel.names[head].clone(), feet_inches });
+        frames = moved;
+        report.off_hand = moved_grip;
+    } else if options.floor_lift && !feet.is_empty() && export.bones.iter().any(|r| r.anchor.is_none() && driven[index.get(r.hero.as_str()).copied().unwrap_or(0)].is_some()) {
         // The feet and everything below them (toes): the lowest point over the
         // whole clip, the made clip's against the game's.
         let points: BTreeSet<usize> = feet.iter().flat_map(|&i| subtree(skel, i)).collect();
@@ -680,7 +770,7 @@ pub fn author(skel: &Skeleton, clip: &Clip, export: &Export, still: &[(bool, boo
         let before = lowest(&frames)?;
         let lift = theirs - before;
         if lift.is_finite() && lift != 0. {
-            let (lifted, lifted_grip) = build(lift, &mut report)?;
+            let (lifted, lifted_grip) = build([0., 0., lift], &mut report)?;
             // What the final frames hold (a fixed value put back to the
             // game's, for example, undoes it).
             let achieved = lowest(&lifted)? - before;
@@ -689,7 +779,7 @@ pub fn author(skel: &Skeleton, clip: &Clip, export: &Export, still: &[(bool, boo
                 frames = lifted;
                 report.off_hand = lifted_grip;
             } else {
-                build(0., &mut report)?;
+                build([0.; 3], &mut report)?;
                 report.off_hand = grip;
             }
         } else {
@@ -883,7 +973,7 @@ mod tests {
         Export { policy: POLICY.into(), action: name.into(), fps: 4., length: 1., bones, samples, unmatched_hero_bones: vec![], mode: "as_it_looks".into(), keyed_source_bones: vec![], feet: vec![] }
     }
     fn options() -> Options {
-        Options { timing: Timing::Stretch, loop_blend: None, bones: Bones::All, in_place: false, hold_still_tracks: false, keep_fixed_values: false, floor_lift: false, off_hand: false }
+        Options { timing: Timing::Stretch, loop_blend: None, bones: Bones::All, in_place: false, hold_still_tracks: false, keep_fixed_values: false, floor_lift: false, off_hand: false, held_pose: false, one_frame: false }
     }
     fn turn(z: f64) -> Q {
         [0., 0., (z / 2.).sin(), (z / 2.).cos()]
@@ -1081,6 +1171,84 @@ mod tests {
         let held = [(false, false), (false, true), (false, false), (false, false), (false, false)];
         let (_, report) = author(&s, &clip, &flat, &held, Options { floor_lift: true, keep_fixed_values: true, ..options() }).unwrap();
         assert_eq!(report.floor_lift_inches, None, "{report:?}");
+    }
+
+    /// `standing` with a head on the pelvis (30 above it in the game's clip)
+    /// and an action that holds the pelvis low and to the side, as a seated
+    /// pose would.
+    fn seated(frames: usize) -> (Skeleton, Clip, Export) {
+        let (mut s, mut clip, mut e) = standing();
+        s.names.push("head".into());
+        s.parents.push(1);
+        s.reference.push(Local::IDENTITY);
+        clip.frames.truncate(frames);
+        for frame in &mut clip.frames {
+            frame[0] = Local::IDENTITY;
+            frame.push(local([0., 0., 30.]));
+        }
+        for (k, sample) in e.samples.iter_mut().enumerate() {
+            sample.bones.get_mut("pelvis").unwrap().position = Some([10., 5., 20. + k as f64]);
+        }
+        (s, clip, e)
+    }
+
+    #[test]
+    fn a_held_pose_is_moved_once_so_the_head_and_pelvis_stand_where_the_games_do() {
+        let (s, clip, e) = seated(5);
+        let still = [(false, false); 6];
+        let (plain, _) = author(&s, &clip, &e, &still, options()).unwrap();
+        let (held, report) = author(&s, &clip, &e, &still, Options { floor_lift: true, held_pose: true, ..options() }).unwrap();
+        assert_eq!(report.floor_lift_inches, None, "no floor lift for a held pose");
+        let moved = report.held_pose.clone().unwrap();
+        assert_eq!(moved.head_bone, "head");
+        // The last frame's pelvis is at (10, 5, 24): over the game's (0, 0) and the head at 70.
+        assert!(close(moved.moved_inches, [-10., -5., 16.]), "{moved:?}");
+        assert!(moved.feet_inches.abs() < 1e-9, "the feet end where the game's do here: {moved:?}");
+        let last = worlds(&s, &held[4]).unwrap();
+        assert!(close(last[1].1, [0., 0., 40.]) && (last[5].1[2] - 70.).abs() < 1e-9);
+        for f in 0..5 {
+            let (a, b) = (worlds(&s, &plain[f]).unwrap(), worlds(&s, &held[f]).unwrap());
+            assert!(close(b[1].1, add(a[1].1, [-10., -5., 16.])), "one move for every frame");
+            assert_eq!(plain[f][0], held[f][0], "root motion untouched");
+        }
+        // Without a head bone the floor lift applies, with the reason.
+        let (mut headless, clip, e) = seated(5);
+        headless.names[5] = "helmet".into();
+        let (_, report) = author(&headless, &clip, &e, &still, Options { floor_lift: true, held_pose: true, ..options() }).unwrap();
+        assert_eq!((report.held_pose.is_none(), report.held_pose_skipped.as_deref()), (true, Some(HELD_NO_HEAD)));
+        assert!(report.floor_lift_inches.is_some());
+        // The head rule: `head`, else exactly one bone ending in `_head`.
+        let names = |v: &[&str]| v.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        assert_eq!(head_bone(&names(&["root", "x_head", "head"])), Some(2));
+        assert_eq!(head_bone(&names(&["root", "x_head"])), Some(1));
+        assert_eq!(head_bone(&names(&["root", "x_head", "y_head"])), None);
+    }
+
+    #[test]
+    fn a_clip_of_one_frame_is_refused_unless_asked_and_then_holds_the_last_pose() {
+        let (s, clip, e) = seated(1);
+        let still = [(false, false); 6];
+        assert!(author(&s, &clip, &e, &still, options()).is_err());
+        let (out, report) = author(&s, &clip, &e, &still, Options { one_frame: true, ..options() }).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(report.source_span, (1., 1.), "the action's last pose");
+        assert!(close(worlds(&s, &out[0]).unwrap()[1].1, [10., 5., 24.]));
+        let (out, report) = author(&s, &clip, &e, &still, Options { one_frame: true, held_pose: true, ..options() }).unwrap();
+        assert!(report.held_pose.is_some());
+        assert!(close(worlds(&s, &out[0]).unwrap()[1].1, [0., 0., 40.]));
+        // One frame: the IK target follows the nearest changed bone (its hand), not the deepest.
+        let s = skel();
+        let mut pose = vec![local([0.; 3]), local([0., 0., 40.]), local([0., 0., 10.]), local([5., 0., 0.]), Local::IDENTITY];
+        let w = worlds(&s, &pose).unwrap();
+        pose[4] = Local { position: add(w[3].1, [0.5, 0., 0.]), rotation: w[3].0, scale: 1. };
+        let clip = Clip { skeleton: "t".into(), duration: 0., additive: false, frames: vec![pose], root_motion: vec![], model_space_bones: 0 };
+        let turned = SampleBone { y: turn(0.5), delta: turn(0.5), position: None };
+        let mut bones = BTreeMap::new();
+        bones.insert("pelvis".to_string(), SampleBone { y: [0., 0., 0., 1.], delta: [0., 0., 0., 1.], position: Some([0., 0., 40.]) });
+        bones.insert("arm".to_string(), turned);
+        let e = export("one", vec![row("pelvis", None), row("arm", Some("pelvis"))], vec![Sample { time: 0., bones: bones.clone() }, Sample { time: 1., bones }]);
+        let (_, report) = author(&s, &clip, &e, &[(false, false); 5], Options { one_frame: true, ..options() }).unwrap();
+        assert_eq!(report.followers.iter().map(|f| (f.0.as_str(), f.1.as_str())).collect::<Vec<_>>(), [("ik", "hand")]);
     }
 
     #[test]

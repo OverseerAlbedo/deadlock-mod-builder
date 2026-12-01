@@ -538,6 +538,10 @@ fn is_component_path(path: &str, model_enabled: bool, hero_model: &str, colors_f
         || deadlock_components::ability_objects::own_file(path)
         // Renamed items: the game's names files (text, the same in both modes).
         || deadlock_components::item_names::is_names_file(path)
+        // Hero tags: the game's heroes text files (text, the same in both modes).
+        || deadlock_components::hero_tags::is_text_file(path)
+        // The hero's name picture and its twin (the same in both modes).
+        || deadlock_project::name_pictures::is_name_picture(path)
 }
 #[cfg(test)]
 mod component_path_tests {
@@ -604,6 +608,43 @@ mod component_path_tests {
             assert!(!super::is_component_path("resource/localization/citadel_mods/citadel_mods_english.txt", model_enabled, hero, colors));
             assert!(!super::is_component_path("resource/localization/citadel_gc_mod_names/notes.txt", model_enabled, hero, colors));
         }
+    }
+    #[test]
+    fn hero_text_files_count_as_extras_in_both_modes_and_bind_to_their_rows() {
+        let hero = "models/heroes_staging/haze/haze.vmdl";
+        let colors = "materials/dmb_hero_colors/";
+        let english = "resource/localization/citadel_heroes/citadel_heroes_english.txt";
+        for model_enabled in [true, false] {
+            assert!(super::is_component_path(english, model_enabled, "models/heroes_staging/haze/haze.vmdl_c", colors));
+            assert!(!super::is_component_path("resource/localization/citadel_heroes/notes.txt", model_enabled, hero, colors));
+            assert!(!super::is_component_path("resource/localization/citadel_heroes_english.txt", model_enabled, hero, colors));
+        }
+        let receipt: deadlock_components::service::ComponentReceipt = serde_json::from_value(serde_json::json!({
+            "schema": 1, "hero_path": hero, "model_enabled": false,
+            "icons": {"version": 1, "entries": [], "native_validated": false, "in_game_validated": false},
+            "animations": {"files": [], "compile_sources": [], "replacements": []},
+            "effects": {"schema": 1, "kind": "effects", "hero_path": hero, "entries": [], "native_validated": false, "in_game_validated": false},
+            "audio": {"schema": 1, "kind": "audio", "hero_path": hero, "entries": [], "native_validated": false, "in_game_validated": false},
+            "hero_tags": {"rows": [{"slot": 1, "enabled": true, "text": "Sample"}], "keys": ["Citadel_Sample_HeroTag_1", "Citadel_Sample_HeroTag_2", "Citadel_Sample_HeroTag_3"],
+                "files": [{"language": "english", "path": english, "game_sha256": "a", "sha256": "b", "changed": 1}]},
+            "files": {english: "b"}, "original_resources": {}, "prepared_content": "", "clothing": null,
+            "native_validated": false, "in_game_validated": false
+        }))
+        .unwrap();
+        let mut project = deadlock_project::Project::default();
+        project.original_model = hero.into();
+        project.customization.enabled = Some(true);
+        project.customization.model_enabled = Some(false);
+        project.customization.hero_tags = Some(vec![deadlock_project::hero_tags::HeroTagRow { slot: 1, enabled: true, text: "Sample".into() }]);
+        let files: deadlock_vpk::Hashes = [(english.to_owned(), "b".to_owned())].into_iter().collect();
+        super::validate_component_receipt(&project, Some(&receipt), &files).unwrap();
+        let mut changed = project.clone();
+        changed.customization.hero_tags.as_mut().unwrap()[0].text = "Other".into();
+        let message = super::validate_component_receipt(&changed, Some(&receipt), &files).unwrap_err().to_string();
+        assert!(message.contains(deadlock_components::hero_tags::HERO_TAGS_CHANGED), "{message}");
+        assert!(super::validate_component_receipt(&project, None, &files).is_err());
+        let other: deadlock_vpk::Hashes = [(english.replace("english", "german"), "b".to_owned())].into_iter().collect();
+        assert!(super::validate_component_receipt(&project, Some(&receipt), &other).is_err());
     }
 }
 /// A receipt is mandatory authority, not an optional UI detail. Bind it to the
@@ -725,6 +766,40 @@ fn validate_component_receipt(
                 safety::relative_asset(&file)?;
                 if !deadlock_components::item_names::is_names_file(&file) || !selected.insert(casefold(&file)) {
                     return Err(invalid("Character component receipt differs from the current project's renamed items. Rebuild first."));
+                }
+            }
+        }
+        // Hero tags package whole language files of the game's heroes text,
+        // which the receipt names for exactly the project's enabled rows.
+        let tags: Vec<_> = choices.hero_tags.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned().collect();
+        if receipt.is_none() && !tags.is_empty() {
+            return Err(invalid("Selected character components require their verified build receipt. Rebuild first."));
+        }
+        if let Some(receipt) = receipt {
+            if !receipt.hero_tags.same_rows(&tags) {
+                return Err(invalid(deadlock_components::hero_tags::HERO_TAGS_CHANGED));
+            }
+            for file in receipt.hero_tags.packaged() {
+                safety::relative_asset(&file)?;
+                if !deadlock_components::hero_tags::is_text_file(&file) || !selected.insert(casefold(&file)) {
+                    return Err(invalid("Character component receipt differs from the current project's hero tags. Rebuild first."));
+                }
+            }
+        }
+        // The name picture replaces the game's two name pictures, which the
+        // receipt names for exactly the project's enabled row.
+        let names: Vec<_> = choices.name_pictures.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned().collect();
+        if receipt.is_none() && !names.is_empty() {
+            return Err(invalid("Selected character components require their verified build receipt. Rebuild first."));
+        }
+        if let Some(receipt) = receipt {
+            if !receipt.name_pictures.same_rows(&names) {
+                return Err(invalid(deadlock_components::name_pictures::NAME_CHANGED));
+            }
+            for file in receipt.name_pictures.packaged() {
+                safety::relative_asset(&file)?;
+                if !deadlock_project::name_pictures::is_name_picture(&file) || !selected.insert(casefold(&file)) {
+                    return Err(invalid("Character component receipt differs from the current project's name picture. Rebuild first."));
                 }
             }
         }

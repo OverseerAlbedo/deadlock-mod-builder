@@ -46,7 +46,7 @@ fn fixture()->(Value,Plan) {
         "m_ReverseOffsets":reverse,"m_Rods":rods,"m_SimdRods":simd,"gravity":1.,"drag":0.15,"goal":0.08}));
     let frames=(0..6).map(|i|Frame{bone:names[i].clone(),
         along:if i%3==2 {[names[i-1].clone(),names[i].clone()]}else{[names[i].clone(),names[i+1].clone()]},
-        across:[names[i%3].clone(),names[i%3+3].clone()]}).collect();
+        across:[names[i%3].clone(),names[i%3+3].clone()],width_of:None}).collect();
     let seams=(0..3).map(|i|[names[i].clone(),names[i+3].clone()]).collect();
     (fe,Plan{bones:names.to_vec(),hinges:vec![],seams,frames,..Default::default()})
 }
@@ -145,7 +145,7 @@ fn captured_compiled_garment_preserves_every_other_physics_and_render_record() {
     plan.bones=plan.bones.iter().map(&remap).collect();
     plan.seams=plan.seams.iter().map(|s|s.each_ref().map(&remap)).collect();
     plan.hinges=plan.hinges.iter().map(|s|s.each_ref().map(&remap)).collect();
-    plan.frames=plan.frames.iter().map(|f|Frame{bone:remap(&f.bone),along:f.along.each_ref().map(&remap),across:f.across.each_ref().map(&remap)}).collect();
+    plan.frames=plan.frames.iter().map(|f|Frame{bone:remap(&f.bone),along:f.along.each_ref().map(&remap),across:f.across.each_ref().map(&remap),width_of:f.width_of.as_ref().map(&remap)}).collect();
     let (out,proof)=sheet_stability::apply(fe,&plan).unwrap();
     assert_eq!(proof.surface_frames.len(),plan.frames.len());
     assert!(sheet_stability::apply(&out,&plan).unwrap().0.canonical_eq(&out));
@@ -163,6 +163,9 @@ fn captured_compiled_garment_preserves_every_other_physics_and_render_record() {
         let q=new.get("qAdjust").unwrap().array().unwrap();let adjust=rotation(std::array::from_fn(|i|number(&q[i])));
         let pose=fe.get("m_InitPose").unwrap().array().unwrap()[node].array().unwrap();
         let expected=rotation(std::array::from_fn(|i|number(&pose[i+4])));
+        // A hanging hem piece: its rest orientation turned by its recorded turn.
+        let turn=proof.surface_frames.iter().find(|f|f.bone==names[node]).and_then(|f|f.hang_turn).map(rotation);
+        let expected:[[f64;3];3]=match turn {Some(t)=>std::array::from_fn(|r|std::array::from_fn(|c|(0..3).map(|k|t[r][k]*expected[k][c]).sum())),None=>expected};
         for r in 0..3 {for c in 0..3 {
             let actual=(0..3).map(|k|b[r][k]*adjust[k][c]).sum::<f64>();
             max_residual=max_residual.max((actual-expected[r][c]).abs());

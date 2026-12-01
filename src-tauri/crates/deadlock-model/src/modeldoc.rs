@@ -8,6 +8,11 @@ pub const ENCODING: &str = "e21c7f3c-8a33-41c5-9977-a76d3a32aa0d";
 pub const PROBE_FORMAT: &str = "dmb_modeldoc_probe";
 const FORMATS: &[(u32, &str)] = &[
     (28, "fb63b6ca-f435-4aa0-a2c7-c66ddc651dca"),
+    // Source 2 Viewer 21.2 writes ModelDoc30 for a model whose sequences hold
+    // cloth-stiffen events with separate in and out speeds (`SpeedIn`,
+    // `SpeedOut`), and ModelDoc28 otherwise. Every other node is written as in
+    // ModelDoc28 (see `cloth_container_schema`).
+    (30, "66cd490f-437b-4d7d-b009-7907d45422e2"),
     (32, "c5dcef98-b629-46ab-88e3-a17c005c935e"),
     (40, "da0ab1f8-9722-4910-94b8-10b6a08c0934"),
     (41, "12fc9d44-453a-4ae4-b4d9-7e2ac0bbd4e0"),
@@ -46,6 +51,14 @@ pub fn source_format(text: &str) -> Result<u32> {
         )));
     }
     Ok(version)
+}
+/// Whether a source revision holds cloth the ModelDoc28 way: legacy
+/// `ClothProxyMeshList` / `ClothShapeList` containers (and the hero's own
+/// decompiled `Softbody`), rather than the later Softbody-only layout.
+/// Source 2 Viewer writes a ModelDoc30 source like a ModelDoc28 one apart
+/// from the cloth-stiffen event keys, so both take the same cloth handling.
+pub fn cloth_container_schema(version: u32) -> bool {
+    matches!(version, 28 | 30)
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct MigrationPlan {
@@ -214,8 +227,9 @@ pub fn interpret_probe(output: &str) -> Result<u32> {
     Ok(target)
 }
 
-/// The hero's own cloth as decompiled into a ModelDoc28 source: `Softbody`,
-/// `ClothProxyMeshList` and `ClothShapeList` nodes directly under the RootNode.
+/// The hero's own cloth as decompiled into a ModelDoc28 (or ModelDoc30)
+/// source: `Softbody`, `ClothProxyMeshList` and `ClothShapeList` nodes directly
+/// under the RootNode.
 /// Source 2 Viewer writes them since the October 2026 game files (Haze's
 /// backpack hoses, Yamato's skirt proxy mesh); earlier decompiles had none.
 /// Builds restore the game's compiled cloth after compiling, so the source copy
@@ -224,7 +238,7 @@ pub fn interpret_probe(output: &str) -> Result<u32> {
 /// secondary motion adds to a ModelDoc28 source cannot sit next to a Softbody.
 /// Returns the source without them and how many were removed.
 pub fn without_decompiled_cloth(text: &str) -> Result<(String, usize)> {
-    if source_format(text).ok() != Some(28) {
+    if !source_format(text).is_ok_and(cloth_container_schema) {
         return Ok((text.to_owned(), 0));
     }
     let document = Document::parse(text)?;
@@ -271,6 +285,48 @@ mod cloth_tests {
         // A source without cloth stays byte for byte.
         let without = source(&format!("{meshes}\n{skeleton}"));
         assert_eq!(without_decompiled_cloth(&without).unwrap(), (without.clone(), 0));
+        // A ModelDoc30 source (cloth-stiffen events with in and out speeds) loses
+        // the same nodes, and its header stays as it was.
+        let newer = with.replacen(&header(28).unwrap(), &header(30).unwrap(), 1);
+        let (stripped30, removed30) = without_decompiled_cloth(&newer).unwrap();
+        assert_eq!(removed30, 2);
+        assert_eq!(stripped30, stripped.replacen(&header(28).unwrap(), &header(30).unwrap(), 1));
+        // Later revisions keep their cloth (it is their own Softbody layout).
+        let later = with.replacen(&header(28).unwrap(), &header(41).unwrap(), 1);
+        assert_eq!(without_decompiled_cloth(&later).unwrap(), (later.clone(), 0));
+    }
+}
+
+#[cfg(test)]
+mod format_tests {
+    use super::*;
+    const SOURCE_2_VIEWER_30: &str = "<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc30:version{66cd490f-437b-4d7d-b009-7907d45422e2} -->";
+    fn model(head: &str) -> String {
+        format!("{head}\n{{\n\trootNode = \n\t{{\n\t\t_class = \"RootNode\"\n\t\tchildren = [ ]\n\t}}\n}}\n")
+    }
+    #[test]
+    fn the_modeldoc30_header_source_2_viewer_writes_is_accepted() {
+        assert_eq!(header(30).unwrap(), SOURCE_2_VIEWER_30);
+        assert_eq!(source_format(&model(SOURCE_2_VIEWER_30)).unwrap(), 30);
+        let plan = migration_plan(&model(SOURCE_2_VIEWER_30), Some(41)).unwrap();
+        assert_eq!((plan.source_format, plan.temporary_file_format, plan.conversion.as_str()), (30, 30, "valve_native_loader"));
+        assert!(!plan.header_rewritten && !plan.structure_rewritten_for_format);
+        assert!(cloth_container_schema(28) && cloth_container_schema(30));
+        assert!(!cloth_container_schema(32) && !cloth_container_schema(40) && !cloth_container_schema(41));
+    }
+    #[test]
+    fn an_unknown_revision_or_identifier_is_still_refused() {
+        let other_id = SOURCE_2_VIEWER_30.replace("66cd490f", "00000000");
+        let message = source_format(&model(&other_id)).unwrap_err().to_string();
+        assert!(message.contains("Unsupported ModelDoc30 source format/GUID; refusing an unreviewed conversion."), "{message}");
+        let newer = SOURCE_2_VIEWER_30.replace("modeldoc30", "modeldoc31");
+        let message = source_format(&model(&newer)).unwrap_err().to_string();
+        assert!(message.contains("Unsupported ModelDoc31 source format/GUID; refusing an unreviewed conversion."), "{message}");
+        let too_large = SOURCE_2_VIEWER_30.replace("modeldoc30", "modeldoc99999999999");
+        let message = source_format(&model(&too_large)).unwrap_err().to_string();
+        assert!(message.contains("Unsupported ModelDoc source version."), "{message}");
+        assert!(header(31).is_err());
+        // The troubleshooting rule for these refusals matches these words (troubleshooting.rs).
     }
 }
 

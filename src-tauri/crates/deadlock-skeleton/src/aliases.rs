@@ -337,6 +337,17 @@ pub fn repair_aliases_with_source(
     allow_extensions: bool,
     source_binding: Option<&extensions::SourceBinding>,
 ) -> Result<(Vec<u8>, Option<AliasRepair>)> {
+    repair_aliases_with_constraints(original, compiled, allow_extensions, source_binding, &BTreeSet::new())
+}
+/// `repair_aliases_with_source` for a model whose own arms add bones that bone
+/// constraints move (`extensions::permitted_flags`).
+pub fn repair_aliases_with_constraints(
+    original: &[u8],
+    compiled: &[u8],
+    allow_extensions: bool,
+    source_binding: Option<&extensions::SourceBinding>,
+    constrained: &BTreeSet<String>,
+) -> Result<(Vec<u8>, Option<AliasRepair>)> {
     if let Some(source) = source_binding {
         if !allow_extensions || source.original_sha256 != hash(original) {
             return Err(invalid(
@@ -449,7 +460,7 @@ pub fn repair_aliases_with_source(
         ));
     }
     let compared = if extended {
-        extensions::extension_identity(&canonical, &reference)?;
+        extensions::extension_identity_with(&canonical, &reference, constrained)?;
         let collision = canonical_set.difference(&originals).any(|name| {
             controls.iter().any(|n| n == name)
                 || physics
@@ -529,13 +540,14 @@ pub fn repair_aliases_with_source(
         .filter(|n| custom.contains(aliases.get(*n).unwrap_or(*n)))
         .cloned()
         .collect();
-    bindings::audit_bindings_with_custom_bones(
+    bindings::audit_bindings_with_constrained_bones(
         &decoded[&data_ordinal].root,
         &decoded[&ctrl_ordinal].root,
         &before_meshes,
         &before_groups,
         &blocks.blocks,
         &before_custom,
+        constrained,
     )?;
     let mut replacements = BTreeMap::new();
     let mut changes = vec![];
@@ -572,13 +584,14 @@ pub fn repair_aliases_with_source(
     }
     let mdats: Vec<_> = meshes.iter().map(|i| decoded[i].root.clone()).collect();
     let agrps: Vec<_> = groups.iter().map(|i| decoded[i].root.clone()).collect();
-    let checked = bindings::audit_bindings_with_custom_bones(
+    let checked = bindings::audit_bindings_with_constrained_bones(
         &decoded[&data_ordinal].root,
         &decoded[&ctrl_ordinal].root,
         &mdats,
         &agrps,
         &blocks.blocks,
         &custom,
+        constrained,
     )?;
     let mesh_audit = bindings::audit_meshes(
         &decoded[&data_ordinal].root,

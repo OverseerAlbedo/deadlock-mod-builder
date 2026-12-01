@@ -21,6 +21,8 @@ export function includedExtras(project: Project, model: boolean): string {
     [on('icons'), n => tp(n, { one: '{count} icon', other: '{count} icons' })],
     [on('item_icons'), n => tp(n, { one: '{count} item icon', other: '{count} item icons' })],
     [on('item_names'), n => tp(n, { one: '{count} item name', other: '{count} item names' })],
+    [on('hero_tags'), n => tp(n, { one: '{count} hero tag', other: '{count} hero tags' })],
+    [on('name_pictures'), n => tp(n, { one: '{count} name picture', other: '{count} name pictures' })],
     [on('audio'), n => tp(n, { one: '{count} sound', other: '{count} sounds' })],
     [on('animations'), n => tp(n, { one: '{count} animation', other: '{count} animations' })],
     [on('effects'), n => tp(n, { one: '{count} effect file', other: '{count} effect files' })],

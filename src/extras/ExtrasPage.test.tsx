@@ -242,11 +242,19 @@ describe("Extras workspace", () => {
     await waitFor(() => expect(row).toHaveTextContent(NOT_A_PICTURE_STATUS));
     expect(row.querySelector(".extra-asset-state.attention")).not.toBeNull();
     expect(screen.queryByText("Replaced")).toBeNull();
+    // The chosen file's own row says so too, with no tick.
+    const file = document.querySelector(".extra-dropzone") as HTMLElement;
+    await waitFor(() => expect(file).toHaveClass("unreadable"));
+    expect(file).toHaveTextContent("not-a-picture.png");
+    expect(file).toHaveTextContent(NOT_A_PICTURE_STATUS);
+    expect(file).not.toHaveTextContent("Drop another file to replace it");
     // A real picture for the same row is Replaced again.
     native.previewExtra.mockImplementation(async ({ kind }) => packet(kind === "icons" ? "image/png" : "audio/wav"));
     await drop("C:\\Art\\portrait.png");
     await waitFor(() => expect(row).toHaveTextContent("Replaced"));
     expect(screen.queryByText(NOT_A_PICTURE)).toBeNull();
+    expect(document.querySelector(".extra-dropzone")).not.toHaveClass("unreadable");
+    expect(document.querySelector(".extra-dropzone")).toHaveTextContent("Drop another file to replace it");
   });
   it("keeps a picture Replaced when its preview fails for another reason (busy, a moved file)", async () => {
     native.previewExtra.mockImplementation(async ({ kind, source }) => {

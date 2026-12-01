@@ -3,7 +3,7 @@
 A project is one character on one hero, saved as a `.dmb.json` file. This page
 covers working with projects (Undo and Redo, file windows, copying a project
 to another hero, two preferences in Settings) and the list of installed mods on
-Build & install. The five steps themselves are in the
+Build & install. The six steps themselves are in the
 [model preparation guide](MODEL_PREPARATION.md).
 
 ## Undo and Redo

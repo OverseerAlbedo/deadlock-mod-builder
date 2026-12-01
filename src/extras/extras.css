@@ -756,6 +756,14 @@
 .extra-dropzone.disabled {
   opacity: 0.6;
 }
+/* A chosen picture that does not read as a picture: the warning colour of the list's "Not a picture". */
+.extra-dropzone.unreadable {
+  border-color: #e9c188;
+}
+.extra-dropzone.unreadable > svg,
+.extra-dropzone.unreadable > span {
+  color: #e9c188;
+}
 .extra-error {
   color: #e6b797;
   overflow-wrap: anywhere;
@@ -2124,3 +2132,12 @@
 .color-inspector .hero-color-range-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .color-view { container: color-view / inline-size; }
 @container color-view (max-width: 560px) { .color-texture-view { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); } }
+/* where the roster picture went (the Select screen page) */
+.extras-moved { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; color: var(--secondary); }
+
+/* Icons grouped as the game's data names the pictures (hero, abilities, weapon, other). */
+.extras-icon-groups { display: flex; flex-direction: column; gap: 18px; }
+.extras-icon-group h3 { margin: 0 0 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--secondary); }
+.extra-asset-name .extra-asset-place { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; overflow-wrap: anywhere; margin-top: 4px; font-size: 10px; line-height: 1.35; color: var(--muted); }
+.extra-picture-place { display: flex; flex-direction: column; gap: 2px; margin: 0 20px 12px; font-size: 12px; color: var(--secondary); }
+.extra-picture-place strong { font-size: 11px; font-weight: 600; color: var(--text); }

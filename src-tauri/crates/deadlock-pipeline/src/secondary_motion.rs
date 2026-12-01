@@ -103,8 +103,9 @@ impl ModelPipeline<'_> {
                         .map_err(|e| invalid(e.to_string()))?;
                 }
                 let (selected, weighted) = selected(setup);
-                let (changed, audit) = deadlock_cloth::generated::apply_with_fabric(
-                    &original, &native, &source, &selected, &weighted, &setup.roll_lock_chains, &setup.fabric_stability(),
+                let own = own_arm_bones(p, setup)?;
+                let (changed, audit) = deadlock_cloth::generated::apply_with_constraints(
+                    &original, &native, &source, &selected, &weighted, &setup.roll_lock_chains, &setup.fabric_stability(), &own,
                 )
                 .map_err(|e| invalid(e.to_string()))?;
                 if audit.sheet_stability.bend_limit_rods>0 || audit.sheet_stability.seam_limit_rods>0 {
@@ -200,12 +201,34 @@ impl ModelPipeline<'_> {
                 .map_err(|e| invalid(e.to_string()))?;
         }
         let (selected, weighted) = selected(setup);
-        let audit = deadlock_cloth::generated::validate_with_fabric(
-            original, &native, candidate, source, &selected, &weighted, &setup.roll_lock_chains, &setup.fabric_stability(),
+        let own = own_arm_bones(p, setup)?;
+        let audit = deadlock_cloth::generated::validate_with_constraints(
+            original, &native, candidate, source, &selected, &weighted, &setup.roll_lock_chains, &setup.fabric_stability(), &own,
         )
         .map_err(|e| invalid(e.to_string()))?;
         let directory = self.root(p)?.join("runtime-motion");
         let independent = self.motion(&directory).independent(candidate)?;
         Ok(ValidatedMotion::Generated { audit, independent })
     }
+}
+/// The added bones of the model's own arms the generated-solver checks know by
+/// name (the stored plan's slaves and twins, and the twins that hold this
+/// setup's cloth: a body collider sits on them or a moving part hangs from
+/// them), all empty when the model was prepared without them.
+pub(crate) fn own_arm_bones(p: &Project, setup: &Setup) -> Result<deadlock_cloth::generated::OwnArms> {
+    let Some(plan) = deadlock_preparation::service::own_arms_plan(p).map_err(|e| invalid(e.to_string()))? else { return Ok(Default::default()) };
+    let twins: BTreeSet<String> = plan.twins.iter().map(|t| t.twin.clone()).collect();
+    let holding = setup
+        .body_colliders
+        .iter()
+        .map(|c| c.bone.clone())
+        .chain(setup.simulated_groups().map(|g| g.anchor.clone()))
+        .filter(|n| twins.contains(n))
+        .collect();
+    Ok(deadlock_cloth::generated::OwnArms { slaves: plan.slaves(), twins, holding })
+}
+/// The bones the model's own arms move by bone constraints (the stored plan's
+/// slaves), or none when the model was prepared without them.
+pub(crate) fn own_arm_slaves(p: &Project) -> Result<BTreeSet<String>> {
+    Ok(deadlock_preparation::service::own_arms_plan(p).map_err(|e| invalid(e.to_string()))?.map(|plan| plan.slaves()).unwrap_or_default())
 }

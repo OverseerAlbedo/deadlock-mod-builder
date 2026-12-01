@@ -219,7 +219,12 @@ impl Application {
         };
         let cancel = CancellationToken::new();
         let carried = build::carried(&original);
-        let game_bounds = build::fit_bounds(&original)?;
+        // The row's frame choice, as the build takes it: only with its switch open and where its rule finds the object.
+        let saved = project.customization.ability_objects.iter().flatten().find(|r| deadlock_core::text::casefold(&r.target) == deadlock_core::text::casefold(&target)).cloned();
+        let frame_offered = objects::switches().frame_parts && deadlock_components::object_parts::frame_parts(&original.facts).is_some();
+        let asks_frame = saved.as_ref().is_some_and(|r| r.with_frame);
+        let with_frame = carried && asks_frame && frame_offered;
+        let game_bounds = build::fit_bounds_for(&original, with_frame)?;
         let mut data = vec![];
         let mut packets = vec![];
         let mut push = |role: &str, name: &str, bytes: Vec<u8>, packets: &mut Vec<FitPacket>| {
@@ -228,7 +233,7 @@ impl Application {
         };
         // A carried object with levels of detail shows its first level only; parts kept as the
         // game's own (`kept_parts`) are not what the user's object stands in for and are not shown.
-        let mut shown = build::replaced_mesh_files(&original)?;
+        let mut shown = build::replaced_mesh_files_for(&original, with_frame)?;
         if carried {
             let text = deadlock_pipeline::sources::read_text(&original.vmdl_path()?)?;
             if let Some(first) = build::lod_groups(&text)?.into_iter().next() {
@@ -264,13 +269,15 @@ impl Application {
         let mut moving = match &game_raw {
             Some(raw) => {
                 let skeleton = build::game_skeleton(raw)?;
-                let carriers = build::game_carriers(&original, &skeleton.names)?;
+                let carriers = build::game_carriers_for(&original, &skeleton.names, with_frame)?;
                 let default_bone = deadlock_components::object_follow::default_bone(&carriers).unwrap_or_default().to_owned();
-                Some(MovingView { carriers, default_bone, parts: vec![], armature: vec![], way: deadlock_project::ability_objects::FollowWay::OnePiece, bound: BTreeMap::new(), suggested: BTreeMap::new(), refused: None, same_skeleton_open: objects::switches().same_skeleton, still: false })
+                // A frame chosen where the build would refuse it says so (the build's own sentence).
+                let refused = (asks_frame && !with_frame).then(|| deadlock_components::object_parts::FRAME_NOT_OFFERED.to_owned());
+                Some(MovingView { carriers, default_bone, parts: vec![], armature: vec![], way: deadlock_project::ability_objects::FollowWay::OnePiece, bound: BTreeMap::new(), suggested: BTreeMap::new(), refused, same_skeleton_open: objects::switches().same_skeleton, still: false })
             }
             None => None,
         };
-        let follow = project.customization.ability_objects.iter().flatten().find(|r| deadlock_core::text::casefold(&r.target) == deadlock_core::text::casefold(&target)).and_then(|r| r.follow.clone());
+        let follow = saved.as_ref().and_then(|r| r.follow.clone());
         let mut transform = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
         let mut yours_bounds = None;
         let mut collision_fit = None;
@@ -295,7 +302,10 @@ impl Application {
                 let (full, _) = build::fitted_meshes(&packet, &fit, &game_bounds, &packet.meshes)?;
                 // Body-group states: every state bound as the build binds it (so a refusal is the
                 // build's), the default state drawn, with that state's own carriers.
-                let bound_model = match deadlock_pipeline::object_states::bound_states(&packet, &original, raw, follow.as_ref(), &full) {
+                // The frame chosen too: bound as its build binds it (`object_frame::bound`).
+                let states = if with_frame { Ok(None) } else { deadlock_pipeline::object_states::bound_states(&packet, &original, raw, follow.as_ref(), &full) };
+                let bound_model = match states {
+                    Ok(None) if with_frame => deadlock_pipeline::object_frame::bound(&packet, follow.as_ref(), &original, raw, &full).map(|b| (b.skeleton, b.meshes, b.binding)),
                     Ok(Some(states)) => match states.into_iter().find(|s| s.state.default) {
                         Some(deadlock_pipeline::object_states::BoundState { skeleton: Some(skeleton), meshes, carriers, binding: Some(binding), .. }) => {
                             view.default_bone = deadlock_components::object_follow::default_bone(&carriers).unwrap_or_default().to_owned();

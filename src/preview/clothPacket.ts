@@ -6,8 +6,9 @@
  * `deadlock-cloth-authoring/tests/fixtures/preview-cloth-*.json`). */
 import { capTravel, tune, type Tuning } from './motion';
 
-/** The packet layout this page reads (Rust `preview_cloth::VERSION`). */
-export const CLOTH_PACKET_VERSION = 1;
+/** The packet layout this page reads (Rust `preview_cloth::VERSION`). 2: bases of
+ * hanging hem pieces carry `hang`. */
+export const CLOTH_PACKET_VERSION = 2;
 
 /** A travel cap applied after Fine-tune: exactly the held-root travel, or at most `inches`. */
 export type ClothCap = {cap: 'held'} | {cap: 'at_most'; inches: number};
@@ -20,8 +21,10 @@ export interface ClothRods {a: number[]; b: number[]; min: number[]; max: number
 export interface ClothCollider {bone: number; ends: number[][]; radius: number; layers: number}
 /** A moving bone placed from its nodes: y = unit(Y1 − Y0), x = (X1 − X0) made
  * perpendicular to y, z = x × y; rotation = that frame · `adjust`; position =
- * node `target` − rotation · `offset`. */
-export interface ClothBase {bone: number; target: number; offset: number[]; x: number[]; y: number[]; adjust: number[]}
+ * node `target` − rotation · `offset`. `hang`: a hanging hem piece, with the
+ * bone of the row it hangs from; its `adjust` depends on the values in effect
+ * (`clothHang.ts`). */
+export interface ClothBase {bone: number; target: number; offset: number[]; x: number[]; y: number[]; adjust: number[]; hang?: number | null}
 export interface ClothPacket {
   version: number;
   source_sha256: string;
@@ -98,6 +101,6 @@ export function validPacket(value: unknown): value is ClothPacket {
   const bones = p.bones?.length ?? 0;
   if (p.node_bones.some(b => !(b >= 0 && b < bones))) return false;
   if (r.a.some(i => !(i >= 0 && i < n)) || r.b.some(i => !(i >= 0 && i < n))) return false;
-  if ((p.bases ?? []).some(b => !(b.bone < bones) || ![b.target, ...b.x, ...b.y].every(i => i >= 0 && i < n))) return false;
+  if ((p.bases ?? []).some(b => !(b.bone < bones) || ![b.target, ...b.x, ...b.y].every(i => i >= 0 && i < n) || (b.hang != null && !(b.hang >= 0 && b.hang < bones)))) return false;
   return (p.colliders ?? []).every(c => c.bone < bones);
 }

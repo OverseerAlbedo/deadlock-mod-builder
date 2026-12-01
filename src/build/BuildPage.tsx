@@ -4,12 +4,12 @@ import type { Project } from '../models';
 import { basename, type VpkSlots } from '../api';
 import type { BuildResult, ProjectInspection, OriginalValidation, PreparedModel } from './models';
 import { projectReadiness, modelEnabled, type PreviousAnalysis, type ReviewDestination, type ReviewIssue } from './readiness';
-import { Check, SelectField } from '../components/CustomizationPages';
+import { Check } from '../components/CustomizationPages';
 import { NumberField } from '../components/MaterialEditor';
 import { Disclosure, PageTitle, Section, StateLabel } from '../components/Primitives';
 import { PathValue } from '../components/Paths';
 import { revealSection } from '../components/workflowNavigation';
-import { MeshMapping } from './MeshMapping';
+import { nodesNeedingChoice } from './MeshMapping';
 import { changesSince, loadBuildRecord } from './changes';
 import { InstalledMods } from './InstalledMods';
 import { includedExtras } from './includedExtras';
@@ -58,6 +58,8 @@ export function BuildPage({project,update,report,fresh,prepared,original,busy,in
   const runBuild=()=>build(true,overwriteInstall||ownInstall);
   const state=projectReadiness(project,report,fresh,slots,overwriteInstall,previous);
   const modelReport=report&&'dmx' in report?report:null;
+  // The mapping is edited on step 4; this page names its state and links there.
+  const mappingOpen=modelReport?nodesNeedingChoice(modelReport,project.meshes).length:0;
   const componentReport=report&&'model_enabled' in report?report:null;
   const blockers: (ReviewIssue & {analyze?:boolean})[] = [...state.issues];
   if (!state.current && !state.kept && state.hasInputs) blockers.push({text:report?t('Project changed. Analyze the current inputs again.'):t('Analyze the project to check compatibility, materials and mappings.'),action:m('Analyze project'),analyze:true});
@@ -65,7 +67,7 @@ export function BuildPage({project,update,report,fresh,prepared,original,busy,in
   const actionText=(action:string|undefined)=>action?t(action):t('View details');
   const blocking=(count:number)=>tp(count,{one:'{count} issue blocking build',other:'{count} issues blocking build'});
   function act(page?:ReviewDestination,section?:string){if(page&&page!=='build')go?.(page,section);else if(section)revealSection(section);}
-  function rowAction(key:string,page?:ReviewDestination,section?:string){if(key==='skeleton'||(key==='mapping'&&!modelReport))inspect();else act(page,section);}
+  function rowAction(key:string,page?:ReviewDestination,section?:string){if(key==='skeleton')inspect();else act(page,section);}
   function issueAction(issue:ReviewIssue){if(issue.action==='Choose free slot'&&chooseFreeSlot)chooseFreeSlot();else act(issue.page,issue.section);}
   const pipelineSteps = state.refused ? t('Analyze to see what the last build found, then build again.') : state.hasInputs && !state.ready ? t('Resolve the items above before building.') : state.kept ? state.verified ? t('The last build checked this project. Build checks it again and validates outputs before publishing.') : t('The project changed since the last analysis: Build checks it again before it starts and validates outputs before publishing.') : t('Current files and compiled outputs are rechecked before publication.');
   // What the project's own rows ask the build to include; the model's analysis does not list them.
@@ -84,7 +86,7 @@ export function BuildPage({project,update,report,fresh,prepared,original,busy,in
   // Ctrl+B opens this page and builds when nothing blocks it.
   useEffect(()=>{const shortcut=()=>{if(!busy&&state.ready)runBuild();};window.addEventListener('dmb-build-shortcut',shortcut);return()=>window.removeEventListener('dmb-build-shortcut',shortcut);},[busy,state.ready,build,overwriteInstall,ownInstall]);
   return <>
-    <PageTitle eyebrow={t('Step {step} of {total}',{step:5,total:5})} title={t('Build & install')} subtitle={t('Check your project, make the mod and add it to the game. Anything that needs a choice is listed here.')} action={<div className="title-actions">
+    <PageTitle eyebrow={t('Step {step} of {total}',{step:6,total:6})} title={t('Build & install')} subtitle={t('Check your project, make the mod and add it to the game. Anything that needs a choice is listed here.')} action={<div className="title-actions">
       {result&&<div className="last-build" role="status" aria-label={t('Last completed build')}><span className="build-completed">{result.compiled?t('Build completed'):t('Build finished')}</span><span className="muted">{result.vpk?basename(result.vpk):t('No VPK')}{result.installed?` · ${t('installed')}`:result.vpk?` · ${t('not installed')}`:''}{record?` · ${new Date(record.time).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}`:''}</span>{openOutput&&<button className="tertiary" disabled={busy} onClick={openOutput}>{t('Open output folder')}</button>}<button className="tertiary" onClick={()=>revealSection('last-build')}>{t('Check in game')}</button></div>}
       {report&&<button disabled={busy} onClick={inspect} aria-label={t('Re-analyze project')}>{analyzing?t('Analyzing…'):state.current?t('Re-analyze'):t('Analyze again')}</button>}
     </div>}/>
@@ -92,8 +94,8 @@ export function BuildPage({project,update,report,fresh,prepared,original,busy,in
     <section className="review-validation" aria-label={t('Build readiness')}>
       <div className="section-heading"><h2>{t('Project checklist')}</h2><span className="muted">{state.current?t('Current analysis'):state.kept?t('Last analysis · project changed since'):t('Analysis required')}</span></div>
       <div className="table-scroll"><table className="validation-table"><caption className="sr-only">{t('Current project validation')}</caption><thead><tr><th scope="col">{tc('column','Item')}</th><th scope="col">{tc('column','Status')}</th><th scope="col">{tc('column','Details')}</th><th scope="col">{tc('column','Action')}</th></tr></thead><tbody>{state.rows.map(row=>{
-        const needsAnalysis=row.key==='skeleton'||(row.key==='mapping'&&!modelReport);
-        const action=row.key==='mapping'&&!modelReport?m('Analyze'):row.action;
+        const needsAnalysis=row.key==='skeleton';
+        const action=row.action;
         const tone=analyzing&&row.key==='skeleton'?'working':row.tone;
         const label=analyzing&&row.key==='skeleton'?m('Processing'):row.status??(row.tone==='ready'?m('Ready'):row.tone==='attention'?m('Needs attention'):m('Not checked'));
         const shownAction=action?t(action):'';
@@ -122,6 +124,8 @@ export function BuildPage({project,update,report,fresh,prepared,original,busy,in
         tpc('analysis counts',componentReport?.icons.length??0,{one:'{count} icons',other:'{count} icons'}),
         componentReport?.item_icons?.length?tp(componentReport.item_icons.length,{one:'{count} item icon',other:'{count} item icons'}):'',
         componentReport?.item_names?.rows?.length?tp(componentReport.item_names.rows.length,{one:'{count} item name',other:'{count} item names'}):'',
+        componentReport?.hero_tags?.rows?.length?tp(componentReport.hero_tags.rows.length,{one:'{count} hero tag',other:'{count} hero tags'}):'',
+        componentReport?.name_pictures?.rows?.length?tp(componentReport.name_pictures.rows.length,{one:'{count} name picture',other:'{count} name pictures'}):'',
         tpc('analysis counts',componentReport?.animations.length??0,{one:'{count} animations',other:'{count} animations'}),
         tpc('analysis counts',componentReport?.effects.length??0,{one:'{count} effects',other:'{count} effects'}),
         componentReport?.effect_edits?.length?tp(componentReport.effect_edits.length,{one:'{count} effect edit',other:'{count} effect edits'}):'',
@@ -131,14 +135,8 @@ export function BuildPage({project,update,report,fresh,prepared,original,busy,in
       ].filter(Boolean).join(' · ')}</p>{report.warnings.length>0&&<ul>{report.warnings.map((warning,index)=><li key={index}>{warning}</li>)}</ul>}</>}
       {expert&&<details className="technical"><summary>{modelReport?t('Complete native inspection receipt'):t('Extra asset inspection receipt')}</summary><pre>{JSON.stringify(report,null,2)}</pre></details>}
     </Disclosure>}
-    {modelReport&&<Disclosure title={t('Mesh mapping')} hint={tp(modelReport.model.meshes.length,{one:'{count} original render nodes · keep, replace or disable',other:'{count} original render nodes · keep, replace or disable'})} id="mesh-mapping">
-      <MeshMapping report={modelReport} meshes={project.meshes} busy={busy} strategy={project.lod_strategy} update={meshes=>update({...project,meshes})}/>
-    </Disclosure>}
-    <Disclosure title={t('Customize build')} hint={t('Detail levels, VPK slot, compile, package and install')} id="customize-build">
-    <Disclosure title={t('Build settings')} hint={t('Detail levels and LOD acknowledgement')} id="build-settings">
-      <SelectField label={t('LOD strategy')} value={project.lod_strategy} values={[["choose",t("Choose a strategy…")],["reuse",t("Reuse replacement at original levels")],["preserve",t("Preserve original lower-detail meshes")],["single",t("Single level")],["disable",t("Disable additional levels")],["custom",t("Use custom mesh mappings")]]} onChange={lod_strategy=>update({...project,lod_strategy,review_lods:false})} disabled={busy}/>
-      <Check label={t('I have reviewed the LOD appearance and performance tradeoffs')} value={project.review_lods} onChange={review_lods=>update({...project,review_lods})} disabled={busy}/><p className="hint">{t('No simplified geometry is generated by changing this strategy. Original lower-detail meshes can restore the original appearance at a distance.')}</p>
-    </Disclosure>
+    {modelReport&&modelEnabled(project)&&<div className={`mapping-link ${mappingOpen?'attention':'done'}`} role="status"><span className="mapping-link-state">{mappingOpen?t('Needs a choice'):t('Done')}</span><span><strong>{t('Mesh mapping')}</strong> · {mappingOpen?tp(mappingOpen,{one:'{count} part of the hero needs a choice',other:'{count} parts of the hero need a choice'}):tp(modelReport.model.meshes.length,{one:'{count} part of the hero set',other:'{count} parts of the hero set'})} · {t('on step 4, Mesh mapping')}</span><button className="tertiary" disabled={busy||!go} onClick={()=>go?.('mapping','mesh-mapping')}>{t('Open Mesh mapping')}</button></div>}
+    <Disclosure title={t('Customize build')} hint={t('VPK slot, compile, package and install')} id="customize-build">
     <Disclosure title={t('Output settings')} hint={t('Slot {slot} · compilation, packaging and installation',{slot:project.vpk_number})} id="output-settings">
       <NumberField label={t('VPK slot')} value={project.vpk_number} min={2} max={99} step={1} update={vpk_number=>update({...project,vpk_number})} disabled={busy}/><div className="row">{chooseFreeSlot&&<button disabled={busy} onClick={chooseFreeSlot}>{t('Choose free slot')}</button>}<p className="mono">pak{String(project.vpk_number).padStart(2,'0')}_dir.vpk</p><SlotStatus project={project} slots={slots} scan={scanSlots}/></div><p className="hint">{t('The game’s addons folder is checked again every time the slot changes, you come back to the app or the project is analyzed, so a VPK you deleted frees its slot at once.')}</p>
       <Check label={t('Compile replacement model')} value={project.compile_model} onChange={compile_model=>update({...project,compile_model})} disabled={busy}/><Check label={t('Package a VPK after validation')} value={project.build_vpk} onChange={build_vpk=>update({...project,build_vpk})} disabled={busy}/><Check label={t('Install after successful validation and packaging')} value={project.install} onChange={install=>update({...project,install})} disabled={busy}/>

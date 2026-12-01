@@ -165,7 +165,8 @@ pub fn load_packet(
             }
             bytes.extend_from_slice(&chunk[..count]);
         }
-        let source = path
+        // Shown in the preview's details: the path as the user knows it (no `\\?\` prefix).
+        let source = deadlock_core::safety::plain_path(&path)
             .to_str()
             .ok_or_else(|| fail("Preview path is not valid Unicode"))?
             .to_owned();

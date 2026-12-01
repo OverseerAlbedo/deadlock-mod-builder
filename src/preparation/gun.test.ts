@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adjusted, adjustments, fittedHands, gunName, heroGun, leftMode, nudge, previewShapes, withAdjustments } from './gun';
+import { adjusted, adjustments, fittedHands, gunName, heroGun, leftMode, nudge, ownGunName, previewShapes, withAdjustments } from './gun';
 import { removedGuns } from './secondary-bones';
 import type { Bone, PreparationAnalysis, WeaponCandidate, WeaponReference } from './models';
 
@@ -19,6 +19,9 @@ describe('Gun helpers',()=>{
     const objects=Array.from({length:284},(_,i)=>`gun_file_Part ${i} [L]`);
     expect(gunName(gun({objects,gun_file:true,side:'left'}),'C:\\guns\\Sample_Dual_Rig.blend')).toBe('Left gun from Sample_Dual_Rig.blend · 284 parts');
     expect(gunName(gun({objects:['Pistol','Mag']}))).toBe('Pistol and 1 more part (in your character file)');
+    // Inside the sentence that already names the character file, it is said once.
+    expect(ownGunName(gun({objects:['Pistol']}))).toBe('Pistol');
+    expect(ownGunName(gun({objects:['Pistol','Mag','Sight']}))).toBe('Pistol and 2 more parts');
   });
   it('turns, resizes and moves within range, per hand',()=>{
     const start={flip:false,roll:0,pitch:0,yaw:0,scale:1,offset:[0,0,0] as [number,number,number]};

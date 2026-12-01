@@ -1,4 +1,244 @@
 {
+  "whole_rotation_copies": {
+    "note": "Added to source for the whole-rotation tests only (expected_added: each bone and the role bone it is parallel to): a second thigh-knee-ankle chain that copies the leg joints from 1.6% of the leg length away, a second knee bone, and bones that must not count (half rotation, no weight, a parent that moves otherwise, a copied eye).",
+    "bones": [
+      {
+        "name": "足DX.L",
+        "parent": "腰キャンセル.L",
+        "position": [
+          0.07835860550403595,
+          0.0157,
+          0.9259
+        ],
+        "deform": true,
+        "append": {
+          "from": "足.L",
+          "ratio": 1
+        }
+      },
+      {
+        "name": "ひざDX.L",
+        "parent": "足DX.L",
+        "position": [
+          0.07835860550403595,
+          0.0185,
+          0.5222
+        ],
+        "deform": true,
+        "append": {
+          "from": "ひざ.L",
+          "ratio": 1
+        }
+      },
+      {
+        "name": "足首DX.L",
+        "parent": "ひざDX.L",
+        "position": [
+          0.07835860550403595,
+          0.031,
+          0.1088
+        ],
+        "deform": true,
+        "append": {
+          "from": "足首.L",
+          "ratio": 0.9995
+        }
+      },
+      {
+        "name": "ひざD2.L",
+        "parent": "足DX.L",
+        "position": [
+          0.07835860550403595,
+          0.0175,
+          0.519
+        ],
+        "deform": true,
+        "append": {
+          "from": "ひざ.L",
+          "ratio": 1
+        }
+      },
+      {
+        "name": "足DS.L",
+        "parent": "腰キャンセル.L",
+        "position": [
+          0.07835860550403595,
+          0.0027,
+          0.9259
+        ],
+        "deform": true,
+        "append": {
+          "from": "足.L",
+          "ratio": 0.5
+        }
+      },
+      {
+        "name": "ひざD9.L",
+        "parent": "足DX.L",
+        "position": [
+          0.07835860550403595,
+          0.0185,
+          0.5222
+        ],
+        "deform": true,
+        "append": {
+          "from": "ひざ.L",
+          "ratio": 1
+        }
+      },
+      {
+        "name": "ひざDP.L",
+        "parent": "下半身",
+        "position": [
+          0.07835860550403595,
+          0.0185,
+          0.5222
+        ],
+        "deform": true,
+        "append": {
+          "from": "ひざ.L",
+          "ratio": 1
+        }
+      },
+      {
+        "name": "足DX.R",
+        "parent": "腰キャンセル.R",
+        "position": [
+          -0.07835860550403595,
+          0.0157,
+          0.9259
+        ],
+        "deform": true,
+        "append": {
+          "from": "足.R",
+          "ratio": 1
+        }
+      },
+      {
+        "name": "ひざDX.R",
+        "parent": "足DX.R",
+        "position": [
+          -0.07835860550403595,
+          0.0185,
+          0.5222
+        ],
+        "deform": true,
+        "append": {
+          "from": "ひざ.R",
+          "ratio": 1
+        }
+      },
+      {
+        "name": "足首DX.R",
+        "parent": "ひざDX.R",
+        "position": [
+          -0.07835860550403595,
+          0.031,
+          0.1088
+        ],
+        "deform": true,
+        "append": {
+          "from": "足首.R",
+          "ratio": 0.9995
+        }
+      },
+      {
+        "name": "ひざD2.R",
+        "parent": "足DX.R",
+        "position": [
+          -0.07835860550403595,
+          0.0175,
+          0.519
+        ],
+        "deform": true,
+        "append": {
+          "from": "ひざ.R",
+          "ratio": 1
+        }
+      },
+      {
+        "name": "足DS.R",
+        "parent": "腰キャンセル.R",
+        "position": [
+          -0.07835860550403595,
+          0.0027,
+          0.9259
+        ],
+        "deform": true,
+        "append": {
+          "from": "足.R",
+          "ratio": 0.5
+        }
+      },
+      {
+        "name": "ひざD9.R",
+        "parent": "足DX.R",
+        "position": [
+          -0.07835860550403595,
+          0.0185,
+          0.5222
+        ],
+        "deform": true,
+        "append": {
+          "from": "ひざ.R",
+          "ratio": 1
+        }
+      },
+      {
+        "name": "ひざDP.R",
+        "parent": "下半身",
+        "position": [
+          -0.07835860550403595,
+          0.0185,
+          0.5222
+        ],
+        "deform": true,
+        "append": {
+          "from": "ひざ.R",
+          "ratio": 1
+        }
+      },
+      {
+        "name": "目X",
+        "parent": "頭",
+        "position": [
+          0,
+          -0.05,
+          1.45
+        ],
+        "deform": true,
+        "append": {
+          "from": "両目",
+          "ratio": 1
+        }
+      }
+    ],
+    "weighted": [
+      "足DX.L",
+      "ひざDX.L",
+      "足首DX.L",
+      "ひざD2.L",
+      "足DS.L",
+      "ひざDP.L",
+      "足DX.R",
+      "ひざDX.R",
+      "足首DX.R",
+      "ひざD2.R",
+      "足DS.R",
+      "ひざDP.R",
+      "目X"
+    ],
+    "expected_added": {
+      "足DX.L": "足D.L",
+      "ひざDX.L": "ひざD.L",
+      "足首DX.L": "足首D.L",
+      "ひざD2.L": "ひざD.L",
+      "足DX.R": "足D.R",
+      "ひざDX.R": "ひざD.R",
+      "足首DX.R": "足首D.R",
+      "ひざD2.R": "ひざD.R"
+    }
+  },
   "source": [
     {
       "name": "操作中心",

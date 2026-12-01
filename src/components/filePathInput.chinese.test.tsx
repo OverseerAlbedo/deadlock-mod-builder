@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../models';
 
@@ -44,7 +44,10 @@ describe('The shared file field in Chinese', () => {
     mocks.validateAssetPath.mockRejectedValue({kind:'invalid', message:'The file is not a supported gun file.'});
     await act(() => setLanguage('zh-CN'));
     render(<App/>);
-    const field = await screen.findByLabelText('另一文件中的枪械（可选）');
+    await screen.findByLabelText('另一文件中的枪械（可选）');
+    // The field is disabled while the app is still busy starting up, and a disabled field checks nothing.
+    await waitFor(() => expect(screen.getByLabelText('另一文件中的枪械（可选）')).toBeEnabled());
+    const field = screen.getByLabelText('另一文件中的枪械（可选）');
     fireEvent.change(field, {target:{value:'C:\\Models\\notes.txt'}});
     fireEvent.blur(field);
     // The failure line shows the backend's words as they came.

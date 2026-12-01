@@ -187,7 +187,7 @@ export function Appearance({ document, summary, choose, analyze, busy, drag, upd
       <div className="appearance-view-slot">{view}</div>
       {project && <div className="appearance-panels">
         <StudioTabPanel base={base} id="materials" active={tab === 'materials'}>
-          <MaterialEditor checked={Boolean(inspection)} analyze={analyzeMaterials} project={project} update={update} disabled={busy} fail={fail} selected={shownMaterial} select={select} thumbs={thumbs} openColors={openColors} labelHint={preview ? t('Or click a part of the character.') : undefined}/>
+          <MaterialEditor checked={Boolean(inspection)} inward={inspection?.inward_materials} analyze={analyzeMaterials} project={project} update={update} disabled={busy} fail={fail} selected={shownMaterial} select={select} thumbs={thumbs} openColors={openColors} labelHint={preview ? t('Or click a part of the character.') : undefined}/>
         </StudioTabPanel>
         <StudioTabPanel base={base} id="face" active={tab === 'face'}>
           {layerKinds ? <FaceDetails project={project} update={update} disabled={busy}/> : <StudioCard title={t('Face details')}><p className="studio-note">{t('Your model has no hidden face layers (such as blush or tears that an expression would show).')}</p></StudioCard>}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { inspected, reviewedProject } from './testFixtures';
-import { buildRefused, keptAnalysis, modelEnabled, projectReadiness, testedPhysicsEnabled } from './readiness';
+import { buildRefused, keptAnalysis, mappingChanged, mappingEdited, modelEnabled, projectReadiness, testedPhysicsEnabled } from './readiness';
 import type { Project } from '../models';
 import type { InspectionReport } from './models';
 
@@ -151,5 +151,31 @@ describe('Readiness is based on current native evidence', () => {
     const components = { model_enabled: false as const, icons: [], animations: [], effects: [], audio: [], clothing: null, native_compile_required: true, warnings: [], native_validated: false as const, in_game_validated: false as const };
     expect(projectReadiness(inactive, components, true).ready).toBe(false);
     expect(projectReadiness({ ...inactive, dmx: '', customization: { enabled: true, model_enabled: false } }, components, true).ready).toBe(true);
+  });
+});
+
+describe('Where the mesh mapping is set', () => {
+  it('sends its items and its checklist row to step 4, and says when the mapping changed since an analysis', () => {
+    const open = projectReadiness(reviewedProject, { ...inspected, unresolved_meshes: ['body'], needs_review: true }, true);
+    expect(open.issues.find(issue => issue.text.includes('model mapping'))).toMatchObject({ page: 'mapping', section: 'mesh-mapping' });
+    expect(open.rows.find(row => row.key === 'mapping')).toMatchObject({ page: 'mapping', section: 'mesh-mapping' });
+    const lods = projectReadiness({ ...reviewedProject, lod_strategy: 'choose' } as Project, inspected, true);
+    expect(lods.issues.find(issue => issue.section === 'build-settings')?.page).toBe('mapping');
+    expect(mappingChanged(reviewedProject, reviewedProject)).toBe(false);
+    expect(mappingChanged({ ...reviewedProject, meshes: { body: ['body', 'face'] } } as Project, reviewedProject)).toBe(true);
+    expect(mappingChanged({ ...reviewedProject, lod_strategy: 'single' } as Project, reviewedProject)).toBe(true);
+    // A Fine-tune change is not a mapping change.
+    expect(mappingChanged({ ...reviewedProject, customization: { ...reviewedProject.customization, secondary_motion: { enabled: true, tuning: { hair: { stiffness: .5 } } } } } as unknown as Project, reviewedProject)).toBe(false);
+  });
+});
+
+describe('A physics choice is not a mapping edit', () => {
+  it('counts the customization switch a physics choice turns on as changed inputs, not as an edited mapping', async () => {
+    const { changeSecondaryMotion } = await import('../components/customization');
+    const off = { ...reviewedProject, customization: {} } as unknown as Project;
+    const automatic = changeSecondaryMotion(off, { enabled: true });
+    expect(mappingChanged(automatic, off)).toBe(true);
+    expect(mappingEdited(automatic, off)).toBe(false);
+    expect(mappingEdited({ ...off, meshes: { body: ['body', 'face'] } } as Project, off)).toBe(true);
   });
 });

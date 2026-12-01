@@ -2,9 +2,14 @@
 //! frozen-output and installation boundaries, including install-existing.
 #![forbid(unsafe_code)]
 pub mod ability_objects;
+pub mod own_arms_build;
+pub mod own_arms_poses;
+pub mod ambient_effects;
+pub mod built_in;
 pub mod carried;
 pub mod hero_meshes;
 pub mod object_cloth;
+pub mod object_frame;
 pub mod object_glow_shells;
 pub mod object_levels;
 pub mod object_motion;

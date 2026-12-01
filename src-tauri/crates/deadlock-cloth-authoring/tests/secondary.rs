@@ -99,6 +99,30 @@ fn selection_rejects_body_children_duplicates_unweighted_and_collapsed() {
     let groups = secondary::reviewed_groups(&d, &["garment_root".into()], &binding(&d)).unwrap();
     assert!(secondary::generate(&d, &groups, &BTreeMap::new(), &CancellationToken::new()).is_err());
 }
+/// A group may hang from an added bone only when it is a twin of the model's
+/// own arms (the stored plan's twins), never from any other added bone.
+#[test]
+fn a_group_hangs_from_an_added_bone_only_when_it_is_an_own_arm_twin() {
+    let d = Dmx::parse(raw("chain.dmx")).unwrap();
+    let mut source = binding(&d);
+    let roots = vec!["garment_root".to_string()];
+    let sk = &source.skeleton;
+    let at = sk.names.iter().position(|n| n == "dmb_secondary_garment_root").unwrap();
+    let anchor = sk.names[sk.parents[at] as usize].clone();
+    // The anchor as an added bone (as a twin is in a prepared model).
+    source.extra_names = sk.names.clone();
+    source.required_extra_names = sk.names.clone();
+    let none = std::collections::BTreeSet::new();
+    assert!(secondary::reviewed_groups_with(&d, &roots, &source, &none).is_err());
+    let other = std::collections::BTreeSet::from(["another_bone".to_string()]);
+    assert!(secondary::reviewed_groups_with(&d, &roots, &source, &other).is_err());
+    let twins = std::collections::BTreeSet::from([anchor.clone()]);
+    let groups = secondary::reviewed_groups_with(&d, &roots, &source, &twins).unwrap();
+    assert_eq!(groups[0].anchor, anchor);
+    // Without twins the selection is exactly as before.
+    let plain = binding(&d);
+    assert_eq!(secondary::reviewed_groups_with(&d, &roots, &plain, &none).unwrap(), secondary::reviewed_groups(&d, &roots, &plain).unwrap());
+}
 #[test]
 fn setup_requires_reviewed_metadata_and_tang_rejects_other_models() {
     let d = Dmx::parse(raw("chain.dmx")).unwrap();
@@ -128,6 +152,86 @@ fn setup_requires_reviewed_metadata_and_tang_rejects_other_models() {
     assert!(secondary::setup(&p, &d, Some(&source), &c).is_err());
     p.customization.enabled = Some(false);
     assert!(secondary::setup(&p, &d, None, &c).unwrap().is_none());
+}
+/// Parts unticked on Prepare model after the Physics page saved its own list
+/// (here two more saved than kept, with a profile and a part type of their own)
+/// are left out with a note, never an Analyze error; every kept part stays.
+#[test]
+fn parts_unticked_after_the_physics_page_saved_its_list_are_left_out() {
+    let d = Dmx::parse(raw("independent.dmx")).unwrap();
+    let source = binding(&d);
+    let c = CancellationToken::new();
+    let kept = ["garment_root", "garment_mid", "garment_tip"].map(String::from).to_vec();
+    let mut p = Project::default();
+    p.original_model = "models/heroes_staging/haze/haze.vmdl".into();
+    p.customization.enabled = Some(true);
+    p.preparation_options.values.insert("preserve_physics_bones".into(), true.into());
+    p.preparation_options.values.insert("physics_roots".into(), serde_json::json!(kept));
+    p.customization.secondary_motion = Some(SecondaryMotion {
+        enabled: Some(true),
+        preset: Some("automatic".into()),
+        roots: Some(["garment_tip", "chest_L", "garment_root", "chest_R"].map(String::from).to_vec()),
+        profiles: Some(BTreeMap::from([("chest_L".into(), "soft".into()), ("garment_root".into(), "stiff".into())])),
+        part_kinds: Some(BTreeMap::from([("chest_R".into(), "breast".into())])),
+        ..Default::default()
+    });
+    assert_eq!(secondary::left_out_roots(&p), ["chest_L", "chest_R"]);
+    let setup = secondary::setup(&p, &d, Some(&source), &c).unwrap().unwrap();
+    // The Physics page's own choice of the kept parts stays, in its order.
+    assert_eq!(setup.groups.iter().map(|g| g.source_root.as_str()).collect::<Vec<_>>(), ["garment_tip", "garment_root"]);
+    assert_eq!(setup.profiles.get("garment_root").map(String::as_str), Some("stiff"));
+    let note = secondary::left_out_note(&secondary::left_out_roots(&p));
+    assert!(note.contains("chest_L, chest_R") && note.contains("Prepare model"), "{note}");
+    // When none of the saved roots is kept any more, every kept part moves.
+    p.customization.secondary_motion.as_mut().unwrap().roots = Some(vec!["chest_L".into()]);
+    let setup = secondary::setup(&p, &d, Some(&source), &c).unwrap().unwrap();
+    assert_eq!(setup.groups.len(), kept.len());
+    // A profile for a kept part the Physics page left unselected is still refused.
+    p.customization.secondary_motion.as_mut().unwrap().roots = Some(vec!["garment_tip".into()]);
+    assert!(secondary::setup(&p, &d, Some(&source), &c).unwrap_err().to_string().contains("A saved motion profile refers to an unselected group"));
+    // Nothing is left out while every saved root is kept.
+    let cfg = p.customization.secondary_motion.as_mut().unwrap();
+    cfg.roots = Some(kept.clone());
+    cfg.profiles = None;
+    cfg.part_kinds = None;
+    assert!(secondary::left_out_roots(&p).is_empty());
+}
+/// Analyze's group limit says what Prepare model's review says, with the same
+/// numbers and families.
+#[test]
+fn analyze_refuses_more_groups_than_the_limit_in_the_review_s_words() {
+    use deadlock_preparation::secondary_bones::{kept_groups_problem, PhysicsGroup, MAX_KEPT_GROUPS};
+    let pairs: Vec<(String, &str)> = (0..MAX_KEPT_GROUPS - 9).map(|i| (format!("ribbon_L_{i:03}"), "arm_lower_L"))
+        .chain((0..10).map(|i| (format!("hair_{i}"), "head"))).collect();
+    let analyzed: Vec<Group> = pairs.iter().map(|(root, anchor)| Group { source_root: root.clone(), root: format!("dmb_secondary_{root}"), anchor: (*anchor).into(), bones: vec![], weighted_bones: vec![] }).collect();
+    let reviewed: Vec<PhysicsGroup> = pairs.iter().map(|(root, anchor)| PhysicsGroup { root: root.clone(), source_anchor: "source_bone".into(), target_anchor: (*anchor).into(), source_bones: vec![root.clone()], weighted_bones: vec![root.clone()] }).collect();
+    let message = secondary::too_many_groups(&analyzed).unwrap();
+    assert_eq!(Some(message.clone()), kept_groups_problem(&reviewed));
+    assert!(message.contains(&format!("and {} are kept", MAX_KEPT_GROUPS + 1)) && message.contains(&format!("ribbon_L on arm_lower_L ({})", MAX_KEPT_GROUPS - 9)), "{message}");
+    assert!(secondary::too_many_groups(&analyzed[1..]).is_none());
+}
+/// Analyze moves the Physics page's selection of the kept groups, so more groups
+/// kept than the limit pass when the selection is within it; without a selection
+/// every kept group counts, refused in the review's words.
+#[test]
+fn analyze_counts_the_physics_page_selection_against_the_group_limit() {
+    use deadlock_preparation::secondary_bones::{kept_groups_problem, PhysicsGroup, MAX_KEPT_GROUPS};
+    let kept: Vec<String> = (0..MAX_KEPT_GROUPS + 2).map(|i| format!("ribbon_{i:03}")).collect();
+    let mut p = Project::default();
+    p.customization.enabled = Some(true);
+    p.preparation_options.values.insert("preserve_physics_bones".into(), true.into());
+    p.preparation_options.values.insert("physics_roots".into(), serde_json::json!(kept));
+    let as_groups = |roots: &[String]| roots.iter().map(|r| Group { source_root: r.clone(), root: format!("dmb_secondary_{r}"), anchor: "head".into(), bones: vec![], weighted_bones: vec![] }).collect::<Vec<_>>();
+    let mut chosen = kept[..MAX_KEPT_GROUPS].to_vec();
+    chosen.push("chest_L".into());
+    p.customization.secondary_motion = Some(SecondaryMotion { enabled: Some(true), preset: Some("automatic".into()), roots: Some(chosen), ..Default::default() });
+    assert_eq!(secondary::moving_roots(&p), kept[..MAX_KEPT_GROUPS]);
+    assert!(secondary::too_many_groups(&as_groups(&secondary::moving_roots(&p))).is_none());
+    p.customization.secondary_motion.as_mut().unwrap().roots = None;
+    assert_eq!(secondary::moving_roots(&p), kept);
+    let reviewed: Vec<PhysicsGroup> = kept.iter().map(|r| PhysicsGroup { root: r.clone(), source_anchor: "head".into(), target_anchor: "head".into(), source_bones: vec![r.clone()], weighted_bones: vec![r.clone()] }).collect();
+    assert_eq!(secondary::too_many_groups(&as_groups(&secondary::moving_roots(&p))), kept_groups_problem(&reviewed));
+    assert!(kept_groups_problem(&reviewed).is_some());
 }
 #[test]
 fn stronger_and_softer_groups_change_only_motion_streams() {

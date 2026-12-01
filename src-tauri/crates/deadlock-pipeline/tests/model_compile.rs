@@ -314,6 +314,32 @@ fn deep_graph_bind_mesh_and_material_checks_reject_structurally_valid_corruption
     .unwrap();
     assert!(compiled_structure(&changed, &skeleton, &nodes, &mappings, &materials).is_err());
 }
+/// A mesh kept from the hero is part of the expected set and must draw the triangles per
+/// material the cut has; a missing one is named as such, before the mesh set is compared.
+#[test]
+fn kept_hero_meshes_are_checked_by_name_and_triangles() {
+    use deadlock_pipeline::built_in::{compiled_meshes, KeptMesh, KEPT_CHANGED, KEPT_MISSING};
+    use deadlock_pipeline::model_compile::compiled_structure_with_kept;
+    let raw = raw();
+    let nodes = deadlock_model::ag2::source_nodes(&source()).unwrap();
+    let data = container::read_blocks(&raw, "DATA").unwrap().remove(0);
+    let skeleton = deadlock_skeleton::Skeleton::from_value(data.root.get("m_modelSkeleton").unwrap()).unwrap();
+    let materials = vec!["models/test/cloth.vmat".into()];
+    let body = BTreeMap::from([("body".into(), MeshMapping::One("replacement_body".into()))]);
+    // The fixture's second mesh stands for a kept one, with what it draws.
+    let drawn = compiled_meshes(&raw).unwrap().remove("cape").unwrap();
+    let cape = KeptMesh { name: "cape".into(), beside: "body".into(), file: "x.dmx".into(), pieces: vec!["cloth:cape".into()], triangles: drawn.triangles.clone(), bones: std::collections::BTreeSet::new(), bytes: vec![] };
+    let structure = compiled_structure_with_kept(&raw, &skeleton, &nodes, &body, &materials, std::slice::from_ref(&cape)).unwrap();
+    assert_eq!(structure.kept_meshes, ["cape"]);
+    assert!(compiled_structure_with_kept(&raw, &skeleton, &nodes, &body, &materials, &[]).is_err(), "an unexpected mesh");
+    let mut other = cape.clone();
+    other.triangles.insert("models/test/other.vmat".into(), 12);
+    let changed = compiled_structure_with_kept(&raw, &skeleton, &nodes, &body, &materials, &[other]).unwrap_err().to_string();
+    assert!(changed.contains(KEPT_CHANGED), "{changed}");
+    let gone = KeptMesh { name: "body_kept".into(), ..cape.clone() };
+    let missing = compiled_structure_with_kept(&raw, &skeleton, &nodes, &body, &materials, &[cape, gone]).unwrap_err().to_string();
+    assert!(missing.contains(KEPT_MISSING) && missing.contains("body_kept"), "{missing}");
+}
 #[test]
 fn original_validation_offline_does_not_open_replacement_or_claim_compilation() {
     let temp = tempfile::tempdir().unwrap();

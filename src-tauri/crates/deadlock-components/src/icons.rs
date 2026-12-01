@@ -59,6 +59,16 @@ pub struct IconDiscovery {
     pub method: Option<String>,
     #[serde(default)]
     pub shared: bool,
+    /// What this picture is on the hero select screen (`icon_catalog::select_screen_pictures`):
+    /// the roster picture is edited on the Select screen page, not in Extras → Icons. Absent
+    /// for every other picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub select_screen: Option<crate::icon_catalog::SelectScreenPicture>,
+    /// What the picture is and where the game shows it (`icon_catalog::picture_uses`):
+    /// its group and order in the list; `label` then names the picture. Absent for a
+    /// picture the game's data does not name, whose label comes from its file name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<crate::icon_catalog::PictureUse>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IconEntry {
@@ -137,11 +147,31 @@ fn format_name(format: u8) -> Option<&'static str> {
         _ => None,
     }
 }
+/// The largest image a preview shows: the build's own limit for material textures
+/// (64 Mi pixels, so an 8192 × 8192 texture), decoded at a reduced size.
+pub const MAX_PREVIEW_PIXELS: u64 = 64 * 1024 * 1024;
+/// The largest image file a preview reads, and its decoding budget (the build's own).
+pub const MAX_PREVIEW_BYTES: u64 = 512 * 1024 * 1024;
 fn dimensions(width: u32, height: u32) -> Result<()> {
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_IMAGE_PIXELS {
         Err(fail(
             "Image exceeds the supported 32-megapixel size or has empty dimensions.",
         ))
+    } else {
+        Ok(())
+    }
+}
+/// A picture's own size checked against `limit`: replacement pictures keep the
+/// 32-megapixel limit (an icon is shown far smaller), previews take the build's 64.
+fn picture_size(width: u32, height: u32, limit: u64) -> Result<()> {
+    if width == 0 || height == 0 {
+        Err(fail("The image has no pixels."))
+    } else if u64::from(width) * u64::from(height) > limit {
+        Err(fail(if limit == MAX_IMAGE_PIXELS {
+            format!("The image is {width} × {height} pixels, larger than the 32 megapixels a replacement picture may have (an icon is shown far smaller). Choose a smaller picture.")
+        } else {
+            format!("The image is {width} × {height} pixels, larger than the 64 megapixels a preview or a build can take.")
+        }))
     } else {
         Ok(())
     }
@@ -442,7 +472,7 @@ pub fn method(
     }
 }
 
-fn png_contract(raw: &[u8]) -> Result<bool> {
+fn png_contract(raw: &[u8], limit: u64) -> Result<bool> {
     if !raw.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Err(fail("Invalid PNG signature."));
     }
@@ -473,9 +503,10 @@ fn png_contract(raw: &[u8]) -> Result<bool> {
             if kind != b"IHDR" || size != 13 {
                 return Err(fail("Missing PNG dimensions."));
             }
-            dimensions(
+            picture_size(
                 u32::from_be_bytes(chunk[4..8].try_into().unwrap()),
                 u32::from_be_bytes(chunk[8..12].try_into().unwrap()),
+                limit,
             )?;
             first = false;
         }
@@ -564,15 +595,94 @@ pub fn decode_image(raw: &[u8], cancel: &CancellationToken) -> Result<(RgbaImage
     }
     let format = image::guess_format(raw).map_err(fail)?;
     let (mut image, profile_converted, has_alpha) = match format {
-        image::ImageFormat::Png => {
-            let profile_present = png_contract(raw)?;
+        image::ImageFormat::Png => png_image(raw, &Budget::PICTURE, cancel)?,
+        image::ImageFormat::Jpeg => jpeg_image(raw, &Budget::PICTURE, cancel)?,
+        _ => return Err(fail("Choose a single, still PNG or JPEG image.")),
+    };
+    cancel.check()?;
+    let info = ImageInfo {
+        width: image.width(),
+        height: image.height(),
+        format: if format == image::ImageFormat::Png {
+            "PNG"
+        } else {
+            "JPEG"
+        }
+        .into(),
+        has_alpha,
+        color_space: "sRGB".into(),
+        profile_converted,
+        sha256: sha(raw),
+        source: String::new(),
+    };
+    // Color transforms must never modify source opacity.
+    image
+        .set_color_space(image::metadata::Cicp::SRGB)
+        .map_err(fail)?;
+    Ok((image, info))
+}
+/// How large a picture may be and how it is decoded.
+struct Budget {
+    /// Pixels of the stored image.
+    pixels: u64,
+    /// Bytes the decoder may allocate.
+    bytes: u64,
+    /// For a preview only: decode at a reduced size whose larger side is at
+    /// least this many pixels (JPEG through its own scaled decoding, PNG by
+    /// averaging blocks of pixels as soon as the rows are decoded).
+    reduce_to: Option<u32>,
+}
+impl Budget {
+    /// Replacement pictures and every other full-size decode.
+    const PICTURE: Budget = Budget { pixels: MAX_IMAGE_PIXELS, bytes: 384 * 1024 * 1024, reduce_to: None };
+}
+/// Whole blocks of `factor` × `factor` pixels averaged into one, so the larger
+/// side stays at least `size` (an image already within `size` is not reduced).
+fn reduction(width: u32, height: u32, size: u32) -> u32 {
+    (width.max(height) / size.max(1)).max(1)
+}
+/// `image` reduced by averaging `factor` × `factor` blocks with their colours
+/// weighted by opacity (as `resize_png` filters), so transparent pixels lend no colour.
+fn box_reduce(image: &DynamicImage, factor: u32, cancel: &CancellationToken) -> Result<RgbaImage> {
+    use image::GenericImageView;
+    let (width, height) = image.dimensions();
+    let (out_width, out_height) = (width.div_ceil(factor), height.div_ceil(factor));
+    let mut out = RgbaImage::new(out_width, out_height);
+    let mut sums = vec![[0u64; 5]; out_width as usize];
+    for out_y in 0..out_height {
+        cancel.check()?;
+        sums.iter_mut().for_each(|s| *s = [0; 5]);
+        for y in out_y * factor..((out_y + 1) * factor).min(height) {
+            for x in 0..width {
+                let p = image.get_pixel(x, y).0;
+                let a = u64::from(p[3]);
+                let s = &mut sums[(x / factor) as usize];
+                s[0] += u64::from(p[0]) * a;
+                s[1] += u64::from(p[1]) * a;
+                s[2] += u64::from(p[2]) * a;
+                s[3] += a;
+                s[4] += 1;
+            }
+        }
+        for (out_x, s) in sums.iter().enumerate() {
+            let colour = |c: u64| if s[3] == 0 { 0 } else { ((c + s[3] / 2) / s[3]) as u8 };
+            let alpha = ((s[3] + s[4] / 2) / s[4].max(1)) as u8;
+            out.put_pixel(out_x as u32, out_y, image::Rgba([colour(s[0]), colour(s[1]), colour(s[2]), alpha]));
+        }
+    }
+    Ok(out)
+}
+/// A PNG as sRGB pixels: (image, whether a colour profile was converted, whether it has alpha).
+fn png_image(raw: &[u8], budget: &Budget, cancel: &CancellationToken) -> Result<(RgbaImage, bool, bool)> {
+            let format = image::ImageFormat::Png;
+            let profile_present = png_contract(raw, budget.pixels)?;
             let mut reader = image::ImageReader::with_format(Cursor::new(raw), format);
             let mut limits = image::Limits::default();
-            limits.max_alloc = Some(384 * 1024 * 1024);
+            limits.max_alloc = Some(budget.bytes);
             reader.limits(limits);
             let mut decoder = reader.into_decoder().map_err(fail)?;
             let (width, height) = decoder.dimensions();
-            dimensions(width, height)?;
+            picture_size(width, height, budget.pixels)?;
             let has_alpha = decoder.color_type().has_alpha();
             let profile = decoder.icc_profile().map_err(fail)?;
             if profile_present && profile.is_none() {
@@ -585,16 +695,23 @@ pub fn decode_image(raw: &[u8], cancel: &CancellationToken) -> Result<(RgbaImage
                 .and_then(Orientation::from_exif_chunk)
                 .unwrap_or(Orientation::NoTransforms);
             let decoded = DynamicImage::from_decoder(decoder).map_err(fail)?;
+            let grayscale = matches!(
+                decoded.color(),
+                image::ColorType::L8
+                    | image::ColorType::La8
+                    | image::ColorType::L16
+                    | image::ColorType::La16
+            );
+            // A preview averages the full rows down first; colour conversion then
+            // runs on the small image, so the full image is held only once.
+            let decoded = match budget.reduce_to {
+                Some(size) => DynamicImage::ImageRgba8(box_reduce(&decoded, reduction(width, height, size), cancel)?),
+                None => decoded,
+            };
+            let (width, height) = (decoded.width(), decoded.height());
             let mut converted = if let Some(profile) = &profile {
                 let color = moxcms::ColorProfile::new_from_slice(profile)
                     .map_err(|e| fail(format!("Invalid image color profile: {e}")))?;
-                let grayscale = matches!(
-                    decoded.color(),
-                    image::ColorType::L8
-                        | image::ColorType::La8
-                        | image::ColorType::L16
-                        | image::ColorType::La16
-                );
                 if color.color_space
                     != if grayscale {
                         moxcms::DataColorSpace::Gray
@@ -630,17 +747,33 @@ pub fn decode_image(raw: &[u8], cancel: &CancellationToken) -> Result<(RgbaImage
                 DynamicImage::ImageRgba8(decoded.to_rgba8())
             };
             converted.apply_orientation(orientation);
-            (converted.to_rgba8(), profile.is_some(), has_alpha)
-        }
-        image::ImageFormat::Jpeg => {
+            Ok((converted.to_rgba8(), profile.is_some(), has_alpha))
+}
+/// A JPEG as sRGB pixels: (image, whether a colour profile was converted, false).
+fn jpeg_image(raw: &[u8], budget: &Budget, cancel: &CancellationToken) -> Result<(RgbaImage, bool, bool)> {
             let mut decoder = jpeg_decoder::Decoder::new(Cursor::new(raw));
-            decoder.set_max_decoding_buffer_size(384 * 1024 * 1024);
+            decoder.set_max_decoding_buffer_size(budget.bytes as usize);
             decoder.read_info().map_err(fail)?;
             let info = decoder
                 .info()
                 .ok_or_else(|| fail("Missing JPEG dimensions"))?;
             let (width, height) = (info.width as u32, info.height as u32);
-            dimensions(width, height)?;
+            picture_size(width, height, budget.pixels)?;
+            // A preview lets the decoder itself scale by 1/2, 1/4 or 1/8; a format
+            // it cannot scale (lossless) is decoded at full size.
+            let info = match budget.reduce_to {
+                Some(size) => {
+                    let factor = reduction(width, height, size);
+                    let wanted = |side: u32| u16::try_from(side.div_ceil(factor)).unwrap_or(u16::MAX);
+                    if decoder.scale(wanted(width), wanted(height)).is_ok() {
+                        decoder.info().ok_or_else(|| fail("Missing JPEG dimensions"))?
+                    } else {
+                        info
+                    }
+                }
+                None => info,
+            };
+            let (width, height) = (info.width as u32, info.height as u32);
             let pixels = decoder.decode().map_err(fail)?;
             let orientation = decoder
                 .exif_data()
@@ -705,31 +838,7 @@ pub fn decode_image(raw: &[u8], cancel: &CancellationToken) -> Result<(RgbaImage
                     .ok_or_else(|| fail("Invalid JPEG pixel dimensions"))?,
             );
             decoded.apply_orientation(orientation);
-            (decoded.to_rgba8(), profile.is_some(), false)
-        }
-        _ => return Err(fail("Choose a single, still PNG or JPEG image.")),
-    };
-    cancel.check()?;
-    let info = ImageInfo {
-        width: image.width(),
-        height: image.height(),
-        format: if format == image::ImageFormat::Png {
-            "PNG"
-        } else {
-            "JPEG"
-        }
-        .into(),
-        has_alpha,
-        color_space: "sRGB".into(),
-        profile_converted,
-        sha256: sha(raw),
-        source: String::new(),
-    };
-    // Color transforms must never modify source opacity.
-    image
-        .set_color_space(image::metadata::Cicp::SRGB)
-        .map_err(fail)?;
-    Ok((image, info))
+            Ok((decoded.to_rgba8(), profile.is_some(), false))
 }
 pub fn inspect_image(path: &Path, cancel: &CancellationToken) -> Result<ImageInfo> {
     if !path
@@ -1097,7 +1206,12 @@ pub fn discover_with_warnings(
             metadata: None,
             method: None,
             shared,
+            select_screen: paths.select_screen.get(&casefold(&path)).copied(),
+            picture: crate::icon_catalog::use_of(&paths.uses, &path).cloned(),
         };
+        if let Some(label) = item.picture.as_ref().and_then(|u| u.label.clone()) {
+            item.label = label;
+        }
         let outcome = (|| -> Result<()> {
             let raw = read(archive, &entry.path)?;
             item.original_sha256 = Some(sha(&raw));
@@ -1106,6 +1220,20 @@ pub fn discover_with_warnings(
                 item.width = preview.width;
                 item.height = preview.height;
                 item.method = Some("vector_preview".into());
+                // The hero's name picture is written from an SVG when this version can
+                // (`name_pictures`); its twin for other languages is written with it.
+                if crate::name_pictures::switches().name_pictures {
+                    if let Some(names) = &paths.names {
+                        let key = casefold(&path);
+                        if key == names.english {
+                            item.method = Some("name_picture".into());
+                            return Ok(());
+                        }
+                        if names.localized.as_deref() == Some(key.as_str()) {
+                            return Err(fail(crate::name_pictures::WRITTEN_WITH_THE_NAME));
+                        }
+                    }
+                }
                 return Err(fail("Vector image: preview available. Replacing compiled vector artwork is not supported yet."));
             }
             let meta = texture_metadata(&raw)?;
@@ -1491,6 +1619,50 @@ pub fn preview_image(
     if !(1..=1024).contains(&max_dimension) {
         return Err(fail("Thumbnail maximum dimension must be 1 through 1024."));
     }
+    // Every refusal names the file, so a log of failing previews says which one.
+    let named = |error: deadlock_core::CoreError| match error {
+        deadlock_core::CoreError::Integrity(cause) => fail(format!(
+            "The image {} cannot be previewed: {cause}",
+            safety::plain_path(path).display()
+        )),
+        other => other,
+    };
+    match large_image(path).map_err(named)? {
+        Some(raw) => preview_large(&raw, max_dimension, cancel).map_err(named),
+        None => preview_ordinary(path, max_dimension, cancel).map_err(named),
+    }
+}
+/// The bytes of an image above the picture limits (32 megapixels or a 64 MiB
+/// file), which previews decode at a reduced size; `None` for every other file,
+/// which keeps the ordinary path and its exact results.
+fn large_image(path: &Path) -> Result<Option<Vec<u8>>> {
+    if !path
+        .extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| ["png", "jpg", "jpeg"].contains(&casefold(s).as_str()))
+    {
+        return Ok(None);
+    }
+    deadlock_vpk::check_unlinked_path(path, false).map_err(fail)?;
+    let Ok(meta) = std::fs::metadata(path) else { return Ok(None) };
+    if !meta.is_file() {
+        return Ok(None);
+    }
+    if meta.len() > MAX_PREVIEW_BYTES {
+        return Err(fail("The file is larger than the 512 MiB a preview or a build can read."));
+    }
+    let header = image::ImageReader::open(path)
+        .and_then(|reader| reader.with_guessed_format())
+        .ok()
+        .and_then(|reader| reader.into_dimensions().ok());
+    let large = header.is_some_and(|(w, h)| u64::from(w) * u64::from(h) > MAX_IMAGE_PIXELS)
+        || meta.len() > MAX_IMAGE_BYTES as u64;
+    if !large {
+        return Ok(None);
+    }
+    Ok(Some(std::fs::read(path).map_err(fail)?))
+}
+fn preview_ordinary(path: &Path, max_dimension: u32, cancel: &CancellationToken) -> Result<Vec<u8>> {
     let info = inspect_image(path, cancel)?;
     let raw = read_file(path)?;
     if sha(&raw) != info.sha256 {
@@ -1505,12 +1677,35 @@ pub fn preview_image(
     cancel.check()?;
     Ok(png)
 }
+/// A preview of an image up to `MAX_PREVIEW_PIXELS` (an 8K texture): decoded at
+/// a reduced size (the full image is held once, never as floats), with the same
+/// orientation and colour-profile handling, then resized as any other preview.
+fn preview_large(raw: &[u8], max_dimension: u32, cancel: &CancellationToken) -> Result<Vec<u8>> {
+    cancel.check()?;
+    let budget = Budget { pixels: MAX_PREVIEW_PIXELS, bytes: MAX_PREVIEW_BYTES, reduce_to: Some(max_dimension) };
+    let (image, _, _) = match image::guess_format(raw).map_err(fail)? {
+        image::ImageFormat::Png => png_image(raw, &budget, cancel)?,
+        image::ImageFormat::Jpeg => jpeg_image(raw, &budget, cancel)?,
+        _ => return Err(fail("Choose a single, still PNG or JPEG image.")),
+    };
+    let scale = (max_dimension as f64 / image.width().max(image.height()) as f64).min(1.);
+    let width = (image.width() as f64 * scale).round().max(1.) as u32;
+    let height = (image.height() as f64 * scale).round().max(1.) as u32;
+    let mut png = vec![];
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(image.as_raw(), image.width(), image.height(), image::ExtendedColorType::Rgba8)
+        .map_err(fail)?;
+    drop(image);
+    let (png, _) = resize_png(&png, width, height, "contain", cancel)?;
+    cancel.check()?;
+    Ok(png)
+}
 
 #[cfg(test)]
 mod label_tests {
     use super::*;
     fn row(path: &str, width: u16, height: u16) -> IconDiscovery {
-        IconDiscovery { target: path.into(), path: path.into(), label: icon_label(path), supported: true, reason: String::new(), width, height, original_sha256: None, metadata: None, method: None, shared: false }
+        IconDiscovery { target: path.into(), path: path.into(), label: icon_label(path), supported: true, reason: String::new(), width, height, original_sha256: None, metadata: None, method: None, shared: false, select_screen: None, picture: None }
     }
     #[test]
     fn icon_names_leave_out_image_formats_and_the_hex_suffix() {

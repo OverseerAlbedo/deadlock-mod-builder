@@ -192,7 +192,7 @@ fn read_original(place: Place) -> Result<Original> {
     }
     Ok(Original { target, compiled_sha256, folder: tree, meshes, axis: axes.into_iter().next().flatten(), facts })
 }
-fn indent_at(text: &str, at: usize) -> String {
+pub(crate) fn indent_at(text: &str, at: usize) -> String {
     text[..at].rsplit('\n').next().unwrap_or_default().chars().take_while(|c| *c == '\t').collect()
 }
 /// The original vmdl with only its mesh replaced: the `RenderMeshList`'s
@@ -412,6 +412,22 @@ pub fn carried_vmdl(text: &str, files: &BTreeMap<String, Option<String>>) -> Res
     }
     document.apply(&edits).map_err(components_error)
 }
+/// The object's own materials that face inward (`deadlock_materials::INWARD_FACING_SHARE`),
+/// measured on the prepared object's polygons: the build writes them without the outline.
+pub fn inward_materials(packet: &Packet) -> BTreeSet<String> {
+    let mut facing = BTreeMap::<&str, deadlock_dmx::NormalFacing>::new();
+    for mesh in &packet.meshes {
+        for face in &mesh.faces {
+            let corners: Option<Vec<_>> = face.vertices.iter().zip(&face.corners)
+                .map(|(&v, &c)| Some((*mesh.positions.get(v)?, *mesh.normals.get(c)?)))
+                .collect();
+            if let Some(corners) = corners.filter(|c| c.len() == face.vertices.len() && c.len() >= 3) {
+                facing.entry(face.material.as_str()).or_default().add(&corners);
+            }
+        }
+    }
+    facing.into_iter().filter(|(_, f)| f.share() >= deadlock_materials::INWARD_FACING_SHARE).map(|(m, _)| m.to_owned()).collect()
+}
 /// The materials a DMX's faces name (`DmeMaterial mtlName`), casefolded, without `_c`.
 pub fn dmx_materials(dmx: &deadlock_dmx::Dmx) -> BTreeSet<String> {
     dmx.elements
@@ -593,7 +609,20 @@ pub fn dmx_dominant_joints(dmx: &deadlock_dmx::Dmx) -> Result<Vec<([f64; 3], Str
 /// Per mesh of a DMX: each point with the joint that weighs it most (if any),
 /// and its triangles (fans of its polygons) as point indices.
 fn dmx_weighted_meshes(dmx: &deadlock_dmx::Dmx) -> Vec<(Vec<([f64; 3], Option<String>)>, Vec<[usize; 3]>)> {
+    dmx_weighted_meshes_in(dmx, None)
+}
+/// `dmx_weighted_meshes`, with `only` the triangles of the face sets drawn in one of those materials
+/// (casefolded, without `_c`) and the points they use.
+fn dmx_weighted_meshes_in(dmx: &deadlock_dmx::Dmx, only: Option<&BTreeSet<String>>) -> Vec<(Vec<([f64; 3], Option<String>)>, Vec<[usize; 3]>)> {
     let element = |i: i32| usize::try_from(i).ok().and_then(|i| dmx.elements.get(i));
+    let drawn_in = |set: &deadlock_dmx::Element| -> bool {
+        let Some(only) = only else { return true };
+        let material = set.get("material").and_then(|v| v.as_ref_index()).and_then(element).and_then(|m| match m.get("mtlName") {
+            Some(deadlock_dmx::Value::String(s)) => Some(casefold(s).trim_end_matches("_c").to_owned()),
+            _ => None,
+        });
+        material.is_some_and(|m| only.contains(&m))
+    };
     let joints: Vec<String> = dmx.elements.iter().filter(|e| e.kind == "DmeModel").find_map(|m| m.get("jointList")).map(|v| dmx_ints(dmx, Some(v)).into_iter().filter_map(element).map(|e| e.name.clone()).collect()).unwrap_or_default();
     let mut out = vec![];
     for mesh in dmx.elements.iter().filter(|e| e.kind == "DmeMesh") {
@@ -606,7 +635,7 @@ fn dmx_weighted_meshes(dmx: &deadlock_dmx::Dmx) -> Vec<(Vec<([f64; 3], Option<St
             Some(deadlock_dmx::Value::Integer(n)) if *n > 0 => *n as usize,
             _ => 0,
         };
-        let weighted: Vec<([f64; 3], Option<String>)> = points
+        let mut weighted: Vec<([f64; 3], Option<String>)> = points
             .chunks_exact(3)
             .enumerate()
             .map(|(p, q)| {
@@ -617,7 +646,7 @@ fn dmx_weighted_meshes(dmx: &deadlock_dmx::Dmx) -> Vec<(Vec<([f64; 3], Option<St
             .collect();
         let point_at = dmx_ints(dmx, state.get("position$0Indices"));
         let mut triangles = vec![];
-        for set in dmx_ints(dmx, mesh.get("faceSets")).into_iter().filter_map(element) {
+        for set in dmx_ints(dmx, mesh.get("faceSets")).into_iter().filter_map(element).filter(|s| drawn_in(s)) {
             let mut polygon: Vec<usize> = vec![];
             for i in dmx_ints(dmx, set.get("faces")).into_iter().chain([-1]) {
                 if i < 0 {
@@ -627,6 +656,15 @@ fn dmx_weighted_meshes(dmx: &deadlock_dmx::Dmx) -> Vec<(Vec<([f64; 3], Option<St
                     polygon.clear();
                 } else if let Some(p) = point_at.get(i as usize).and_then(|p| usize::try_from(*p).ok()).filter(|p| *p < weighted.len()) {
                     polygon.push(p);
+                }
+            }
+        }
+        if only.is_some() {
+            // Only the points those face sets use carry a joint (the others are left out of the vote).
+            let used: BTreeSet<usize> = triangles.iter().flatten().copied().collect();
+            for (i, point) in weighted.iter_mut().enumerate() {
+                if !used.contains(&i) {
+                    point.1 = None;
                 }
             }
         }
@@ -651,11 +689,37 @@ pub fn dmx_triangles(dmx: &deadlock_dmx::Dmx) -> Vec<deadlock_components::object
 /// Every point of the game object's mesh (every mesh file of the decompile but
 /// the parts kept as the game's own) with the bone that weighs it most, and its triangles.
 fn game_mesh(original: &Original) -> Result<(Vec<([f64; 3], String)>, Vec<deadlock_components::object_follow::Triangle>)> {
+    game_mesh_for(original, false)
+}
+/// `game_mesh` for a row that chose the frame too or not (`replaced_mesh_files_for`). With the
+/// frame, each frame part takes part only with its faces drawn in a material the replaced mesh
+/// also draws (`object_parts::frame_parts`' own reason for calling it the frame: a door's trim
+/// around the opening): a backing in a material of its own (the brick plane right behind a
+/// door's leaves) would otherwise be nearest to the back of every leaf and win their vote.
+fn game_mesh_for(original: &Original, with_frame: bool) -> Result<(Vec<([f64; 3], String)>, Vec<deadlock_components::object_follow::Triangle>)> {
     let (mut points, mut triangles) = (vec![], vec![]);
-    for mesh in &replaced_mesh_files(original)? {
+    // The frame parts' mesh files and the replaced mesh's materials (with the frame only).
+    let mut frame_files = BTreeSet::new();
+    let mut shared = BTreeSet::new();
+    if with_frame {
+        let frame = crate::object_frame::parts(original)?;
+        let text = crate::sources::read_text(&original.vmdl_path()?)?;
+        let nodes = mesh_nodes(&text)?;
+        frame_files = frame.frame.iter().filter_map(|m| nodes.get(*m)).map(|n| n.filename.clone()).collect();
+        shared = original.facts.meshes.get(frame.leaves).map(|m| m.materials.iter().cloned().collect()).unwrap_or_default();
+    }
+    for mesh in &replaced_mesh_files_for(original, with_frame)? {
         let dmx = deadlock_dmx::Dmx::load(&safety::inside(&original.folder, mesh)?).map_err(|e| invalid(format!("The game's ability object mesh could not be read ({mesh}): {e}")))?;
-        points.extend(dmx_dominant_joints(&dmx)?);
-        triangles.extend(dmx_triangles(&dmx));
+        let only = frame_files.contains(mesh).then_some(&shared);
+        for (weighted, faces) in dmx_weighted_meshes_in(&dmx, only) {
+            points.extend(weighted.iter().filter_map(|(p, j)| j.clone().map(|j| (*p, j))));
+            for t in faces {
+                let corners = t.map(|i| weighted[i].clone());
+                if corners.iter().all(|(_, j)| j.is_some()) {
+                    triangles.push(corners.map(|(p, j)| (p, j.unwrap_or_default())));
+                }
+            }
+        }
     }
     Ok((points, triangles))
 }
@@ -666,7 +730,11 @@ pub fn game_points(original: &Original) -> Result<Vec<([f64; 3], String)>> {
 }
 /// The bones that carry the game object's mesh (every mesh file of the decompile).
 pub fn game_carriers(original: &Original, skeleton: &[String]) -> Result<Vec<deadlock_components::object_follow::Carrier>> {
-    Ok(carriers_of(&game_mesh(original)?.0, skeleton))
+    game_carriers_for(original, skeleton, false)
+}
+/// `game_carriers` for a row that chose the frame too or not: with it, the frame's bones carry as well.
+pub fn game_carriers_for(original: &Original, skeleton: &[String], with_frame: bool) -> Result<Vec<deadlock_components::object_follow::Carrier>> {
+    Ok(carriers_of(&game_mesh_for(original, with_frame)?.0, skeleton))
 }
 fn carriers_of(points: &[([f64; 3], String)], skeleton: &[String]) -> Vec<deadlock_components::object_follow::Carrier> {
     deadlock_components::object_follow::carriers(points.iter().map(|(p, b)| (*p, b.as_str())), skeleton)
@@ -719,8 +787,13 @@ pub fn copy_physics_sources(text: &str, original: &Original, content: &Path) -> 
 /// An object with several bones: the game's skeleton, the user's fitted meshes
 /// bound by the row's way (`object_follow::binding`), and that binding.
 pub fn moving_meshes(packet: &Packet, follow: Option<&deadlock_project::ability_objects::Follow>, original: &Original, raw: &[u8], fitted: &[PreparedMesh]) -> Result<(deadlock_skeleton::Skeleton, Vec<PreparedMesh>, deadlock_components::object_follow::Binding)> {
+    moving_meshes_for(packet, follow, original, raw, fitted, false)
+}
+/// `moving_meshes` for a row that chose the frame too or not: with it, the frame's surface votes
+/// and its bones are carriers as well (`object_frame`).
+pub fn moving_meshes_for(packet: &Packet, follow: Option<&deadlock_project::ability_objects::Follow>, original: &Original, raw: &[u8], fitted: &[PreparedMesh], with_frame: bool) -> Result<(deadlock_skeleton::Skeleton, Vec<PreparedMesh>, deadlock_components::object_follow::Binding)> {
     let skeleton = game_skeleton(raw)?;
-    let (points, triangles) = game_mesh(original)?;
+    let (points, triangles) = game_mesh_for(original, with_frame)?;
     let carriers = carriers_of(&points, &skeleton.names);
     let game = deadlock_components::object_follow::surface(&points, &triangles);
     let armature: Vec<String> = packet.armature.iter().map(|b| b.name.clone()).collect();
@@ -838,7 +911,11 @@ pub fn stage_references(archive: &Vpk, original: &str, game: &Path, cancel: &Can
 /// one's vmdl mesh node name and decompiled mesh file. The compiled model's mesh
 /// names must be the vmdl's mesh nodes, in order; empty for every other object.
 pub fn kept_part_files(original: &Original, nodes: &[MeshNode]) -> Result<Vec<(String, String)>> {
-    let Some(parts) = objects::parts_kept_as_games(&original.facts) else { return Ok(vec![]) };
+    kept_part_files_for(original, nodes, false)
+}
+/// `kept_part_files` for a row that chose the frame too or not (`object_parts::parts_kept_for`).
+pub fn kept_part_files_for(original: &Original, nodes: &[MeshNode], with_frame: bool) -> Result<Vec<(String, String)>> {
+    let Some(parts) = deadlock_components::object_parts::parts_kept_for(&original.facts, with_frame) else { return Ok(vec![]) };
     let names: Vec<&String> = nodes.iter().map(|n| &n.name).collect();
     // Meshes the game stores without names (the older form): the decompile names them by their
     // place (`object_parts::decompiled_name`), as the parts rule does.
@@ -907,16 +984,41 @@ pub fn graphs_as_the_games(text: &str, identifiers: &[String]) -> Result<String>
 /// The decompiled mesh files the user's model stands in for: every mesh file, less
 /// the parts kept as the game's own.
 pub fn replaced_mesh_files(original: &Original) -> Result<Vec<String>> {
-    if objects::parts_kept_as_games(&original.facts).is_none() {
+    replaced_mesh_files_for(original, false)
+}
+/// `replaced_mesh_files` for a row that chose the frame too or not: with it, the frame's mesh
+/// files are the user's as well (`object_parts::frame_parts`).
+pub fn replaced_mesh_files_for(original: &Original, with_frame: bool) -> Result<Vec<String>> {
+    if deadlock_components::object_parts::parts_kept_for(&original.facts, with_frame).is_none() {
+        if with_frame {
+            return Err(invalid(format!("{}: {}", deadlock_components::object_parts::FRAME_NOT_OFFERED, original.target)));
+        }
         return Ok(original.meshes.clone());
     }
     let text = crate::sources::read_text(&original.vmdl_path()?)?;
-    let kept: BTreeSet<String> = kept_part_files(original, &mesh_nodes(&text)?)?.into_iter().map(|(_, f)| f).collect();
+    let kept: BTreeSet<String> = kept_part_files_for(original, &mesh_nodes(&text)?, with_frame)?.into_iter().map(|(_, f)| f).collect();
     Ok(original.meshes.iter().filter(|m| !kept.contains(*m)).cloned().collect())
 }
 /// The bounds a carried object is fitted to: the game's body without its shells.
 pub fn fit_bounds(original: &Original) -> Result<Bounds> {
     if carried(original) { original.facts.body_bounds().ok_or_else(|| invalid(format!("The game's object states no bounds: {}", original.target))) } else { original.bounds() }
+}
+/// `fit_bounds` for a row that chose the frame too or not: with it, the bounds of the replaced
+/// mesh and the frame together (`object_parts::frame_parts`).
+pub fn fit_bounds_for(original: &Original, with_frame: bool) -> Result<Bounds> {
+    if !with_frame {
+        return fit_bounds(original);
+    }
+    let frame = deadlock_components::object_parts::frame_parts(&original.facts).ok_or_else(|| invalid(format!("{}: {}", deadlock_components::object_parts::FRAME_NOT_OFFERED, original.target)))?;
+    let mut out: Option<Bounds> = None;
+    for b in frame.parts.replaced.iter().filter_map(|m| original.facts.meshes.get(*m)).filter_map(|m| m.bounds) {
+        let o = out.get_or_insert(b);
+        for k in 0..3 {
+            o.min[k] = o.min[k].min(b.min[k]);
+            o.max[k] = o.max[k].max(b.max[k]);
+        }
+    }
+    out.ok_or_else(|| invalid(format!("The game's object states no bounds: {}", original.target)))
 }
 /// The mesh files of a carried row: path in the game tree → bytes, and each
 /// game mesh node's new file (`None`: left out).
@@ -950,7 +1052,11 @@ impl CarriedFiles {
     }
 }
 /// Writes the body (and shell) DMX files of a carried row and maps the game's mesh nodes to them.
-pub fn carried_files(packet: &Packet, fit: &ObjectFit, original: &Original, raw: &[u8], shells: Option<Shells>, follow: Option<&deadlock_project::ability_objects::Follow>) -> Result<CarriedFiles> {
+pub fn carried_files(packet: &Packet, fit: &ObjectFit, original: &Original, raw: &[u8], shells: Option<Shells>, follow: Option<&deadlock_project::ability_objects::Follow>, with_frame: bool) -> Result<CarriedFiles> {
+    // The frame chosen too (`object_frame`): the user's model split between the replaced mesh and the frame.
+    if with_frame {
+        return crate::object_frame::carried_files(packet, fit, original, raw, follow);
+    }
     // Body-group states bound to different bones: one mesh file per state (`object_states`).
     // (Its rule needs meshes bound to different bones, the glow-shell rule below the same
     // bones, so no object takes both branches.)
@@ -1140,7 +1246,11 @@ impl ObjectBuild<'_> {
             if plans.keys().any(|m| !objects::own_file(m)) {
                 return Err(invalid("A prepared ability object's material is outside its folder. Prepare it again."));
             }
-            let materials = deadlock_materials::generate(&plans, &content, &object_root, self.cancel).map_err(components_error)?;
+            let inward = inward_materials(&packet);
+            for material in &inward {
+                (self.log)(&format!("Ability objects: {target}: {material} faces inward and is drawn without an outline."));
+            }
+            let materials = deadlock_materials::generate_with(&plans, &content, &object_root, &inward, self.cancel).map_err(components_error)?;
             for material in &materials {
                 compiler::compile_resource(self.runner, &tool.compiler, &safety::inside(&content, material)?, &safety::inside(&compiled, &format!("{material}_c"))?, Some(&tool.game), self.clock, None, self.cancel)?;
             }
@@ -1170,6 +1280,7 @@ impl ObjectBuild<'_> {
                 bounds: facts.bounds,
                 carried: None,
                 follow: row.follow.clone(),
+                with_frame: false,
             });
         }
         // What the compiler wrote: the targets and the objects' own files are
@@ -1216,7 +1327,11 @@ impl ObjectBuild<'_> {
             .find(|r| casefold(&r.target) == casefold(&target))
             .and_then(|r| r.kind)
             .ok_or_else(|| invalid(format!("{}: {target}", objects::NOT_OFFERED)))?;
-        let files = carried_files(packet, &row.fit, original, &game_raw, objects::switches().outline_shells, row.follow.as_ref())?;
+        // The frame chosen too: only with its switch open and where its rule finds the object.
+        if row.with_frame && !(objects::switches().frame_parts && deadlock_components::object_parts::frame_parts(&original.facts).is_some()) {
+            return Err(invalid(format!("{}: {target}", deadlock_components::object_parts::FRAME_NOT_OFFERED)));
+        }
+        let files = carried_files(packet, &row.fit, original, &game_raw, objects::switches().outline_shells, row.follow.as_ref(), row.with_frame)?;
         if let Some(binding) = &files.binding {
             (self.log)(&format!("Ability objects: {target}: follows the game's bones {:?}: {:?} (suggested {:?})", binding.way, binding.parts, binding.suggested));
         }
@@ -1233,7 +1348,11 @@ impl ObjectBuild<'_> {
         if plans.keys().any(|m| !objects::own_file(m)) {
             return Err(invalid("A prepared ability object's material is outside its folder. Prepare it again."));
         }
-        let materials = deadlock_materials::generate(&plans, content, &object_root, self.cancel).map_err(components_error)?;
+        let inward = inward_materials(packet);
+        for material in &inward {
+            (self.log)(&format!("Ability objects: {target}: {material} faces inward and is drawn without an outline."));
+        }
+        let materials = deadlock_materials::generate_with(&plans, content, &object_root, &inward, self.cancel).map_err(components_error)?;
         // Cloth made from a proxy mesh (`KeptKind::ClothProxy`): built from the decompile without the
         // cloth, which lists the cloth's bones as plain bones (the compiler then writes no cloth of its
         // own, and the game's is restored after compiling, as for a hero). Every other object: the
@@ -1280,8 +1399,9 @@ impl ObjectBuild<'_> {
             }
             text
         };
-        // The parts kept as the game's own and the materials only they draw with (empty for every other kind).
-        let parts = objects::parts_kept_as_games(&original.facts);
+        // The parts kept as the game's own and the materials only they draw with (empty for every other kind;
+        // with the frame chosen, the parts `object_parts::frame_parts` keeps).
+        let parts = deadlock_components::object_parts::parts_kept_for(&original.facts, row.with_frame);
         let kept_materials: BTreeSet<String> = parts.as_ref().map(|p| p.drawn_materials(&original.facts).into_iter().cloned().collect()).unwrap_or_default();
         // Parts kept in every level of detail (`object_levels`, behind its switch): every material they
         // draw with stays the game's own, also one the replaced mesh shares (the kept part draws with it).
@@ -1296,7 +1416,20 @@ impl ObjectBuild<'_> {
         // whose animation drives only material values, open them; every other build keeps its sources).
         // (Read from the game's model as it is now: a cached decompile's facts may predate the field.)
         let remaps = original.facts.several_bones() || objects::facts(&game_raw).map_err(components_error)?.remaps_material_groups();
-        let vmdl = if remaps { remapped_vmdl_keeping(&vmdl, &materials, &kept_materials)? } else { vmdl };
+        // An object whose frame may be chosen, with that switch open (`object_frame::looks`): the looks that
+        // turn the whole object into one material take the user's materials too, with the frame or without;
+        // a look that only swaps a material for a variant leaves the user's materials alone.
+        let frame_looks = switches_now.frame_parts && deadlock_components::object_parts::frame_parts(&original.facts).is_some();
+        let vmdl = if frame_looks {
+            crate::object_frame::looks(&vmdl, &materials, &original.facts, row.with_frame)?
+        } else if remaps {
+            remapped_vmdl_keeping(&vmdl, &materials, &kept_materials)?
+        } else {
+            vmdl
+        };
+        // The game's materials the looks change to, as the written vmdl names them (the same set as the
+        // game's vmdl for every other object: their remaps change only what a look changes from).
+        let look_targets = if frame_looks { Some(remap_targets(&vmdl)?) } else { None };
         // The animation graphs named as the game's (only where the decompile left a name out, which
         // no object built before has: its read-back would have refused it).
         let identifiers: Vec<String> = deadlock_resource::container::read_blocks(&game_raw, "DATA")
@@ -1382,7 +1515,7 @@ impl ObjectBuild<'_> {
                 Ok(done) => done,
                 Err(e) => {
                     // Every row the rebuild differs in, as the read-back sees it, for the log.
-                    for row in objects::carried_check(&game_raw, &raw, files.shells).map(|c| c.differs).unwrap_or_default().iter().take(4000) {
+                    for row in objects::carried_check_for(&game_raw, &raw, files.shells, row.with_frame).map(|c| c.differs).unwrap_or_default().iter().take(4000) {
                         (self.log)(&format!("Ability objects: {target}: differs: {row}"));
                     }
                     return Err(invalid(format!("{} ({e}): {target}", objects::WRITTEN_REFUSED)));
@@ -1393,7 +1526,7 @@ impl ObjectBuild<'_> {
             (self.log)(&format!("Ability objects: {target}: wrote the game's own {}", done.iter().map(|w| format!("{} ({}{})", w.field, &w.sha256[..16], w.rounding.as_ref().map_or(String::new(), |r| format!("; {r}")))).collect::<Vec<_>>().join(", ")));
             written = done;
         }
-        let check = objects::carried_check(&game_raw, &raw, files.shells).map_err(components_error)?;
+        let check = objects::carried_check_for(&game_raw, &raw, files.shells, row.with_frame).map_err(components_error)?;
         if !check.differs.is_empty() {
             // Every differing row in the log (the message shows the first six).
             for row in check.differs.iter().take(4000) {
@@ -1423,7 +1556,9 @@ impl ObjectBuild<'_> {
         let facts = objects::facts(&raw).map_err(components_error)?;
         let mut expected: BTreeSet<String> = materials.iter().map(|m| casefold(m)).collect();
         expected.extend(files.shell_material.iter().cloned());
-        if remaps {
+        if let Some(targets) = look_targets {
+            expected.extend(targets);
+        } else if remaps {
             expected.extend(remap_targets(&crate::sources::read_text(&original.vmdl_path()?)?)?);
         }
         expected.extend(kept_materials.iter().cloned());
@@ -1441,8 +1576,22 @@ impl ObjectBuild<'_> {
             files: Hashes::new(),
             materials: facts.materials.clone(),
             bounds: facts.bounds,
-            carried: Some(objects::CarriedEntry { features: kind.features, shells: files.shells, shell_material: files.shell_material, staged: staged.len(), attachments_taken: taken, check, binding: files.binding, state_bindings: files.states, kept_blocks, kept_parts: parts.map(|p| p.names()).unwrap_or_default(), written }),
+            carried: Some(objects::CarriedEntry {
+                features: kind.features,
+                shells: files.shells,
+                shell_material: files.shell_material,
+                staged: staged.len(),
+                attachments_taken: taken,
+                check,
+                binding: files.binding,
+                state_bindings: files.states,
+                kept_blocks,
+                kept_parts: parts.map(|p| p.names()).unwrap_or_default(),
+                written,
+                frame_parts: if row.with_frame { deadlock_components::object_parts::frame_parts(&original.facts).map(|f| f.frame_names(&original.facts)).unwrap_or_default() } else { vec![] },
+            }),
             follow: row.follow.clone(),
+            with_frame: row.with_frame,
         })
     }
 }
@@ -1611,6 +1760,20 @@ mod tests {
         let dmx = deadlock_dmx::Dmx::parse(raw).unwrap();
         assert_eq!(dmx.elements.iter().filter(|e| e.kind == "DmeJoint").map(|e| e.name.as_str()).collect::<Vec<_>>(), ["joint1"]);
         assert_eq!(axis_system(&dmx), Some((3, 1, 0)));
+    }
+
+    #[test]
+    fn a_material_whose_faces_turn_against_their_normals_faces_inward() {
+        // Two coincident triangles: the outer one wound toward its normals, the
+        // lining wound the other way with the same normals kept.
+        let packet: Packet = serde_json::from_value(serde_json::json!({
+            "version": deadlock_preparation::ability_object::PACKET_VERSION, "unit_metres": 1.0,
+            "meshes": [{"name": "m", "positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "normals": [[0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 1], [0, 0, 1]],
+                "faces": [{"vertices": [0, 1, 2], "corners": [0, 1, 2], "material": "x/outer.vmat"}, {"vertices": [2, 1, 0], "corners": [3, 4, 5], "material": "x/lining.vmat"}]}],
+            "materials": {}
+        }))
+        .unwrap();
+        assert_eq!(inward_materials(&packet), BTreeSet::from(["x/lining.vmat".to_owned()]));
     }
 
     #[test]

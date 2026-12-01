@@ -541,18 +541,23 @@ pub fn audit_bindings_with_custom_bones(
     blocks: &[ResourceBlock],
     custom: &BTreeSet<String>,
 ) -> Result<BindingAudit> {
-    audit_bindings_source_policy(data,ctrl,mdats,agrps,blocks,custom,false)
+    audit_bindings_source_policy(data,ctrl,mdats,agrps,blocks,custom,false,&BTreeSet::new())
 }
+/// `audit_bindings_with_custom_bones` for a model whose own arms add bones that
+/// bone constraints move (`extensions::permitted_flags`).
+pub fn audit_bindings_with_constrained_bones(
+    data:&Value,ctrl:&Value,mdats:&[Value],agrps:&[Value],blocks:&[ResourceBlock],custom:&BTreeSet<String>,constrained:&BTreeSet<String>,
+)->Result<BindingAudit>{audit_bindings_source_policy(data,ctrl,mdats,agrps,blocks,custom,false,constrained)}
 /// For freshly generated motion only: callers first verify the complete source
 /// binding and selected joint-fit coverage. Uses the same numerical budgets;
 /// original and imported tested-solver checks are unchanged.
 pub fn audit_bindings_with_generated_bones(
     data:&Value,ctrl:&Value,mdats:&[Value],agrps:&[Value],blocks:&[ResourceBlock],custom:&BTreeSet<String>,
-)->Result<BindingAudit>{audit_bindings_source_policy(data,ctrl,mdats,agrps,blocks,custom,true)}
+)->Result<BindingAudit>{audit_bindings_source_policy(data,ctrl,mdats,agrps,blocks,custom,true,&BTreeSet::new())}
 fn audit_bindings_source_policy(
-    data:&Value,ctrl:&Value,mdats:&[Value],agrps:&[Value],blocks:&[ResourceBlock],custom:&BTreeSet<String>,generated:bool,
+    data:&Value,ctrl:&Value,mdats:&[Value],agrps:&[Value],blocks:&[ResourceBlock],custom:&BTreeSet<String>,generated:bool,constrained:&BTreeSet<String>,
 )->Result<BindingAudit>{
-    let permitted=crate::extensions::ORDINARY_FLAGS | if generated {deadlock_resource::cloth::MOTION_MASK as u32}else{0};
+    let permitted=|name:&str|crate::extensions::permitted_flags(name,constrained) | if generated {deadlock_resource::cloth::MOTION_MASK as u32}else{0};
     for name in ["DATA", "CTRL"] {
         if blocks.iter().filter(|b| b.name == name).count() != 1 {
             return Err(invalid("Exactly one DATA and CTRL block is required"));
@@ -569,7 +574,7 @@ fn audit_bindings_source_policy(
             && skeleton
                 .flags
                 .get(i)
-                .is_none_or(|f| f & !permitted != 0)
+                .is_none_or(|f| f & !permitted(name) != 0)
         {
             return Err(invalid(
                 "Custom inverse-bind budget requires ordinary source bones",

@@ -25,6 +25,17 @@ describe('Complete log virtual view', () => {
     expect(screen.getByText('New output')).toBeInTheDocument();
     expect(screen.getByText(/10,001 recent records retained/)).toBeInTheDocument();
   });
+  it('draws no row for an empty line of tool output', () => {
+    const output: LogEntry[] = [
+      {sequence:0,timestamp_utc:'2026-10-06T00:00:00Z',level:'info',message:'[a stdout] --- Wrote 2 files\r\n\r\n'},
+      {sequence:1,timestamp_utc:'2026-10-06T00:00:01Z',level:'info',message:'   '},
+      {sequence:2,timestamp_utc:'2026-10-06T00:00:02Z',level:'info',message:'Step one\n\nStep two'},
+    ];
+    render(<LogView entries={output} copy={() => {}} save={() => {}} busy={false} />);
+    expect(screen.getAllByTestId('log-line').map(line => line.textContent)).toEqual([
+      expect.stringContaining('[a stdout] --- Wrote 2 files'), expect.stringContaining('Step one'), expect.stringContaining('Step two'),
+    ]);
+  });
   it('bounds the overscan range', () => {
     expect(visibleRange(10000,0,230)).toEqual({start:0,end:30});
     expect(visibleRange(10,0,230)).toEqual({start:0,end:10});

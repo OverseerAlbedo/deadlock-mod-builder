@@ -197,6 +197,15 @@ fn malformed_binds_parents_flags_and_extra_roots_are_rejected() {
     extra.flags[3] |= 8;
     assert!(extensions::extension_identity(&extra, &original).is_err());
     extra.flags[3] &= !8;
+    // The constraint-slave flag only on the bones the model's own arms list.
+    let listed: std::collections::BTreeSet<String> = [extra.names[3].clone()].into_iter().collect();
+    let mut slave = extra.clone();
+    slave.flags[3] |= extensions::CONSTRAINT_SLAVE_FLAG;
+    assert!(extensions::extension_identity(&slave, &original).is_err(), "an unlisted bone may not carry the constraint flag");
+    extensions::extension_identity_with(&slave, &original, &listed).unwrap();
+    assert!(extensions::extension_identity_with(&slave, &original, &Default::default()).is_err());
+    slave.flags[3] |= 8;
+    assert!(extensions::extension_identity_with(&slave, &original, &listed).is_err(), "a listed bone may not carry the cloth bit");
     extra.parents[3] = -1;
     assert!(extensions::extension_identity(&extra, &original).is_err());
 }

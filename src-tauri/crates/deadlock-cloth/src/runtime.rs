@@ -127,8 +127,9 @@ pub(crate) fn audit_extension(
     original: &RuntimeAudit,
     candidate: &RuntimeAudit,
     source: Option<&SourceBinding>,
+    constrained: &BTreeSet<String>,
 ) -> Result<ExtensionProof> {
-    let identity = extensions::extension_identity(&candidate.skeleton, &original.skeleton)?;
+    let identity = extensions::extension_identity_with(&candidate.skeleton, &original.skeleton, constrained)?;
     let layout = container::layout(original_raw)?;
     // Ordinary additions need the same compiled/source proof even when the hero
     // has no FE solver. Absence of PHYS is valid, not a reason to fabricate one.
@@ -164,7 +165,7 @@ pub(crate) fn audit_extension(
         .unwrap_or_default();
     let compiled_bindings = if candidate_layout.blocks.iter().any(|b| b.name == "PHYS") {
         // Retain the embedded physical block binding gate whenever PHYS exists.
-        Decoded::read(candidate_raw)?.bindings_with_custom_bones(&custom)?
+        Decoded::read(candidate_raw)?.bindings_with_constrained_bones(&custom, constrained)?
     } else {
         let data = decode_unique(candidate_raw, &candidate_layout.blocks, "DATA")?;
         let ctrl = decode_unique(candidate_raw, &candidate_layout.blocks, "CTRL")?;
@@ -174,13 +175,14 @@ pub(crate) fn audit_extension(
                 .map(|d| Ok(d.root))
                 .collect()
         };
-        bindings::audit_bindings_with_custom_bones(
+        bindings::audit_bindings_with_constrained_bones(
             &data.root,
             &ctrl.root,
             &read("MDAT")?,
             &read("AGRP")?,
             &candidate_layout.blocks,
             &custom,
+            constrained,
         )?
     };
     Ok(ExtensionProof {
@@ -271,10 +273,20 @@ pub fn validate_motion(
     candidate_raw: &[u8],
     source: Option<&SourceBinding>,
 ) -> Result<MotionValidation> {
+    validate_motion_with(original_raw, candidate_raw, source, &BTreeSet::new())
+}
+/// `validate_motion` for a model whose own arms add bones that bone constraints
+/// move (`extensions::permitted_flags`).
+pub fn validate_motion_with(
+    original_raw: &[u8],
+    candidate_raw: &[u8],
+    source: Option<&SourceBinding>,
+    constrained: &BTreeSet<String>,
+) -> Result<MotionValidation> {
     let original = audit_resource(original_raw)?;
     let candidate = audit_resource(candidate_raw)?;
     if needs_extension(&original, &candidate) {
-        let proof = audit_extension(original_raw, candidate_raw, &original, &candidate, source)?;
+        let proof = audit_extension(original_raw, candidate_raw, &original, &candidate, source, constrained)?;
         let projected =
             extensions::project_skeleton(&candidate.skeleton, &original.skeleton.names)?;
         Ok(compare(original, candidate, Some(&projected), Some(proof)))
@@ -294,7 +306,17 @@ pub fn audit_skeleton_extension(
     candidate_raw: &[u8],
     source: Option<&SourceBinding>,
 ) -> Result<ExtensionProof> {
+    audit_skeleton_extension_with(original_raw, candidate_raw, source, &BTreeSet::new())
+}
+/// `audit_skeleton_extension` for a model whose own arms add bones that bone
+/// constraints move (`extensions::permitted_flags`).
+pub fn audit_skeleton_extension_with(
+    original_raw: &[u8],
+    candidate_raw: &[u8],
+    source: Option<&SourceBinding>,
+    constrained: &BTreeSet<String>,
+) -> Result<ExtensionProof> {
     let original = audit_resource(original_raw)?;
     let candidate = audit_resource(candidate_raw)?;
-    audit_extension(original_raw, candidate_raw, &original, &candidate, source)
+    audit_extension(original_raw, candidate_raw, &original, &candidate, source, constrained)
 }

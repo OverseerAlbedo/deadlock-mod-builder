@@ -169,11 +169,11 @@ async fn test_setup(state: AppState<'_>, settings: Settings) -> Result<crate::se
     let app = state.inner().clone();
     background(move || app.test_setup(settings)).await
 }
-/// Warnings shown before Build starts (game running, low space, OneDrive).
+/// Warnings shown before Build starts (game running, for a build that installs; low space, OneDrive).
 #[tauri::command]
-async fn prebuild_warnings(state: AppState<'_>) -> Result<Vec<String>> {
+async fn prebuild_warnings(state: AppState<'_>, installs: Option<bool>) -> Result<Vec<String>> {
     let app = state.inner().clone();
-    background(move || app.prebuild_warnings()).await
+    background(move || app.prebuild_warnings(installs.unwrap_or(true))).await
 }
 /// Typical seconds per operation, for the time-left estimate.
 #[tauri::command]
@@ -514,10 +514,12 @@ pub fn run() {
             crate::catalogs::commands::hero_scene,
             crate::catalogs::commands::replacement_color_scene,
             crate::catalogs::commands::effect_trees,
+            crate::catalogs::commands::ambient_effects,
             crate::catalogs::commands::effect_preview,
             crate::sound_edit::commands::sound_edit_preview,
             crate::items::commands::item_catalog,
             crate::items::commands::item_names_state,
+            crate::hero_tags::commands::hero_tags_state,
             crate::items::commands::game_names,
             crate::objects::commands::ability_object_catalog,
             crate::objects::commands::prepare_ability_object,

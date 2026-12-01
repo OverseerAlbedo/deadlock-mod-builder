@@ -9,7 +9,7 @@ const key = (id: string) => `dmb.lastBuild.${id}`;
 /** Names for the project parts people change between builds. */
 const TOP: Record<string, string> = {
   original_model: m('Hero'), dmx: m('Prepared model'), preparation_source: m('Model file'), materials: m('Materials'),
-  meshes: m('Mesh mapping'), lod_strategy: m('Detail levels'), vpk_number: m('VPK slot'), textures: m('Texture folder'),
+  meshes: m('Mesh mapping'), mesh_pieces: m('Mesh mapping'), lod_strategy: m('Detail levels'), vpk_number: m('VPK slot'), textures: m('Texture folder'),
   compile_model: m('Output settings'), build_vpk: m('Output settings'), install: m('Output settings'),
   animation_policy: m('Animation settings'), ag2_mode: m('Animation settings'),
   // Named exactly as `humanize` would name them, so that they can be translated.
@@ -17,7 +17,7 @@ const TOP: Record<string, string> = {
   auto_map: m('Auto map'), generate_materials: m('Generate materials'), auto_decompile: m('Auto decompile'),
 };
 const PREPARATION: Record<string, string> = {
-  fit_mode: m('Model fitting'), fit_arm_joints: m('Model fitting'), fit_finger_curl: m('Finger bend'), fit_floor: m('Feet on the floor'), fit_leg_joints: m('Leg joints'), arm_skinning: m('Arm skinning'),
+  fit_mode: m('Model fitting'), fit_arm_joints: m('Model fitting'), fit_own_arms: m('Model fitting'), fit_finger_curl: m('Finger bend'), fit_finger_joints: m('Finger joints'), fit_foot_turn: m('Foot direction'), fit_floor: m('Feet on the floor'), fit_leg_joints: m('Leg joints'), arm_skinning: m('Arm skinning'),
   weapon: m('Gun choice'), weapon_source: m('Gun file'), physics_roots: m('Moving parts kept'), physics_kinds: m('Moving part types'),
   breast_motion: m('Breast bones'), butt_motion: m('Butt bones'), mapping: m('Joint matches'), mapping_anchors: m('Joint matches'),
   source_roles: m('Joint matches'), target_roles: m('Joint matches'), scene: m('Scene objects'), shape_key_mode: m('Shape keys'),
@@ -25,7 +25,7 @@ const PREPARATION: Record<string, string> = {
 const CUSTOMIZATION: Record<string, string> = {
   secondary_motion: m('Physics and moving parts'), physics: m('Cloth reference'), appearance: m('Colors and surfaces'),
   equipment: m('Equipment'), face: m('Face'), clothing: m('Clothing'), cloth_setup: m('Cloth setup'), icons: m('Icons'),
-  item_icons: m('Item icons'), item_names: m('Item names'),
+  item_icons: m('Item icons'), item_names: m('Item names'), hero_tags: m('Hero tags'), name_pictures: m('Name picture'),
   animations: m('Animations'), effects: m('Effects'), audio: m('Audio'), enabled: m('Customization on or off'), model_enabled: m('Character model on or off'),
   face_layers: m('Face layers'), hero_materials: m('Hero materials'), effect_edits: m('Effect edits'), ability_objects: m('Ability objects'),
 };

@@ -18,6 +18,13 @@
 //!    `motion::validate_clip`. This hero's clip is the template: its length,
 //!    frames, events, root motion and every bone the packet does not drive
 //!    stay the game's.
+//! 4. Where the body stands: one lift per clip puts the feet on this hero's
+//!    floor (`floor_lift`), except on the menu clips the game plays once and
+//!    holds (`is_held_menu_clip`), where one move per clip puts the head at
+//!    the height and the pelvis over the place this hero's own held pose has
+//!    them (`clip_author::Options::held_pose`, `HELD_MENU_POLICY`): another
+//!    hero's menu pose may hold its feet far off the floor (a seat or a ledge
+//!    in its own scene).
 //!
 //! A pair of heroes whose bodies do not carry over (a hero without one of the
 //! `BODY` bones, or a body bone that hangs from another body bone than in the
@@ -37,6 +44,45 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The retarget's version (kept in the receipt; a change asks for a new build).
 pub const POLICY: &str = "hero-clip-as-it-looks-v1";
+/// The version for held menu clips (`is_held_menu_clip`): the same retarget,
+/// placed where the hero's own held pose stands instead of on the floor
+/// (`clip_author::Options::held_pose`). A receipt of such a clip made before
+/// carries `POLICY`, so it reads as changed and needs a new build.
+pub const HELD_MENU_POLICY: &str = "hero-clip-as-it-looks-held-menu-v1";
+
+/// The menu clips the game plays once and then holds (main menu,
+/// matchmaking, hero select, hero reveal, and the pose some heroes use for
+/// them), by the clip's file name. The game's data cannot tell this here:
+/// the hero's menu graph picks its state from a value the game's code sets,
+/// and the Motion catalog reads only which clips a graph names. The looping
+/// menu clips (shop, hero info) are not in the list and stay on the floor.
+pub const HELD_MENU_CLIPS: &[&str] = &["ui_hero_select", "ui_main_menu", "ui_matchmaking", "ui_hero_reveal", "ui_hero_pose"];
+
+/// Whether this hero's clip `target` (a game path) is a held menu clip: the
+/// one place that decides it.
+pub fn is_held_menu_clip(target: &str) -> bool {
+    let file = target.rsplit(['/', '\\']).next().unwrap_or(target).to_ascii_lowercase();
+    let stem = file.trim_end_matches("_c").trim_end_matches(".vnmclip");
+    HELD_MENU_CLIPS.contains(&stem)
+}
+
+/// The retarget version a taken clip of this hero's clip `target` is built
+/// with (what a receipt must carry).
+pub fn policy_for(target: &str) -> &'static str {
+    if is_held_menu_clip(target) { HELD_MENU_POLICY } else { POLICY }
+}
+
+/// What taking a clip may do beyond the made-clip `Switches`. One place:
+/// the build, the install check and the page use `TAKEN_SWITCHES`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TakenSwitches {
+    /// A held menu clip the game stores as a single frame (a pose, not a
+    /// motion) may be taken from another hero: it holds the other hero's
+    /// last pose. Off: such a clip is refused (`TARGET_NOT_FULL`).
+    pub one_frame_menu_poses: bool,
+}
+/// The app's set. Change it only together with the test below.
+pub const TAKEN_SWITCHES: TakenSwitches = TakenSwitches { one_frame_menu_poses: true };
 
 /// The body bones a clip is carried on. Both heroes need every one of them.
 pub const BODY: &[&str] = &[
@@ -441,12 +487,28 @@ fn source_clip(archive: &Vpk, target_model: &str, taken: &TakenClip, cancel: &Ca
     Ok((raw, clip))
 }
 
+/// How this hero's clip `target` is placed with the taken-clip switches
+/// `opened`: held menu clips stand where the hero's own held pose does, and
+/// one of a single frame is accepted only while `one_frame_menu_poses` is on.
+fn placement(target: &str, opened: TakenSwitches) -> clip_making::Placement {
+    let held = is_held_menu_clip(target);
+    clip_making::Placement { held_pose: held, one_frame: held && opened.one_frame_menu_poses }
+}
+
+/// Why this hero's clip (its bytes) cannot be taken, as the taken-clip sentence.
+fn refused(original: &[u8], target: &str, opened: TakenSwitches) -> Result<Option<&'static str>> {
+    Ok(match clip_making::refusal_with(original, placement(target, opened).one_frame).map_err(fail)? {
+        Some(clip_making::ADDITIVE) => Some(TARGET_ADDITIVE),
+        Some(_) => Some(TARGET_NOT_FULL),
+        None => None,
+    })
+}
+
 /// This hero's clip, refused with the taken-clip sentences.
-fn target_clip(archive: &Vpk, target: &str) -> Result<Vec<u8>> {
+fn target_clip(archive: &Vpk, target: &str, opened: TakenSwitches) -> Result<Vec<u8>> {
     let original = crate::read(archive, &compiled(target)?)?;
-    match clip_making::refusal(&original).map_err(fail)? {
-        Some(clip_making::ADDITIVE) => Err(fail(TARGET_ADDITIVE)),
-        Some(_) => Err(fail(TARGET_NOT_FULL)),
+    match refused(&original, target, opened)? {
+        Some(reason) => Err(fail(reason)),
         None => Ok(original),
     }
 }
@@ -457,17 +519,18 @@ fn target_clip(archive: &Vpk, target: &str) -> Result<Vec<u8>> {
 /// written.
 pub fn target_refusal(archive: &Vpk, target: &str) -> Result<Option<&'static str>> {
     let original = crate::read(archive, &compiled(target)?)?;
-    Ok(match clip_making::refusal(&original).map_err(fail)? {
-        Some(clip_making::ADDITIVE) => Some(TARGET_ADDITIVE),
-        Some(_) => Some(TARGET_NOT_FULL),
-        None => None,
-    })
+    refused(&original, target, TAKEN_SWITCHES)
 }
 
 /// `author_row` with other switches (tests and comparisons only).
 pub fn author_with(archive: &Vpk, target_model: &str, target: &str, taken: &TakenClip, switches: Switches, cancel: &CancellationToken) -> Result<Taken> {
+    author_opened(archive, target_model, target, taken, switches, TAKEN_SWITCHES, cancel)
+}
+
+/// `author_with` with other taken-clip switches (tests and comparisons only).
+pub fn author_opened(archive: &Vpk, target_model: &str, target: &str, taken: &TakenClip, switches: Switches, opened: TakenSwitches, cancel: &CancellationToken) -> Result<Taken> {
     taken.validate().map_err(fail)?;
-    let original = target_clip(archive, target)?;
+    let original = target_clip(archive, target, opened)?;
     let (source_raw, src) = source_clip(archive, target_model, taken, cancel)?;
     cancel.check()?;
     let source_skeleton = skeleton_path(&src.skeleton);
@@ -491,14 +554,14 @@ pub fn author_with(archive: &Vpk, target_model: &str, target: &str, taken: &Take
     let (packet, size) = export(&a, &b, &src, taken.arms, &label).map_err(|e| fail(format!("{SOURCE_UNREADABLE}: {e}")))?;
     let made = made_for(taken, &label);
     cancel.check()?;
-    let (bytes, report) = clip_making::author(&original, &b.skeleton, &packet, &made, switches).map_err(fail)?;
+    let (bytes, report) = clip_making::author_placed(&original, &b.skeleton, &packet, &made, switches, placement(target, opened)).map_err(fail)?;
     motion::validate_clip(&original, &bytes, cancel)?;
     let driven = packet.bones.iter().map(|r| r.hero.clone()).collect();
     let own = if taken.arms == TakenArms::Own { ARMS.iter().filter(|n| b.at(n).is_some() && a.at(n).is_some()).map(|n| n.to_string()).collect() } else { vec![] };
     let entry = TakenEntry {
         taken: taken.clone(),
         switches,
-        policy: POLICY.into(),
+        policy: policy_for(target).into(),
         source_clip_sha256: sha(&source_raw),
         source_skeleton,
         source_skeleton_sha256: a.skeleton_sha256.clone(),
@@ -517,7 +580,7 @@ pub fn same_rows(rows: &[ResourceReplacement], entries: &[motion::AnimationEntry
         let entry = entries.iter().find(|e| casefold(&e.target) == target || casefold(&e.target) == format!("{target}_c"));
         match (&row.taken, entry.and_then(|e| e.taken.as_ref())) {
             (None, None) => true,
-            (Some(taken), Some(kept)) => *taken == kept.taken && kept.switches == SWITCHES && kept.policy == POLICY,
+            (Some(taken), Some(kept)) => *taken == kept.taken && kept.switches == SWITCHES && kept.policy == policy_for(&target),
             _ => false,
         }
     })
@@ -533,7 +596,7 @@ pub fn verify_entries(archive: &Vpk, entries: &[motion::AnimationEntry], cancel:
             let raw = if other { read_other(archive, path) } else { crate::read(archive, path) };
             raw.ok().map(|r| sha(&r))
         };
-        if kept.policy != POLICY
+        if kept.policy != policy_for(&entry.target)
             || digest(&kept.taken.clip, true).as_deref() != Some(kept.source_clip_sha256.as_str())
             || digest(&kept.source_skeleton, true).as_deref() != Some(kept.source_skeleton_sha256.as_str())
             || digest(&kept.target_skeleton, false).as_deref() != Some(kept.target_skeleton_sha256.as_str())
@@ -888,7 +951,7 @@ mod tests {
                 label: label.into(),
                 summary: motion::Summary { skeleton: "s".into(), frames: 31, duration: 1., tracks: 3, events: 0, additive },
             },
-            details: motion::ClipDetails { name: label.into(), group, direction, graph_named: true, derived_from: None, ends_where_starts: false },
+            details: motion::ClipDetails { name: label.into(), group, direction, graph_named: true, derived_from: None, ends_where_starts: false, menu_screen: None },
         }
     }
 
@@ -925,6 +988,60 @@ mod tests {
         assert_eq!(shown, [("dash_ground", true, true, true), ("dash_air_forward", true, true, true), ("dash_air_back", true, true, true), ("dash_air_left", true, true, false), ("dash_air_right", true, false, false)]);
         assert!(clip_set("jump", &own, &other).is_none());
         assert_eq!(clip_set("slide_loop", &own, &other).unwrap().members.len(), 3);
+    }
+
+    #[test]
+    fn held_menu_clips_are_decided_by_name_in_one_place_with_their_own_policy() {
+        for target in ["models/heroes/a/clips/ui_hero_select.vnmclip_c", "models/heroes/a/clips/UI_Main_Menu.vnmclip_c", "models/heroes/a/clips/ui_matchmaking.vnmclip", "models/heroes/a/clips/ui_hero_reveal.vnmclip_c", "models/heroes/a/clips/ui_hero_pose.vnmclip_c"] {
+            assert!(is_held_menu_clip(target), "{target}");
+            assert_eq!(policy_for(target), HELD_MENU_POLICY);
+            assert!(placement(target, TAKEN_SWITCHES).held_pose);
+        }
+        for target in ["models/heroes/a/clips/ui_shop.vnmclip_c", "models/heroes/a/clips/ui_hero_info.vnmclip_c", "models/heroes/a/clips/ui_pose.vnmclip_c", "models/heroes/a/clips/ui_hero_select_alt1.vnmclip_c", "models/heroes/a/clips/weapon_run_n.vnmclip_c"] {
+            assert!(!is_held_menu_clip(target), "{target}");
+            assert_eq!(policy_for(target), POLICY, "gameplay clips keep their version");
+            assert_eq!(placement(target, TakenSwitches { one_frame_menu_poses: true }), clip_making::Placement::default());
+        }
+        assert_ne!(POLICY, HELD_MENU_POLICY);
+    }
+
+    #[test]
+    fn a_menu_clip_built_with_the_earlier_version_reads_as_changed_and_gameplay_clips_do_not() {
+        let entry = |target: &str, policy: &str| motion::AnimationEntry {
+            target: target.into(),
+            source: "x".into(),
+            source_sha256: String::new(),
+            original_sha256: String::new(),
+            output_sha256: None,
+            status: "verified".into(),
+            made: None,
+            taken: Some(TakenEntry {
+                taken: TakenClip::new("models/heroes/b/b.vmdl", "models/heroes/b/clips/ui_hero_select.vnmclip_c"),
+                switches: SWITCHES,
+                policy: policy.into(),
+                source_clip_sha256: String::new(),
+                source_skeleton: String::new(),
+                source_skeleton_sha256: String::new(),
+                target_skeleton: String::new(),
+                target_skeleton_sha256: String::new(),
+            }),
+        };
+        let row = |target: &str| ResourceReplacement { enabled: Some(true), target: Some(target.into()), taken: Some(TakenClip::new("models/heroes/b/b.vmdl", "models/heroes/b/clips/ui_hero_select.vnmclip_c")), ..Default::default() };
+        let (menu, run) = ("models/heroes/a/clips/ui_hero_select.vnmclip_c", "models/heroes/a/clips/weapon_run_n.vnmclip_c");
+        assert!(!same_rows(&[row(menu)], &[entry(menu, POLICY)]), "built before: a new build is needed");
+        assert!(same_rows(&[row(menu)], &[entry(menu, HELD_MENU_POLICY)]));
+        assert!(same_rows(&[row(run)], &[entry(run, POLICY)]), "gameplay rows built before stay current");
+        assert!(!same_rows(&[row(run)], &[entry(run, HELD_MENU_POLICY)]));
+    }
+
+    #[test]
+    fn the_app_s_taken_switches_are_the_enabled_kinds() {
+        assert_eq!(TAKEN_SWITCHES, TakenSwitches { one_frame_menu_poses: true });
+        let menu = "models/heroes/a/clips/ui_hero_pose.vnmclip_c";
+        assert!(placement(menu, TAKEN_SWITCHES).one_frame);
+        assert!(!placement(menu, TakenSwitches { one_frame_menu_poses: false }).one_frame);
+        // Only held menu clips: a one-frame gameplay clip stays refused.
+        assert!(!placement("models/heroes/a/clips/weapon_stand_idle.vnmclip_c", TAKEN_SWITCHES).one_frame);
     }
 
     #[test]

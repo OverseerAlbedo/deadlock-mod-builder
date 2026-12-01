@@ -1,3 +1,4 @@
+import type { Customization, SecondaryMotionChoices } from '../models';
 import { ROLES, type Bone, type PreparationOptions, type Suggestions } from './models';
 import { applySuggestions } from './mapping';
 import { automaticPhysicsOptions, physicsGroups, type PhysicsGroup } from './secondary-bones';
@@ -82,6 +83,26 @@ export function sameChoices(a:PreparationOptions,b:PreparationOptions):boolean{
 export function keepDetectedGroups(groups:PhysicsGroup[],options:PreparationOptions):Partial<PreparationOptions>{
   const detected=groups.map(g=>g.root),kept=(options.physics_roots??[]).filter(root=>detected.includes(root));
   return {physics_roots:kept.length?kept:detected,physics_offered:detected,reviewed:false};
+}
+/** The Physics page's own choices (`customization.secondary_motion`: its roots, and the profiles and part types per root)
+ * without the roots the preparation no longer keeps (a part unticked on Prepare model). Every kept root stays, in its
+ * order; a list or map left empty by this is removed (with no roots list, every kept part moves). With Keep existing
+ * physics bones off nothing is kept to compare with, so nothing changes. Returns the same object when nothing changes,
+ * and a project without these choices gets none. The same rule is service.rs keep_motion_roots (the prepared model's
+ * handoff). */
+export function motionForKept(customization:Customization,options:PreparationOptions):Customization{
+  const choice=customization.secondary_motion;
+  if(!choice||options.preserve_physics_bones!==true)return customization;
+  const kept=new Set(options.physics_roots??[]),next:SecondaryMotionChoices={...choice};let changed=false;
+  if(choice.roots){const roots=choice.roots.filter(r=>kept.has(r));if(roots.length!==choice.roots.length){changed=true;if(roots.length)next.roots=roots;else delete next.roots;}}
+  for(const key of ['profiles','part_kinds'] as const){
+    const map=choice[key];if(!map)continue;
+    const entries=Object.entries(map).filter(([root])=>kept.has(root));
+    if(entries.length===Object.keys(map).length)continue;
+    changed=true;
+    if(entries.length)(next as Record<string,unknown>)[key]=Object.fromEntries(entries);else delete next[key];
+  }
+  return changed?{...customization,secondary_motion:next}:customization;
 }
 /** Saved roots that are not detected groups now. */
 export const undetectedRoots=(groups:PhysicsGroup[],options:PreparationOptions)=>(options.physics_roots??[]).filter(root=>!groups.some(g=>g.root===root));

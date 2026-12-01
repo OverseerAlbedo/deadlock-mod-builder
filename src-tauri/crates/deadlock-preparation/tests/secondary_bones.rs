@@ -219,6 +219,103 @@ fn pinyin_breast_names_and_branched_breasts_are_breasts() {
     assert_eq!(renamed("unnamed"), list("unnamed_breast_bones"));
 }
 
+/// The main rig with its breast bones renamed by `sided_chest.renamed` and moved
+/// to `y` beside the chest bone.
+fn sided_chest_rig(data: &Value, y: f64) -> (Vec<Bone>, Vec<String>, BTreeMap<String, String>) {
+    let case = &data["sided_chest"];
+    let renamed: BTreeMap<String, String> = serde_json::from_value(case["renamed"].clone()).unwrap();
+    let rename = |n: &String| renamed.get(n).cloned().unwrap_or_else(|| n.clone());
+    let source: Vec<Bone> = serde_json::from_value::<Vec<Bone>>(data["bones"].clone()).unwrap().into_iter()
+        .map(|b| { let moved = renamed.contains_key(&b.name); let mut b = Bone { name: rename(&b.name), ..b }; if moved { b.position[1] = y; } b }).collect();
+    let weighted: Vec<String> = serde_json::from_value::<Vec<String>>(data["weighted"].clone()).unwrap().iter().map(rename).collect();
+    (source, weighted, serde_json::from_value(data["roles"].clone()).unwrap())
+}
+
+#[test]
+fn a_sided_chest_pair_on_the_chest_wall_is_breasts_but_not_behind_it() {
+    let data: Value = serde_json::from_str(include_str!("fixtures/hanging-chains.json")).unwrap();
+    let case = &data["sided_chest"];
+    let list = |key: &str| serde_json::from_value::<Vec<String>>(case[key].clone()).unwrap();
+    for name in case["names"]["chest"].as_array().unwrap() {
+        let name = name.as_str().unwrap();
+        assert!(secondary::sided_chest(name) && !secondary::named_breast(name), "{name}");
+    }
+    for name in case["names"]["not_chest"].as_array().unwrap() {
+        assert!(!secondary::sided_chest(name.as_str().unwrap()), "{name}");
+    }
+    let (front, weighted, roles) = sided_chest_rig(&data, case["in_front_y"].as_f64().unwrap());
+    assert_eq!(secondary::breast_bones(&front, &weighted, &roles), list("breast_bones_in_front"));
+    assert_eq!(secondary::own_chest_breasts(&front, &weighted, &roles), list("own_chest_breasts_in_front"));
+    // Too close to the chest wall for an unnamed pair: without the sided rule they are not breasts.
+    assert_eq!(secondary::breast_bones_with(&front, &weighted, &roles, false), list("breast_bones_behind"));
+    // As breasts they move only with breast motion on, as one bone each.
+    let moving = secondary::candidates_with(&front, &weighted, &roles, &roles, Some(true)).unwrap();
+    let chest = moving.iter().find(|g| g.root == "Chest_L").unwrap();
+    assert_eq!((chest.source_anchor.as_str(), chest.source_bones.len()), ("Bip001_Spine1", 1));
+    assert!(secondary::candidates_with(&front, &weighted, &roles, &roles, Some(false)).unwrap().iter().all(|g| !g.root.starts_with("Chest_")));
+    let (behind, weighted, roles) = sided_chest_rig(&data, case["behind_y"].as_f64().unwrap());
+    assert_eq!(secondary::breast_bones(&behind, &weighted, &roles), list("breast_bones_behind"));
+    assert!(secondary::own_chest_breasts(&behind, &weighted, &roles).is_empty());
+}
+
+#[test]
+fn a_project_using_added_breast_bones_keeps_them_and_kept_own_chest_breasts_get_the_breast_type() {
+    let data: Value = serde_json::from_str(include_str!("fixtures/hanging-chains.json")).unwrap();
+    let (source, weighted, roles) = sided_chest_rig(&data, data["sided_chest"]["in_front_y"].as_f64().unwrap());
+    let options = |values: Value| {
+        let mut o = PreparationOptions::default();
+        o.values.insert("source_roles".into(), json!(roles));
+        for (k, v) in values.as_object().unwrap() { o.values.insert(k.clone(), v.clone()); }
+        o
+    };
+    // Breast motion on with the added bones kept: the project uses them.
+    let added = options(json!({"breast_motion": true, "physics_roots": ["Strap_00", "DMB_Breast_L", "DMB_Breast_R"]}));
+    assert!(secondary::uses_generated_breasts(&added));
+    assert!(secondary::earlier_generation(&source, &weighted, &roles, &added));
+    for other in [json!({"breast_motion": false, "physics_roots": ["DMB_Breast_L"]}), json!({"breast_motion": true, "physics_roots": ["Chest_L", "Chest_R"]}), json!({"breast_motion": true})] {
+        assert!(!secondary::uses_generated_breasts(&options(other.clone())), "{other}");
+    }
+    // Without the own pair a project with added bones is decided as any other.
+    let (behind, weighted_behind, _) = sided_chest_rig(&data, data["sided_chest"]["behind_y"].as_f64().unwrap());
+    assert!(!secondary::earlier_generation(&behind, &weighted_behind, &roles, &added));
+    // Kept own chest breasts get the breast type with breast motion on, unless a type was chosen.
+    let kept = options(json!({"breast_motion": true, "physics_roots": ["Strap_00", "Chest_L", "Chest_R", "lPectoral"]}));
+    assert_eq!(secondary::own_breast_kinds(&source, &weighted, &kept), vec!["Chest_L".to_string(), "Chest_R".to_string()]);
+    let chosen = options(json!({"breast_motion": true, "physics_roots": ["Chest_L", "Chest_R"], "physics_kinds": {"Chest_L": "cloth"}}));
+    assert_eq!(secondary::own_breast_kinds(&source, &weighted, &chosen), vec!["Chest_R".to_string()]);
+    let off = options(json!({"breast_motion": false, "physics_roots": ["Chest_L", "Chest_R"]}));
+    assert!(secondary::own_breast_kinds(&source, &weighted, &off).is_empty());
+    let unkept = options(json!({"breast_motion": true, "physics_roots": ["Strap_00"]}));
+    assert!(secondary::own_breast_kinds(&source, &weighted, &unkept).is_empty());
+}
+
+#[test]
+fn added_breast_bones_count_a_rigs_own_chest_front_pair_with_rigid_bodies_and_never_non_deforming_bones() {
+    // A rig whose breast skin is on its own Chest_L / Chest_R bones with rigid
+    // bodies, plus a non-deforming helper pair on the chest: the request counts
+    // the breast pair as chest surface and leaves the helpers out. The earlier
+    // request (for a project that keeps its added bones) is unchanged.
+    let data: Value = serde_json::from_str(include_str!("fixtures/hanging-chains.json")).unwrap();
+    let (mut source, _, roles) = sided_chest_rig(&data, data["sided_chest"]["in_front_y"].as_f64().unwrap());
+    let bodies = json!({"policy": secondary::BINDING_POLICY, "dynamic_bodies": ["body"], "kinematic_bodies": []});
+    for bone in source.iter_mut().filter(|b| b.name.starts_with("Chest_") && !b.name.contains("Ribbon")) { bone.details.insert("physics".into(), bodies.clone()); }
+    let extra: Vec<Bone> = serde_json::from_value(json!([
+        {"name":"_shadow_Shoulder.L","parent":"Bip001_Spine1","position":[0.04,0.0,1.3],"deform":false},
+        {"name":"_shadow_Shoulder.R","parent":"Bip001_Spine1","position":[-0.04,0.0,1.3],"deform":false}
+    ])).unwrap();
+    source.extend(extra);
+    let carried = |request: Option<Value>| -> Vec<String> { serde_json::from_value(request.unwrap()["carried"].clone()).unwrap_or_default() };
+    let without = |list: Vec<String>, gone: &str| list.into_iter().filter(|n| !n.starts_with(gone)).collect::<Vec<_>>();
+    let earlier = carried(secondary::breast_request_with(&source, &roles, true));
+    let counted = carried(secondary::breast_request(&source, &roles));
+    assert!(earlier.contains(&"_shadow_Shoulder.L".to_string()) && !earlier.iter().any(|n| n.starts_with("Chest_")), "{earlier:?}");
+    assert!(counted.contains(&"Chest_L".to_string()) && counted.contains(&"Chest_R".to_string()), "{counted:?}");
+    assert_eq!(without(counted, "Chest_"), without(earlier.clone(), "_shadow_"));
+    // A pair with rigid bodies behind the chest bone is not chest surface.
+    for bone in source.iter_mut().filter(|b| b.name == "Chest_L" || b.name == "Chest_R") { bone.position[1] = 0.03; }
+    assert_eq!(carried(secondary::breast_request(&source, &roles)), without(earlier, "_shadow_"));
+}
+
 #[test]
 fn added_breast_bones_count_the_skin_of_unrecognised_chest_bone_pairs() {
     // The branched breasts without a breast word: not found as breasts, so the

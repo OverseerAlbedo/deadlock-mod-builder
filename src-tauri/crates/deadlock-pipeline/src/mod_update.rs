@@ -277,6 +277,11 @@ fn read_one(path: &Path, game: &Vpk, table: &HeroTable, users: &mut dyn FnMut() 
     if let Some(names_note) = deadlock_components::item_names::outdated_note(&missing) {
         note = if note.is_empty() { names_note } else { format!("{note} {names_note}") };
     }
+    // Heroes text files: the game reads one mod's copy of the file only.
+    if vpk.entries.keys().any(|k| deadlock_components::hero_tags::is_text_file(k)) {
+        let text_note = deadlock_components::hero_tags::ONE_COPY_NOTE;
+        note = if note.is_empty() { text_note.to_owned() } else { format!("{note} {text_note}") };
+    }
     let paths = vpk.entries.iter().map(|(k, e)| (k.clone(), (e.crc, e.length as u64 + e.preload.len() as u64))).collect();
     // Release the archive before the next one: the handle denies writes.
     drop(vpk);

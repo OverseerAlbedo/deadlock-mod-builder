@@ -48,6 +48,9 @@ pub enum Kind {
     ItemIcon,
     /// The shop's item names (`resource/localization/citadel_gc_mod_names/`).
     ItemNames,
+    /// The game's heroes text (`resource/localization/citadel_heroes/`): the hero
+    /// tags of the select screen and every hero's ability texts, so every hero's.
+    HeroText,
     Effect,
     Animation,
     /// Game definitions (`scripts/`, `.vdata`).
@@ -158,6 +161,9 @@ pub fn kind(table: &HeroTable, path: &str) -> Kind {
     if p.starts_with(crate::item_names::PACKAGE_FOLDER) {
         return Kind::ItemNames;
     }
+    if p.starts_with(crate::hero_tags::PACKAGE_FOLDER) {
+        return Kind::HeroText;
+    }
     if p.starts_with(item_icons::ITEM_FOLDER) || p.starts_with(UPGRADE_FOLDER) {
         return Kind::ItemIcon;
     }
@@ -262,7 +268,7 @@ pub fn classify(table: &HeroTable, paths: &[&str], users: Option<&BTreeMap<Strin
             Kind::CharacterModel => table.body(&format!("{}_c", path.trim_end_matches("_c"))).map(|h| BTreeSet::from([h.to_owned()])).unwrap_or_default(),
             _ => table.heroes_of(path),
         };
-        let mut every = matches!(k, Kind::ItemIcon | Kind::ItemNames);
+        let mut every = matches!(k, Kind::ItemIcon | Kind::ItemNames | Kind::HeroText);
         let compiled = format!("{}_c", path.trim_end_matches("_c"));
         let usage = (heroes.is_empty() && !every && matches!(k, Kind::AbilityObject | Kind::OtherModel | Kind::Gun | Kind::Effect))
             .then(|| users.and_then(|u| u.get(&compiled)))
@@ -362,6 +368,7 @@ mod tests {
             ("resource/localization/citadel_gc_english.txt", Kind::Text),
             ("resource/localization/citadel_gc_mod_names/citadel_gc_mod_names_english.txt", Kind::ItemNames),
             ("resource/localization/citadel_mods/citadel_mods_english.txt", Kind::Text),
+            ("resource/localization/citadel_heroes/citadel_heroes_english.txt", Kind::HeroText),
             ("shaders/vfx/pbr_pcgl_40_ps.vcs", Kind::Other),
         ];
         for (path, expected) in cases {
@@ -401,6 +408,10 @@ mod tests {
         let c = classify(&t, &["resource/localization/citadel_gc_mod_names/citadel_gc_mod_names_english.txt", "resource/localization/citadel_gc_mod_names/citadel_gc_mod_names_german.txt"], None);
         assert_eq!((c.every_hero, c.unattributed, c.kinds[&Kind::ItemNames]), (2, 0, 2));
         assert_eq!(serde_json::to_value(&c).unwrap()["kinds"]["item_names"], 2);
+        // The heroes text (hero tags and every hero's ability texts): every hero's, its own kind.
+        let c = classify(&t, &["resource/localization/citadel_heroes/citadel_heroes_english.txt"], None);
+        assert_eq!((c.every_hero, c.unattributed, c.kinds[&Kind::HeroText]), (1, 0, 1));
+        assert_eq!(serde_json::to_value(&c).unwrap()["kinds"]["hero_text"], 1);
     }
 
     #[test]

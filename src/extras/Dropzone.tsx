@@ -7,19 +7,25 @@ import type { ExtraKind } from "./models";
 import { specs } from "./models";
 import { ExtraIcon } from "./Icons";
 import { previewError } from "./media";
+import { NOT_A_PICTURE_STATUS, isUnreadablePicture, usePictureChecks } from "./pictureChecks";
 
 /** The page's own refusal (kept English in state, drawn translated); other errors come from the backend. */
 const DROP_ONE = m("Drop one replacement file onto the selected asset.");
 /** Whole sentences per kind of asset. */
 const DROP_HERE: Record<ExtraKind, string> = { icons: m("Drop your icon here"), audio: m("Drop your sound here"), effects: m("Drop your effect here") };
 const DIALOG_TITLE: Record<ExtraKind, string> = { icons: m("Choose replacement icon"), audio: m("Choose replacement sound"), effects: m("Choose replacement effect") };
+/** The hero's name picture (Select screen): one SVG file. */
+const VECTOR = { sourceKind: "vector_picture", formats: "SVG", extensions: ["svg"], dropHere: m("Drop your SVG here"), title: m("Choose the name picture") } as const;
 
 export function ExtraDropzone({
   kind,
   source,
   disabled,
   change,
+  vector = false,
 }: {
+  /** The hero's name picture: an SVG file instead of the kind's own formats. */
+  vector?: boolean;
   kind: ExtraKind;
   source: string;
   disabled: boolean;
@@ -33,7 +39,10 @@ export function ExtraDropzone({
     [error, setError] = useState("");
   const latest = useRef({ disabled, change });
   latest.current = { disabled, change };
-  const spec = specs[kind];
+  const spec = vector ? VECTOR : specs[kind];
+  // A chosen picture its preview could not read shows that here too, never a tick.
+  usePictureChecks();
+  const unreadable = kind === "icons" && !vector && Boolean(source) && isUnreadablePicture(source);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -72,7 +81,7 @@ export function ExtraDropzone({
   async function browse() {
     try {
       const path = await openFor(PURPOSE_OF_KIND[spec.sourceKind], {
-        title: t(DIALOG_TITLE[kind]),
+        title: t(vector ? VECTOR.title : DIALOG_TITLE[kind]),
         multiple: false,
         filters: [{ name: spec.formats, extensions: [...spec.extensions] }],
       });
@@ -83,19 +92,19 @@ export function ExtraDropzone({
   }
   return (
     <div
-      className={`extra-dropzone ${source ? "has-source" : ""} ${disabled ? "disabled" : ""}`}
+      className={`extra-dropzone ${source ? "has-source" : ""} ${unreadable ? "unreadable" : ""} ${disabled ? "disabled" : ""}`}
       ref={ref}
       data-native-drop={disabled ? undefined : spec.sourceKind}
     >
-      <ExtraIcon name={source ? "check" : "upload"} size={26} />
+      <ExtraIcon name={unreadable ? "warning" : source ? "check" : "upload"} size={26} />
       <strong>
         {checking
           ? t("Checking file…")
           : source
             ? basename(source)
-            : t(DROP_HERE[kind])}
+            : t(vector ? VECTOR.dropHere : DROP_HERE[kind])}
       </strong>
-      <span>{source ? t("Drop another file to replace it") : spec.formats}</span>
+      <span>{unreadable ? t(NOT_A_PICTURE_STATUS) : source ? t("Drop another file to replace it") : spec.formats}</span>
       <button
         className="extra-secondary"
         disabled={disabled || checking}

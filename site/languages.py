@@ -55,6 +55,7 @@ class Language:
     sentence_end: str  # what ends the README's first sentence
     step: str  # regex for a quick start step: groups name, orig (optional), text
     formats: str  # regex for the model formats in parentheses in step 1
+    quick_steps: int  # how many items the README's Quick start lists (one per step of the app)
     # Bounds checked by the build, in display width: a wide (CJK) character
     # counts 2, everything else 1, so for English this is the character count.
     title_width: int
@@ -116,7 +117,7 @@ def english_doc_links(c: dict) -> list:
         (c["tutorial"], "Step-by-step tutorial",
          "How to make your first Deadlock character mod, from installing the tools to checking it in game."),
         (c["guide"], "Model preparation guide",
-         "The five steps, joint matches, textures, moving parts, the movement preview, gun customization "
+         "The six steps, joint matches, textures, moving parts, the movement preview, gun customization "
          "and the Extras (sounds, effects, items, ability objects, colors)."),
         (c["troubleshooting"], "Troubleshooting", "Compatibility limits and fixes for common failures."),
         (c["changelog"], "Changelog", "What changed in each release."),
@@ -158,7 +159,7 @@ ENGLISH = Language(
             path="guide/",
             title="Model preparation guide – Deadlock Mod Builder",
             description=(
-                "How Deadlock Mod Builder turns a character model into a Deadlock hero mod: the five steps, "
+                "How Deadlock Mod Builder turns a character model into a Deadlock hero mod: the six steps, "
                 "joint matches, textures, moving parts, your own gun and the Extras."
             ),
             nav="guide",
@@ -198,6 +199,7 @@ ENGLISH = Language(
     sentence_end=". ",
     step=r"\*\*(?P<name>.+?):\*\*\s*(?P<text>.+)",
     formats=r"\(([^()]*DMX[^()]*)\)",
+    quick_steps=6,
     title_width=60,
     description_range=(70, 160),  # what search results show of an English description
     foreign_note="",
@@ -223,7 +225,7 @@ ENGLISH = Language(
         "download_windows": "Download for Windows",
         "view_github": "View on GitHub",
         "release_meta": "Version {version} &middot; Windows x64 installer &middot; free and open source (AGPL-3.0-or-later)",
-        "steps_title": "A Deadlock model swap in five steps",
+        "steps_title": "A Deadlock model swap, step by step",
         "tutorial_button": "Step-by-step tutorial",
         "features_title": "Features",
         "requirements_title": "What you need",
@@ -347,6 +349,7 @@ CHINESE = Language(
     # that is followed by a letter.
     step=r"\*\*(?P<name>.+?)\*\*(?P<orig>（[^（）]*）)?：\s*(?P<text>.+)",
     formats=r"（([^（）]*DMX[^（）]*)）",
+    quick_steps=5,
     title_width=60,
     # Search results show roughly 80 Chinese characters of a description, each
     # about twice as wide as a Latin letter: 40 to 80 Chinese characters, that

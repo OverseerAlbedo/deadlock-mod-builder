@@ -1438,6 +1438,28 @@ pub fn preview_choice(choice: &Choice, cx: &Context) -> Result<Preview> {
     Ok(result)
 }
 
+/// `attach_kind` of a gun that is part of a body mesh: the vertices fully on
+/// one bone's subtree below a hand (Blender `weapon_fit.bone_parts`), moved into
+/// an object named after that bone when the gun is chosen.
+pub const BONE_PART: &str = "bone_part";
+
+/// Whether a gun inside a body mesh hangs below a hand role (never the hand
+/// itself, and not through another body role). Blender offers such guns below
+/// its own guess of the hands; only these are kept.
+pub fn below_hand(candidate: &Candidate, source: &[Bone], roles: &BTreeMap<String, String>) -> bool {
+    let hands = [roles.get("hand_R"), roles.get("hand_L")];
+    let Some(bone) = candidate.attach_bone.as_ref() else { return false };
+    if roles.values().any(|r| r == bone) { return false; }
+    let mut cursor = source.iter().find(|b| &b.name == bone).and_then(|b| b.parent.clone());
+    for _ in 0..=source.len() {
+        let Some(name) = cursor else { return false };
+        if hands.contains(&Some(&name)) { return true; }
+        if roles.values().any(|r| r == &name) { return false; }
+        cursor = source.iter().find(|b| b.name == name).and_then(|b| b.parent.clone());
+    }
+    false
+}
+
 /// How plausible a candidate is as the held gun (higher is better).
 pub fn score(candidate: &Candidate, source: &[Bone], roles: &BTreeMap<String, String>) -> f64 {
     let mut score = 0.;
@@ -2243,6 +2265,31 @@ mod tests {
         assert!(dot(frame.forward, [0., -1., 0.]) > 0.99, "{:?}", frame.forward);
         assert!(dot(frame.up, [0., 0., 1.]) > 0.95, "{:?}", frame.up);
         assert!(frame.grip[2] < 3.0);
+    }
+    #[test]
+    fn a_gun_inside_the_body_mesh_is_kept_only_below_a_hand_role() {
+        let bones: Vec<Bone> = serde_json::from_value(serde_json::json!([
+            {"name":"chest","parent":null,"position":[0,0,1.3]},
+            {"name":"wrist_R","parent":"chest","position":[-0.7,0,1.4]},
+            {"name":"rifle","parent":"wrist_R","position":[-0.75,0,1.4]},
+            {"name":"lever","parent":"rifle","position":[-0.75,0.1,1.42]},
+            {"name":"hat","parent":"chest","position":[0,0,1.7]}
+        ])).unwrap();
+        let roles = BTreeMap::from([("chest".to_string(), "chest".to_string()), ("hand_R".to_string(), "wrist_R".to_string())]);
+        let part = |bone: &str| Candidate {
+            id: bone.into(), objects: vec![bone.into()], vertices: 400, bounds: [[0.; 3], [1.; 3]], sample: vec![],
+            attach_bone: Some(bone.into()), attach_kind: BONE_PART.into(), keywords: vec![], elongation: 4.9, gun_file: false,
+            bones: vec![bone.into()], side: None, hints: Hints::default(), shape: Shape::default(),
+        };
+        assert!(below_hand(&part("rifle"), &bones, &roles));
+        assert!(below_hand(&part("lever"), &bones, &roles));
+        // Not the hand itself, nothing outside the hands, nothing without the hand role.
+        assert!(!below_hand(&part("wrist_R"), &bones, &roles));
+        assert!(!below_hand(&part("hat"), &bones, &roles));
+        assert!(!below_hand(&part("rifle"), &bones, &BTreeMap::new()));
+        // Held in the right hand, so it scores like any hand-held gun (over the offer's 2.5).
+        assert!(score(&part("rifle"), &bones, &roles) >= 3.5);
+        assert_eq!(candidate_side(&part("rifle"), &bones, &roles), Some("right"));
     }
     #[test]
     fn fit_maps_source_gun_onto_reference_gun() {

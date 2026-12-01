@@ -11,7 +11,7 @@ import { api } from '../api';
 import { StudioView } from '../studio/Studio';
 import type { ModelLabelItem, ModelLabelSet } from '../studio/ModelLabels';
 import { PhysicsLabelsContext } from './physicsLabels';
-import { PreviewLinkContext, STOPPED_BEFORE_MOVING_PARTS, stoppedBeforeMovingParts } from './previewLink';
+import { PreviewLinkContext, STOPPED_BEFORE_MOVING_PARTS, stoppedBeforeMovingParts, type MappingState } from './previewLink';
 import { KIND_LABELS, kindName } from './MotionTuning';
 import { hasColorImages, shownTextureMessage, usePreviewTextures } from '../preview/textures';
 import { modelIdentity, viewChoices } from '../preview/viewChoices';
@@ -24,10 +24,12 @@ const MovementViewport = lazy(() => import('../preview/MovementViewport'));
 /** The prepared character in 3D (with its gun), shown where its look and motion are
  * chosen: still, or moving through the hero's stand, run and jump clips with its
  * moving parts swinging (from the last Analyze and the Fine-tune sliders). */
-export function CharacterPreview({ project, preview, load, busy, report = null, fail, analyze, analyzing = false, autoLoad, previewCurrent }: { project: Project; preview: PreviewScene | null; /** Shows the character; a returned promise ends when that load has finished. */load: () => void | Promise<unknown>; busy: boolean; report?: ProjectInspection | null; fail?: (title: string, error: unknown) => void;
+export function CharacterPreview({ project, preview, load, busy, report = null, fail, analyze, analyzing = false, autoLoad, previewCurrent, mapping = null, openMapping }: { project: Project; preview: PreviewScene | null; /** Shows the character; a returned promise ends when that load has finished. */load: () => void | Promise<unknown>; busy: boolean; report?: ProjectInspection | null; fail?: (title: string, error: unknown) => void;
   /** Analyze project (records the moving parts the movement preview swings); runs by itself when Movement opens without them. A returned promise ends when the analysis has finished. */analyze?: () => void | Promise<unknown>; analyzing?: boolean;
   /** Settings → Load 3D previews automatically is on: loads the character (resolves to false when it did not start). */autoLoad?: () => Promise<boolean>;
-  /** False when the shown preview belongs to an earlier prepared model of this project (it loads again by itself). */previewCurrent?: boolean }) {
+  /** False when the shown preview belongs to an earlier prepared model of this project (it loads again by itself). */previewCurrent?: boolean;
+  /** The mesh mapping needs a choice, or changed since the last Analyze: the Movement notice asks for that first. */mapping?: MappingState | null;
+  /** Opens step 4, Mesh mapping. */openMapping?: () => void }) {
   const t = useT();
   const language = useLanguage();
   const model = modelIdentity(project);
@@ -110,9 +112,9 @@ export function CharacterPreview({ project, preview, load, busy, report = null, 
   const link = useContext(PreviewLinkContext);
   const canMove = !busy && Boolean(project.dmx);
   const stopped = stoppedBeforeMovingParts(report, project);
-  useEffect(() => { link?.report({mode, loaded: Boolean(preview), nodes: nodes.length, analyzed, analyzing, canMove, ...(stopped ? {stopped} : {})}); }, [link, mode, preview, nodes.length, analyzed, analyzing, canMove, stopped]);
+  useEffect(() => { link?.report({mode, loaded: Boolean(preview), nodes: nodes.length, analyzed, analyzing, canMove, ...(stopped ? {stopped} : {}), ...(mapping ? {mapping} : {})}); }, [link, mode, preview, nodes.length, analyzed, analyzing, canMove, stopped, mapping]);
   useEffect(() => () => link?.report(null), [link]);
-  useEffect(() => { if (link) link.actions.current = {showMovement: () => void showMovement(), load}; });
+  useEffect(() => { if (link) link.actions.current = {showMovement: () => void showMovement(), load, ...(analyze ? {analyze: () => void analyze()} : {}), ...(openMapping ? {openMapping} : {})}; });
   const switcher = <div className="segmented" role="radiogroup" aria-label={t('Character view')}>
     <button type="button" role="radio" aria-checked={mode === 'still'} onClick={() => { setMode('still'); setMovementWanted(false); }}>{t('Still')}</button>
     <button type="button" role="radio" aria-checked={mode === 'movement'} disabled={busy || !project.dmx} onClick={() => void showMovement()}>{t('Movement')}</button>
@@ -127,7 +129,8 @@ export function CharacterPreview({ project, preview, load, busy, report = null, 
   return <StudioView title={t('Your character')} className={`character-preview mode-${mode}`} bar={switcher} barRef={setBarSlot} footRef={setFootSlot}
     barEnd={<button className={preview ? '' : 'primary'} disabled={busy || !project.dmx} onClick={load}>{preview ? t('Reload preview') : t('Show my character')}</button>}
     footer={preview && shading === null && images && failed && textures.message ? <p className="hint">{sentences(t('Showing Solid: the textures could not be loaded.'), shownTextureMessage(textures.message))}</p> : null}>
-    {mode === 'movement' && !nodes.length && <div className="capability-notice" role="status"><strong>{analyzing ? t('Analyzing your moving parts…') : stopped ? t('Mesh mappings needed a choice') : analyzed ? t('No moving parts to swing') : t('Moving parts not analyzed yet')}</strong><p>{analyzing ? t('Hair, cloth and tails start swinging here as soon as the analysis finishes.') : stopped ? t(STOPPED_BEFORE_MOVING_PARTS) : analyzed ? t('The analysis found no moving parts for this model: choose Automatic secondary motion under Physics mode and keep hair, cloth and tails as moving parts in Prepare model, then Analyze again.') : t('The movement preview swings the parts recorded by Analyze project; until then the character plays the clips with everything still.')}</p>{analyze && !analyzing && <button className="primary" disabled={busy} onClick={analyze}>{analyzed ? t('Analyze again') : t('Analyze now')}</button>}</div>}
+    {mode === 'movement' && mapping && !analyzing && <div className="capability-notice mapping-notice" role="status"><strong>{mapping === 'choice' ? t('Mesh mapping needs a choice') : mapping === 'inputs' ? t('Your choices changed since the last analysis') : t('Mesh mapping changed since the last analysis')}</strong><p>{mapping === 'choice' ? t('Some parts of the hero still need a choice on step 4, Mesh mapping. Choose there, then Analyze to see your moving parts.') : mapping === 'inputs' ? t('What swings here is from the last Analyze. Analyze again to see your moving parts with your current choices.') : t('What swings here is from the last Analyze. Analyze again to see your moving parts with the new mapping.')}</p>{mapping === 'choice' ? openMapping && <button className="primary big-action" onClick={openMapping}>{t('Go to Mesh mapping')}</button> : analyze && <button className="primary big-action" disabled={busy} onClick={() => void analyze()}>{t('Analyze now')}</button>}</div>}
+    {mode === 'movement' && !nodes.length && !(mapping && !analyzing) && <div className="capability-notice" role="status"><strong>{analyzing ? t('Analyzing your moving parts…') : stopped ? t('Mesh mappings needed a choice') : analyzed ? t('No moving parts to swing') : t('Moving parts not analyzed yet')}</strong><p>{analyzing ? t('Hair, cloth and tails start swinging here as soon as the analysis finishes.') : stopped ? t(STOPPED_BEFORE_MOVING_PARTS) : analyzed ? t('The analysis found no moving parts for this model: choose Automatic secondary motion under Physics mode and keep hair, cloth and tails as moving parts in Prepare model, then Analyze again.') : t('The movement preview swings the parts recorded by Analyze project; until then the character plays the clips with everything still.')}</p>{analyze && !analyzing && <button className="primary" disabled={busy} onClick={analyze}>{analyzed ? t('Analyze again') : t('Analyze now')}</button>}</div>}
     {mode === 'movement'
       ? (preview && packet ? <Suspense fallback={<p className="hint">{t('Loading the 3D view…')}</p>}><MovementViewport scene={preview} packet={packet} nodes={nodes} tuning={tuning} project={project} shading={shown === 'weights' ? 'solid' : shown} onShading={setShading} shared={textures} toolbarSlot={barSlot} footSlot={footSlot} labels={labels} cloth={cloth.packet} clothNote={nodes.length ? clothNote(proxy, cloth.status) : null} onAnalyze={analyze && !analyzing && !busy ? analyze : undefined}/></Suspense>
         : <p className="hint studio-view-wait">{loading || !preview ? t('Loading your character and the hero’s stand, run and jump clips…') : t('Loading…')}</p>)

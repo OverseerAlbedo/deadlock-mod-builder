@@ -22,6 +22,7 @@ const NAMES: Record<VpkKind, (n: number) => string> = {
   icon: n => tp(n, { one: '{count} icon', other: '{count} icons' }),
   item_icon: n => tp(n, { one: '{count} item icon', other: '{count} item icons' }),
   item_names: n => tp(n, { one: '{count} item names file', other: '{count} item names files' }),
+  hero_text: n => tp(n, { one: '{count} hero text file', other: '{count} hero text files' }),
   effect: n => tp(n, { one: '{count} effect', other: '{count} effects' }),
   animation: n => tp(n, { one: '{count} animation', other: '{count} animations' }),
   game_data: n => tp(n, { one: '{count} game data file', other: '{count} game data files' }),
@@ -37,7 +38,7 @@ const PLAIN_WORDS: Record<string, () => string> = {
   map: () => tc('file kind', 'map'), menu: () => tc('file kind', 'menu'), game_data: () => tc('file kind', 'game data'), text: () => tc('file kind', 'text'),
 };
 /** Display order of kinds, most telling first. */
-export const KIND_ORDER: VpkKind[] = ['character_model', 'gun', 'ability_object', 'other_model', 'material', 'texture', 'sound', 'sound_event', 'icon', 'item_icon', 'item_names', 'effect', 'animation', 'model_data', 'game_data', 'map', 'menu', 'text', 'other'];
+export const KIND_ORDER: VpkKind[] = ['character_model', 'gun', 'ability_object', 'other_model', 'material', 'texture', 'sound', 'sound_event', 'icon', 'item_icon', 'item_names', 'hero_text', 'effect', 'animation', 'model_data', 'game_data', 'map', 'menu', 'text', 'other'];
 /** Kinds that hold no hero content of their own when nothing else does. */
 const PLAIN: VpkKind[] = ['map', 'menu', 'game_data', 'text', 'other'];
 

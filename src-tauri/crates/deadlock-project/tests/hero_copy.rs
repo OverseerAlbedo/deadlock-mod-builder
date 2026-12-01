@@ -19,9 +19,10 @@ fn keys(value: serde_json::Value) -> BTreeSet<String> {
 
 #[test]
 fn every_project_field_is_in_the_table() {
-    // `copied_report` is left out of saved files while empty: set it so it is listed.
+    // `copied_report` and `mesh_pieces` are left out of saved files while empty: set them so they are listed.
     let mut project = Project::default();
     project.copied_report = "report.json".into();
+    project.mesh_pieces.insert("body".into(), [("gun:weapon".to_owned(), false)].into());
     assert_eq!(keys(serde_json::to_value(&project).unwrap()), names(PROJECT_FIELDS));
 }
 
@@ -34,7 +35,7 @@ fn every_customization_field_is_in_the_table() {
         clothing: Some(Clothing::default()), physics: Some(Physics::default()), cloth_setup: Some(ClothSetup::default()),
         secondary_motion: Some(SecondaryMotion::default()), appearance: Some(Appearance::default()), equipment: Some(Equipment::default()),
         face: Some(Face::default()), face_layers: Some(FaceLayers::default()), hero_materials: Some(HeroMaterials::default()),
-        effect_edits: Some(vec![]), ability_objects: Some(vec![]), item_names: Some(vec![]), extensions: Default::default(),
+        effect_edits: Some(vec![]), ability_objects: Some(vec![]), item_names: Some(vec![]), hero_tags: Some(vec![]), name_pictures: Some(vec![]), extensions: Default::default(),
     };
     let mut expected = names(CUSTOMIZATION_FIELDS);
     expected.remove("extensions");
@@ -84,6 +85,8 @@ fn source() -> Project {
         "physics": {"enabled": false, "source": "D:/cloth.vmdl_c", "hero_path": OLD},
         "ability_objects": [{"target": "models/abilities/sample_dagger_model.vmdl", "source": "D:/shape.fbx"}],
         "item_names": [{"item": "upgrade_sample", "name": "New Name"}],
+        "hero_tags": [{"slot": 1, "text": "Sample"}],
+        "name_pictures": [{"target": "panorama/images/heroes/hero_names/sample.vsvg_c", "source": "D:/name.svg"}],
         "some_future": {"x": 1}
     })).unwrap();
     project
@@ -118,17 +121,21 @@ fn carries_the_characters_choices_to_the_new_hero() {
 
 #[test]
 fn keeps_nothing_that_names_the_old_heros_files() {
-    let original = source();
+    let mut original = source();
+    // The old hero's own pieces kept beside the replacement.
+    original.mesh_pieces.insert("ghost".into(), [("geist_gun:weapon".to_owned(), false)].into());
     let p = copy_for_hero(&original, "Haze", NEW, None).project;
     let c = &p.customization;
     assert!(c.audio.is_none() && c.effects.is_none() && c.icons.is_none() && c.animations.is_none());
     assert!(c.hero_materials.is_none() && c.effect_edits.is_none() && c.equipment.is_none() && c.physics.is_none());
     assert!(c.ability_objects.is_none(), "ability objects name the old hero's models");
+    assert!(c.hero_tags.is_none(), "the tags are the old hero's");
+    assert!(c.name_pictures.is_none(), "the name picture is the old hero's");
     assert!(c.hero_path.is_none() && c.extensions.is_empty());
     for key in ["target_roles", "mapping", "mapping_anchors", "weapon", "reviewed", "future_key"] {
         assert!(!p.preparation_options.values.contains_key(key), "{key}");
     }
-    assert!(p.meshes.is_empty() && p.dmx.is_empty() && p.preparation_report.is_empty() && p.preparation_blend.is_empty());
+    assert!(p.meshes.is_empty() && p.mesh_pieces.is_empty() && p.dmx.is_empty() && p.preparation_report.is_empty() && p.preparation_blend.is_empty());
     assert!(p.textures.is_empty() && p.source_root.is_empty() && p.mesh_template.is_empty() && p.skeleton_reference.is_empty());
     assert_eq!(p.vpk_number, Project::default().vpk_number);
     assert!(!p.review_lods);
@@ -151,7 +158,7 @@ fn leaves_the_original_untouched_and_says_what_it_did() {
         "Color and surface changes of your model's materials (1)", "Physics fine-tuning and preset", "1 item icon", "Face expression and face details"] {
         assert!(report.carried.iter().any(|l| l == line), "carried {line}: {:?}", report.carried);
     }
-    for line in ["2 sounds", "1 effect file", "1 hero icon", "1 hero color", "Equipment choices on the hero's meshes and bones (1)", "The tested cloth setup", "The gun fit", "Settings this version does not know"] {
+    for line in ["2 sounds", "1 effect file", "1 hero tag", "1 name picture", "1 hero icon", "1 hero color", "Equipment choices on the hero's meshes and bones (1)", "The tested cloth setup", "The gun fit", "Settings this version does not know"] {
         assert!(report.not_carried.iter().any(|l| l == line), "not carried {line}: {:?}", report.not_carried);
     }
     assert_eq!(report.remade, ["Joint matches", "Mesh mapping", "The prepared model", "VPK slot"]);

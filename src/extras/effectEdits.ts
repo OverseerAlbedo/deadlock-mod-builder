@@ -6,6 +6,7 @@ import type { Customization, Project } from "../models";
 import { m, mc, t, tc, tp } from "../i18n";
 import { changeCustomization } from "../components/customization";
 import type {
+  AmbientPart,
   EffectEdit,
   EffectEditRow,
   EffectMultiplier,
@@ -493,3 +494,48 @@ export function replacementConflicts(project: Project, data: EffectTrees | null)
 }
 export const replacedPaths = (project: Project) => new Set((project.customization.effects ?? []).flatMap((r) => (r.target ? [fold(r.target)] : [])));
 export const isReplaced = (set: Set<string>, path: string) => set.has(fold(path));
+
+/** One effect of the note about effects on removed hero parts: the parts the Advanced
+ * Shown / Hidden switch can hide, and the attachments they hang from. */
+export interface AmbientEffect {
+  tree: EffectTree;
+  parts: EffectPart[];
+  places: string[];
+}
+/** The effects of `found` (Rust `ambient_effects`) the page can hide, with each part that
+ * the switch offers to hide, belongs to the hero and is not left out of the saved edit;
+ * `hidden` when every one of them is hidden by a saved row that is in use (`active`: extras on;
+ * a paused row hides nothing). Null when there is none. */
+export function ambientNote(trees: EffectTree[], found: AmbientPart[], rows: EffectEditRow[], active = true): { effects: AmbientEffect[]; hidden: boolean } | null {
+  const effects: AmbientEffect[] = [];
+  for (const tree of trees) {
+    const own = found.filter((a) => fold(a.tree) === fold(tree.target));
+    if (!own.length) continue;
+    const edit = rowOf(rows, tree.target)?.edit ?? {};
+    const parts = tree.parts.filter((p) => p.controls?.hide.offered && !p.outside_hero && leftOut(edit, p) === null && own.some((a) => fold(a.part) === fold(p.path)));
+    if (!parts.length) continue;
+    const places = [...new Set(own.filter((a) => parts.some((p) => fold(p.path) === fold(a.part))).map((a) => a.attachment))];
+    effects.push({ tree, parts, places });
+  }
+  if (!effects.length) return null;
+  const hidden = effects.every((e) => {
+    const row = rowOf(rows, e.tree.target);
+    return rowActive(row, active) && e.parts.every((p) => Boolean(partSetting(row?.edit ?? {}, p.path).hidden));
+  });
+  return { effects, hidden };
+}
+/** The project with the note's parts hidden (`hide`) or shown again: the same rows and part
+ * settings the Advanced switch writes, every effect in one change. Hiding also switches the
+ * extras on and resumes a paused row of these effects, so the parts are really hidden. */
+export function withAmbientHidden(project: Project, effects: AmbientEffect[], hide: boolean): Project {
+  let rows = savedRows(project);
+  for (const effect of effects) {
+    const row = rowOf(rows, effect.tree.target);
+    let edit: EffectEdit = row?.edit ?? {};
+    for (const part of effect.parts) edit = withPartSetting(edit, part.path, { hidden: hide ? true : undefined });
+    rows = withEdit(rows, effect.tree.target, edit, row?.main ?? null);
+    // Hiding is asked for now: a paused row of the effect is put back in use (extras switch on too).
+    if (hide) rows = withEnabled(rows, effect.tree.target, true);
+  }
+  return withRows(project, rows, hide);
+}

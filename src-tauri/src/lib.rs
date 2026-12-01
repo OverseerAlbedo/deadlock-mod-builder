@@ -9,6 +9,7 @@ pub mod clips;
 pub mod cloth_authoring;
 pub mod diagnostics;
 pub mod effect_player;
+pub mod hero_tags;
 pub mod installed_mods;
 pub mod intake;
 pub mod items;

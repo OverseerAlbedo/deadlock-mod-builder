@@ -1,5 +1,5 @@
 // i18n-area: guide
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FieldCheck, Project, Settings, SetupStatus, SetupTest } from '../models';
 import { basename } from '../api';
 import { PageTitle, Section } from '../components/Primitives';
@@ -42,16 +42,17 @@ const steps: [string, string][] = [
   [m('Hair and cloth'), m('Optional movement setup')],
   [m('Build'), m('Build and install')],
 ];
-/** The five main steps of the app. */
+/** The six main steps of the app. */
 const FLOW: [string, string][] = [
   [m('Character & model'), m('Pick the hero and your model file; preparation starts by itself.')],
   [m('Prepare model'), m('Usually finishes on its own; stops only where a choice is needed.')],
   [m('Appearance & weapons'), m('Check the gun fit and the materials.')],
+  [m('Mesh mapping'), m('Choose which of your meshes each part of the hero shows, then Analyze.')],
   [m('Physics & preview'), m('Switch movement on or off and preview the character.')],
   [m('Build & install'), m('Analyze, build and install, then test in Deadlock.')],
 ];
 
-/** The five main steps of the app, as a short map for new users. */
+/** The six main steps of the app, as a short map for new users. */
 function FlowMap() {
   const t = useT();
   return <ol className="setup-flow">{FLOW.map(([title, text], index) => <li key={title}><b>{index + 1}</b><div><strong>{t(title)}</strong><span>{t(text)}</span></div></li>)}</ol>;
@@ -61,11 +62,19 @@ export function OnboardingPage(props: Props) {
   const t = useT();
   const [step, setStep] = useState(props.startStep ?? 0);
   useEffect(() => { if (props.startStep !== undefined) setStep(props.startStep); }, [props.startStep]);
+  // Another step opens at its top: the app's workspace, which scrolls this page, would otherwise keep its place.
+  const root = useRef<HTMLDivElement>(null), shownStep = useRef(step);
+  useEffect(() => {
+    if (shownStep.current === step) return;
+    shownStep.current = step;
+    const page = root.current?.closest('.workspace');
+    if (page) page.scrollTop = 0; else root.current?.scrollIntoView?.({block: 'start'});
+  }, [step]);
   if (!props.active) return null;
   const { project, settings, busy, go } = props;
   const readiness = setupReadiness(settings, props.status, props.dirty);
   const done = (index: number) => (index === 1 && readiness.ready) || (index === 2 && Boolean(project.original_model && (project.dmx || project.preparation_source)));
-  return <div className="prep-workspace setup-workspace">
+  return <div className="prep-workspace setup-workspace" ref={root}>
     <PageTitle eyebrow={t('Getting started')} title={t('New-user setup')} subtitle={t('Steps 1–2 set up the app once. Steps 3–5 walk you through your first mod; you can skip them and use the sidebar.')} action={<button className="prep-secondary" disabled={busy} onClick={() => go('settings')}>{t('Back to Settings')}</button>} />
     <nav className="prep-steps" aria-label={t('Setup steps')}>
       {steps.map(([label, hint], index) => <span key={label} className="prep-step-slot">{index > 0 && <i/>}<button type="button" disabled={busy} aria-label={`${index + 1}. ${t(label)}`} aria-current={step === index ? 'step' : undefined} onClick={() => setStep(index)}><b>{done(index) ? <PrepIcon name="check" size={14}/> : index + 1}</b><span>{t(label)}<small>{t(hint)}</small></span></button></span>)}
@@ -98,7 +107,7 @@ export function OnboardingPage(props: Props) {
       </section>
     </>}
     {step === 2 && <Section title={t('Choose a character and replacement model')} className="prep-card">
-      <p className="prep-section-intro">{t('A mod is made in five steps, shown in the sidebar. The first one picks the hero your mod replaces and your model file; everything after that is prepared automatically where it can be.')}</p>
+      <p className="prep-section-intro">{t('A mod is made in six steps, shown in the sidebar. The first one picks the hero your mod replaces and your model file; everything after that is prepared automatically where it can be.')}</p>
       <FlowMap/>
       <dl className="summary-list"><dt>{t('Original character')}</dt><dd><PathValue path={project.original_model}/></dd><dt>{t('Replacement model')}</dt><dd><PathValue path={project.dmx || project.preparation_source}/></dd></dl>
       <div className="row"><button className="prep-primary" disabled={busy} onClick={() => go('project')}>{t('Choose character')}<PrepIcon name="arrow" size={18}/></button><button className="prep-secondary" disabled={busy} onClick={props.chooseModel}>{t('Choose replacement model…')}</button><button className="prep-secondary" disabled={busy} onClick={() => go('appearance')}>{t('Review textures and materials')}</button></div>

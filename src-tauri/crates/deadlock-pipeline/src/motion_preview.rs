@@ -98,6 +98,53 @@ pub struct Header {
     /// for every bone, in clip order).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layout: Option<Layout>,
+    /// The character has the model's own arms and they could not be posed
+    /// (`OwnArms::AtRest`): they are shown at rest. Absent otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own_arms_at_rest: bool,
+}
+
+/// The model's own arms in the views that play the hero's animations
+/// (`deadlock_preparation::own_arms_pose`).
+#[derive(Debug, Clone, Default)]
+pub enum OwnArms {
+    /// The character has no own arms: poses are drawn exactly as they always were.
+    #[default]
+    None,
+    /// The stored plan's constraints, evaluated after each pose of the hero.
+    Posed(deadlock_preparation::own_arms_pose::Evaluator),
+    /// The character has own arms but their plan is missing, changed or does
+    /// not fit the prepared skeleton: they follow their parents at rest, and
+    /// the view says so.
+    AtRest,
+}
+impl OwnArms {
+    /// For a prepared character (`target`): its plan is read only when the
+    /// skeleton carries the bones it adds.
+    pub fn of(project: &Project, target: &[PreparedBone]) -> Self {
+        if !deadlock_preparation::own_arms_pose::has_own_arms(target) {
+            return Self::None;
+        }
+        match deadlock_preparation::service::own_arms_plan(project) {
+            Ok(Some(plan)) => deadlock_preparation::own_arms_pose::Evaluator::new(&plan, target).map_or(Self::AtRest, Self::Posed),
+            _ => Self::AtRest,
+        }
+    }
+    /// Without a plan: `AtRest` when the character has own arms, else `None`.
+    pub fn unknown(target: &[PreparedBone]) -> Self {
+        if deadlock_preparation::own_arms_pose::has_own_arms(target) { Self::AtRest } else { Self::None }
+    }
+    pub fn at_rest(&self) -> bool {
+        matches!(self, Self::AtRest)
+    }
+    /// Rest-to-pose skin matrices of a pose of the hero (`stance::skin_matrices`),
+    /// with the own arms posed when there is a plan.
+    pub fn skin(&self, target: &[PreparedBone], pose: &BTreeMap<String, Matrix4>) -> Result<BTreeMap<String, Matrix4>> {
+        Ok(match self {
+            Self::Posed(evaluator) => stance::skin_matrices(target, &evaluator.pose(pose).map_err(|e| invalid(e.to_string()))?),
+            _ => stance::skin_matrices(target, pose),
+        })
+    }
 }
 
 const JUMP_START: [&str; 3] = ["jump_ground", "jump_start", "jump"];
@@ -418,6 +465,8 @@ pub struct Movement {
     /// Each clip (its `offset` and `runs` unset) and its frames.
     pub clips: Vec<(Clip, Vec<Vec<f32>>)>,
     pub speeds: Option<Speeds>,
+    /// The own arms are shown at rest (`Header::own_arms_at_rest`).
+    pub own_arms_at_rest: bool,
 }
 
 /// The bones the movement view reads a pose of: every bone a vertex of the
@@ -496,28 +545,41 @@ pub fn movement(settings: &Settings, project: &Project, cancel: &CancellationTok
         .iter()
         .map(|b| Bone { name: b.name.clone(), parent: b.parent.as_deref().and_then(|p| index.get(p)).copied().unwrap_or(-1), position: b.position })
         .collect();
+    // The model's own arms follow the hero's hands; when they cannot be posed in
+    // every frame they are shown at rest in all of them, never half posed.
+    let mut own_arms = OwnArms::of(project, &target);
+    let clips = loop {
+        match skinned(&base, folder, &target, &own_arms, cancel) {
+            Err(_) if matches!(own_arms, OwnArms::Posed(_)) && !cancel.is_cancelled() => own_arms = OwnArms::AtRest,
+            other => break other?,
+        }
+    };
+    Ok(Movement { bones, needed, clips, speeds: game_speeds(settings, project), own_arms_at_rest: own_arms.at_rest() })
+}
+
+/// Each preview animation's frames as rest-to-pose matrices of every bone (3x4, f32).
+fn skinned(base: &Path, folder: &Path, target: &[PreparedBone], own_arms: &OwnArms, cancel: &CancellationToken) -> Result<Vec<(Clip, Vec<Vec<f32>>)>> {
     let mut clips = vec![];
-    for (name, parts) in clips_for(&base, folder) {
+    for (name, parts) in clips_for(base, folder) {
         cancel.check()?;
-        let Some(animation) = animate(name, parts, &target) else { continue };
-        let frames: Vec<Vec<f32>> = animation
-            .poses
-            .iter()
-            .map(|pose| {
-                let skin = stance::skin_matrices(&target, pose);
+        let Some(animation) = animate(name, parts, target) else { continue };
+        let mut frames: Vec<Vec<f32>> = Vec::with_capacity(animation.poses.len());
+        for pose in &animation.poses {
+            let skin = own_arms.skin(target, pose)?;
+            frames.push(
                 target
                     .iter()
                     .flat_map(|bone| {
                         let m = skin.get(&bone.name).copied().unwrap_or_else(deadlock_skeleton::transforms::identity);
                         (0..3).flat_map(move |r| (0..4).map(move |c| m[r][c] as f32))
                     })
-                    .collect()
-            })
-            .collect();
+                    .collect(),
+            );
+        }
         let clip = Clip { name: animation.name.into(), sources: animation.sources, fps: FPS, frames: frames.len(), segments: animation.segments, offset: None, runs: vec![] };
         clips.push((clip, frames));
     }
-    Ok(Movement { bones, needed, clips, speeds: game_speeds(settings, project) })
+    Ok(clips)
 }
 
 fn packet(header: &Header, data: impl Iterator<Item = f32>) -> Result<Vec<u8>> {
@@ -554,7 +616,7 @@ pub fn encode(movement: Movement) -> Result<Vec<u8>> {
         clips.push(clip);
     }
     let layout = Layout { version: LAYOUT, stored, frames: table.len() };
-    packet(&Header { bones: movement.bones, clips, speeds: movement.speeds, layout: Some(layout) }, table.into_iter().flatten())
+    packet(&Header { bones: movement.bones, clips, speeds: movement.speeds, layout: Some(layout), own_arms_at_rest: movement.own_arms_at_rest }, table.into_iter().flatten())
 }
 
 /// The full layout: every frame of every clip for every bone, in clip order
@@ -568,7 +630,7 @@ pub fn encode_full(movement: Movement) -> Result<Vec<u8>> {
         data.extend(frames.into_iter().flatten());
         clips.push(clip);
     }
-    packet(&Header { bones: movement.bones, clips, speeds: movement.speeds, layout: None }, data.into_iter())
+    packet(&Header { bones: movement.bones, clips, speeds: movement.speeds, layout: None, own_arms_at_rest: movement.own_arms_at_rest }, data.into_iter())
 }
 
 /// A packet in the full layout: its header (with each clip's `offset`, no
@@ -699,6 +761,7 @@ mod tests {
             needed: vec![true, true, false],
             clips: vec![(clip("idle", 2), vec![frame(1., 7.), frame(2., 8.)]), (clip("stop", 3), vec![frame(1., 9.), frame(2., 7.), frame(3., 7.)])],
             speeds: None,
+            own_arms_at_rest: false,
         }
     }
     fn header_of(packet: &[u8]) -> serde_json::Value {
@@ -715,6 +778,10 @@ mod tests {
         // The stop's first two frames are the idle's (the loose bone is not compared): one run.
         assert_eq!(header["clips"][1]["runs"], serde_json::json!([[0, 3]]));
         assert!(header["clips"][0].get("offset").is_none());
+        // The own-arms line is absent unless the own arms are shown at rest.
+        assert!(header.get("own_arms_at_rest").is_none());
+        let at_rest = header_of(&encode(Movement { own_arms_at_rest: true, ..small() }).unwrap());
+        assert_eq!(at_rest["own_arms_at_rest"], serde_json::json!(true));
         let floats = (packet.len() - (4 + u32::from_le_bytes(packet[..4].try_into().unwrap()) as usize).div_ceil(4) * 4) / 4;
         assert_eq!(floats, 3 * 2 * 12);
         // The full layout has no `layout` and every frame of every bone.

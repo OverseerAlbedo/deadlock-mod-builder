@@ -13,6 +13,19 @@ MAX_BONES = 512
 # (MAX_BONES bounds the walk along one chain). The same number is
 # MAX_KEPT_BONES in secondary_bones.rs and src/preparation/secondary-bones.ts.
 MAX_KEPT_BONES = 1024
+# The most kept groups automatic motion moves. The conversion keeps more (kept
+# bones without automatic motion have no such limit); Prepare model's review and
+# Analyze check it. The same number is MAX_KEPT_GROUPS in secondary_bones.rs and
+# src/preparation/secondary-bones.ts.
+MAX_KEPT_GROUPS = 128
+# The chest anchor of cloak_rules.rs (switched on; keep equal to its SWITCHES
+# and to src/preparation/secondary-bones.ts CHEST_ANCHOR). A group whose root
+# lies in the upper half of the upper arm (CHEST_SHOULDER_SHARE), hangs within
+# CHEST_HANG_DEGREES of straight down and reaches below that side's hand is
+# carried by the chest instead of the arm.
+CHEST_ANCHOR = True
+CHEST_HANG_DEGREES = 30.0
+CHEST_SHOULDER_SHARE = 0.5
 # The kept-bones messages; the same text as secondary_bones.rs
 # shared_bones_template, too_many_bones_template and KEPT_GROUP_SIZE.
 LARGEST_NAMED = 5
@@ -361,24 +374,56 @@ def branched_breasts(bones, byname, children, weighted, source_roles, torso):
             and b['name'] in weighted and named_breast(b['name']) and compact(b)}
 
 
-def breast_roots(bones, byname, children, weighted, source_roles):
-    """Breast bones: weighted, short, non-role children of a torso bone that are
-    named as breasts, or form a mirrored pair in front of the chest in the upper
-    torso (never on the pelvis, never a butt)."""
+def sided_chest(name):
+    """A sided chest name: exactly the word chest and one side word, in either
+    order, trailing digits ignored (Chest_L, L_Chest, ChestLeft01; never Chest,
+    Chest_Mid or ChestArmor_L). The name alone never makes a breast: only a
+    mirrored pair so named on the upper chest counts. Same as secondary_bones.rs."""
+    w = tokens(name)
+    return len(w) == 2 and ((w[0] == 'chest' and w[1] in SIDE_WORDS) or (w[1] == 'chest' and w[0] in SIDE_WORDS))
+
+
+def breast_floor(byname, source_roles, pelvis, high):
+    """The spine role bone or 35% of the way from the pelvis to the shoulders, whichever is higher."""
+    spine = byname.get(source_roles.get('spine'))
+    low = spine['position'][2] if spine is not None else pelvis
+    return max(low, pelvis + 0.35*(high - pelvis))
+
+
+def upper_options(options, source_roles):
+    """Options that may form an unnamed pair: not on the pelvis, and not named as
+    a butt or as another moving part (chest ribbons over the breasts, hair, a cape)."""
+    return [b for b in options if b.get('parent') != source_roles.get('pelvis') and not named_butt(b['name']) and not named_secondary(b['name'])]
+
+
+def sided_chest_pairs(bones, byname, children, weighted, source_roles):
+    """Breasts named Chest_L / Chest_R: among the unnamed pair options, a mirrored
+    pair so named that is not behind its torso bone, between the breast floor and
+    the neck. Same as secondary_bones.rs sided_chest_pairs."""
     found = body_pair_options(bones, byname, children, weighted, source_roles)
     if found is None:
         return set()
     options, torso, pelvis, high = found
-    spine = byname.get(source_roles.get('spine'))
-    low = spine['position'][2] if spine is not None else pelvis
-    floor = max(low, pelvis + 0.35*(high - pelvis))
+    floor = breast_floor(byname, source_roles, pelvis, high)
+    chest = [b for b in upper_options(options, source_roles) if sided_chest(b['name'])]
+    return mirrored_pairs(chest, byname, children, source_roles, torso, lambda forward, z: forward >= 0. and floor < z < high)
+
+
+def breast_roots(bones, byname, children, weighted, source_roles):
+    """Breast bones: weighted, short, non-role children of a torso bone that are
+    named as breasts, or form a mirrored pair in front of the chest in the upper
+    torso, or a mirrored pair named Chest_L / Chest_R on the upper chest (never
+    on the pelvis, never a butt)."""
+    found = body_pair_options(bones, byname, children, weighted, source_roles)
+    if found is None:
+        return set()
+    options, torso, pelvis, high = found
+    floor = breast_floor(byname, source_roles, pelvis, high)
     output = {b['name'] for b in options if named_breast(b['name'])}
     output |= branched_breasts(bones, byname, children, weighted, source_roles, torso)
-    # An unnamed pair whose own name says it is another moving part (chest
-    # ribbons over the breasts, hair, a cape) is never a breast.
-    above = [b for b in options if b.get('parent') != source_roles.get('pelvis') and not named_butt(b['name']) and not named_secondary(b['name'])]
-    output |= mirrored_pairs(above, byname, children, source_roles, torso,
+    output |= mirrored_pairs(upper_options(options, source_roles), byname, children, source_roles, torso,
                              lambda forward, z: forward >= 0.02*torso and floor < z < high)
+    output |= sided_chest_pairs(bones, byname, children, weighted, source_roles)
     return output
 
 
@@ -441,8 +486,9 @@ def hanging_chain(bone, byname, children, weighted, source_roles):
             and distance(chain[0]['position'], chain[-1]['position']) >= 0.25*torso)
 
 
-def physics_groups(bones, weighted, source_roles, target_roles, breasts=None, butts=None):
-    """breasts: True adds breast bones as moving parts, False leaves them on the
+def physics_groups(bones, weighted, source_roles, target_roles, breasts=None, butts=None, chest_anchor=CHEST_ANCHOR):
+    """chest_anchor: the chest anchor of cloak_rules.rs (chest_carrier).
+    breasts: True adds breast bones as moving parts, False leaves them on the
     body even when the source gives them physics, None keeps the earlier behavior.
     butts: True adds butt bones as moving parts, False leaves them on the hips
     even when the source gives them physics, None keeps the earlier behavior."""
@@ -524,9 +570,62 @@ def physics_groups(bones, weighted, source_roles, target_roles, breasts=None, bu
         destination = target_roles.get(role)
         if not destination:
             continue
+        carrier = chest_carrier(role, root, used, byname, source_roles, target_roles) if chest_anchor else None
+        if carrier:
+            anchor, destination = carrier
         groups.append({'root': root, 'source_anchor': anchor, 'target_anchor': destination,
                        'source_bones': names, 'weighted_bones': used})
     return groups
+
+
+def chest_carrier(role, root, used, byname, source_roles, target_roles):
+    """The chest's source and hero bones when the group rooted at root, found
+    under the upper arm of role, is carried by the chest instead (same as
+    cloak_rules.rs chest_carrier); None keeps the arm."""
+    if not role.startswith('upperarm_'):
+        return None
+    side = role[len('upperarm_'):]
+    p = lambda n: byname[n]['position'] if n in byname else None
+    r = p(root)
+    shoulder = p(source_roles.get('upperarm_' + side))
+    elbow = p(source_roles.get('forearm_' + side))
+    hand = p(source_roles.get('hand_' + side))
+    if not (r and shoulder and elbow and hand):
+        return None
+    low = min((p(n) for n in used if p(n)), key=lambda q: q[2], default=r)
+    d = [low[k] - r[k] for k in range(3)]
+    length = sum(v * v for v in d) ** 0.5
+    down = math.degrees(math.acos(max(-1., min(1., -d[2] / length)))) if length > 1e-9 else 180.
+    a = [elbow[k] - shoulder[k] for k in range(3)]
+    along = sum((r[k] - shoulder[k]) * a[k] for k in range(3)) / max(sum(v * v for v in a), 1e-12)
+    if not (down <= CHEST_HANG_DEGREES and low[2] < hand[2] and along < CHEST_SHOULDER_SHARE):
+        return None
+    chest, target = source_roles.get('chest'), target_roles.get('chest')
+    if not chest or not target:
+        return None
+    return chest, target
+
+
+def chest_carried_rest(group, transform, maps, source, source_roles, target_roles, kept_scale, parents):
+    """The rest map of a kept group the chest carries instead of an arm
+    (chest_carrier): the chest's turn, so the group keeps the model's own
+    hanging direction when the arms are fitted, with its root where the arm's
+    map puts it. Any other group keeps transform."""
+    chest = source_roles.get('chest')
+    if group['target_anchor'] != target_roles.get('chest') or chest not in maps:
+        return transform
+    cursor = parents.get(group['root'])
+    while cursor is not None and cursor not in source_roles.values():
+        cursor = parents.get(cursor)
+    arm_role = next((r for r, n in source_roles.items() if n == cursor), None)
+    if not (arm_role and arm_role.startswith('upperarm_') and cursor in maps):
+        return transform
+    root = np.asarray(source[group['root']], dtype=float)[:3, 3]
+    u, _, vh = np.linalg.svd(np.asarray(maps[chest], dtype=float)[:3, :3])
+    result = np.eye(4)
+    result[:3, :3] = (u @ vh) * kept_scale
+    result[:3, 3] = (np.asarray(maps[cursor], dtype=float) @ np.r_[root, 1.])[:3] - result[:3, :3] @ root
+    return result
 
 
 def gun_hands(gun):
@@ -560,7 +659,7 @@ def kept_bones_problem(groups):
         KEPT_GROUP_SIZE.format(root=g['root'], count=len(g['source_bones'])) for g in largest))
 
 
-def selection(options, bones, weighted, source_roles, target_roles, target, gun=None):
+def selection(options, bones, weighted, source_roles, target_roles, target, gun=None, chest_anchor=None):
     """gun: the weapon plan of this conversion. Moving parts hanging from a
     replaced gun hang from its main weapon bone (each hand's plan anchor);
     those on a gun that is left out are left out with it. Keep in sync with
@@ -590,7 +689,8 @@ def selection(options, bones, weighted, source_roles, target_roles, target, gun=
         roots = [r for r in roots if r not in hips]
         if not roots:
             return None
-    choices = {g['root']: g for g in physics_groups(bones, weighted, source_roles, target_roles, breasts, butts)}
+    choices = {g['root']: g for g in physics_groups(bones, weighted, source_roles, target_roles, breasts, butts,
+                                                     CHEST_ANCHOR if chest_anchor is None else chest_anchor)}
     if any(root not in choices for root in roots):
         raise ValueError('Some saved moving parts are no longer found in your model. On the Moving parts tab, press Use the detected groups (or Load and check only if you changed the model file).')
     groups = [choices[n] for n in sorted(roots)]

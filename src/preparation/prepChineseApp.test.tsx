@@ -44,13 +44,16 @@ describe('Prepare model in the app, in Chinese', () => {
     render(<App/>); await screen.findByLabelText('项目名称');
     fireEvent.click(within(screen.getByRole('navigation', {name:'主导航'})).getByRole('button', {name:'准备模型'}));
     expect(await screen.findByRole('heading', {level:1, name:/准备模型/})).toBeInTheDocument();
+    // The app may still be busy starting up: a click on a disabled button does nothing.
+    await waitFor(() => expect(screen.getByRole('button', {name:'自动准备'})).toBeEnabled());
     fireEvent.click(screen.getByRole('button', {name:'自动准备'}));
     // The message comes from the backend and is shown as it comes.
     expect(await screen.findByRole('alert')).toHaveTextContent('Blender stopped while reading the model');
     // The notification shows the failure title in Chinese; its badge is read out in Chinese.
     const row = await notices().findByRole('button', {name:/模型准备失败/});
     expect(row.querySelector('.sr-only')?.textContent).toBe('错误');
-    fireEvent.click(notices().getByRole('button', {name:'显示完整详情'}));
+    // The new failure's row opens in an effect after the row itself appears.
+    fireEvent.click(await notices().findByRole('button', {name:'显示完整详情'}));
     expect(within(screen.getByRole('alert')).getByText('Blender could not read the model file.')).toBeInTheDocument();
     await waitFor(() => expect(statusText()).toBe('因错误而停止'));
     // The page itself stays Chinese.

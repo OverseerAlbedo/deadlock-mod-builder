@@ -155,6 +155,18 @@ export interface MadeReport {
   /** The off hand on the gun: what the pass did, or why it did not run (absent when not asked for). */
   off_hand?: MadeOffHand;
   off_hand_skipped?: string;
+  /** A held menu pose taken from another hero: the one move that put the body where the hero's own held pose has it, or why it did not run (absent otherwise). */
+  held_pose?: MadeHeldPose;
+  held_pose_skipped?: string;
+}
+/** What the held-pose move did (`clip_author::HeldPose`). */
+export interface MadeHeldPose {
+  /** The move of the whole body (inches, x forward, y left, z up), on the last frame. */
+  moved_inches: [number, number, number];
+  /** The bone whose height was matched. */
+  head_bone: string;
+  /** The lowest point of the feet on the last frame against the hero's own pose there (inches; positive is above). */
+  feet_inches: number;
 }
 /** `make_clip`'s answer. */
 export interface MadeClipAnswer {

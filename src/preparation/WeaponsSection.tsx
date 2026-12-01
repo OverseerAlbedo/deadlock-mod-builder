@@ -8,6 +8,7 @@ import { samePath, WeaponPanel, weaponDefaults } from './WeaponPanel';
 import type { SeparateGunProps } from './SeparateGun';
 import type { PreparationAnalysis, PreparationOptions } from './models';
 import { gunChoiceOptions } from './secondary-bones';
+import { motionForKept } from './savedChoices';
 type Operate=(label:string,operation:()=>Promise<void>,cancel?:boolean)=>Promise<unknown>;
 const asOptions=(options:PreparationOptions)=>JSON.parse(JSON.stringify(options)) as Record<string,JsonValue>;
 const gunOf=(options:PreparationOptions)=>JSON.stringify([options.weapon??null,options.weapon_source??'']);
@@ -43,7 +44,7 @@ export function WeaponsSection({project,update,busy,operate,refreshPreview,openP
   useEffect(()=>{if(report&&loaded.current!==report&&!busy){setAnalysis(null);void load();}},[report,busy]);// eslint-disable-line react-hooks/exhaustive-deps
   if(!report)return <Section title={t('Weapons')} id="weapons"><p className="hint">{project.dmx?t('Your model was added as a ready-made DMX, so its gun is used as it is. To replace the hero\'s gun with yours, prepare your Blender, FBX or glTF model in Prepare model.'):t('Prepare your model first; then you can replace the hero\'s gun here.')}</p></Section>;
   if(!analysis)return <Section title={t('Weapons')} id="weapons"><p className="hint">{failed?t('The saved preparation could not be opened: {error}',{error:failed}):t('Opening the prepared model\'s gun…')}</p>{failed&&<button disabled={busy} onClick={()=>void load()}>{t('Try again')}</button>}</Section>;
-  const change=(values:Partial<PreparationOptions>)=>{const next={...options,...gunChoiceOptions(analysis.analysis.bones,analysis.analysis.weighted_bones,options,values)};updateRef.current({...project,preparation_options:asOptions(next)} as Project);};
+  const change=(values:Partial<PreparationOptions>)=>{const next={...options,...gunChoiceOptions(analysis.analysis.bones,analysis.analysis.weighted_bones,options,values)};updateRef.current({...project,preparation_options:asOptions(next),customization:motionForKept(project.customization,next)} as Project);};
   const pending=gunOf(options)!==applied;
   // The same file may be spelled differently (\\?\ prefix, case, slashes).
   const needsInspection=Boolean(options.weapon_source||analysis.weapon_file)&&!samePath(options.weapon_source??'',analysis.weapon_file?.selection.source??'');

@@ -295,7 +295,9 @@ choices!(Customization {
     hero_materials: HeroMaterials,
     effect_edits: Vec<crate::effect_edit::EffectEditRow>,
     ability_objects: Vec<crate::ability_objects::AbilityObjectRow>,
-    item_names: Vec<crate::item_names::ItemNameRow>
+    item_names: Vec<crate::item_names::ItemNameRow>,
+    hero_tags: Vec<crate::hero_tags::HeroTagRow>,
+    name_pictures: Vec<crate::name_pictures::NamePictureRow>
 });
 fn error(text: impl Into<String>) -> Error {
     Error::Validation(text.into())
@@ -693,6 +695,8 @@ impl Customization {
         crate::effect_edit::validate_rows(self.effect_edits.as_deref().unwrap_or_default())?;
         crate::ability_objects::validate_rows(self.ability_objects.as_deref().unwrap_or_default())?;
         crate::item_names::validate_rows(self.item_names.as_deref().unwrap_or_default())?;
+        crate::hero_tags::validate_rows(self.hero_tags.as_deref().unwrap_or_default())?;
+        crate::name_pictures::validate_rows(self.name_pictures.as_deref().unwrap_or_default())?;
         if let Some(face) = &self.face {
             if face.mode.as_ref().is_some_and(|v| v != "static") {
                 return Err(error(
@@ -795,6 +799,14 @@ impl Customization {
         if self.ability_objects.is_some() {
             self.ability_objects = Some(Vec::new());
         }
+        // The hero's tags on the select screen belong to one hero.
+        if self.hero_tags.is_some() {
+            self.hero_tags = Some(Vec::new());
+        }
+        // So does the lettering of its name.
+        if self.name_pictures.is_some() {
+            self.name_pictures = Some(Vec::new());
+        }
         // Item icons and item names are the same for every hero: kept.
         // Hero colors belong to one hero's materials and hold no user files.
         if let Some(v) = &mut self.hero_materials {
@@ -871,6 +883,35 @@ mod tests {
         // The same for every hero: another hero keeps them.
         with.clear_targets();
         assert_eq!(with.item_names.as_ref().unwrap().len(), 1);
+    }
+    #[test]
+    fn hero_tags_are_absent_unless_set_validated_and_emptied_for_another_hero() {
+        let empty: super::Customization = serde_json::from_value(serde_json::json!({"enabled": true, "item_names": []})).unwrap();
+        assert!(!serde_json::to_string(&empty).unwrap().contains("hero_tags"));
+        let row = serde_json::json!({"slot": 2, "text": "Sample"});
+        let mut with: super::Customization = serde_json::from_value(serde_json::json!({"enabled": true, "hero_tags": [row.clone()]})).unwrap();
+        assert!(with.validate().is_ok());
+        let twice: super::Customization = serde_json::from_value(serde_json::json!({"hero_tags": [row.clone(), {"slot": 2, "text": "B"}]})).unwrap();
+        assert!(twice.validate().is_err());
+        let bad: super::Customization = serde_json::from_value(serde_json::json!({"hero_tags": [{"slot": 1, "text": "<b>Bold</b>"}]})).unwrap();
+        assert!(bad.validate().unwrap_err().to_string().contains(crate::hero_tags::TAG_REFUSED_CHAR));
+        assert!(serde_json::from_value::<super::Customization>(serde_json::json!({"hero_tags": [{"slot": 1, "text": "A", "hero": "x"}]})).is_err());
+        // They belong to the hero: another hero starts without them.
+        with.clear_targets();
+        assert_eq!(with.hero_tags, Some(vec![]));
+    }
+    #[test]
+    fn name_pictures_are_absent_unless_set_validated_and_emptied_for_another_hero() {
+        let empty: super::Customization = serde_json::from_value(serde_json::json!({"enabled": true, "icons": []})).unwrap();
+        assert!(!serde_json::to_string(&empty).unwrap().contains("name_pictures"));
+        let row = serde_json::json!({"target": "panorama/images/heroes/hero_names/sample.vsvg_c", "source": "D:/name.svg"});
+        let mut with: super::Customization = serde_json::from_value(serde_json::json!({"enabled": true, "name_pictures": [row.clone()]})).unwrap();
+        assert!(with.validate().is_ok());
+        let twice: super::Customization = serde_json::from_value(serde_json::json!({"name_pictures": [row.clone(), row]})).unwrap();
+        assert!(twice.validate().is_err());
+        // It belongs to the hero: another hero starts without it.
+        with.clear_targets();
+        assert_eq!(with.name_pictures, Some(vec![]));
     }
     #[test]
     fn ability_objects_are_absent_unless_set_and_cleared_for_another_hero() {

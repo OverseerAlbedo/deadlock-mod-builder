@@ -44,6 +44,7 @@ import {
   withEnabled,
   withFit,
   withFollow,
+  withFrame,
   withObjectRows,
   withScale,
   withSize,
@@ -275,7 +276,7 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
   }
   const keyFor = (p: Project, target: string) => {
     const row = objectRowOf(savedObjectRows(p), target);
-    return `${fold(target)}\n${row?.source ?? ""}\n${JSON.stringify(cleanFit(row?.fit))}${row?.follow ? `\n${JSON.stringify(row.follow)}` : ""}`;
+    return `${fold(target)}\n${row?.source ?? ""}\n${JSON.stringify(cleanFit(row?.fit))}${row?.follow ? `\n${JSON.stringify(row.follow)}` : ""}${row?.with_frame ? "\nframe" : ""}`;
   };
   // Every change of the selected object's file or fit (also by Undo) asks again, once its view has answered.
   const offered = Boolean(item?.entry?.offered);
@@ -335,6 +336,7 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
   const rowsNow = () => savedObjectRows(projectRef.current);
   function setFit(target: string, fit: ObjectFit) { write(withObjectRows(projectRef.current, withFit(rowsNow(), target, fit), true)); }
   function setFollow(target: string, follow: ObjectFollow) { write(withObjectRows(projectRef.current, withFollow(rowsNow(), target, follow), true)); }
+  function setWithFrame(target: string, on: boolean) { write(withObjectRows(projectRef.current, withFrame(rowsNow(), target, on), true)); }
   const [motion, setMotion] = useState<ObjectMotion | null>(null);
   const [frame, setFrame] = useState(0);
   const [clips, setClips] = useState<ObjectClip[]>([]);
@@ -528,6 +530,7 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
           remove={() => item && remove(item.target)}
           setFit={(fit) => item && setFit(item.target, fit)}
           setFollow={(follow) => item && setFollow(item.target, follow)}
+          setWithFrame={(on) => item && setWithFrame(item.target, on)}
           clips={item?.entry?.kind?.moving ? clips : []}
           setEnabled={(on) => item && write(withObjectRows(projectRef.current, withEnabled(rowsNow(), item.target, on), true))}
           reviewBuild={reviewBuild}
@@ -710,13 +713,27 @@ const NUMBER_WORDS = [mc("number word", "zero"), mc("number word", "one"), mc("n
 const countWord = (n: number) => (NUMBER_WORDS[n] ? tc("number word", NUMBER_WORDS[n]) : String(n));
 /** What stays the game's: the engine's list for a kind a switch opened (an object an effect draws
  * also keeps how it moves), the first kind's two items otherwise. */
-export function keptItems(entry: ObjectRow): string[] {
+export function keptItems(entry: ObjectRow, withFrame = false): string[] {
   const kind = entry.kind;
   if (!kind) return FIRST_KIND_KEPT;
-  return [...(kind.features.includes("placed") ? [] : [FIRST_KIND_KEPT[0]]), ...kind.kept, FIRST_KIND_KEPT[1]];
+  // With the frame chosen, the lines naming the frame are yours, not the game's.
+  const kept = withFrame && kind.frame ? kind.kept.filter((line) => !kind.frame!.kept_lines.includes(line)) : kind.kept;
+  return [...(kind.features.includes("placed") ? [] : [FIRST_KIND_KEPT[0]]), ...kept, FIRST_KIND_KEPT[1]];
 }
-function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, pickError, full, chooseFile, prepareAgain, remove, setFit, setEnabled, reviewBuild, setFollow = () => {}, clips = [], scenery = false }: {
-  setFollow?: (follow: ObjectFollow) => void; clips?: ObjectClip[];
+/** The two answers to "Replace" for an object whose frame your model may stand in for too (`kind.frame`). */
+export const FRAME_CHOICES = [
+  { frame: false, title: m("The door only"), text: m("Your model replaces the two door leaves; the frame stays the game's.") },
+  { frame: true, title: m("The door and its frame"), text: m("Your model replaces the leaves and the frame: each part of your file follows a door leaf or the frame.") },
+] as const;
+/** What stays the game's whichever is chosen (`kind.frame`): its collision boxes and the glowing doorway plane. */
+function frameNotes(offer: NonNullable<NonNullable<ObjectRow["kind"]>["frame"]>): string[] {
+  const out: string[] = [];
+  if (offer.collision_boxes > 0) out.push(tp(offer.collision_boxes, { one: "The collision stays the game's own: {count} box.", other: "The collision stays the game's own: {count} boxes." }));
+  if (offer.kept_size) out.push(t("The glowing doorway plane stays the game's own (its opening is about {width} × {height} in).", { width: offer.kept_size[1], height: offer.kept_size[0] }));
+  return out;
+}
+function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, pickError, full, chooseFile, prepareAgain, remove, setFit, setEnabled, reviewBuild, setFollow = () => {}, setWithFrame = () => {}, clips = [], scenery = false }: {
+  setFollow?: (follow: ObjectFollow) => void; setWithFrame?: (on: boolean) => void; clips?: ObjectClip[];
   /** The catalog marks this object as a scenery model. */
   scenery?: boolean;
   item: ObjectItem | null; answer: FitAnswer | null; hero: string; active: boolean; busy: boolean; preparing: boolean; unprepared: boolean; pickError: string; full: boolean;
@@ -744,6 +761,8 @@ function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, 
   const status = objectStatus(row, active);
   const name = entry?.name ?? nameFromTarget(item.target).name;
   const offered = Boolean(entry?.offered);
+  // A frame your model may stand in for too (only where the catalog says so).
+  const frameOffer = entry?.kind?.frame;
   const min = Math.round(OBJECT_SCALE_MIN * 100), max = Math.round(OBJECT_SCALE_MAX * 100);
   const prepared = preparations.get(item.key);
   const commitDraft = (text: string) => {
@@ -797,6 +816,24 @@ function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, 
               })}
               {prepared.warnings.length > 0 && ` ${prepared.warnings.join(" ")}`}
             </p>
+          )}
+          {row && (frameOffer || row.with_frame) && (
+            <>
+              <h3>{t("Replace")}</h3>
+              <div className="objects-ways objects-frame" role="radiogroup" aria-label={t("Replace")}>
+                {FRAME_CHOICES.map((choice) => {
+                  const chosen = Boolean(row.with_frame) === choice.frame;
+                  return (
+                    <button key={String(choice.frame)} type="button" role="radio" aria-checked={chosen} disabled={busy || (choice.frame && !frameOffer)} className={`objects-way ${chosen ? "chosen" : ""}`}
+                      onClick={() => !chosen && setWithFrame(choice.frame)}>
+                      <strong>{t(choice.title)}</strong>
+                      <span>{t(choice.text)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              {frameOffer && frameNotes(frameOffer).map((line) => <p key={line} className="objects-note">{line}</p>)}
+            </>
           )}
           {row && (
             <>
@@ -892,7 +929,7 @@ function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, 
           )}
           <h3>{t("Stays the game's")}</h3>
           <ul className="objects-keeps">
-            {keptItems(entry!).map((text) => <li key={text}>{keptText(text)}</li>)}
+            {keptItems(entry!, Boolean(row?.with_frame)).map((text) => <li key={text}>{keptText(text)}</li>)}
           </ul>
           {entry!.kind?.collision && answer?.yours && answer.view.collision_fit && (
             <p className={answer.view.collision_fit.fits ? "objects-fits" : "objects-warn"} role="note">{answer.view.collision_fit.line}</p>

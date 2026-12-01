@@ -16,6 +16,7 @@ pub mod identity;
 pub mod rotation_import;
 pub mod sheet_stability;
 pub mod sheet_frames;
+pub mod hang;
 pub mod attachment_limits;
 pub const POLICY: &str = "generated-secondary-replacement-v2";
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -148,11 +149,31 @@ pub fn qualify(
     selected: &BTreeSet<String>,
     weighted: &BTreeSet<String>,
 ) -> Result<Audit> {
-    qualify_locked(original, candidate, source, selected, weighted, &BTreeMap::new())
+    qualify_locked(original, candidate, source, selected, weighted, &BTreeMap::new(), &BTreeMap::new(), &OwnArms::default())
+}
+/// The added bones of the model's own arms (`deadlock_preparation::own_arms`)
+/// that the generated-solver checks know by name, from the stored plan; all
+/// empty for a model prepared without them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OwnArms {
+    /// The bones a bone constraint moves (`Plan::slaves`). The compiler marks
+    /// every constraint slave with 0x400000 without the cloth bit 0x8 (the
+    /// game's own constrained helper bones carry it too); exactly these bones
+    /// may carry that mark without being simulated.
+    pub slaves: BTreeSet<String>,
+    /// The twins of hero arm bones (`Plan::twins`): a strand of a kept moving
+    /// part may hang from one of them, never from another added bone.
+    pub twins: BTreeSet<String>,
+    /// Twins that hold the cloth: a body collider sits on them, or a kept
+    /// moving part hangs from them. The compiler marks such a bone with the
+    /// cloth bit 0x8 as it marks the hero bones that do the same; exactly these
+    /// may carry it beside the slave mark, and they still may not be simulated.
+    pub holding: BTreeSet<String>,
 }
 fn qualify_locked(
     original: &[u8], candidate: &[u8], source: &SourceBinding,
     selected: &BTreeSet<String>, weighted: &BTreeSet<String>, locked: &BTreeMap<usize, Value>,
+    turned: &BTreeMap<String, [f64; 4]>, own: &OwnArms,
 ) -> Result<Audit> {
     if selected.is_empty()
         || weighted.is_empty()
@@ -195,7 +216,8 @@ fn qualify_locked(
         {
             return Err(invalid(format!("Unsupported secondary bone flags: {n}")));
         }
-        if custom.contains(n) && !selected.contains(n) && *f & cloth::MOTION_MASK as u32 != 0 {
+        let constraint_slave = own.slaves.contains(n) && (*f & 0x8 == 0 || own.holding.contains(n));
+        if custom.contains(n) && !selected.contains(n) && *f & cloth::MOTION_MASK as u32 != 0 && !constraint_slave {
             return Err(invalid(format!(
                 "Unselected source bone acquired simulation: {n}"
             )));
@@ -207,7 +229,7 @@ fn qualify_locked(
     let summary = runtime::summarize(&decoded.physics.root, &decoded.data.root, hash(candidate))?;
     let names = strings(field(fe, "m_CtrlName")?)?;
     let static_ = structure.static_nodes;
-    let fitting = fitting::audit_with_roll_lock(fe, &actual.names, &selected, &weighted, locked)?;
+    let fitting = fitting::audit_with_roll_lock(fe, &actual.names, &selected, &weighted, locked, turned)?;
     let fitted = fitting.fitted_bones();
     for (i, name) in names.iter().enumerate() {
         if i >= static_ && actual.names.contains(name) && !selected.contains(name) {
@@ -300,8 +322,9 @@ fn apply_qualified(
     source: &SourceBinding,
     selected: &BTreeSet<String>,
     weighted: &BTreeSet<String>,
+    own: &OwnArms,
 ) -> Result<(Vec<u8>, Audit)> {
-    qualify(original, native, source, selected, weighted)?;
+    qualify_locked(original, native, source, selected, weighted, &BTreeMap::new(), &BTreeMap::new(), own)?;
     let decoded = Decoded::read(native)?;
     let layout = container::layout(original)?;
     let mut physics = decode_unique(original, &layout.blocks, "PHYS")?;
@@ -321,7 +344,7 @@ fn apply_qualified(
         )]),
     )?;
     unchanged_blocks(native, &result, &["PHYS"])?;
-    let audit = validate_qualified(original, native, &result, source, selected, weighted)?;
+    let audit = validate_qualified(original, native, &result, source, selected, weighted, own)?;
     Ok((result, audit))
 }
 fn validate_qualified(
@@ -331,9 +354,10 @@ fn validate_qualified(
     source: &SourceBinding,
     selected: &BTreeSet<String>,
     weighted: &BTreeSet<String>,
+    own: &OwnArms,
 ) -> Result<Audit> {
-    let mut audit = qualify(original, candidate, source, selected, weighted)?;
-    let expected = qualify(original, native, source, selected, weighted)?;
+    let mut audit = qualify_locked(original, candidate, source, selected, weighted, &BTreeMap::new(), &BTreeMap::new(), own)?;
+    let expected = qualify_locked(original, native, source, selected, weighted, &BTreeMap::new(), &BTreeMap::new(), own)?;
     if audit.solver_sha256 != expected.solver_sha256 {
         return Err(invalid(
             "Generated secondary solver changed after native compilation.",
@@ -352,12 +376,14 @@ fn validate_qualified(
     Ok(audit)
 }
 
+/// A strand may hang from a twin of the model's own arms (`OwnArms::twins`),
+/// never from another added bone.
 fn planned_roll_lock(native: &[u8], source: &SourceBinding, chains: &[roll_lock::Chain],
-    weighted: &BTreeSet<String>, aliases: &BTreeMap<String,String>) -> Result<roll_lock::Patch> {
+    weighted: &BTreeSet<String>, aliases: &BTreeMap<String,String>, own: &OwnArms) -> Result<roll_lock::Patch> {
     let decoded=Decoded::read(native)?;
     let actual=skeleton(&decoded.data.root)?;
     for chain in chains {
-        if source.extra_names.contains(&chain.anchor) || chain.bones.iter().any(|n|!weighted.contains(n)) {
+        if (source.extra_names.contains(&chain.anchor) && !own.twins.contains(&chain.anchor)) || chain.bones.iter().any(|n|!weighted.contains(n)) {
             return Err(invalid("Strand selection includes a body bone or unweighted joint."));
         }
     }
@@ -373,7 +399,7 @@ fn planned_sheet(fe: &Value, plan: &sheet_stability::Plan, weighted: &BTreeSet<S
         hinges:plan.hinges.iter().map(|h|h.each_ref().map(name)).collect(),
         seams:plan.seams.iter().map(|s|s.each_ref().map(name)).collect(),
         frames:plan.frames.iter().map(|f|sheet_frames::Frame {bone:name(&f.bone),
-            along:f.along.each_ref().map(name),across:f.across.each_ref().map(name)}).collect(),
+            along:f.along.each_ref().map(name),across:f.across.each_ref().map(name),width_of:f.width_of.as_ref().map(name)}).collect(),
         attachments:attachment_limits::Plan {bones:plan.attachments.bones.iter().map(|r|attachment_limits::Restraint {
             bone:name(&r.bone),anchor:name(&r.anchor),radius_inches:r.radius_inches,region:r.region.clone()}).collect()},
         strands:plan.strands.iter().map(|c|c.iter().map(name).collect()).collect()})
@@ -381,27 +407,29 @@ fn planned_sheet(fe: &Value, plan: &sheet_stability::Plan, weighted: &BTreeSet<S
 /// Native FE remains the authority. Only the deterministic, source-selected
 /// strand orientation transform is allowed between that snapshot and output.
 fn apply_locked_qualified(original: &[u8], native: &[u8], source: &SourceBinding,
-    selected: &BTreeSet<String>, weighted: &BTreeSet<String>, chains: &[roll_lock::Chain], sheet: &sheet_stability::Plan) -> Result<(Vec<u8>,Audit)> {
-    if chains.is_empty() && sheet.bones.is_empty() && sheet.attachments.bones.is_empty() && sheet.strands.is_empty(){return apply_qualified(original,native,source,selected,weighted);}
-    let (baseline,audit)=apply_qualified(original,native,source,selected,weighted)?;
-    let patch=planned_roll_lock(native,source,chains,weighted,&audit.compiler_aliases)?;
+    selected: &BTreeSet<String>, weighted: &BTreeSet<String>, chains: &[roll_lock::Chain], sheet: &sheet_stability::Plan, own: &OwnArms) -> Result<(Vec<u8>,Audit)> {
+    if chains.is_empty() && sheet.bones.is_empty() && sheet.attachments.bones.is_empty() && sheet.strands.is_empty(){return apply_qualified(original,native,source,selected,weighted,own);}
+    let (baseline,audit)=apply_qualified(original,native,source,selected,weighted,own)?;
+    let patch=planned_roll_lock(native,source,chains,weighted,&audit.compiler_aliases,own)?;
     let mut decoded=Decoded::read(&baseline)?;
     *field_mut(&mut decoded.physics.root,"m_pFeModel")?=planned_sheet(&patch.fe,sheet,weighted,&audit.compiler_aliases)?.0;
     let result=container::rebuild(&baseline,&BTreeMap::from([("PHYS".into(),binary::encode(&decoded.physics.root,decoded.physics.format_guid)?)]))?;
-    let audit=validate_locked_qualified(original,native,&result,source,selected,weighted,chains,sheet)?;
+    let audit=validate_locked_qualified(original,native,&result,source,selected,weighted,chains,sheet,own)?;
     Ok((result,audit))
 }
 fn validate_locked_qualified(original: &[u8], native: &[u8], candidate: &[u8], source: &SourceBinding,
-    selected: &BTreeSet<String>, weighted: &BTreeSet<String>, chains: &[roll_lock::Chain], sheet: &sheet_stability::Plan) -> Result<Audit> {
-    if chains.is_empty() && sheet.bones.is_empty() && sheet.attachments.bones.is_empty() && sheet.strands.is_empty(){return validate_qualified(original,native,candidate,source,selected,weighted);}
-    let native_audit=qualify(original,native,source,selected,weighted)?;
-    let patch=planned_roll_lock(native,source,chains,weighted,&native_audit.compiler_aliases)?;
+    selected: &BTreeSet<String>, weighted: &BTreeSet<String>, chains: &[roll_lock::Chain], sheet: &sheet_stability::Plan, own: &OwnArms) -> Result<Audit> {
+    if chains.is_empty() && sheet.bones.is_empty() && sheet.attachments.bones.is_empty() && sheet.strands.is_empty(){return validate_qualified(original,native,candidate,source,selected,weighted,own);}
+    let native_audit=qualify_locked(original,native,source,selected,weighted,&BTreeMap::new(),&BTreeMap::new(),own)?;
+    let patch=planned_roll_lock(native,source,chains,weighted,&native_audit.compiler_aliases,own)?;
     let (expected,sheet_proof)=planned_sheet(&patch.fe,sheet,weighted,&native_audit.compiler_aliases)?;
     let decoded=Decoded::read(candidate)?;
     if !field(&decoded.physics.root,"m_pFeModel")?.canonical_eq(&expected) {
         return Err(invalid("Generated solver differs from its immutable native snapshot and verified strand transform."));
     }
-    let mut audit=qualify_locked(original,candidate,source,selected,weighted,&patch.bases)?;
+    // Hanging hem bases are checked against the turns the build recorded.
+    let turned=sheet_proof.surface_frames.iter().filter_map(|f|f.hang_turn.map(|t|(f.bone.clone(),t))).collect();
+    let mut audit=qualify_locked(original,candidate,source,selected,weighted,&patch.bases,&turned,own)?;
     unchanged_blocks(native,candidate,&["PHYS"])?;
     let layout=container::layout(original)?;
     let body=decode_unique(original,&layout.blocks,"PHYS")?;
@@ -428,9 +456,15 @@ pub fn apply_with_roll_lock(original: &[u8], native: &[u8], source: &SourceBindi
 }
 pub fn apply_with_fabric(original: &[u8], native: &[u8], source: &SourceBinding,
     selected: &BTreeSet<String>, weighted: &BTreeSet<String>, chains: &[roll_lock::Chain], sheet: &sheet_stability::Plan) -> Result<(Vec<u8>,Audit)> {
+    apply_with_constraints(original,native,source,selected,weighted,chains,sheet,&OwnArms::default())
+}
+/// `apply_with_fabric` for a model whose own arms add bones of their own (`OwnArms`).
+#[allow(clippy::too_many_arguments)]
+pub fn apply_with_constraints(original: &[u8], native: &[u8], source: &SourceBinding,
+    selected: &BTreeSet<String>, weighted: &BTreeSet<String>, chains: &[roll_lock::Chain], sheet: &sheet_stability::Plan, own: &OwnArms) -> Result<(Vec<u8>,Audit)> {
     let (canonical,identity)=identity::prepare(original,native,source)?;
     let (prepared,proof)=bind_repair::prepare(original,&canonical,source)?;
-    let (output,mut audit)=apply_locked_qualified(original,&prepared,source,selected,weighted,chains,sheet)?;
+    let (output,mut audit)=apply_locked_qualified(original,&prepared,source,selected,weighted,chains,sheet,own)?;
     audit.bind_repair=proof;
     audit.original_identity=identity;
     Ok((output,audit))
@@ -441,9 +475,15 @@ pub fn validate_with_roll_lock(original: &[u8], native: &[u8], candidate: &[u8],
 }
 pub fn validate_with_fabric(original: &[u8], native: &[u8], candidate: &[u8], source: &SourceBinding,
     selected: &BTreeSet<String>, weighted: &BTreeSet<String>, chains: &[roll_lock::Chain], sheet: &sheet_stability::Plan) -> Result<Audit> {
+    validate_with_constraints(original,native,candidate,source,selected,weighted,chains,sheet,&OwnArms::default())
+}
+/// `validate_with_fabric` for a model whose own arms add bones of their own (`OwnArms`).
+#[allow(clippy::too_many_arguments)]
+pub fn validate_with_constraints(original: &[u8], native: &[u8], candidate: &[u8], source: &SourceBinding,
+    selected: &BTreeSet<String>, weighted: &BTreeSet<String>, chains: &[roll_lock::Chain], sheet: &sheet_stability::Plan, own: &OwnArms) -> Result<Audit> {
     let (canonical,identity)=identity::prepare(original,native,source)?;
     let (prepared,proof)=bind_repair::prepare(original,&canonical,source)?;
-    let mut audit=validate_locked_qualified(original,&prepared,candidate,source,selected,weighted,chains,sheet)?;
+    let mut audit=validate_locked_qualified(original,&prepared,candidate,source,selected,weighted,chains,sheet,own)?;
     audit.bind_repair=proof;
     audit.original_identity=identity;
     Ok(audit)

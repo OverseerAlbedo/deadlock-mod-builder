@@ -65,6 +65,18 @@ describe('What a new user sees', () => {
       expect(screen.queryByRole('note', {name: 'Moving to Reduced CSDK 13'})).toBeNull();
     });
   }
+  it('opens another step of the guide at its top', () => {
+    render(<main className="workspace"><OnboardingPage startStep={0} active project={{name:'New mod',original_model:'',dmx:'',preparation_source:'',customization:{}} as unknown as Project} settings={empty} busy={false} dirty={false} status={emptyStatus}
+      updateSettings={noop} saveSettings={noop} detect={noop} check={noop} verify={noop} fail={noop} go={noop} openProject={noop} chooseModel={noop} analyze={noop}/></main>);
+    const page = document.querySelector('main.workspace') as HTMLElement;
+    page.scrollTop = 600;
+    expect(page.scrollTop).toBe(600);
+    fireEvent.click(screen.getByRole('button', {name: 'Set up programs'}));
+    expect(page.scrollTop).toBe(0);
+    page.scrollTop = 400;
+    fireEvent.click(screen.getByRole('button', {name: 'Back'}));
+    expect(page.scrollTop).toBe(0);
+  });
   it('the guide step lists the four programs and names the old tools only in one sentence', () => {
     render(<OnboardingPage startStep={1} active project={{name:'New mod',original_model:'',dmx:'',preparation_source:'',customization:{}} as unknown as Project} settings={empty} busy={false} dirty={false} status={emptyStatus}
       updateSettings={noop} saveSettings={noop} detect={noop} check={noop} verify={noop} fail={noop} go={noop} openProject={noop} chooseModel={noop} analyze={noop}/>);

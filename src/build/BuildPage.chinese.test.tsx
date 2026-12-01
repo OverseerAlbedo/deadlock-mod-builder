@@ -73,9 +73,9 @@ describe('Build & install in Chinese', () => {
     // The build record keeps the project as it is; what changed since is drawn in Chinese and kept in English.
     const key = Object.keys(localStorage).find(name => name.startsWith('dmb.lastBuild.'))!;
     expect(JSON.parse(localStorage.getItem(key)!).project.name).toBe('Vindicta Balanced');
-    fireEvent.change(screen.getByLabelText('LOD 策略'),{target:{value:'preserve'}});
+    fireEvent.change(screen.getByLabelText('VPK 槽位'),{target:{value:'12'}});
     const changes = screen.getByLabelText('自上次构建以来的更改');
-    expect(within(changes).getByText('细节层级')).toBeInTheDocument();
+    expect(within(changes).getByText('VPK 槽位')).toBeInTheDocument();
   });
 
   it('a failed build keeps its failure title, its help and the backend’s message', async () => {
@@ -92,7 +92,7 @@ describe('Build & install in Chinese', () => {
     await waitFor(() => expect(screen.getByRole('button',{name:'构建模组'})).toBeEnabled());
   });
 
-  it('what the page saves stays English: the LOD strategy and the extras-only switch', async () => {
+  it('what the page saves stays English: the VPK slot and the extras-only switch', async () => {
     const noModel = {...structuredClone(reviewedProject), dmx:'', customization:{enabled:true,icons:[{target:'panorama/images/heroes/test_card.vtex_c',source:'C:\\Art\\card.png'}]}} as unknown as Project;
     const update = vi.fn();
     await act(() => setLanguage('zh-CN'));
@@ -101,11 +101,10 @@ describe('Build & install in Chinese', () => {
     expect(within(item).getByRole('button',{name:'添加模型'})).toBeInTheDocument();
     fireEvent.click(within(item).getByRole('button',{name:'不使用替换模型，仅构建附加内容'}));
     expect((update.mock.calls[0][0] as Project).customization.model_enabled).toBe(false);
-    fireEvent.change(screen.getByLabelText('LOD 策略'),{target:{value:'single'}});
+    fireEvent.change(screen.getByLabelText('VPK 槽位'),{target:{value:'12'}});
     const changed = update.mock.calls[1][0] as Project;
-    expect(changed.lod_strategy).toBe('single');
+    expect(changed.vpk_number).toBe(12);
     expect(changed.name).toBe('Vindicta Balanced');
-    expect(within(screen.getByLabelText('LOD 策略')).getByRole('option',{name:'单一层级'})).toHaveValue('single');
   });
 
   it('switches live, and the checklist keeps the analysis', async () => {

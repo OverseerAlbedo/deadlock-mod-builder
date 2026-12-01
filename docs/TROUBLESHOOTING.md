@@ -25,6 +25,8 @@ Save Settings before checking them. Select `blender.exe`, the original game arch
 
 The Blender bridge accepts 4.2–4.5, 5.0, 5.2 LTS and 5.3; 5.2 LTS is recommended. Newer source files may still depend on features or add-ons absent from the installed version. An import error should be diagnosed from the final Python exception, not only Blender's configured exit code 23.
 
+The app works with Source 2 Viewer CLI 21.1 and 21.2. Changing the Source 2 Viewer CLI makes the app extract the hero's game files again at the next Analyze or build. A Source 2 Viewer release newer than the app knows can extract a hero model in a source format the app does not read yet; the build then stops at *Prepare model compiler and ModelDoc* with "Unsupported ModelDoc… source format". Update the app, or choose the previous Source 2 Viewer CLI in Settings and build again.
+
 ## Models and mapping
 
 Automatic roles and weighted-bone suggestions need review on unfamiliar rigs. Rigs with generic or unusual bone names are recognised from their skeleton structure; sources exported lying down are rotated upright. Extra characters, cameras, lights, hidden objects, scenery, missing materials and partly weighted vertices are handled automatically - open **Source inspection → Scene objects** to see what was kept or set aside and to override it, then click **Inspect again with these choices**. Unsupported live controls that change the rest shape may still need a baked/exported character. A successfully prepared preview does not prove native compilation or in-game compatibility. See [model preparation](MODEL_PREPARATION.md) for the full list.

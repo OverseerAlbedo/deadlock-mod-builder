@@ -5,6 +5,16 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 pub const POLICY: &str = "ordinary-child-bone-extension-v1";
 pub const ORDINARY_FLAGS: u32 = 0x40 | 0x80 | 0x3fc00;
+/// The flag the compiler gives every bone a bone constraint moves (the game's
+/// own constrained helper bones carry it too); without the cloth bit 0x8 it
+/// does not simulate the bone.
+pub const CONSTRAINT_SLAVE_FLAG: u32 = 0x400000;
+/// The flags an added bone may carry: ordinary ones, and the constraint-slave
+/// flag when it is one of `constrained` (the bones the model's own arms move
+/// by bone constraints, exactly as their stored plan lists them).
+pub fn permitted_flags(name: &str, constrained: &BTreeSet<String>) -> u32 {
+    if constrained.contains(name) { ORDINARY_FLAGS | CONSTRAINT_SLAVE_FLAG } else { ORDINARY_FLAGS }
+}
 pub fn project_skeleton(skeleton: &Skeleton, names: &[String]) -> Result<Skeleton> {
     skeleton.validate(true)?;
     let lookup = skeleton.indices();
@@ -56,6 +66,10 @@ pub struct ExtensionAudit {
     pub in_game_motion_tested: bool,
 }
 pub fn extension_identity(actual: &Skeleton, original: &Skeleton) -> Result<ExtensionAudit> {
+    extension_identity_with(actual, original, &BTreeSet::new())
+}
+/// `extension_identity` for a model whose own arms add constrained bones (`permitted_flags`).
+pub fn extension_identity_with(actual: &Skeleton, original: &Skeleton, constrained: &BTreeSet<String>) -> Result<ExtensionAudit> {
     check_transfer(original, original)?;
     check_transfer(actual, actual)?;
     bind_state(actual)?;
@@ -81,7 +95,7 @@ pub fn extension_identity(actual: &Skeleton, original: &Skeleton) -> Result<Exte
     let mut anchors = BTreeMap::new();
     for name in &extras {
         let at = actual.names.iter().position(|n| n == name).unwrap();
-        if actual.flags[at] & !ORDINARY_FLAGS != 0 {
+        if actual.flags[at] & !permitted_flags(name, constrained) != 0 {
             return Err(invalid(format!(
                 "Custom bone requires unsupported runtime flags: {name}"
             )));

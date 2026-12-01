@@ -15,8 +15,8 @@ import { matchRowId } from './panels/MappingPanel';
 import { groupRowId } from './PhysicsBoneChoices';
 import { samePath, weaponDefaults } from './WeaponPanel';
 import { partSprings } from './springs';
-import { physicsGroups, keptPhysicsBones } from './secondary-bones';
-import { keepDetectedGroups, physicsForRoles, refreshWithRoles, rolesDiffer, rootsRuledOut, sameChoices, withRoleChange } from './savedChoices';
+import { physicsGroups, keptPhysicsBones, ownBreastsSuggestion, staleAddedBreasts, switchToOwnBreasts } from './secondary-bones';
+import { keepDetectedGroups, motionForKept, physicsForRoles, refreshWithRoles, rolesDiffer, rootsRuledOut, sameChoices, withRoleChange } from './savedChoices';
 import { SOURCE_EXTENSIONS } from './sourceFormats';
 import { decodeGltfPreview, type GltfPreview } from '../preview/gltf-packet';
 import { decodePreview, type PreviewScene } from '../preview/packet';
@@ -36,6 +36,7 @@ import { GunPanel } from './panels/GunPanel';
 import { FitPanel, type FitGroup } from './panels/FitPanel';
 import { ViewColumn } from './panels/ViewColumn';
 import { CheckResults, issueSection } from './panels/CheckResults';
+import { pelvisSuggestion } from './pelvisPlace';
 import { PreparedOutput } from './panels/PreparedOutput';
 import { ActionBar } from './panels/ActionBar';
 import { StudioFrame, StudioTabPanel, StudioTabs, type StudioTab, type StudioTone } from '../studio/Studio';
@@ -46,6 +47,9 @@ import './prepStudio.css';
 /** The event that brings a model from step 1 (or a drop): the path, and whether to prepare it automatically. */
 export type ModelSourceEvent=string|{path:string;auto?:boolean};
 const keyOf=(project:Project,analysis:PreparationAnalysis|null)=>JSON.stringify([project.original_model,project.model_input_mode,project.preparation_options,analysis?.source_sha256]);
+/** The project with new preparation choices; a moving part they no longer keep also leaves the Physics page's own
+ * choices (`motionForKept`), in the same write and so in the same undo step. */
+const withOptions=(project:Project,options:PreparationOptions):Project=>({...project,preparation_options:asOptions(options),customization:motionForKept(project.customization,options)});
 
 /** Whether a project has preparation choices of its own: a check or a preparation was made
  * (`preparation_source`, `preparation_report`, `preparation_blend`) or a mapping or roles are
@@ -69,7 +73,7 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
   const updateRef=useRef(update);updateRef.current=update;
   const [preview,setPreview]=useState<GltfPreview|null>(null),[mappingPreview,setMappingPreview]=useState<GltfPreview|null>(null),[preparedPreview,setPreparedPreview]=useState<PreviewScene|null>(null);
   const [source,setSource]=useState(project.preparation_source),[rotation,setRotation]=useState<Vec3>([0,0,0]);
-  const [analysis,setAnalysis]=useState<PreparationAnalysis|null>(null),[issues,setIssues]=useState<ReviewIssue[]|null>(null),[reviewKey,setReviewKey]=useState(''),[result,setResult]=useState<PreparationResult|null>(null);
+  const [analysis,setAnalysis]=useState<PreparationAnalysis|null>(null),[issues,setIssues]=useState<ReviewIssue[]|null>(null),[reviewKey,setReviewKey]=useState(''),[convertedKey,setConvertedKey]=useState(''),[result,setResult]=useState<PreparationResult|null>(null);
   const [selectedRole,setSelectedRole]=useState<Role>('pelvis'),[selectedBone,setSelectedBone]=useState(''),[filter,setFilter]=useState('unmapped'),[group,setGroup]=useState('all'),[search,setSearch]=useState(''),[page,setPage]=useState(0);
   const [selectedBones,setSelectedBones]=useState<Set<string>>(new Set()),[batchTarget,setBatchTarget]=useState('');
   const [savedPreset,setSavedPreset]=useState('');
@@ -79,10 +83,15 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
   useEffect(()=>{generation.current++;setAnalysis(null);setMappingPreview(null);setPreparedPreview(null);setIssues(null);setResult(null);},[project.original_model]);
   useEffect(()=>()=>{generation.current++;},[]);
   const options=project.preparation_options as PreparationOptions;
+  // The Physics & preview page's own selection, which the group limit counts as Analyze does (a TangTang preset moves every kept group).
+  const motion=project.customization.secondary_motion,motionRoots=motion?.preset==='tangtang_r2'||motion?.preset==='tangtang_reference'?undefined:motion?.roots;
   const key=keyOf(project,analysis);
   // The current choices passed Check for problems (Prepare model checks them again).
   const reviewed=issues!==null&&issues.length===0&&reviewKey===key;
-  function invalidate(){generation.current++;setIssues(null);setResult(null);setPreparedPreview(null);setSavedPreset('');}
+  // The check card's line only: a conversion writes its own review confirmation into the accepted choices (and the
+  // backend saves them in its own form), so the check also holds for the project as that conversion left it.
+  const checkStillHolds=reviewKey===key||(convertedKey!==''&&convertedKey===key);
+  function invalidate(){generation.current++;setIssues(null);setResult(null);setConvertedKey('');setPreparedPreview(null);setSavedPreset('');}
   /** Simple mode's automatic preparation stopped before converting a file without its skeleton
    * (`missing_skeleton`): the notice offers to continue with automatic weights or choose another file. */
   const [skeletonAsk,setSkeletonAsk]=useState(false);
@@ -92,7 +101,8 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
   useEffect(()=>{const receive=(event:Event)=>{const detail=(event as CustomEvent<ModelSourceEvent>).detail;const path=typeof detail==='string'?detail:detail.path;sourceChanged(path);setAutoSource(typeof detail!=='string'&&detail.auto?path:null);};window.addEventListener('dmb-model-source',receive);return()=>window.removeEventListener('dmb-model-source',receive);},[]);
   useEffect(()=>{if(autoSource&&autoSource===source&&!busy&&project.original_model){setAutoSource(null);void inspect(true);}},[autoSource,source,busy,project.original_model]);// eslint-disable-line react-hooks/exhaustive-deps
   // A changed body role also brings the saved moving parts in line with it (savedChoices.ts).
-  function changeOptions(values:Partial<PreparationOptions>){invalidate();const next={...options,...values};update({...project,preparation_options:asOptions(analysis?withRoleChange(analysis.analysis.bones,analysis.analysis.weighted_bones,options,next):next)});}
+  // A part no longer kept also leaves the Physics page's own choices, in the same step (`withOptions`).
+  function changeOptions(values:Partial<PreparationOptions>){invalidate();const next={...options,...values};update(withOptions(project,analysis?withRoleChange(analysis.analysis.bones,analysis.analysis.weighted_bones,options,next):next));}
   function selectRole(role:Role){setSelectedRole(role);setSelectedBone('');}
   function setRole(side:'source'|'target',role:Role,name:string){selectRole(role);changeOptions(changeRole(options,side,role,name));}
   // The file window's own title and filter name are only shown.
@@ -111,7 +121,7 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
     setAnalysis(shown);setIssues(null);setResult(null);setPreparedPreview(null);setPage(0);setSelectedBones(new Set());
     inspectedWith.current=choicesKey(next);
     const mode=keepRoles||current.model_input_mode==='weapon'?current.model_input_mode:value.analysis.suggested_mode;
-    const updated={...current,model_input_mode:mode,preparation_source:value.source_original,preparation_options:asOptions(next)} as Project;
+    const updated={...withOptions(current,next),model_input_mode:mode,preparation_source:value.source_original} as Project;
     updateRef.current(updated);
     return {analysis:shown,project:updated};
   }
@@ -133,6 +143,13 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
    * updates the suggestions shown; one made for roles with errors is not applied (the check then
    * lists the role errors). Undefined when superseded. */
   async function consistentChoices(value:PreparationAnalysis,current:Project,version:number):Promise<{analysis:PreparationAnalysis;project:Project}|undefined>{
+    // After switching to the model's own breast bones the held inspection still has the added ones: check the source
+    // again first (it no longer adds them), before any refresh could bring the added bones back.
+    if(staleAddedBreasts(value,current.preparation_options as PreparationOptions)){
+      const fresh=await runInspect(version);
+      if(!fresh)return undefined;
+      ({analysis:value,project:current}=fresh);
+    }
     const chosen=current.preparation_options as PreparationOptions;
     if(current.model_input_mode==='rigged_humanoid'&&rolesDiffer(chosen,value.suggestions)){
       const reply=await api.preparationSuggest(value,chosen);
@@ -143,7 +160,7 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
       return acceptSuggestions(value,reply,chosen,current,true);
     }
     if(!rootsRuledOut(value.analysis.bones,value.analysis.weighted_bones,chosen).length)return {analysis:value,project:current};
-    const updated={...current,preparation_options:asOptions(physicsForRoles(value.analysis.bones,value.analysis.weighted_bones,chosen))} as Project;
+    const updated=withOptions(current,physicsForRoles(value.analysis.bones,value.analysis.weighted_bones,chosen));
     updateRef.current(updated);
     return {analysis:value,project:updated};
   }
@@ -159,8 +176,9 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
     // projects keep their fit as it is: a gun-only preparation does not use it.
     const firstCheck=!hasPreparationChoices(project)&&project.model_input_mode!=='weapon';
     const fit=options.fit_mode??(firstCheck?defaultFit:'match_target');
+    // The own arms are part of the Model fitting choice (its third card), so they stay with the fit.
     setInspections(n=>n+1);
-    let choices=value.suggestions,base:PreparationOptions={influence_limit:options.influence_limit??4,fit_mode:fit,arm_skinning:options.arm_skinning??'smooth_twist',complete_mapping:true,...(sameSource&&options.scene?{scene:options.scene}:{}),...(sameSource&&options.weapon?{weapon:options.weapon}:{}),...(options.weapon_source?{weapon_source:options.weapon_source}:{}),...(options.breast_motion!==undefined?{breast_motion:options.breast_motion}:{})};
+    let choices=value.suggestions,base:PreparationOptions={influence_limit:options.influence_limit??4,fit_mode:fit,arm_skinning:options.arm_skinning??'smooth_twist',complete_mapping:true,...(fit==='preserve_proportions'&&options.fit_own_arms===true?{fit_own_arms:true}:{}),...(sameSource&&options.scene?{scene:options.scene}:{}),...(sameSource&&options.weapon?{weapon:options.weapon}:{}),...(options.weapon_source?{weapon_source:options.weapon_source}:{}),...(options.breast_motion!==undefined?{breast_motion:options.breast_motion}:{})};
     // A copy made for another hero brings the body roles on the source's bones but no matches:
     // its first check makes the matches again from those roles, keeping every carried choice.
     const copiedRoles=Boolean(project.copied_report)&&Object.keys(options.source_roles??{}).length>0;
@@ -194,7 +212,7 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
     setResult(converted);
     const accepted=await api.preparationAccept(ready,converted);
     if(version!==generation.current)return false;
-    updateRef.current(accepted);
+    updateRef.current(accepted);setConvertedKey(keyOf(accepted,value));
     return true;
   }
   async function inspect(auto=false){const version=++generation.current;setSkeletonAsk(false);await operate(auto?m('Your model could not be prepared automatically'):m('Source preparation inspection did not complete'),async()=>{
@@ -213,13 +231,13 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
   async function fixIssue(kind:IssueKind){if(!analysis)return;invalidate();const version=generation.current;await operate(m('Preparation review did not complete'),async()=>{
     let value=analysis,current=project;
     if(kind==='stale_following'){const reply=await api.preparationSuggest(value,options);if(version!==generation.current)return;({analysis:value,project:current}=acceptSuggestions(value,reply,options,current,true));}
-    else{current={...project,preparation_options:asOptions({...options,...keepDetectedGroups(physics,options)})} as Project;updateRef.current(current);}
+    else{current=withOptions(project,{...options,...keepDetectedGroups(physics,options)});updateRef.current(current);}
     const checked=await api.preparationReview(current,value,current.preparation_options as PreparationOptions);
     if(version===generation.current){setIssues(checked);setReviewKey(keyOf(current,value));}
   });}
   async function savePreset(){if(!analysis||!reviewed)return;const version=generation.current;await operate(m('Mapping preset could not be saved'),async()=>{await api.preparationSaveMappingPreset(analysis,options);if(version===generation.current)setSavedPreset(key);});}
   async function convert(correction=false){if(!analysis)return;const version=generation.current;await operate(m('Model conversion did not complete'),async()=>{const checked=await api.preparationReview(project,analysis,options);if(version!==generation.current)return;setIssues(checked);setReviewKey(key);if(checked.length)return;const confirmed={...options,reviewed:true,...(Object.keys(options.mapping_anchors??{}).length?{follow_motion_reviewed:true}:{})};const correctionBlend=result?.blend,conversionProject={...(correction&&result?{...project,preparation_blend:result.blend,preparation_report:result.report}:project),preparation_options:asOptions(confirmed)} as Project;setResult(null);setPreparedPreview(null);const value=await api.preparationConvert(conversionProject,analysis,confirmed,correction,correction?correctionBlend:undefined);if(version===generation.current)setResult(value);},true);}
-  async function accept(){if(result)await operate(m('Prepared model could not be accepted'),async()=>update(await api.preparationAccept(project,result)),true);}
+  async function accept(){if(result)await operate(m('Prepared model could not be accepted'),async()=>{const accepted=await api.preparationAccept(project,result);update(accepted);setConvertedKey(keyOf(accepted,analysis));},true);}
   async function resume(){const version=++generation.current;setSkeletonAsk(false);await operate(m('Saved preparation could not be resumed'),async()=>{const value=await api.preparationResume(project);if(version!==generation.current)return;setInspections(n=>n+1);setSource(value.analysis.source_original);setRotation(value.analysis.rotation);setAnalysis(value.analysis);inspectedWith.current=choicesKey(options);setMappingPreview(null);setPreparedPreview(null);setResult(value.result);setIssues(null);},true);}
   async function previewPrepared(auto=false){if(!result)return false;const version=generation.current;let started=false;await operate(m('Prepared model preview did not complete'),async()=>{started=true;const value=decodePreview(await api.preview(result.dmx));if(version===generation.current)setPreparedPreview(value);},true,true,auto);return started;}
   // The buttons' loads (the panels take a plain promise).
@@ -306,6 +324,14 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
   const menus=useStudioBarMenus<PrepMenu>('prep');
   const [fitGroup,setFitGroup]=useState<FitGroup|null>(null);
   function openIssue(tab:string){if(/shape/i.test(tab))setFitGroup('shapekeys');else if(/fitting/i.test(tab))setFitGroup('proportions');}
+  // A pelvis bone far from the hip joints: the check results suggest Leg joints "joints" (nothing changes by itself).
+  const pelvisShare=pelvisSuggestion(analysis,project,options);
+  function chooseLegJoints(){changeLegJoints('joints');setPanel('review');setFitGroup('legs');jump('prep-review-workspace');}
+  // A project that still uses the breast bones the app added, on a model with its own (Chest_L / Chest_R): the check
+  // results suggest switching; nothing changes by itself. The switch is one write (one undo step); the next check or
+  // Prepare model inspects the source again without adding bones (`consistentChoices`).
+  const ownBreasts=analysis&&project.model_input_mode==='rigged_humanoid'?ownBreastsSuggestion(analysis.analysis.bones,analysis.analysis.weighted_bones,options):[];
+  function chooseOwnBreasts(){if(!ownBreasts.length)return;const next=switchToOwnBreasts(project,ownBreasts);invalidate();update(withOptions(next,next.preparation_options as PreparationOptions));}
   const rigged=project.model_input_mode==='rigged_humanoid';
   const offered:PrepPanel[]=(['roles','physics','mapping','weapon','review'] as PrepPanel[]).filter(id=>!hiddenPanels.includes(id)&&(weaponOnly?id==='weapon'||id==='review':(rigged||(id!=='physics'&&id!=='mapping'))&&(id!=='weapon'||weaponTab)));
   const toFix=(id:PrepPanel)=>issues&&reviewKey===key?issues.filter(issue=>issueSection(issue.tab)===id).length:0;
@@ -349,7 +375,7 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
     notes:analysis?<NotesPanel details={notesShown} busy={busy} suggestions={suggestions} unmapped={unmapped} analysis={analysis} prepared={Boolean(result)}/>:null,
   };
   return <div className="prep-workspace">
-    <header className="prep-heading"><div><span className="prep-eyebrow">{t('STEP {step} OF {count}',{step:2,count:5})}</span><h1>{t('Prepare model')}<span className="prep-hero-chip">{hero}</span></h1><p>{t("Your model is fitted to {hero}'s skeleton so it moves with the hero's animations. Most models are ready in one click.",{hero})}</p></div><button className="prep-secondary" disabled={busy||!project.preparation_report} onClick={()=>void resume()}><PrepIcon name="refresh" size={17}/>{t('Reopen the last preparation')}</button></header>
+    <header className="prep-heading"><div><span className="prep-eyebrow">{t('STEP {step} OF {count}',{step:2,count:6})}</span><h1>{t('Prepare model')}<span className="prep-hero-chip">{hero}</span></h1><p>{t("Your model is fitted to {hero}'s skeleton so it moves with the hero's animations. Most models are ready in one click.",{hero})}</p></div><button className="prep-secondary" disabled={busy||!project.preparation_report} onClick={()=>void resume()}><PrepIcon name="refresh" size={17}/>{t('Reopen the last preparation')}</button></header>
     {!analysis&&project.dmx&&<section className="prep-card prep-done" role="status"><PrepIcon name="check"/><div><strong>{prepared?t('Your model is prepared.'):t('Your model is already game-ready (DMX), so it does not need preparing.')}</strong><p className="hint">{prepared?t('{file} is in use. Prepare again only to change the fit, the gun or the moving parts.',{file:basename(project.dmx)}):t('You can go straight to Appearance & weapons.')}</p></div><div className="row">{next&&<button className="prep-primary" disabled={busy} onClick={next}>{t('Continue to Appearance & weapons')}<PrepIcon name="arrow" size={18}/></button>}{prepared&&<button className="prep-secondary" disabled={busy} onClick={()=>void resume()}>{t('Change the preparation')}</button>}</div></section>}
     <StudioFrame label={t('Prepare model')} className="prep-studio">
       <PrepTopBar source={source} analysis={analysis} unmapped={unmapped} mode={project.model_input_mode} attention={attention} notesShown={notesShown} content={menuContent} menus={menus} sceneChoices={options.scene??{}}/>
@@ -366,7 +392,7 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
               <StudioTabPanel base="prep" id="roles" active={activePanel==='roles'} className="prep-panel">
                 <RolesPanel warnings={warnings} roleGroup={roleGroup} setRoleGroup={setRoleGroup} shownRoles={shownRoles} selectedRole={selectedRole} selectRole={selectRole} project={project} options={options} busy={busy} changeOptions={changeOptions} setRole={setRole} analysis={analysis} boneLabel={boneLabel}/>
               </StudioTabPanel>
-              {rigged&&<StudioTabPanel base="prep" id="physics" active={activePanel==='physics'} className="prep-panel"><MovingPartsPanel physics={physics} analysis={analysis} options={options} changeOptions={changeOptions} busy={busy} inspect={inspect} marked={markedGroup}/></StudioTabPanel>}
+              {rigged&&<StudioTabPanel base="prep" id="physics" active={activePanel==='physics'} className="prep-panel"><MovingPartsPanel motionRoots={motionRoots} physics={physics} analysis={analysis} options={options} changeOptions={changeOptions} busy={busy} inspect={inspect} marked={markedGroup}/></StudioTabPanel>}
               {rigged&&<StudioTabPanel base="prep" id="mapping" active={activePanel==='mapping'} className="prep-panel">
                 <MappingPanel staleMatches={staleMatches} unmapped={unmapped} busy={busy} pelvisFollowing={pelvisFollowing} changeOptions={changeOptions} options={options} allFollowing={allFollowing} rolesChanged={rolesChanged} suggestions={suggestions} roleProblems={roleProblems} showPanel={showPanel} followingCount={followingCount} offsetUpgrades={offsetUpgrades} proposalGroups={proposalGroups} proposed={proposed} setSearch={setSearch} setPage={setPage} setGroup={setGroup} setFilter={setFilter} setSelectedBone={setSelectedBone} filter={filter} group={group} groups={groups} search={search} selectedBones={selectedBones} visible={visible} setSelectedBones={setSelectedBones} kept={kept} batchTarget={batchTarget} setBatchTarget={setBatchTarget} analysis={analysis} currentPage={currentPage} pageCount={pageCount} selectedBone={selectedBone} total={entries.length}/>
               </StudioTabPanel>}
@@ -377,7 +403,7 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
             </div>
           </div>
         </div>
-        {issues&&<CheckResults issues={issues} reviewKey={reviewKey} currentKey={key} setMatchesOpen={setMatchesOpen} setPanel={setPanel} jump={jump} fix={kind=>void fixIssue(kind)} busy={busy} open={openIssue}/>}
+        {issues&&<CheckResults issues={issues} reviewKey={reviewKey} currentKey={key} stillHolds={checkStillHolds} setMatchesOpen={setMatchesOpen} setPanel={setPanel} jump={jump} fix={kind=>void fixIssue(kind)} busy={busy} open={openIssue} pelvisAway={pelvisShare} chooseJoints={chooseLegJoints} ownBreasts={ownBreasts} chooseOwnBreasts={chooseOwnBreasts}/>}
       </>}
       {result&&<PreparedOutput result={result} busy={busy} setView={setView} jump={jump} preparedPreview={preparedPreview} previewPrepared={showPrepared} project={project} operate={operate} analysis={analysis} convert={convert} usedResult={usedResult}/>}
       {analysis&&<ActionBar reviewed={reviewed} result={result} usedResult={usedResult} issues={issues} setView={setView} jump={jump} preparedPreview={preparedPreview} previewPrepared={showPrepared} next={next} busy={busy} accept={accept} setPanel={setPanel} review={review} prepareModel={prepareModel}/>}

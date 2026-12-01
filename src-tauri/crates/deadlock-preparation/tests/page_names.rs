@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 #[test]
 fn messages_name_the_labels_the_page_shows() {
     let page = include_str!("../../../../src/preparation/pageNames.ts");
-    for label in [page_names::MOVING_PARTS_TAB, page_names::JOINT_MATCHES_TAB, page_names::GUN_TAB, page_names::REFRESH_MATCHES, page_names::REFRESH_THE_MATCHES, page_names::USE_DETECTED_GROUPS, page_names::LOAD_AND_CHECK] {
+    for label in [page_names::MESH_MAPPING_STEP, page_names::MOVING_PARTS_TAB, page_names::JOINT_MATCHES_TAB, page_names::GUN_TAB, page_names::REFRESH_MATCHES, page_names::REFRESH_THE_MATCHES, page_names::USE_DETECTED_GROUPS, page_names::LOAD_AND_CHECK] {
         assert!(page.contains(&format!("'{label}'")), "pageNames.ts has no label {label}");
     }
     // The issue kinds the page offers a one-click fix for.

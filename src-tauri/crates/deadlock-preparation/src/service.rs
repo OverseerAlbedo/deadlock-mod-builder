@@ -203,6 +203,32 @@ pub struct PreparationResult {
     /// scales and the inches between the model's joints and the hero's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leg_fit: Option<serde_json::Value>,
+    /// Model fitting → Preserve source proportions, own arms as this conversion
+    /// made them (absent without them): the width between the model's own
+    /// shoulders and the hero's, and how many kept moving parts hang from the
+    /// own arms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_arms: Option<OwnArmsSummary>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnArmsSummary {
+    pub shoulders_inches: f64,
+    pub hero_shoulders_inches: f64,
+    pub parts_on_arms: usize,
+}
+/// The own arms of a prepared model for the page, from the receipt's audit and
+/// the plan beside the report (None without them, or when the plan cannot be read).
+fn own_arms_summary(audits: &BTreeMap<String, serde_json::Value>, report: &Path) -> Option<OwnArmsSummary> {
+    let audit = audits.get(crate::own_arms::AUDIT)?;
+    let plan: crate::own_arms::Plan = serde_json::from_slice(&fs::read(report.parent()?.join(crate::own_arms::FILE)).ok()?).ok()?;
+    let twin = |side: &str| plan.twins.iter().find(|t| t.hero == format!("arm_upper_{side}"));
+    let (left, right) = (twin("L")?, twin("R")?);
+    let width = |a: [f64; 3], b: [f64; 3]| ((0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt() * 10.).round() / 10.;
+    Some(OwnArmsSummary {
+        shoulders_inches: width(left.own_position, right.own_position),
+        hero_shoulders_inches: width(left.hero_position, right.hero_position),
+        parts_on_arms: audit.get("parts_on_arms").and_then(serde_json::Value::as_array).map_or(0, Vec::len),
+    })
 }
 /// The receipt's Leg joints measurements for the page (without the joint positions).
 fn leg_fit(audit: &PolicyAudit) -> Option<serde_json::Value> {
@@ -236,6 +262,9 @@ pub struct PreparationService {
     pub cancel: deadlock_core::CancellationToken,
     /// Measured from the decompiled original model by the application.
     pub weapon_reference: Option<crate::weapon::Reference>,
+    /// The hero's arms in its own animations, read by the application, for the
+    /// model's own arms (own_arms; only when that choice is on).
+    pub arm_poses: Option<crate::own_arms::HeroPoses>,
 }
 impl PreparationService {
     pub fn new(project_root: PathBuf, bridge: BlenderBridge) -> Self {
@@ -245,10 +274,15 @@ impl PreparationService {
             timing: None,
             cancel: deadlock_core::CancellationToken::new(),
             weapon_reference: None,
+            arm_poses: None,
         }
     }
     pub fn with_weapon_reference(mut self, reference: Option<crate::weapon::Reference>) -> Self {
         self.weapon_reference = reference;
+        self
+    }
+    pub fn with_arm_poses(mut self, poses: Option<crate::own_arms::HeroPoses>) -> Self {
+        self.arm_poses = poses;
         self
     }
     pub fn with_cancel(mut self, cancel: deadlock_core::CancellationToken) -> Self {
@@ -488,15 +522,20 @@ impl PreparationService {
         {
             let named = crate::automap::roles(&info.bones, &info.weighted_bones, &Default::default())?;
             let existing = secondary_bones::breast_named_bones(&info.bones, &info.weighted_bones);
-            if secondary_bones::breast_bones(&info.bones, &info.weighted_bones, &named.roles).is_empty() && !existing.is_empty() {
+            // A project that already uses added breast bones on a rig with its own
+            // Chest_L / Chest_R pair keeps them, decided and requested as before,
+            // until the user switches (Prepare model's check results suggest it).
+            let earlier = secondary_bones::earlier_generation(&info.bones, &info.weighted_bones, &named.roles, &project.preparation_options);
+            let found = secondary_bones::breast_bones_with(&info.bones, &info.weighted_bones, &named.roles, !earlier);
+            if found.is_empty() && !existing.is_empty() {
                 // Breast bones that carry other parts (a ribbon or cape strip) are
                 // not single breasts, but the rig has them: never add more.
                 info.breast_bones = Some(serde_json::json!({
                     "policy": "generated-breast-bones-v1", "status": "present",
                     "reason": format!("this rig already has breast bones ({}).", existing.join(", ")),
                 }));
-            } else if secondary_bones::breast_bones(&info.bones, &info.weighted_bones, &named.roles).is_empty() {
-                if let Some(request) = secondary_bones::breast_request(&info.bones, &named.roles) {
+            } else if found.is_empty() {
+                if let Some(request) = secondary_bones::breast_request_with(&info.bones, &named.roles, earlier) {
                     let with_breasts = crate::blender::InspectInputs { breast_bones: Some(request.clone()), ..inputs.clone() };
                     let added: Inspection = self.step("Add breast bones in Blender", || {
                         self.bridge.inspect_with(&local, &root.join("analysis-breasts"), rotation, &with_breasts)
@@ -549,6 +588,8 @@ impl PreparationService {
             // The gun file's gun is always offered.
             let roles = suggestions.source.as_ref().map(|s| s.roles.clone()).unwrap_or_default();
             info.weapons.retain(|c| c.gun_file || crate::weapon::score(c, &info.bones, &roles) >= 2.5);
+            // A gun inside a body mesh only below the hand roles found here.
+            info.weapons.retain(|c| c.attach_kind != crate::weapon::BONE_PART || crate::weapon::below_hand(c, &info.bones, &roles));
             // Charms hanging from an offered gun are recognised by these marks.
             crate::weapon::mark_gun_bones(&mut info.bones, &info.weapons);
         }
@@ -604,6 +645,21 @@ impl PreparationService {
         let gun = weapon_plan(project, analysis, &options);
         let preservation = secondary_bones::selection_for(&analysis.analysis.bones, &analysis.analysis.weighted_bones,
             &analysis.target.iter().map(Bone::from).collect::<Vec<_>>(), &options, gun.as_ref().ok().and_then(Option::as_ref))?;
+        // Keep the model's own arms: checked before Blender runs.
+        let own_arms = project.model_input_mode != ModelInputMode::Weapon && crate::fitting::own_arms(&options)?;
+        if own_arms {
+            crate::fitting::mode(&options)?;
+            if correction {
+                return Err(invalid(crate::own_arms::NO_CORRECTION));
+            }
+            if project.model_input_mode == ModelInputMode::UnriggedHumanoid {
+                return Err(invalid(crate::own_arms::NEEDS_RIG));
+            }
+            let target_roles: BTreeMap<String, String> = options.values.get("target_roles").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+            if crate::own_arms::extreme_hero(&analysis.target, &target_roles) {
+                return Err(invalid(crate::own_arms::EXTREME_HERO));
+            }
+        }
         let mut prepared_target = analysis.target.clone();
         let (root, allowed) = self.step("Verify preparation input provenance", || {
             let root = asset_paths::resolve(Path::new(&analysis.root))?;
@@ -763,6 +819,7 @@ impl PreparationService {
             gun_bones: if correction { BTreeMap::new() } else { crate::weapon::gun_marks(&analysis.analysis.bones) },
             breast_bones: if correction { None } else { analysis.breast_generation.clone() },
             weapon_source: if correction { None } else { analysis.weapon_file.as_ref().map(WeaponFileRecord::request) },
+            chest_anchor: crate::cloak_rules::switches().chest_anchor,
         };
         let mut report: PreparedResponse = self.step(
             if correction {
@@ -799,9 +856,69 @@ impl PreparationService {
             }
             report.algorithm_audits.insert("preserved_physics_bones".into(), expected);
         }
-        if correction { options = original_options; }
+        if correction { options = original_options; } else {
+            // The model's own breast bones named Chest_L / Chest_R move as breasts
+            // when kept with breast motion on, unless a part type was chosen
+            // (the receipt's options become the project's when it is used).
+            let own = secondary_bones::own_breast_kinds(&analysis.analysis.bones, &analysis.analysis.weighted_bones, &options);
+            if !own.is_empty() {
+                let mut kinds = options.values.get("physics_kinds").and_then(|v| v.as_object()).cloned().unwrap_or_default();
+                for root in own { kinds.insert(root, "breast".into()); }
+                options.values.insert("physics_kinds".into(), serde_json::Value::Object(kinds));
+            }
+        }
         let mut exported_skeleton = secondary_bones::export_skeleton(&analysis.target_skeleton, &analysis.target,
             &report.target, &analysis.analysis.bones, preservation.as_ref())?;
+        if own_arms {
+            // The model's own arm bones, made once here and stored beside the model.
+            let plan = self.step("Add the model's own arm bones", || {
+                let fit = fs::read(destination.join(crate::clip_making::FIT_FILE)).map_err(|_| invalid(crate::own_arms::NO_FIT_FILE))?;
+                let fit: serde_json::Value = serde_json::from_slice(&fit).map_err(|_| invalid(crate::own_arms::NO_FIT_FILE))?;
+                let poses = self.arm_poses.clone().unwrap_or_default();
+                // The model's own fitted guns keep following the hero's gun bones.
+                let guns = report.algorithm_audits.get("weapon").map(fitted_gun_meshes).unwrap_or_default();
+                let before = exported_skeleton.names.len();
+                // Kept moving parts hang from hero bones; those on an arm the own arms
+                // replace hang from its twin instead (parts on a fitted gun stay on the
+                // hero's gun bone, as the gun does).
+                let parts = arm_parts(preservation.as_ref(), weapon_plan.as_ref());
+                let anchors = parts.iter().map(|(_, hero)| hero.clone()).collect();
+                let plan = crate::own_arms::apply(&mut exported_skeleton, &mut report.meshes, &fit, &poses, &guns, &anchors)?;
+                // The added bones join the prepared skeleton the later checks compare with.
+                let (canonical, _) = transforms::prepare_target(&exported_skeleton).map_err(|e| invalid(e.to_string()))?;
+                if report.target.len() != before {
+                    return Err(invalid("own arms: prepared skeleton and exported skeleton differ in length"));
+                }
+                report.target.extend(canonical.into_iter().skip(before));
+                let rehung = crate::own_arms::rehang(&mut exported_skeleton, &plan, &parts)?;
+                if !rehung.is_empty() {
+                    // The prepared skeleton in the skeleton's new order; the re-hung roots
+                    // take their new parent and local place (their model-space place is
+                    // unchanged, and so is every other bone's record).
+                    let (canonical, _) = transforms::prepare_target(&exported_skeleton).map_err(|e| invalid(e.to_string()))?;
+                    let roots: std::collections::BTreeSet<&str> = rehung.iter().map(|r| r.root.as_str()).collect();
+                    let mut by_name: BTreeMap<String, transforms::PreparedBone> = report.target.drain(..).map(|b| (b.name.clone(), b)).collect();
+                    for bone in canonical {
+                        let kept = by_name.remove(&bone.name).ok_or_else(|| invalid("own arms: prepared skeleton and exported skeleton differ"))?;
+                        report.target.push(if roots.contains(bone.name.as_str()) { bone } else { kept });
+                    }
+                    if !by_name.is_empty() {
+                        return Err(invalid("own arms: prepared skeleton and exported skeleton differ"));
+                    }
+                }
+                Ok((plan, rehung))
+            })?;
+            let (plan, rehung) = plan;
+            let file = destination.join(crate::own_arms::FILE);
+            write_json(&file, &plan)?;
+            let mut audit = serde_json::json!({
+                "policy": crate::own_arms::POLICY, "file": crate::own_arms::FILE, "sha256": digest(&file)?, "form": plan.form,
+            });
+            if !rehung.is_empty() {
+                audit["parts_on_arms"] = serde_json::to_value(&rehung)?;
+            }
+            report.algorithm_audits.insert(crate::own_arms::AUDIT.into(), audit);
+        }
         // Kept moving-part bones clear of the compiler's near-pole Euler
         // conversion (under 1°; their children and the mesh stay in place).
         let hero: std::collections::BTreeSet<String> = analysis.target_skeleton.names.iter().cloned().collect();
@@ -920,6 +1037,7 @@ impl PreparationService {
         })?;
         Ok(PreparationResult {
             leg_fit: leg_fit(&receipt.prepared.rest_alignment),
+            own_arms: own_arms_summary(&receipt.prepared.algorithm_audits, &report_path),
             dmx: path_text(&dmx)?,
             blend: receipt.prepared.blend,
             report: path_text(&report_path)?,
@@ -953,15 +1071,24 @@ pub fn review_issues(
     let target: Vec<_> = analysis.target.iter().map(Bone::from).collect();
     let mode = serde_json::to_value(project.model_input_mode)?;
     let suggested = serde_json::to_value(analysis.analysis.suggested_mode)?;
-    let mut issues = algorithms::review_issues(
+    // The kept moving parts are counted with the gun plan, as the conversion counts them.
+    let gun = weapon_plan(project, analysis, options);
+    // The group limit counts what Analyze would move: the Physics page's own
+    // selection when one is saved (a TangTang preset moves every kept group).
+    let motion = project.customization.secondary_motion.as_ref()
+        .filter(|m| !matches!(m.preset.as_deref(), Some("tangtang_r2" | "tangtang_reference")));
+    let motion_roots = motion.and_then(|m| m.roots.as_deref());
+    let mut issues = algorithms::review_issues_for(
         &target,
         &analysis.analysis.bones,
         &analysis.analysis.weighted_bones,
         suggested.as_str().unwrap(),
         mode.as_str().unwrap(),
         options,
+        gun.as_ref().ok().and_then(Option::as_ref),
+        motion_roots,
     );
-    if let Err(error) = weapon_plan(project, analysis, options) {
+    if let Err(error) = gun {
         issues.push(issue("weapon", error.to_string()));
     }
     issues.extend(gun_file);
@@ -971,6 +1098,19 @@ pub fn review_issues(
             tab: "model fitting".into(), message: error.to_string(),
             scope: None, roles: vec![], bones: vec![], kind: None,
         });
+    } else if crate::fitting::own_arms(options).unwrap_or(false) {
+        // The own arms' refusals that are known before converting (as `prepare` refuses them).
+        let target_roles: BTreeMap<String, String> = options.values.get("target_roles").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+        let refusal = if project.model_input_mode == ModelInputMode::UnriggedHumanoid {
+            Some(crate::own_arms::NEEDS_RIG)
+        } else if crate::own_arms::extreme_hero(&analysis.target, &target_roles) {
+            Some(crate::own_arms::EXTREME_HERO)
+        } else {
+            None
+        };
+        if let Some(message) = refusal {
+            issues.push(issue("model fitting", message.into()));
+        }
     }
     let selected = shape_mode.and_then(serde_json::Value::as_str).unwrap_or("");
     let invalid_mode = shape_mode.is_some_and(|value| !value.is_string())
@@ -1302,6 +1442,10 @@ pub fn handoff(project: &Project, result: &PreparationResult) -> Result<Project>
     p.materials = report.prepared.materials;
     p.meshes.clear();
     p.review_lods = false;
+    // The pieces kept beside the replacement are this hero's: only the same hero keeps them.
+    if !same_hero_preparation {
+        p.mesh_pieces.clear();
+    }
     if same_hero_preparation || copied {
         // The mesh mapping names this hero's meshes: only the same hero keeps it.
         if same_hero_preparation {
@@ -1347,6 +1491,8 @@ pub fn handoff(project: &Project, result: &PreparationResult) -> Result<Project>
             let mut choice=project.customization.secondary_motion.clone().unwrap_or_default();
             let same_roots=project.preparation_options.values.get("physics_roots")==p.preparation_options.values.get("physics_roots");
             if !(same_hero_preparation || copied) || !same_roots {choice=Default::default();}
+            // Parts the preparation no longer keeps leave the Physics page's own choices.
+            keep_motion_roots(&mut choice, &roots);
             choice.enabled=Some(choice.enabled.unwrap_or(true));
             choice.preset.get_or_insert_with(||"automatic".into());
             if choice.enabled==Some(true){
@@ -1372,6 +1518,28 @@ pub fn handoff(project: &Project, result: &PreparationResult) -> Result<Project>
     )?;
     Ok(p)
 }
+/// Drops from the Physics page's choices (`customization.secondary_motion`) the
+/// roots the preparation no longer keeps, with their profiles and part types.
+/// Every root still kept stays, in its order; a list left empty is removed, so
+/// every kept part moves. The same rule is `motionForKept` in
+/// src/preparation/savedChoices.ts.
+pub fn keep_motion_roots(choice: &mut deadlock_project::customization::SecondaryMotion, kept: &[String]) {
+    let keep = |root: &String| kept.contains(root);
+    if let Some(roots) = &mut choice.roots {
+        roots.retain(keep);
+        if roots.is_empty() { choice.roots = None; }
+    }
+    // A map emptied here is removed (one that was saved empty stays as it is).
+    fn prune(map: &mut Option<BTreeMap<String, String>>, keep: impl Fn(&String) -> bool) {
+        if let Some(values) = map {
+            let before = values.len();
+            values.retain(|root, _| keep(root));
+            if values.is_empty() && before > 0 { *map = None; }
+        }
+    }
+    prune(&mut choice.profiles, keep);
+    prune(&mut choice.part_kinds, keep);
+}
 fn prior_geometry(project: &Project) -> Option<GeometryRecord> {
     let value: serde_json::Value = load(Path::new(&project.preparation_report)).ok()?;
     serde_json::from_value(value.get("geometry_customization")?.clone()).ok()
@@ -1387,6 +1555,61 @@ pub fn moving_parts_changed(project: &Project) -> bool {
     !project.preparation_report.is_empty()
         && load::<Receipt>(Path::new(&project.preparation_report))
             .is_ok_and(|receipt| kept_choices(&receipt.options) != kept_choices(&project.preparation_options))
+}
+/// Kept moving-part groups as (prepared root name, hero anchor), except those
+/// on a fitted gun (they hang from the gun's hero bone, as the gun does):
+/// the ones that hang from an arm bone the model's own arms twin are hung
+/// from the twin (`own_arms::rehang`).
+fn arm_parts(plan: Option<&secondary_bones::PreservationPlan>, gun: Option<&crate::weapon::Plan>) -> Vec<(String, String)> {
+    let Some(plan) = plan else { return vec![] };
+    let gun_anchors: std::collections::BTreeSet<&str> = gun.map(|g| g.hands()).unwrap_or_default().into_iter().map(|h| h.anchor.as_str()).filter(|a| !a.is_empty()).collect();
+    plan.groups
+        .iter()
+        .filter(|g| !gun_anchors.contains(g.target_anchor.as_str()))
+        .filter_map(|g| plan.exported_bones.get(&g.root).map(|root| (root.clone(), g.target_anchor.clone())))
+        .collect()
+}
+/// The meshes of the user's fitted guns in the project's prepared model (every
+/// hand), from its preparation receipt; empty without a receipt or a fitted gun.
+pub fn fitted_gun_meshes_of(project: &Project) -> std::collections::BTreeSet<String> {
+    if project.preparation_report.is_empty() {
+        return Default::default();
+    }
+    load::<Receipt>(Path::new(&project.preparation_report))
+        .ok()
+        .and_then(|receipt| receipt.prepared.algorithm_audits.get("weapon").map(fitted_gun_meshes))
+        .unwrap_or_default()
+}
+/// The meshes of the model's own fitted guns in a weapon audit (every hand).
+fn fitted_gun_meshes(audit: &serde_json::Value) -> std::collections::BTreeSet<String> {
+    let list = |value: Option<&serde_json::Value>| -> Vec<String> { value.and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default() };
+    let hands = audit.get("hands").and_then(|h| h.as_array()).into_iter().flatten();
+    list(audit.get("meshes")).into_iter().chain(hands.flat_map(|hand| list(hand.get("meshes")))).collect()
+}
+/// The stored plan of the model's own arms (`own_arms`) of the project's
+/// prepared model: None when it was prepared without them. The record must be
+/// the one the preparation wrote (its digest is in the receipt), so the build
+/// never makes or changes it.
+pub fn own_arms_plan(project: &Project) -> Result<Option<crate::own_arms::Plan>> {
+    if project.preparation_report.is_empty() {
+        return Ok(None);
+    }
+    let path = Path::new(&project.preparation_report);
+    let receipt: Receipt = load(path)?;
+    let Some(audit) = receipt.prepared.algorithm_audits.get(crate::own_arms::AUDIT) else { return Ok(None) };
+    let stale = || invalid(crate::own_arms::STALE);
+    if audit.get("policy").and_then(|v| v.as_str()) != Some(crate::own_arms::POLICY) {
+        return Err(stale());
+    }
+    let file = path.parent().ok_or_else(stale)?.join(crate::own_arms::FILE);
+    if !file.is_file() || audit.get("sha256").and_then(|v| v.as_str()) != Some(digest(&file).map_err(|_| stale())?.as_str()) {
+        return Err(stale());
+    }
+    let plan: crate::own_arms::Plan = serde_json::from_slice(&fs::read(&file).map_err(|_| stale())?).map_err(|_| stale())?;
+    if plan.policy != crate::own_arms::POLICY {
+        return Err(stale());
+    }
+    Ok(Some(plan))
 }
 pub const MOVING_PARTS_CHANGED: &str = "Moving parts or breast motion changed after this model was prepared, so the model in use does not have their bones yet. In Model preparation, convert again and click Use prepared model, then Analyze.";
 pub fn check_handoff(project: &Project) -> Result<()> {
@@ -1406,6 +1629,9 @@ pub fn check_handoff(project: &Project) -> Result<()> {
     }
     let receipt: Receipt = load(Path::new(&project.preparation_report))?;
     crate::fitting::check_unchanged(&receipt.options, &project.preparation_options)?;
+    if receipt.prepared.algorithm_audits.contains_key(crate::own_arms::AUDIT) {
+        own_arms_plan(project)?;
+    }
     if receipt.prepared.rest_alignment.policy != crate::weapon::POLICY {
         crate::fitting::check_policy(&receipt.options, &receipt.prepared.rest_alignment.policy)?;
     }
@@ -1481,6 +1707,7 @@ pub fn resume(project: &Project) -> Result<(Analysis, PreparationResult, Receipt
         target_model: report.target_model.clone(),
         warnings: report.prepared.warnings.clone(),
         leg_fit: leg_fit(&report.prepared.rest_alignment),
+        own_arms: own_arms_summary(&report.prepared.algorithm_audits, path),
     };
     Ok((analysis, result, report))
 }
@@ -1637,5 +1864,25 @@ mod tests {
         let untouched = refreshed_material(&earlier, Some(&earlier), &fresh_face);
         assert_eq!(untouched.textures, fresh_face.textures);
         assert_eq!(untouched.extensions["texture_match_sources"], serde_json::json!({"color": "Blender image connection"}));
+    }
+    /// The page's line about the own arms: shoulder widths from the plan's upper-arm twins and the
+    /// parts the receipt says hang from them; nothing without the audit or the plan.
+    #[test]
+    fn the_own_arms_summary_reads_the_plan_beside_the_report() {
+        let folder = tempfile::tempdir().unwrap();
+        let report = folder.path().join("preparation-report.json");
+        let twin = |side: &str, own: f64, hero: f64| crate::own_arms::Twin {
+            hero: format!("arm_upper_{side}"), twin: format!("dmb_own_arm_upper_{side}"), parent: String::new(), source: None,
+            own_position: [0., own, 50.], hero_position: [0., hero, 50.], moved_inches: 0.,
+        };
+        let plan = crate::own_arms::Plan { twins: vec![twin("L", 5.15, 7.1), twin("R", -5.15, -7.1)], ..Default::default() };
+        let mut audits = BTreeMap::new();
+        assert_eq!(own_arms_summary(&audits, &report), None, "without the audit there are no own arms");
+        audits.insert(crate::own_arms::AUDIT.to_string(), serde_json::json!({"policy": crate::own_arms::POLICY, "parts_on_arms": [{}, {}, {}]}));
+        assert_eq!(own_arms_summary(&audits, &report), None, "without the plan nothing is said");
+        fs::write(folder.path().join(crate::own_arms::FILE), serde_json::to_vec(&plan).unwrap()).unwrap();
+        assert_eq!(own_arms_summary(&audits, &report), Some(OwnArmsSummary { shoulders_inches: 10.3, hero_shoulders_inches: 14.2, parts_on_arms: 3 }));
+        audits.insert(crate::own_arms::AUDIT.to_string(), serde_json::json!({"policy": crate::own_arms::POLICY}));
+        assert_eq!(own_arms_summary(&audits, &report).map(|s| s.parts_on_arms), Some(0));
     }
 }

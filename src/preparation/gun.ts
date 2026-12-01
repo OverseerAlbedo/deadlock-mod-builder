@@ -33,6 +33,12 @@ export function gunName(candidate:WeaponCandidate,gunFile?:string):string{
   return parts===1?t('{name} (in your character file)',{name:first}):tp(parts-1,{one:'{name} and {count} more part (in your character file)',other:'{name} and {count} more parts (in your character file)'},{name:first});
 }
 
+/** A gun of the character file named inside a sentence that already says it is in the character file. */
+export function ownGunName(candidate:WeaponCandidate):string{
+  const parts=candidate.objects.length,first=candidate.objects[0]??t('Gun');
+  return parts<=1?first:tp(parts-1,{one:'{name} and {count} more part',other:'{name} and {count} more parts'},{name:first});
+}
+
 /** The gun-file guns and the character's own guns of an inspection. */
 export function yourGuns(analysis:PreparationAnalysis){
   const all=analysis.analysis.weapons??[];

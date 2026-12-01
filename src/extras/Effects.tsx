@@ -18,7 +18,7 @@ import { GradientSlider, percentUnit, shiftUnit } from "./GradientSlider";
 import { cssColor, fromHsb, textOn, toHsb } from "./colorMath";
 import { previewError } from "./media";
 import { treesKey, useEffectTrees, loadedTrees, forgetTrees } from "./effectTreesLoad";
-import type { EffectEdit, EffectEditRow, EffectPart, EffectPartSetting, EffectPick, EffectPickRequest, EffectPreview, EffectTag, EffectTree, Rgb } from "./effectTypes";
+import type { AmbientPart, EffectEdit, EffectEditRow, EffectPart, EffectPartSetting, EffectPick, EffectPickRequest, EffectPreview, EffectTag, EffectTree, Rgb } from "./effectTypes";
 import { useHistory } from "../history/useProjectHistory";
 import { EFFECTS_GAME_CHANGED, EFFECTS_NOT_LOADED, EFFECT_UNKNOWN_PREFIX, LIGHT_MAX, LIGHT_MIN, NO_OWN_COLOR_NOTE } from "./effectTypes";
 import {
@@ -84,6 +84,9 @@ import {
   ownSizeText,
   partSetting,
   withPartSetting,
+  ambientNote,
+  withAmbientHidden,
+  joinAnd,
   type EffectsMode,
   type StripStop,
 } from "./effectEdits";
@@ -442,6 +445,30 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
   const pickerValue = picked && tree && fold(picked.target) === fold(tree.target) ? picked.color : unit(yoursMain ?? [128, 128, 128]);
   const info = pickInfo && tree && fold(pickInfo.target) === fold(tree.target) && hasShift(edit) ? pickInfo.pick : null;
   const conflicts = tree ? tree.parts.filter((p) => isReplaced(replaced, p.path)) : [];
+
+  // Effects of hero parts the replacement model removes: asked once the trees are here, again
+  // only when the model, its mapping or the loaded assets change. A failure shows no note.
+  const modelOn = !project.customization.enabled || project.customization.model_enabled !== false;
+  const ambientKey = data && key && modelOn && project.dmx ? JSON.stringify([key, project.dmx, project.meshes ?? {}]) : "";
+  const [ambient, setAmbient] = useState<{ key: string; parts: AmbientPart[] }>({ key: "", parts: [] });
+  useEffect(() => {
+    if (!ambientKey) return;
+    let live = true;
+    Promise.resolve()
+      .then(() => api.ambientEffects(projectRef.current))
+      .then((parts) => { if (live) setAmbient({ key: ambientKey, parts: Array.isArray(parts) ? parts : [] }); }, () => undefined);
+    return () => { live = false; };
+  }, [ambientKey]);
+  const ambientShown = ambientKey && ambient.key === ambientKey ? ambientNote(all, ambient.parts, rows, active) : null;
+  function setAmbientHidden(hide: boolean) {
+    if (!ambientShown) return;
+    const targets = new Set(ambientShown.effects.map((e) => fold(e.tree.target)));
+    setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([k]) => !targets.has(k))));
+    setNotice("");
+    const next = withAmbientHidden(projectRef.current, ambientShown.effects, hide);
+    projectRef.current = next;
+    updateRef.current(next);
+  }
   const sharedKept = tree ? sharedLeftOut(tree, edit).length : 0;
 
   // ── States of the list ──
@@ -529,6 +556,23 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
           {data.warnings.map((w, i) => <p key={i}>{w}</p>)}
         </details>
       )}
+      {ambientShown && (() => {
+        const count = ambientShown.effects.reduce((n, e) => n + e.parts.length, 0);
+        const effects = joinAnd(ambientShown.effects.map((e) => t("{effect} (at {places})", { effect: e.tree.label, places: e.places.join(", ") })));
+        const name = shownHero(data?.hero_name ?? "") || hero;
+        return (
+          <div className={`effects-ambient-note ${ambientShown.hidden ? "done" : ""}`} role="status">
+            <p>
+              {ambientShown.hidden
+                ? tp(count, { one: "{count} effect part that hung from a part of {hero} your replacement model leaves out is hidden: {effects}.", other: "{count} effect parts that hung from parts of {hero} your replacement model leaves out are hidden: {effects}." }, { hero: name, effects })
+                : tp(count, { one: "Your replacement model leaves out the part of {hero} that {count} effect part hangs from, so it would float where that part was: {effects}.", other: "Your replacement model leaves out the parts of {hero} that {count} effect parts hang from, so they would float where those parts were: {effects}." }, { hero: name, effects })}
+            </p>
+            <button type="button" className="extra-secondary" disabled={disabled} onClick={() => setAmbientHidden(!ambientShown.hidden)}>
+              {ambientShown.hidden ? t("Show them again") : t("Hide them")}
+            </button>
+          </div>
+        );
+      })()}
       <div className="colors-grid">
         <section className="color-list effects-list" aria-label={t("Effects")}>
           <div className="color-list-head">

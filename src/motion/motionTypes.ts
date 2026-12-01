@@ -39,7 +39,8 @@ export interface PlayedClip {
   marks: ClipMark[];
 }
 export interface ClipBone { name: string; parent: number; position: [number, number, number] }
-export interface ClipPacket { header: { bones: ClipBone[]; clips: PlayedClip[] }; data: Float32Array }
+/** `own_arms_at_rest`: the model’s own arms could not be posed and are shown at rest (absent otherwise). */
+export interface ClipPacket { header: { bones: ClipBone[]; clips: PlayedClip[]; own_arms_at_rest?: boolean }; data: Float32Array }
 
 /** The Motion page's list of the hero's clips (Rust `clips::MotionCatalog`). */
 export interface MotionCatalog { hero_path: string; animations: import('../components/AssetCatalog').AnimationEntry[] }

@@ -1,12 +1,18 @@
 import type { Material, ModelSummary, Project } from '../models';
+/** One of the hero's own separable pieces of a render node (Rust deadlock-model Piece): a weapon built into the body mesh is kept by default; a weapon the user's fitted gun stands in for (gun_replaced) is not. */
+export interface HeroPiece { id: string; label: string; vertices: number; faces: number; materials: string[]; weapon?: boolean; gun_replaced?: boolean }
 export interface InspectionReport {
   /** The movement preview's moving parts, also while mesh mapping is still open. */
   motion_preview_nodes?: {bone:string;root:string;kind:string;goal:number;drag:number;gravity:number;travel:number;max_travel?:number}[];
+  /** Each moving bone's travel (inches) before the body shortened it, only where it did (the Fine-tune note on limits). */
+  motion_travel_before_body?: Record<string,number>;
   /** Meshes left out of the build that carry the kept moving-part bones: automatic motion waits for Mesh mapping. */
   secondary_meshes_left_out?: string[];
+  /** Generated materials that face inward (the share of corners whose stored normal opposes the polygon): built without the outline. */
+  inward_materials?: Record<string,number>;
   secondary_motion?: {preset:string;source_sha256:string;proxy_sha256:string;groups:{source_root:string;root:string;anchor:string;bones:string[];weighted_bones:string[]}[];proxy_positions:number;parts?:{root:string;kind:string;reason:string;roll_locked:boolean;review_recommended:boolean}[];/** Each moving bone's motion values before Fine-tune, for the movement preview. */preview_nodes?:{bone:string;root:string;kind:string;goal:number;drag:number;gravity:number;travel:number;max_travel?:number}[];hair_motion?:{policy:string;shared_profile_groups:string[];custom_profile_groups:string[];review_groups:string[];length_adjusted_groups?:{root:string;strand_length_inches:number;short_hair_limit_inches:number;goal_strength_multiplier:number;scale_reference:string}[];jump_protected_groups?:{root:string;anchor:string;stretch_tethers:boolean}[]};long_skirt?:{policy:string;groups:{root:string}[];links:{bones:[string,string];supporting_render_triangles:number}[];stretch_tethers:boolean;body_collisions_authored:boolean;stability?:{bones:string[];hinges:[string,string,string][];seams?:[string,string][]}};reused_accepted_reference?:boolean}|null;
   project: string; hero_root: string; needs_review: boolean; warnings: string[];
-  model: {meshes:{name:string;filename:string|null;lower_lod:boolean;carried?:boolean;gun_part?:boolean}[];lod_groups:number;attachments:number;ag2:unknown[]};
+  model: {meshes:{name:string;filename:string|null;lower_lod:boolean;carried?:boolean;gun_part?:boolean;pieces?:HeroPiece[]}[];lod_groups:number;attachments:number;ag2:unknown[]};
   dmx: Omit<ModelSummary,'path'>;
   geometry:{meshes:{name:string;vertices:number;polygons:number;triangles:number;corners:number}[];source_triangles:number};
   mappings:Record<string,string|string[]>; project_mappings:Record<string,string|string[]>;
@@ -23,5 +29,5 @@ export interface OriginalValidation {compiled:boolean;compiled_model?:string;rep
 
 export interface BuildResult {prepared:string|null;compiled:boolean;vpk:string|null;installed:string|null;manifest:string|null}
 export interface BuildResponse {project:Project;result:BuildResult;path:string}
-export interface ComponentInspection {model_enabled:false;icons:unknown[];/** Extras → Items: the game's item icons. */item_icons?:unknown[];/** Extras → Items: the renamed items applied (absent without any). */item_names?:{rows?:unknown[];unknown?:string[]};animations:unknown[];effects:unknown[];audio:unknown[];/** Hero colors (recolored hero materials). */materials?:unknown[];/** Extras → Effects: the enabled effect edits, each part with its build outcome. */effect_edits?:import('../extras/effectTypes').EffectEditedTree[];/** Extras → Objects: the enabled ability objects the check found offered and prepared. */ability_objects?:string[];clothing:unknown|null;native_compile_required:boolean;warnings:string[];native_validated:false;in_game_validated:false}
+export interface ComponentInspection {model_enabled:false;icons:unknown[];/** Extras → Items: the game's item icons. */item_icons?:unknown[];/** Extras → Items: the renamed items applied (absent without any). */item_names?:{rows?:unknown[];unknown?:string[]};/** The hero's tags on the select screen applied (absent without any). */hero_tags?:{rows?:unknown[];unknown?:string};/** The hero's name picture written (absent without one). */name_pictures?:{rows?:unknown[];files?:unknown[]};animations:unknown[];effects:unknown[];audio:unknown[];/** Hero colors (recolored hero materials). */materials?:unknown[];/** Extras → Effects: the enabled effect edits, each part with its build outcome. */effect_edits?:import('../extras/effectTypes').EffectEditedTree[];/** Extras → Objects: the enabled ability objects the check found offered and prepared. */ability_objects?:string[];clothing:unknown|null;native_compile_required:boolean;warnings:string[];native_validated:false;in_game_validated:false}
 export type ProjectInspection = InspectionReport | ComponentInspection;

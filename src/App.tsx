@@ -16,6 +16,7 @@ import type { Capabilities, FieldCheck, HeroRecord, LogEntry, ModelSummary, Proj
 import { ProjectOverview } from './components/ProjectOverview';
 import { ExtrasPage, PhysicsPage } from './components/CustomizationPages';
 import { MotionPage } from './motion/MotionPage';
+import { SelectScreenPage } from './selectscreen/SelectScreenPage';
 import { decodePreview, type PreviewScene } from './preview/packet';
 import { ToolDiagnostics } from './setup/ToolDiagnostics';
 import { ClothAuthoringPanel } from './cloth/ClothAuthoringPanel';
@@ -26,7 +27,10 @@ import { PreparationPage } from './preparation/PreparationPage';
 import { GUN_EXTENSIONS, isSourceModel, SOURCE_EXTENSIONS } from './preparation/sourceFormats';
 import { WeaponsSection } from './preparation/WeaponsSection';
 import { BuildPage } from './build/BuildPage';
-import { buildRefused } from './build/readiness';
+import { buildRefused, keptAnalysis, mappingChanged, mappingEdited, modelEnabled } from './build/readiness';
+import { nodesNeedingChoice } from './build/MeshMapping';
+import { MappingPage } from './mapping/MappingPage';
+import { STEP_NAMES } from './preparation/pageNames';
 import type { BuildResult, ProjectInspection, OriginalValidation, PreparedModel } from './build/models';
 import { Appearance } from './components/Appearance';
 import type { ComponentCatalog } from './components/AssetCatalog';
@@ -114,36 +118,38 @@ export function progressFraction(typical: number | undefined, startedUtc: string
   if (!Number.isFinite(elapsed)) return null;
   return Math.min(0.97, Math.max(0, elapsed / typical));
 }
-type Page = 'project' | 'appearance' | 'physics' | 'motion' | 'extras' | 'timings' | 'logs' | 'settings' | 'build' | 'prepare' | 'setup' | 'onboarding';
-/** The five steps of making a mod, in order; then optional extras and tools. */
+type Page = 'project' | 'appearance' | 'mapping' | 'physics' | 'motion' | 'select' | 'extras' | 'timings' | 'logs' | 'settings' | 'build' | 'prepare' | 'setup' | 'onboarding';
+/** The six steps of making a mod, in order; then optional extras and tools. */
 const navigation: {id: Page; label: string; icon: 'project' | 'model' | 'time' | 'log' | 'settings'; step?: number}[] = [
   {id:'onboarding',label:m('New-user setup'),icon:'settings'},
   {id:'project',label:m('Character & model'),icon:'project',step:1},
   {id:'prepare',label:m('Prepare model'),icon:'model',step:2},
   {id:'appearance',label:m('Appearance & weapons'),icon:'model',step:3},
-  {id:'physics',label:m('Physics & preview'),icon:'model',step:4},
-  {id:'build',label:m('Build & install'),icon:'project',step:5},
-  {id:'motion',label:m('Motion'),icon:'model'}, {id:'extras',label:m('Extras'),icon:'project'},
+  {id:'mapping',label:STEP_NAMES.meshMapping,icon:'model',step:4},
+  {id:'physics',label:m('Physics & preview'),icon:'model',step:5},
+  {id:'build',label:m('Build & install'),icon:'project',step:6},
+  {id:'motion',label:m('Motion'),icon:'model'}, {id:'select',label:m('Select screen'),icon:'project'}, {id:'extras',label:m('Extras'),icon:'project'},
   {id:'timings',label:m('Step timings'),icon:'time'}, {id:'logs',label:m('Logs'),icon:'log'},
   {id:'settings',label:m('Settings'),icon:'settings'},
 ];
-/** Ctrl+1 to Ctrl+5 open the five steps. */
-const STEP_PAGES: Page[] = ['project', 'prepare', 'appearance', 'physics', 'build'];
+/** Ctrl+1 to Ctrl+6 open the six steps. */
+const STEP_PAGES: Page[] = ['project', 'prepare', 'appearance', 'mapping', 'physics', 'build'];
 const NAV_GROUPS: {label: string; pages: Page[]}[] = [
   // The guide stays here until Done on its last step, so a new user who follows
   // one of its buttons into a step can come back to it.
   {label:m('Getting started'),pages:['onboarding']},
-  {label:m('Make your mod'),pages:['project','prepare','appearance','physics','build']},
-  {label:m('More customization'),pages:['motion','extras']},
+  {label:m('Make your mod'),pages:['project','prepare','appearance','mapping','physics','build']},
+  {label:m('More customization'),pages:['motion','select','extras']},
   {label:m('Tools'),pages:['timings','logs','settings']},
 ];
 /** Steps that are done, shown with a check mark in the sidebar. */
-function stepsDone(project: Project | undefined, built: boolean): Set<Page> {
+function stepsDone(project: Project | undefined, built: boolean, mapped = false): Set<Page> {
   const done = new Set<Page>();
   if (!project) return done;
   if (project.original_model && (project.dmx || project.preparation_source)) done.add('project');
   if (project.dmx) done.add('prepare');
   if (project.dmx && Object.keys(project.materials).length) done.add('appearance');
+  if (mapped) done.add('mapping');
   if (project.customization.secondary_motion?.enabled || project.customization.physics?.enabled) done.add('physics');
   if (built) done.add('build');
   return done;
@@ -173,6 +179,13 @@ export function App() {
   // Build & install keeps the last analysis as a working list after project edits (readiness keptAnalysis).
   const analyzedProject=useMemo(()=>inspection?JSON.parse(inspection.project) as Project:null,[inspection]);
   const previousAnalysis=useMemo(()=>analyzedProject&&document&&!fresh?{analyzed:analyzedProject,verified:Boolean(inspection?.built)&&inspection?.built===JSON.stringify(document.project),refused:Boolean(inspection?.refused)}:null,[analyzedProject,document,inspection,fresh]);
+  // The last model report while it is for the project's prepared model and hero (current, or kept
+  // after edits): Mesh mapping edits it, and Physics & preview reads its part counts and whether
+  // the mapping changed since.
+  const mappingReport=useMemo(()=>{const value=inspection?.report;if(!document||!value||!('dmx' in value))return null;return fresh||keptAnalysis(document.project,analyzedProject)?value:null;},[document,inspection,fresh,analyzedProject]);
+  // Physics & preview reached while the mapping still needs a choice, or changed since the last Analyze.
+  // `inputs`: only the customization switch changed (a physics choice turns it on), which Analyze's mapping decision reads too.
+  const mappingState=useMemo<'choice'|'changed'|'inputs'|null>(()=>!document||!mappingReport||!analyzedProject||!modelEnabled(document.project)?null:nodesNeedingChoice(mappingReport,document.project.meshes).length?'choice':mappingChanged(document.project,analyzedProject)?mappingEdited(document.project,analyzedProject)?'changed':'inputs':null,[document,mappingReport,analyzedProject]);
   const [buildResult,setBuildResult]=useState<BuildResult|null>(null);
   const [installed,setInstalled]=useState<string|null>(null);
   const [prepared,setPrepared]=useState<PreparedModel|null>(null);
@@ -420,13 +433,17 @@ export function App() {
     setPage('prepare');
     window.dispatchEvent(new CustomEvent('dmb-model-source', {detail:{path, auto:true}}));
   }, [fail]);
+  // Choose model file… runs one at a time: further clicks while its file window or the gun question is open do nothing.
+  const choosingModel = useRef(false);
   const chooseModel = useCallback(async () => {
-    if (active.current || !document) return;
+    if (active.current || !document || choosingModel.current) return;
+    choosingModel.current = true;
     try {
       const path = await openFor('model-source',{title:t('Select replacement model'),multiple:false,filters:[{name:t('Models'),extensions:['dmx',...SOURCE_EXTENSIONS]}]});
       // Blender, FBX, glTF and MMD models are inspected and prepared automatically (step 2).
       if (typeof path === 'string') {if(/\.dmx$/i.test(path))await analyze(path);else await startPreparation(path);}
     } catch (cause) { fail(m('Could not choose a model'), cause); }
+    finally { choosingModel.current = false; }
   }, [analyze, document, fail, startPreparation]);
   /** Prepare the current model again from the start (for example with a new gun file). */
   const prepareAgain = useCallback(() => {
@@ -480,7 +497,7 @@ export function App() {
       if (event.key.toLowerCase() === 'o') { event.preventDefault(); void openProject(); }
       if (event.key.toLowerCase() === 'n') { event.preventDefault(); void newProject(); }
       if (event.key.toLowerCase() === 'b' && !event.shiftKey) { event.preventDefault(); setPage('build'); window.setTimeout(() => window.dispatchEvent(new CustomEvent('dmb-build-shortcut')), 0); }
-      const step = ['1','2','3','4','5'].indexOf(event.key);
+      const step = ['1','2','3','4','5','6'].indexOf(event.key);
       if (step >= 0 && !event.shiftKey && !event.altKey) { event.preventDefault(); setPage(STEP_PAGES[step]); }
     };
     window.addEventListener('keydown', keydown);
@@ -495,7 +512,9 @@ export function App() {
   async function chooseFreeSlot(){if(!document)return;await run(m('Could not choose a free VPK slot'),async()=>{const value=await api.chooseFreeSlot(document.project);const project={...document.project,vpk_number:value.slot};updateProject(project);await scanSlots(project);notify(t('Selected available slot: {file}', {file: value.filename}));});}
   async function buildProject(overwriteOutput:boolean,overwriteInstall:boolean){if(!document||active.current)return;
     // Common causes of failed builds, before a long build starts; the user may build anyway.
-    let warnings:string[]=[];try{warnings=(await api.prebuildWarnings())??[];}catch{warnings=[];}
+    // A build installs only when it packages a VPK with Install ticked (the running game matters only then).
+    const installs=document.project.build_vpk&&document.project.install;
+    let warnings:string[]=[];try{warnings=(await api.prebuildWarnings(installs))??[];}catch{warnings=[];}
     // The warnings come from the backend as they are; only the question is the app's own.
     if(warnings.length&&!await ask(`${warnings.map(w=>`• ${w}`).join('\n\n')}\n\n${t('Build anyway?')}`,{title:t('Before building'),kind:'warning',okLabel:t('Build anyway'),cancelLabel:t('Cancel')}))return;
     const name=document.project.name;
@@ -515,11 +534,12 @@ export function App() {
     pushEvent({kind:'success',operation:'install',title:m('Mod installed'),project:document.project.name,lines:[{text:m('The VPK was validated and installed as {file}.'),values:{file:basename(value)}}],paths:[{label:m('Installed'),path:value}],open:{label:m('Open Build & install'),page:'build'}});},true);}
   /** The game's addons folder and the output folder, read again (Analyze, Build & install). */
   async function scanSlots(project=documentRef.current?.project){if(!project)return;const scan=++slotScan.current;try{const value=await api.vpkSlots(project);if(scan===slotScan.current)setSlots(value);}catch{if(scan===slotScan.current)setSlots(null);}}
-  async function inspectProject(){if(!document)return;await run(m('Project analysis did not complete'),async()=>{
-    setInspection(null);const value=await api.inspectProject(document.project);updateProject(value.project);setInspection({report:value.report,project:JSON.stringify(value.project)});if('dmx' in value.report)setSummary({...value.report.dmx,path:value.project.dmx});await scanSlots();const review='needs_review' in value.report&&value.report.needs_review;notify(review?t('Review the analysis before building.'):t('Project analysis complete.'));
+  /** Analyze project; resolves to the new report, or null when it did not run or did not finish. */
+  async function inspectProject():Promise<ProjectInspection|null>{if(!document)return null;let finished:ProjectInspection|null=null;await run(m('Project analysis did not complete'),async()=>{
+    setInspection(null);const value=await api.inspectProject(document.project);finished=value.report;updateProject(value.project);setInspection({report:value.report,project:JSON.stringify(value.project)});if('dmx' in value.report)setSummary({...value.report.dmx,path:value.project.dmx});await scanSlots();const review='needs_review' in value.report&&value.report.needs_review;notify(review?t('Review the analysis before building.'):t('Project analysis complete.'));
     // A report that waits for the user's choice is a warning (the same flag the Build page reads).
     pushEvent({kind:review?'warning':'success',operation:'analyze',title:m('Analysis finished'),project:value.project.name,lines:[review?m('Some items need your choice before building. Review them on Build & install.'):m('Project analysis complete.')],open:{label:m('Open Build & install'),page:'build'}});
-  },true);}
+  },true);return finished;}
   async function prepareProject(offline:boolean){if(!document)return;await run(m('Source preparation did not complete'),async()=>{const value=await api.prepareProject(document.project,offline);updateProject(value.project);setPrepared(value.prepared);notify(t('Compiler source files prepared.'));},true);}
   async function validateOriginal(compile:boolean){if(!document)return;await run(m('Original model test did not complete'),async()=>{setOriginalValidation(await api.validateOriginal(document.project,compile));notify(compile?t('Original test completed. Review the native receipt.'):t('Original compiler plan inspected.'));},true);}
   async function importSourcePackage(){
@@ -676,7 +696,7 @@ export function App() {
   const runningStep=backendBusy?[...(report?.steps??[])].reverse().find(step=>step.status==='running')?.name:undefined;
   function navigate(page:Page, section?:string){setPage(page);if(section)requestAnimationFrame(()=>revealSection(section));}
   const unavailable = Boolean(busy) || backendBusy || !desktop;
-  const done = stepsDone(document?.project, Boolean(buildResult?.vpk || installed));
+  const done = stepsDone(document?.project, Boolean(buildResult?.vpk || installed), Boolean(document && mappingReport && !nodesNeedingChoice(mappingReport, document.project.meshes).length));
   const goPage = (target: string) => setPage(target as Page);
   const clearState = (kind: StateNotification) => setClearedStates(current => new Set(current).add(kind));
   const stateItems: NotificationItem[] = settings && csdk12 && !clearedStates.has('csdk12') && !ignoredStates.includes('csdk12') ? [{id:'csdk12', kind:'warning', title:t('Reduced CSDK 12 in use'), dismiss:()=>clearState('csdk12'),
@@ -686,8 +706,8 @@ export function App() {
   const clearNotifications = () => { setEvents([]); setClearedStates(current => { const next = new Set(current); for (const item of stateItems) next.add(item.id as StateNotification); return next; }); };
   return <HistoryContext.Provider value={history}><div className="app-shell">
     <aside className="sidebar"><div className="brand"><span className="brand-mark" aria-hidden="true"><BrandMark theme={theme}/></span><div>Deadlock<span>Mod Builder</span></div></div><nav aria-label={t('Main navigation')}>{NAV_GROUPS.map(group=>({group,items:navigation.filter(item=>group.pages.includes(item.id)&&(expert||!EXPERT_PAGES.includes(item.id))&&(item.id!=='onboarding'||!guideDone))})).filter(({items})=>items.length>0).map(({group,items})=><div className="nav-group" key={group.label}><div className="nav-group-label">{t(group.label)}</div>{items.map(item=>{const current=page===item.id||(page==='setup'&&item.id==='settings')||(page==='onboarding'&&item.id==='settings'&&guideDone);const finished=done.has(item.id);return <button key={item.id} className={`nav-item ${item.step?'nav-step':''} ${finished?'nav-done':''} ${current?'selected':''}`} aria-current={current?'page':undefined} onClick={()=>setPage(item.id)}>{item.step?<span className="nav-step-number" aria-hidden="true">{finished?'✓':item.step}</span>:<NavIcon type={item.icon}/>}{t(item.label)}</button>;})}</div>)}</nav><Notifications items={notifications} clear={clearNotifications} focus={focusEvent}/><div className="sidebar-bottom"><span className="version">{APP_VERSION}</span><button className="tertiary about-link" onClick={()=>{setPage('settings');requestAnimationFrame(()=>{const details=window.document.getElementById('app-about');if(details instanceof HTMLDetailsElement)details.open=true;details?.scrollIntoView?.({block:'start'});});}}>{t('About this build')}</button></div></aside>
-    <div className="workspace-shell"><header className="topbar"><div className="project-identity"><span>{document?.project.name ?? t('Project workspace')}</span>{projectDirty && <span className="dirty-indicator" aria-label={t('Unsaved project changes')}>●</span>}{document && <HistoryButtons controls={history}/>}<span className="muted">/ {page==='setup'?t('Model tool setup'):page==='onboarding'?t('New-user setup'):t(navigation.find(item => item.id === page)?.label ?? '')}</span></div><div className="row project-controls"><div className="segmented topbar-mode" role="radiogroup" aria-label={t('Interface mode')}>{([[false,m('Simple')],[true,m('Expert')]] as const).map(([value,label])=><button key={label} type="button" role="radio" aria-checked={expert===value} title={value?t('Every page, table and tool'):t('The five steps with recommended settings')} onClick={()=>setExpert(value)}>{t(label)}</button>)}</div><button className="topbar-button" disabled={unavailable} onClick={() => void newProject()}>{t('New')}</button><button className="topbar-button" disabled={unavailable} onClick={() => void openProject()}>{t('Open…')}</button><button className="topbar-button" disabled={unavailable || !document} onClick={() => void saveProject()}>{t('Save')}</button><button className="topbar-button" disabled={unavailable || !document} onClick={() => void saveProject(true)}>{t('Save as…')}</button></div></header>
-      <main className={`workspace page-${page} ${['project','appearance','physics','motion','build','timings','logs','settings'].includes(page)?'studio-workspace':''}`}>
+    <div className="workspace-shell"><header className="topbar"><div className="project-identity"><span>{document?.project.name ?? t('Project workspace')}</span>{projectDirty && <span className="dirty-indicator" aria-label={t('Unsaved project changes')}>●</span>}{document && <HistoryButtons controls={history}/>}<span className="muted">/ {page==='setup'?t('Model tool setup'):page==='onboarding'?t('New-user setup'):t(navigation.find(item => item.id === page)?.label ?? '')}</span></div><div className="row project-controls"><div className="segmented topbar-mode" role="radiogroup" aria-label={t('Interface mode')}>{([[false,m('Simple')],[true,m('Expert')]] as const).map(([value,label])=><button key={label} type="button" role="radio" aria-checked={expert===value} title={value?t('Every page, table and tool'):t('The six steps with recommended settings')} onClick={()=>setExpert(value)}>{t(label)}</button>)}</div><button className="topbar-button" disabled={unavailable} onClick={() => void newProject()}>{t('New')}</button><button className="topbar-button" disabled={unavailable} onClick={() => void openProject()}>{t('Open…')}</button><button className="topbar-button" disabled={unavailable || !document} onClick={() => void saveProject()}>{t('Save')}</button><button className="topbar-button" disabled={unavailable || !document} onClick={() => void saveProject(true)}>{t('Save as…')}</button></div></header>
+      <main className={`workspace page-${page} ${['project','appearance','mapping','physics','motion','select','build','timings','logs','settings'].includes(page)?'studio-workspace':''}`}>
         {languageOffer && <LanguageOffer choose={next=>void chooseLanguage(next)} disabled={unavailable}/>}
         {!desktop && <div className="capability-notice"><strong>{t('Desktop connection required')}</strong><p>{t('This browser cannot access the Rust backend. Run the Tauri desktop application to open projects and analyze models.')}</p></div>}
         {settingsDirty && !['settings','onboarding','setup'].includes(page) && <div className="capability-notice"><strong>{t('Tool settings have unsaved changes')}</strong><p>{t('Save settings to use the tool paths you selected.')}</p><button disabled={unavailable} onClick={()=>void persistSettings()}>{t('Save settings')}</button></div>}
@@ -697,15 +717,17 @@ export function App() {
         {copyNotice && document?.project.original_model===copyNotice.model && (page==='prepare'||page==='project') && <HeroCopyNotice notice={copyNotice} dismiss={()=>setCopyNotice(null)}/>}
         {page === 'project' && (document ? <ProjectOverview document={document} report={inspection?.report??null} fresh={fresh} disabled={unavailable} update={updateProject} selectHero={hero=>void selectHero(hero)} copyForHero={hero=>void copyForHero(hero)} fail={fail} go={navigate} loadOutfit={()=>void loadOutfit()} saveOutfit={()=>void saveOutfit()} chooseModel={()=>void chooseModel()} prepareAgain={prepareAgain}/> : <><PageTitle title={t('Character & model')} subtitle={t('Choose the hero your mod replaces and the model you want to use.')}/><div className="empty-state"><h2>{desktop?t('Loading workspace…'):t('Open the desktop application')}</h2><p>{t('Project data comes from the Rust backend. No sample project is loaded.')}</p></div></>)}
         {page === 'appearance' && <Appearance expert={expert} next={()=>navigate('physics')} openColors={()=>{setPage('extras');requestAnimationFrame(()=>window.document.getElementById('extras-tab-colors')?.click());}} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} weapons={document?<WeaponsSection project={document.project} update={updateProject} busy={unavailable} operate={run} refreshPreview={()=>void loadPreview(undefined,true)} openPreparation={prepareAgain} separate={{projectPath:document.path,saveProject:saveDuringOperation}}/>:undefined} report={inspection?.report??null} fresh={inspection?.project===JSON.stringify(document?.project)} openPreparation={()=>setPage('prepare')} document={document} summary={summary} choose={() => void chooseModel()} analyze={path => void analyze(path)} busy={unavailable} drag={drag ? t('Release to analyze {file}', {file: drag}) : null} update={updateProject} fail={fail} preview={preview} loadPreview={()=>void loadPreview()} importPackage={()=>void importSourcePackage()} analyzeMaterials={()=>void analyzeMaterials()} />}
-        {document&&<div hidden={page!=='physics'}><PhysicsPage expert={expert} tangtangPresets={capabilities?.tangtang_presets??true} vindictaReference={capabilities?.vindicta_reference??true} preview={page==='physics'?<CharacterPreview project={document.project} preview={preview} load={()=>loadPreview(undefined,true)} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} busy={unavailable} report={inspection?.report??null} fail={fail} analyze={()=>inspectProject()} analyzing={busy==='Project analysis did not complete'}/>:null} openPreparation={()=>setPage('prepare')} next={()=>navigate('build')} report={inspection?.report??null} fresh={fresh} key={document.project.id} project={document.project} update={updateProject} disabled={unavailable} fail={fail} summary={summary}><ClothAuthoringPanel project={document.project} update={updateProject} busy={unavailable} operate={run} onPreview={path=>{void loadPreview(path);}}/></PhysicsPage></div>}
-        {page==='motion'&&document&&<MotionPage canDiscover={Boolean(settings?.pak)&&!settingsDirty} expert={expert} operate={run} openPreparation={()=>setPage('prepare')} preview={preview} load={()=>void loadPreview(undefined,true)} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} next={()=>navigate('build')} key={document.project.id} project={document.project} update={updateProject} disabled={unavailable} fail={fail}/>}
-        {page==='extras'&&document&&<ExtrasPage catalog={catalog} discover={()=>discoverComponents(true)} discovering={busy==='Character asset discovery did not complete'} canDiscover={Boolean(settings?.pak)&&!settingsDirty} openSetup={()=>setPage('settings')} openPreparation={()=>setPage('prepare')} reviewBuild={()=>navigate('build')} operate={run} autoPreviews={autoPreviews} key={`${document.project.id}:${document.project.original_model}`} project={document.project} update={updateProject} disabled={unavailable} fail={fail}/>}
+        {page==='mapping'&&document&&<MappingPage key={document.project.id} expert={expert} project={document.project} update={updateProject} report={mappingReport} fresh={fresh} busy={unavailable} analyzing={busy==='Project analysis did not complete'} analyze={inspectProject} next={()=>navigate('physics')} preview={preview} previewCurrent={previewCurrent} load={()=>loadPreview(undefined,true)} autoLoad={autoLoadPreview} autoPreviews={autoPreviews} openPreparation={()=>setPage('prepare')}/>}
+        {document&&<div hidden={page!=='physics'}><PhysicsPage expert={expert} tangtangPresets={capabilities?.tangtang_presets??true} vindictaReference={capabilities?.vindicta_reference??true} preview={page==='physics'?<CharacterPreview project={document.project} preview={preview} load={()=>loadPreview(undefined,true)} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} busy={unavailable} report={inspection?.report??null} fail={fail} analyze={()=>inspectProject()} analyzing={busy==='Project analysis did not complete'} mapping={mappingState} openMapping={()=>navigate('mapping','mesh-mapping')}/>:null} openPreparation={()=>setPage('prepare')} openMapping={()=>navigate('mapping','mesh-mapping')} lastReport={mappingReport} next={()=>navigate('build')} report={inspection?.report??null} fresh={fresh} key={document.project.id} project={document.project} update={updateProject} disabled={unavailable} fail={fail} summary={summary}><ClothAuthoringPanel project={document.project} update={updateProject} busy={unavailable} operate={run} onPreview={path=>{void loadPreview(path);}}/></PhysicsPage></div>}
+        {page==='motion'&&document&&<MotionPage canDiscover={Boolean(settings?.pak)&&!settingsDirty} expert={expert} operate={run} openPreparation={()=>setPage('prepare')} openSelectScreen={()=>setPage('select')} preview={preview} load={()=>void loadPreview(undefined,true)} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} next={()=>navigate('build')} key={document.project.id} project={document.project} update={updateProject} disabled={unavailable} fail={fail}/>}
+        {page==='select'&&document&&<SelectScreenPage canDiscover={Boolean(settings?.pak)&&!settingsDirty} expert={expert} operate={run} openPreparation={()=>setPage('prepare')} catalog={catalog} discover={()=>discoverComponents(true)} discovering={busy==='Character asset discovery did not complete'} preview={preview} load={()=>void loadPreview(undefined,true)} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} next={()=>navigate('build')} key={`${document.project.id}:${document.project.original_model}`} project={document.project} update={updateProject} disabled={unavailable} fail={fail}/>}
+        {page==='extras'&&document&&<ExtrasPage catalog={catalog} discover={()=>discoverComponents(true)} discovering={busy==='Character asset discovery did not complete'} canDiscover={Boolean(settings?.pak)&&!settingsDirty} openSetup={()=>setPage('settings')} openPreparation={()=>setPage('prepare')} openSelectScreen={()=>setPage('select')} reviewBuild={()=>navigate('build')} operate={run} autoPreviews={autoPreviews} key={`${document.project.id}:${document.project.original_model}`} project={document.project} update={updateProject} disabled={unavailable} fail={fail}/>}
         {document&&<div hidden={page!=='prepare'}><PreparationPage expert={expert} defaultFit={defaultFit(savedSettings)} active={page==='prepare'} autoPreviews={autoPreviews} key={document.project.id} project={document.project} update={updateProject} busy={unavailable} operate={run} projectPath={document.path} saveProject={saveDuringOperation} next={()=>{pushEvent({kind:'success',operation:'prepare',title:m('Model prepared'),project:documentRef.current?.project.name,lines:[m('The model was prepared. Check the gun fit and the materials on Appearance & weapons.')],open:{label:m('Open Appearance & weapons'),page:'appearance'}});setPage('appearance');}}/></div>}
         {page==='build'&&document&&<BuildPage expert={expert} analyzing={busy==='Project analysis did not complete'} go={navigate} project={document.project} update={updateProject} report={inspection?.report??null} fresh={fresh} previous={previousAnalysis} slots={slots} scanSlots={()=>void scanSlots()} prepared={prepared} original={originalValidation} busy={unavailable} inspect={()=>void inspectProject()} prepare={offline=>void prepareProject(offline)} validateOriginal={compile=>void validateOriginal(compile)} build={(output,install)=>void buildProject(output,install)} result={buildResult} install={(path,overwrite)=>void installProject(path,overwrite)} installed={installed} chooseFreeSlot={()=>void chooseFreeSlot()} openOutput={()=>void run(m('Output folder could not be opened'),async()=>{await api.openOutput(document.project);})} openProjectFile={path=>void openProject(path)}/>}
         {page === 'timings' && <Timings report={report} openReport={() => void openReport()} busy={unavailable} />}
         {page === 'logs' && <><LogView entries={logs} copy={() => void copyLog()} save={() => void saveLog()} busy={unavailable} /><ToolLogs busy={!desktop} fail={fail}/></>}
-        {page === 'settings' && <><SettingsPage fields={fieldChecks} savePreference={values=>void savePreference(values)} chooseLanguage={next=>void chooseLanguage(next)} ignoredNotifications={ignoredStates.length} showIgnoredNotifications={()=>setIgnored([])} expert={expert} theme={theme} chooseTheme={next=>void chooseTheme(next)} customThemes={customThemes} saveCustomThemes={presets=>void saveCustomThemes(presets)} guideShown={!guideDone} setGuideShown={shown=>setGuideDone(!shown)} go={page=>setPage(page as Page)} testSetup={testSetup} onboarding={()=>{setGuideDone(false);setPage('onboarding');}} modelSetup={()=>setPage('setup')} settings={settings} update={value => {setSettings(value);setSetupStatus(null);}} persist={() => void persistSettings()} busy={unavailable} dirty={settingsDirty} fail={fail} detect={extra=>void detectSettings(extra)} status={setupStatus} check={()=>void checkSetup()} />{settings&&desktop&&<StorageSection settings={settings} update={value=>setSettings(value)} project={document?.project??null} busy={unavailable} dirty={settingsDirty} operate={run}/>}{settings&&expert&&<Disclosure title={t('Tool diagnostics')} hint={t('Compiler candidates, configuration audits and Blender validation')}><ToolDiagnostics settings={settings} blenderSaved={path=>{setSettings(current=>current?{...current,blender:path}:current);setSavedSettings(current=>current?{...current,blender:path}:current);setSetupStatus(null);setInspection(null);}} disabled={unavailable} operate={run}/></Disclosure>}{expert&&<AboutBuild version={APP_VERSION}/>}</>}
-        {settings&&document&&<div hidden={page!=='onboarding'}><OnboardingPage fields={fieldChecks} chooseLanguage={next=>void chooseLanguage(next)} expert={expert} startStep={guideStep} active={page==='onboarding'} project={document.project} settings={settings} busy={unavailable} dirty={settingsDirty} status={setupStatus} updateSettings={value=>{setSettings(value);setSetupStatus(null);}} saveSettings={()=>void persistSettings()} testSetup={testSetup} verify={()=>void verifySetup()} detect={extra=>void detectSettings(extra)} check={()=>void checkSetup()} fail={fail} go={setPage} openProject={()=>void openProject()} chooseModel={()=>void chooseModel()} analyze={()=>{setPage('build');void inspectProject();}} finish={()=>{setGuideDone(true);setPage('project');}}/></div>}
+        {page === 'settings' && <><SettingsPage fields={fieldChecks} savePreference={values=>void savePreference(values)} chooseLanguage={next=>void chooseLanguage(next)} ignoredNotifications={ignoredStates.length} showIgnoredNotifications={()=>setIgnored([])} expert={expert} theme={theme} chooseTheme={next=>void chooseTheme(next)} customThemes={customThemes} saveCustomThemes={presets=>void saveCustomThemes(presets)} guideShown={!guideDone} setGuideShown={shown=>setGuideDone(!shown)} go={page=>setPage(page as Page)} testSetup={testSetup} onboarding={()=>{setGuideDone(false);setPage('onboarding');}} modelSetup={()=>setPage('setup')} settings={settings} update={value => {setSettings(value);setSetupStatus(null);}} persist={() => void persistSettings()} busy={unavailable} dirty={settingsDirty} fail={fail} detect={extra=>void detectSettings(extra)} status={setupStatus} check={()=>void checkSetup()} />{settings&&desktop&&<StorageSection settings={settings} update={value=>setSettings(value)} project={document?.project??null} busy={unavailable} dirty={settingsDirty} operate={run}/>}{settings&&expert&&<Disclosure title={t('Tool diagnostics')} hint={t('Compiler candidates, configuration audits and Blender validation')}><ToolDiagnostics settings={settings} blenderSaved={path=>{setSettings(current=>current?{...current,blender:path}:current);setSavedSettings(current=>current?{...current,blender:path}:current);setSetupStatus(null);setInspection(null);}} disabled={unavailable} operate={run}/></Disclosure>}<AboutBuild version={APP_VERSION}/></>}
+        {settings&&document&&<div hidden={page!=='onboarding'}><OnboardingPage fields={fieldChecks} chooseLanguage={next=>void chooseLanguage(next)} expert={expert} startStep={guideStep} active={page==='onboarding'} project={document.project} settings={settings} busy={unavailable} dirty={settingsDirty} status={setupStatus} updateSettings={value=>{setSettings(value);setSetupStatus(null);}} saveSettings={()=>void persistSettings()} testSetup={testSetup} verify={()=>void verifySetup()} detect={extra=>void detectSettings(extra)} check={()=>void checkSetup()} fail={fail} go={setPage} openProject={()=>void openProject()} chooseModel={()=>void chooseModel()} analyze={()=>{setPage('mapping');void inspectProject();}} finish={()=>{setGuideDone(true);setPage('project');}}/></div>}
         {settings&&document&&<div hidden={page!=='setup'}><button className="tertiary" disabled={unavailable} onClick={()=>setPage('settings')}>{t('← Back to settings')}</button><SetupPage settings={settings} project={document.project} updateSettings={value=>{setSettings(value);setSetupStatus(null);}} saveSettings={async next=>{await api.saveSettings(next);setSettings(next);setSavedSettings(next);setSetupStatus(null);setInspection(null);}} busy={unavailable} operate={run}/></div>}
       </main><footer className={`statusbar ${busy||backendBusy||finished?'statusbar-working':'statusbar-idle'}`}>{busy||backendBusy||finished?<div className={`statusbar-progress ${progress===null&&!finished?'indeterminate':''} ${finished??''}`} role="progressbar" aria-label={t('Progress')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={finished?100:progress===null?undefined:Math.round(progress*100)}><div className="statusbar-progress-fill" style={finished?{width:'100%'}:progress===null?undefined:{width:`${Math.max(2,progress*100)}%`}}/></div>:null}<span className="statusbar-text" aria-live="polite">{finished?(finished==='succeeded'?t('Done'):t('Stopped with an error')):busy||backendBusy?`${progress===null?'':`${Math.round(progress*100)}% · `}${runningStep??t(runningText(busy))}${remaining?` · ${timeLeftText(remaining)}`:''}`:desktop?t('Ready'):t('Desktop backend unavailable')}</span><div className="row">{settingsDirty && <span className="muted">{t('Settings unsaved')}</span>}{((busy&&cancellable)||(!busy&&backendBusy)) && <button onClick={() => void cancel()}>{t('Cancel')}</button>}</div></footer>
     </div>{toast && <div className="toast" role="status">{toast}</div>}<SteamQrDialog/>

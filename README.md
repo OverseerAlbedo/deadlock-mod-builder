@@ -14,7 +14,7 @@ Deadlock Mod Builder is a Windows desktop app that turns a character model into 
 
 ## Features
 
-- **Five guided steps** from your model file to an installed mod, with a new-user guide and plain-language explanations. Simple mode shows only what a first mod needs; Expert shows everything.
+- **Six guided steps** from your model file to an installed mod, with a new-user guide and plain-language explanations. Simple mode shows only what a first mod needs; Expert shows everything.
 - **Works with real-world rigs:** Mixamo, Rigify, DAZ, Character Creator, MMD and ValveBiped naming, unusual bone names, cluttered scenes, game rips and models with shape keys.
 - **Guns:** use the gun in your model or in a separate gun file, including dual-wield heroes and gun charms that swing, with a live 3D fit preview in the hero's hands.
 - **Materials:** textures are found in your model's materials, with a color editor, texture replacement and a review list before building.
@@ -22,6 +22,7 @@ Deadlock Mod Builder is a Windows desktop app that turns a character model into 
 - **Setup that checks itself:** every tool path is checked as you type with one-click fixes, Test my setup tries the compilers, and every error says what to do.
 - **Extras:** hero icons, ability images and sounds (tagged by hero, ability, weapon and voice, with an editor for the part that plays, volume and fades), recolored ability and weapon effects, your own models for ability objects, new icons and names for the shop's items, and colors: click a color on the hero's own clothes or on your replacement model and give it a new one, also on grey, white and black parts and on one part only, with a 3D preview.
 - **Motion:** play the hero's animations on your character and replace a clip, also with one made from your own animation in Blender or with another hero's animation from the game.
+- **Select screen:** the hero's menu poses, the roster picture, the hero's three tags and the name picture on the game's hero select screen.
 - **Projects:** Undo and Redo, file windows that remember your folders, and a copy of your project for another hero.
 - **Installed mods:** Build & install says what every VPK in the game's addons folder changes, with labels of your own, and repairs hero models compiled before the game's October 2026 camera attachment change, keeping a backup.
 - **Languages:** the interface is available in English and Simplified Chinese (简体中文), with heroes and items named as the game's own text names them. Choose the language in Settings → Appearance.
@@ -62,12 +63,14 @@ The app does not include Valve tools, game files or third-party character models
    ![Gun fit preview](docs/images/gun-fit.png)
    *Appearance & weapons: the fit preview shows your gun over the hero's own, with buttons to turn, tilt and move it.*
 
-4. **Physics & preview:** switch moving parts on or off, fine-tune their movement, and watch the character stand, run and jump.
+4. **Mesh mapping:** choose which of your meshes each part of the hero shows in game. A live preview shows your model as the game will draw it, **Apply suggested mapping** usually settles it in one click, and **Analyze and continue** moves on.
+
+5. **Physics & preview:** switch moving parts on or off, fine-tune their movement, and watch the character stand, run and jump.
 
    ![Physics & preview step](docs/images/physics-and-preview.png)
    *Physics & preview: look at your prepared character in 3D and choose how its moving parts move.*
 
-5. **Build & install:** analyze, build and install, then check the character in Deadlock. The page lists what to look at in game.
+6. **Build & install:** analyze, build and install, then check the character in Deadlock. The page lists what to look at in game.
 
    ![Build & install step](docs/images/build-and-install.png)
    *Build & install: the project checklist before building.*
@@ -96,7 +99,7 @@ More in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 | --- | --- |
 | [Website](https://overseeralbedo.github.io/deadlock-mod-builder/) | The download, guide, troubleshooting and changelog as web pages |
 | [Your first mod](docs/FIRST_MOD.md) | A step-by-step tutorial: from a character model to a mod in the game |
-| [Model preparation](docs/MODEL_PREPARATION.md) | The five steps, joint matches, textures, moving parts, the movement preview, gun customization, and the Extras (sounds, effects, item icons and names, ability objects, colors) |
+| [Model preparation](docs/MODEL_PREPARATION.md) | The six steps, joint matches, textures, moving parts, the movement preview, gun customization, and the Extras (sounds, effects, item icons and names, ability objects, colors) |
 | [Motion](docs/MOTION.md) | The hero's animations: playing, replacing, clips made from your own animation and moves taken from another hero |
 | [Projects and installed mods](docs/PROJECTS.md) | Undo and Redo, file windows, a copy for another hero, Settings preferences, the installed-mods list |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Compatibility limits and fixes for common failures |

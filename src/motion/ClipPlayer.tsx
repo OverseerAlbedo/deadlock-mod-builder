@@ -132,15 +132,19 @@ export function ClipPlayer({project, entry, source, made = null, preview, load, 
       : made
       ? shownMode === 'both' ? t('Both: your animation in full, the game’s clip as a see-through figure, in step. This is the clip the build writes.') : shownMode === 'yours' ? t('Your animation played on your prepared character: the clip the build writes.') : t('The game’s clip played on your prepared character.')
       : shownMode === 'both' ? t('Both: your clip in full, the game’s clip as a see-through figure, in step.') : shownMode === 'yours' ? t('Your clip played on your prepared character.') : t('The game’s clip played on your prepared character.'));
-    notes.push(t('It plays in place; hair and cloth are not simulated here (see Physics & preview).'));
+    if (clip.clip_frames <= 1) notes.push(t('A held pose of one frame: the game shows it still, and so does the player.'));
+    else notes.push(t('It plays in place; hair and cloth are not simulated here (see Physics & preview).'));
     if (marks.length) notes.push(t('Marks on the time bar are the clip’s events ({events}).', {events: `${nameList(words.slice(0, 3))}${words.length > 3 ? '…' : ''}`}));
     if (clip.additive) notes.push(clip.over
       ? clip.blend_may_differ ? t('An additive clip, shown over the standing pose ({over}); the game’s blend may differ.', {over: clip.over}) : t('An additive clip, shown over the standing pose ({over}).', {over: clip.over})
       : clip.blend_may_differ ? t('An additive clip, shown over the standing pose; the game’s blend may differ.') : t('An additive clip, shown over the standing pose.'));
+    if (main?.header.own_arms_at_rest) notes.push(t('Your model’s own arms are shown at rest here: how they follow the hero’s hands could not be read. Prepare the model again to see them move.'));
     if (clip.cut) notes.push(t('Only the first {shown} of its {total} frames are shown.', {shown: clip.frames, total: clip.clip_frames}));
   }
   return <StudioView title={t('Clip player')} className="clip-player" bar={<>{title}<span className="studio-view-push"/>{switcher}</>} footer={<>
-    {clip && <div className="clip-controls" role="group" aria-label={t('Playback')}>
+    {/* A held pose of one frame has no time to play through: no transport, only its readout. */}
+    {clip && clip.clip_frames <= 1 && <p className="clip-readout mono">{readout(clip, 0)}</p>}
+    {clip && clip.clip_frames > 1 && <div className="clip-controls" role="group" aria-label={t('Playback')}>
       <button type="button" className="clip-play" aria-pressed={!playing} onClick={toggle}>{playing ? t('Pause') : t('Play')}</button>
       <span className="studio-view-group" role="group" aria-label={t('Speed')}>{SPEEDS.map(([value, label]) => <button key={value} type="button" aria-pressed={speed === value} aria-label={t('Speed {speed}', {speed: label})} onClick={() => setSpeed(value)}>{label}</button>)}</span>
       <span className="clip-timebar">

@@ -335,10 +335,51 @@ describe('The line above the Fine-tune sliders, with the real preview', () => {
     expect(lines.length).toBeGreaterThan(0);
     // It says what the last Analyze met and what brings the parts, never that a choice is still open.
     for (const line of lines) {
-      expect(line.textContent).toContain('mesh mappings on Build & install needed a choice');
+      expect(line.textContent).toContain('mesh mappings needed a choice on step 4, Mesh mapping');
       expect(line.textContent).toContain('after those are set and Analyze has run again');
       expect(line.textContent).not.toMatch(/still need|need a choice/);
     }
+  });
+  it('asks for Analyze with one large button in the Movement notice and above the sliders while the mapping changed since', async () => {
+    mocks.motionPreview.mockResolvedValue(packet());
+    mocks.fileStamps.mockImplementation(async (paths: string[]) => paths.map(() => ({len: 10, modified_ms: 1})));
+    const automatic = {...project, preparation_options: {preserve_physics_bones: true, physics_roots: ['hair']}, customization: {enabled: true, secondary_motion: {enabled: true}}} as unknown as Project;
+    const nodes = [{bone: 'hair_1', root: 'hair', kind: 'hair', goal: .5, drag: .1, gravity: 0, travel: 0}];
+    const report = {...inspected, secondary_motion: {preset: 'automatic', source_sha256: 's', proxy_sha256: 'p', proxy_positions: 1, groups: [], preview_nodes: nodes}} as unknown as ProjectInspection;
+    const scene = {metadata: {meshes: [{material: 'body'}]}} as unknown as PreviewScene;
+    const analyze = vi.fn(), openMapping = vi.fn();
+    render(<PhysicsPage project={automatic} update={vi.fn()} disabled={false} fail={vi.fn()} summary={null} fresh={false} report={report} openMapping={openMapping}
+      preview={<CharacterPreview project={automatic} preview={scene} load={vi.fn()} busy={false} report={report} analyze={analyze} mapping="changed" openMapping={openMapping}/>}/>);
+    const above = await screen.findByRole('button', {name: 'Analyze now'});
+    expect(above).toHaveClass('primary', 'big-action');
+    expect(screen.getAllByText(/Mesh mapping changed since the last analysis\. The sliders work on what that analysis found/)[0]).toBeVisible();
+    fireEvent.click(above);
+    expect(analyze).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('radio', {name: 'Movement'}));
+    expect(await screen.findByText('What swings here is from the last Analyze. Analyze again to see your moving parts with the new mapping.')).toBeVisible();
+    // One large button in the notice and one above the sliders.
+    const buttons = screen.getAllByRole('button', {name: 'Analyze now'});
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) expect(button).toHaveClass('big-action');
+    expect(openMapping).not.toHaveBeenCalled();
+  });
+  it('sends the user to step 4 while a part still needs a choice', async () => {
+    mocks.motionPreview.mockResolvedValue(packet());
+    mocks.fileStamps.mockImplementation(async (paths: string[]) => paths.map(() => ({len: 10, modified_ms: 1})));
+    const automatic = {...project, preparation_options: {preserve_physics_bones: true, physics_roots: ['hair']}, customization: {enabled: true, secondary_motion: {enabled: true}}} as unknown as Project;
+    const report = {...inspected, secondary_motion: undefined, motion_preview_nodes: undefined, unresolved_meshes: ['face']} as unknown as ProjectInspection;
+    const scene = {metadata: {meshes: [{material: 'body'}]}} as unknown as PreviewScene;
+    const analyze = vi.fn(), openMapping = vi.fn();
+    render(<PhysicsPage project={automatic} update={vi.fn()} disabled={false} fail={vi.fn()} summary={null} fresh report={report} openMapping={openMapping}
+      preview={<CharacterPreview project={automatic} preview={scene} load={vi.fn()} busy={false} report={report} analyze={analyze} mapping="choice" openMapping={openMapping}/>}/>);
+    fireEvent.click(screen.getByRole('radio', {name: 'Movement'}));
+    expect(await screen.findByText('Mesh mapping needs a choice')).toBeVisible();
+    const buttons = screen.getAllByRole('button', {name: 'Go to Mesh mapping'});
+    expect(buttons).toHaveLength(2);
+    fireEvent.click(buttons[0]);
+    expect(openMapping).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', {name: 'Analyze now'})).toBeNull();
+    expect(analyze).not.toHaveBeenCalled();
   });
   it('keeps the earlier notice in a physics mode that plans no moving parts, whatever the mesh mappings are', async () => {
     mocks.motionPreview.mockResolvedValue(packet());
@@ -361,7 +402,7 @@ describe('The game cloth model in Movement', () => {
   const scene = {metadata: {meshes: [{material: 'body'}]}} as unknown as PreviewScene;
   const plain = {...project, materials: {body: {textures: {}}}} as unknown as Project;
   const reportFor = (preset: string, proxy = 'p') => ({...inspected, secondary_motion: {preset, source_sha256: 's', proxy_sha256: proxy, proxy_positions: 1, groups: [], preview_nodes: nodes}} as unknown as ProjectInspection);
-  const cloth = {version: 1, source_sha256: 's', proxy_sha256: 'p', bones: [{name: 'root', bind: [0, 0, 0, 1, 0, 0, 0, 1]}], static_nodes: 1, positions: [[0, 0, 0], [0, 0, -1]], node_bones: [0, 0], inv_mass: [0, 1], layers: [65535, 65535], motion: [{kind: 'hair', goal: .5, drag: 0, gravity: 0, travel: 0}], rods: {a: [0], b: [1], min: [1], max: [1], weight0: [0]}, colliders: [], bases: []};
+  const cloth = {version: 2, source_sha256: 's', proxy_sha256: 'p', bones: [{name: 'root', bind: [0, 0, 0, 1, 0, 0, 0, 1]}], static_nodes: 1, positions: [[0, 0, 0], [0, 0, -1]], node_bones: [0, 0], inv_mass: [0, 1], layers: [65535, 65535], motion: [{kind: 'hair', goal: .5, drag: 0, gravity: 0, travel: 0}], rods: {a: [0], b: [1], min: [1], max: [1], weight0: [0]}, colliders: [], bases: []};
   beforeEach(() => { mocks.motionPreview.mockReset(); mocks.previewCloth.mockReset(); mocks.motionPreview.mockResolvedValue(packet()); mocks.fileStamps.mockImplementation(async (paths: string[]) => paths.map(() => ({len: 10, modified_ms: 1}))); });
   it('asks for the packet of the analyzed proxy when Movement is shown and hands it to the view', async () => {
     mocks.previewCloth.mockResolvedValue(JSON.stringify(cloth));

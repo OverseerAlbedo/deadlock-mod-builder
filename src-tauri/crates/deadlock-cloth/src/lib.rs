@@ -11,9 +11,9 @@ pub use capacity::CapacityProof;
 use deadlock_resource::{binary, container, Value};
 use deadlock_skeleton::{bindings, Skeleton};
 use deadlock_vpk::{ResourceBlock, ResourceLayout};
-pub use restore::{restore, RestorationReceipt};
+pub use restore::{restore, restore_with, RestorationReceipt};
 pub use runtime::{
-    audit_resource, audit_skeleton_extension, validate_motion, ExtensionProof, MotionValidation,
+    audit_resource, audit_skeleton_extension, audit_skeleton_extension_with, validate_motion, validate_motion_with, ExtensionProof, MotionValidation,
     RuntimeAudit,
 };
 use serde::{Deserialize, Serialize};
@@ -141,6 +141,23 @@ impl Decoded {
             &self.animations,
             &self.layout.blocks,
             custom,
+        )?)
+    }
+    /// `bindings_with_custom_bones` with the bones the model's own arms move by
+    /// bone constraints (`extensions::permitted_flags`).
+    pub fn bindings_with_constrained_bones(
+        &self,
+        custom: &std::collections::BTreeSet<String>,
+        constrained: &std::collections::BTreeSet<String>,
+    ) -> Result<bindings::BindingAudit> {
+        Ok(bindings::audit_bindings_with_constrained_bones(
+            &self.data.root,
+            &self.ctrl.root,
+            &self.meshes,
+            &self.animations,
+            &self.layout.blocks,
+            custom,
+            constrained,
         )?)
     }
 }

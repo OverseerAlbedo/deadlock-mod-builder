@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { cleanup,fireEvent,render,screen } from '@testing-library/react';
 import { describe,expect,it,vi } from 'vitest';
 import { PhysicsBoneChoices } from './PhysicsBoneChoices';
-import { physicsGroups,keptPhysicsBones,automaticPhysicsOptions,breastBones,breastMotionOptions,buttBones,buttMotionOptions,namedBreast,namedButt,charmNamed,gunChoiceOptions,hangsFromGun,PHYSICS_BINDING_POLICY } from './secondary-bones';
+import { physicsGroups,keptPhysicsBones,automaticPhysicsOptions,breastBones,breastMotionOptions,buttBones,buttMotionOptions,namedBreast,namedButt,charmNamed,gunChoiceOptions,hangsFromGun,ownBreastsSuggestion,ownChestBreasts,sidedChest,switchToOwnBreasts,usesGeneratedBreasts,PHYSICS_BINDING_POLICY,CHEST_ANCHOR } from './secondary-bones';
 import type { Bone,PreparationOptions } from './models';
+import type { Project } from '../models';
 import hanging from '../../src-tauri/crates/deadlock-preparation/tests/fixtures/hanging-chains.json';
 const physical={policy:PHYSICS_BINDING_POLICY,dynamic_bodies:['saved rigid'],kinematic_bodies:[]};
 const bone=(name:string,parent:string|null,physics?:Bone['physics']):Bone=>({name,parent,position:[0,0,0],physics});
@@ -175,6 +176,22 @@ describe('optional breast motion',()=>{
   });
 });
 
+describe('long pieces hanging from the shoulder (the chest anchor)',()=>{
+  const rig=hanging.chest_anchor,source=rig.bones as Bone[],roles=rig.roles as PreparationOptions['source_roles'],targets=rig.target_roles as PreparationOptions['target_roles'];
+  const anchors=(groups:ReturnType<typeof physicsGroups>)=>Object.fromEntries(groups.map(g=>[g.root,g.source_anchor]));
+  it('matches the native rule: carried by the chest only when switched on and the model has a chest role',()=>{
+    expect(CHEST_ANCHOR).toBe(true);
+    const options={source_roles:roles,target_roles:targets};
+    expect(anchors(physicsGroups(source,rig.weighted,options,false))).toEqual(rig.source_anchors_off);
+    const on=physicsGroups(source,rig.weighted,options,true);
+    expect(anchors(on)).toEqual(rig.source_anchors_on);
+    expect(anchors(physicsGroups(source,rig.weighted,options))).toEqual(rig.source_anchors_on);
+    for(const g of on){const role=Object.keys(roles!).find(k=>roles![k as keyof typeof roles]===g.source_anchor) as keyof typeof targets;expect(g.target_anchor).toBe(targets![role]);}
+    const noChest={...roles};delete noChest.chest;
+    expect(anchors(physicsGroups(source,rig.weighted,{source_roles:noChest,target_roles:targets},true))).toEqual(rig.source_anchors_off);
+  });
+});
+
 describe('breasts named in pinyin with a branch of surface bones',()=>{
   const rig=hanging.branched_breasts,roles=rig.roles as PreparationOptions['source_roles'],source=rig.bones as Bone[];
   it('matches the native rule: pinyin names, eight-bone breast groups, never a carrier of other parts',()=>{
@@ -197,5 +214,80 @@ describe('breasts named in pinyin with a branch of surface bones',()=>{
     // A project saved before the names were recognised: breast motion on, the earlier groups offered and kept.
     const saved:PreparationOptions={source_roles:roles,target_roles:roles,breast_motion:true,preserve_physics_bones:true,automatic_secondary_motion:true,physics_roots:[],physics_offered:[]};
     expect(automaticPhysicsOptions(source,rig.weighted,saved).physics_roots).toEqual(rig.breast_bones);
+  });
+});
+
+describe('breast bones named Chest_L and Chest_R',()=>{
+  const sided=hanging.sided_chest,roles=hanging.roles as PreparationOptions['source_roles'];
+  const renamed=sided.renamed as Record<string,string>,rename=(n:string)=>renamed[n]??n;
+  /** The main rig with its breast bones renamed and moved to `y` beside the chest bone (as tests/secondary_bones.rs). */
+  const rig=(y:number,physics?:Bone['physics'])=>(hanging.bones as Bone[]).map(b=>renamed[b.name]?{...b,name:rename(b.name),position:[b.position[0],y,b.position[2]] as Bone['position'],...(physics?{physics}:{})}:b);
+  const weighted=hanging.weighted.map(rename);
+  const base:PreparationOptions={source_roles:roles,target_roles:roles,preserve_physics_bones:true,automatic_secondary_motion:true,physics_roots:['Strap_00']};
+  it('matches the native rule: a sided chest pair on the chest wall is breasts, never one behind the chest bone or a name alone',()=>{
+    for(const name of sided.names.chest){expect(sidedChest(name)).toBe(true);expect(namedBreast(name)).toBe(false);}
+    for(const name of sided.names.not_chest)expect(sidedChest(name)).toBe(false);
+    expect(breastBones(rig(sided.in_front_y),weighted,roles!)).toEqual(sided.breast_bones_in_front);
+    expect(ownChestBreasts(rig(sided.in_front_y),weighted,roles!)).toEqual(sided.own_chest_breasts_in_front);
+    expect(breastBones(rig(sided.behind_y),weighted,roles!)).toEqual(sided.breast_bones_behind);
+    expect(ownChestBreasts(rig(sided.behind_y),weighted,roles!)).toEqual([]);
+  });
+  it('types a kept pair as breasts with breast motion on, however it was kept, and never over a chosen type',()=>{
+    const bones=rig(sided.in_front_y);
+    // The breast motion switch.
+    const on=breastMotionOptions(bones,weighted,base,true);
+    expect(on.physics_kinds).toMatchObject({Chest_L:'breast',Chest_R:'breast'});
+    // A pair with rigid bodies is a group already; ticked on Moving parts and checked again.
+    const offered=(bones:Bone[],o:PreparationOptions)=>physicsGroups(bones,weighted,o).map(g=>g.root);
+    const tickedOptions:PreparationOptions={...base,breast_motion:true,physics_roots:['Strap_00','Chest_L','Chest_R']};
+    const ticked=automaticPhysicsOptions(rig(sided.in_front_y,physical),weighted,{...tickedOptions,physics_offered:offered(rig(sided.in_front_y,physical),tickedOptions)});
+    expect(ticked.physics_kinds).toEqual({Chest_L:'breast',Chest_R:'breast'});
+    const chosen=automaticPhysicsOptions(bones,weighted,{...tickedOptions,physics_offered:offered(bones,tickedOptions),physics_kinds:{Chest_L:'cloth'}});
+    expect(chosen.physics_kinds).toEqual({Chest_L:'cloth',Chest_R:'breast'});
+    // Breast motion off: kept with source physics, not typed.
+    const offOptions:PreparationOptions={...base,breast_motion:false};
+    const off=automaticPhysicsOptions(rig(sided.in_front_y,physical),weighted,{...offOptions,physics_offered:offered(rig(sided.in_front_y,physical),offOptions)});
+    expect(off.physics_kinds).toBeUndefined();
+    // An unnamed pair keeps its earlier behaviour: no type of its own on a check.
+    const unnamedOptions:PreparationOptions={...base,breast_motion:true,physics_roots:['Strap_00','Bone_Breast_L_00']};
+    const unnamed=automaticPhysicsOptions(hanging.bones as Bone[],hanging.weighted,{...unnamedOptions,physics_offered:physicsGroups(hanging.bones as Bone[],hanging.weighted,unnamedOptions).map(g=>g.root)});
+    expect(unnamed.physics_kinds).toBeUndefined();
+  });
+  it('leaves a project that uses the added breast bones as it is and suggests the own pair instead',()=>{
+    const bones=[...rig(sided.in_front_y),{name:'DMB_Breast_L',parent:'Bip001_Spine1',position:[0.05,-0.03,1.2]},{name:'DMB_Breast_R',parent:'Bip001_Spine1',position:[-0.05,-0.03,1.2]}] as Bone[];
+    const all=[...weighted,'DMB_Breast_L','DMB_Breast_R'];
+    // Without rigid bodies the own pair was never offered: a check does not keep it by itself.
+    const kept:PreparationOptions={...base,breast_motion:true,physics_roots:['Strap_00','DMB_Breast_L','DMB_Breast_R']};
+    const saved:PreparationOptions={...kept,physics_offered:physicsGroups(bones,all,kept).map(g=>g.root).filter(root=>!root.startsWith('Chest_'))};
+    expect(saved.physics_offered).toEqual(expect.arrayContaining(['DMB_Breast_L','DMB_Breast_R']));
+    expect(usesGeneratedBreasts(saved)).toBe(true);
+    expect(automaticPhysicsOptions(bones,all,saved)).toEqual(saved);
+    expect(ownBreastsSuggestion(bones,all,saved)).toEqual(['Chest_L','Chest_R']);
+    expect(ownBreastsSuggestion(bones,all,{...saved,physics_roots:['Strap_00','Chest_L','Chest_R']})).toEqual([]);
+    expect(ownBreastsSuggestion(rig(sided.behind_y),weighted,saved)).toEqual([]);
+    // Switched to the own pair, a check or role change with the inspection made before the switch (which still has the
+    // added bones) never keeps the added bones again.
+    const switched=switchToOwnBreasts({preparation_options:saved,customization:{}} as unknown as Project,['Chest_L','Chest_R']).preparation_options as PreparationOptions;
+    expect(switched.physics_roots).toEqual(['Strap_00','Chest_L','Chest_R']);
+    expect(automaticPhysicsOptions(bones,all,switched).physics_roots).toEqual(['Strap_00','Chest_L','Chest_R']);
+    // A new model with such a pair keeps it like any detected breasts.
+    const fresh=breastMotionOptions(rig(sided.in_front_y),weighted,{source_roles:roles,target_roles:roles},true);
+    expect(fresh.physics_roots).toEqual(expect.arrayContaining(['Chest_L','Chest_R']));
+  });
+  it('switches to the own pair in one write, carrying the Physics page choices of the added bones',()=>{
+    const project={preparation_options:{source_roles:roles,breast_motion:true,preserve_physics_bones:true,automatic_secondary_motion:true,reviewed:true,
+      physics_roots:['Hair_0','DMB_Breast_L','DMB_Breast_R','Butt_L'],physics_offered:['Hair_0','Chest_L','Chest_R','DMB_Breast_L','DMB_Breast_R','Butt_L'],
+      mapping:{Chest_L:'spine_3',DMB_Breast_L:'spine_3',DMB_Breast_R:'spine_3',Hair_2:'head'},mapping_anchors:{DMB_Breast_L:'Bip001_Spine1',Hair_2:'Bip001_Head'}},
+      customization:{enabled:true,secondary_motion:{enabled:true,preset:'automatic',roots:['Hair_0','DMB_Breast_L','DMB_Breast_R'],profiles:{DMB_Breast_L:'soft',DMB_Breast_R:'soft',Butt_L:'soft'},part_kinds:{DMB_Breast_R:'breast'},tuning:{breast:{swing:1}}}}} as unknown as Project;
+    const next=switchToOwnBreasts(project,['Chest_L','Chest_R']),o=next.preparation_options as PreparationOptions;
+    expect(o.physics_roots).toEqual(['Hair_0','Chest_L','Chest_R','Butt_L']);
+    expect(o.physics_offered).toEqual(['Hair_0','Chest_L','Chest_R','Butt_L']);
+    expect(o.physics_kinds).toEqual({Chest_L:'breast',Chest_R:'breast'});
+    expect(o.mapping).toEqual({Chest_L:'spine_3',Hair_2:'head'});
+    expect(o.mapping_anchors).toEqual({Hair_2:'Bip001_Head'});
+    expect(o.reviewed).toBe(false);
+    expect(usesGeneratedBreasts(o)).toBe(false);
+    expect(next.customization.secondary_motion).toEqual({enabled:true,preset:'automatic',roots:['Hair_0','Chest_L','Chest_R'],profiles:{Chest_L:'soft',Chest_R:'soft',Butt_L:'soft'},part_kinds:{Chest_R:'breast'},tuning:{breast:{swing:1}}});
+    expect(project.preparation_options.physics_roots).toEqual(['Hair_0','DMB_Breast_L','DMB_Breast_R','Butt_L']);
   });
 });

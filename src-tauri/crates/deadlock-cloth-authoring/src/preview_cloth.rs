@@ -45,8 +45,9 @@ use deadlock_skeleton::transforms;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-/// Version of the packet's layout; the page refuses other versions.
-pub const VERSION: u32 = 1;
+/// Version of the packet's layout; the page refuses other versions. 2: bases
+/// of hanging hem pieces are marked (`Base::hang`).
+pub const VERSION: u32 = 2;
 /// The packet's file in the project workspace, written by Analyze.
 pub const FILE_NAME: &str = "preview-cloth.json";
 /// Compiled gravity of a gravity scale of 1 (`secondary_auto::GAME_GRAVITY`).
@@ -199,6 +200,12 @@ pub struct Base {
     pub x: [u32; 2],
     pub y: [u32; 2],
     pub adjust: [f32; 4],
+    /// A hanging hem piece (`deadlock_cloth::generated::hang`): the bone (index
+    /// into `bones`) of the row it hangs from. Its `adjust` is taken where the
+    /// cloth hangs settled under the values in effect, so the page computes it
+    /// again for its own Fine-tune values (`clothHang.ts`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hang: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -641,6 +648,12 @@ pub fn predict(setup: &Setup) -> Result<Option<Prediction>> {
         out_rods.max.push(num(r.get("flMaxDist").unwrap()) as f32);
         out_rods.weight0.push(num(r.get("flWeight0").unwrap()) as f32);
     }
+    // Hanging joints whose base the build turned (a turn is recorded).
+    let turned: BTreeSet<&str> = sheet.surface_frames.iter().filter(|f| f.hang_turn.is_some()).map(|f| f.bone.as_str()).collect();
+    let hanging: BTreeMap<&str, &str> = setup.long_skirt.as_ref().map(|plan| plan.stability.frames.iter()
+        .filter(|f| turned.contains(f.bone.as_str()))
+        .filter_map(|f| Some((f.bone.as_str(), f.width_of.as_deref()?))).collect()).unwrap_or_default();
+    let bone_by_name: BTreeMap<&str, u32> = bones.iter().map(|&b| (sk.names[b].as_str(), bone_index[&b])).collect();
     let out_bases = get("m_NodeBases")?.iter().map(|b| {
         let c = idx(b.get("nNode").unwrap());
         let r = get("m_ReverseOffsets")?.into_iter().find(|r| idx(r.get("nBoneCtrl").unwrap()) == c)
@@ -655,6 +668,7 @@ pub fn predict(setup: &Setup) -> Result<Option<Prediction>> {
             x: [idx(b.get("nNodeX0").unwrap()) as u32, idx(b.get("nNodeX1").unwrap()) as u32],
             y: [idx(b.get("nNodeY0").unwrap()) as u32, idx(b.get("nNodeY1").unwrap()) as u32],
             adjust: [q[0] as f32, q[1] as f32, q[2] as f32, q[3] as f32],
+            hang: hanging.get(names[c].as_str()).and_then(|row| bone_by_name.get(row).copied()),
         })
     }).collect::<Result<Vec<_>>>()?;
     let preview_node = |i: usize| setup.preview_nodes.iter().position(|v| v.bone == sk.names[p.bone[i]]);

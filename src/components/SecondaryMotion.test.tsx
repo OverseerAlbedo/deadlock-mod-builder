@@ -101,7 +101,7 @@ describe('Generated secondary motion',()=>{
  it('names the meshes left out of the build that carry the moving parts (issue #5)',()=>{
    const project={...original,preparation_options:{preserve_physics_bones:true,physics_roots:['hair','tail']},customization:{enabled:true,secondary_motion:{enabled:true}}};
    render(<PhysicsPage project={project} update={vi.fn()} disabled={false} fail={vi.fn()} summary={null} fresh report={{...inspected,needs_review:true,unresolved_meshes:[],secondary_meshes_left_out:['skirt','hair_mesh'],secondary_motion:null}}/>);
-   expect(screen.getByText('2 groups selected · add skirt, hair_mesh to the main body node in Build & install → Mesh mapping, then Analyze again')).toBeVisible();
+   expect(screen.getByText('2 groups selected · add skirt, hair_mesh to the main body node on step 4, Mesh mapping, then Analyze again')).toBeVisible();
  });
  it('says when the rig has no moving parts at all (issue #5)',()=>{
    const project={...original,preparation_options:{physics_offered:[]},customization:{enabled:true,secondary_motion:{enabled:true}}};
@@ -187,7 +187,8 @@ describe('Gun charm motion on the Physics tab',()=>{
    expect(screen.getByLabelText('Gun charm motion')).toBeChecked();
    rerender(<SecondaryMotion project={project} update={vi.fn()} disabled={false} report={null} fresh={false}/>);
    expect(screen.queryByLabelText('Gun charm motion')).not.toBeInTheDocument();
-   expect(screen.queryByRole('tab',{name:/^Gun charms/})).toBeNull();
+   // The type stays listed (its values are kept), without a switch to show.
+   expect(screen.getByRole('tab',{name:/^Gun charms/})).toBeInTheDocument();
  });
 });
 describe('Builds without the TangTang presets',()=>{

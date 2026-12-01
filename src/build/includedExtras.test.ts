@@ -28,4 +28,11 @@ describe('the extras a build includes', () => {
     state.item_names[1].enabled = true;
     expect(includedExtras(project(state), true)).toBe('1 item icon · 2 item names');
   });
+
+  it('counts the hero tags that are switched on', () => {
+    const state = { enabled: true, hero_tags: [{ slot: 1, enabled: true, text: 'Sample' }, { slot: 2, enabled: false, text: 'Other' }] };
+    expect(includedExtras(project(state), true)).toBe('1 hero tag');
+    state.hero_tags[1].enabled = true;
+    expect(includedExtras(project(state), false)).toBe('2 hero tags');
+  });
 });

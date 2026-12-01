@@ -144,8 +144,9 @@ describe('Another hero’s animation', () => {
     expect(routeButton('Another hero’s animation')).toHaveAttribute('aria-pressed', 'true');
     expect(card()).toHaveTextContent(TAKEN_INTRO('Sample'));
     fireEvent.click(await within(card()).findByRole('button', { name: 'Hero' }));
-    expect(native.takenClipCheck).toHaveBeenCalledWith(expect.anything(), target('dash_ground'));
-    expect(native.takenClipHeroes).toHaveBeenCalledTimes(1);
+    // Both lists are asked for after the way opens; wait for the asks rather than assume a timing.
+    await waitFor(() => expect(native.takenClipCheck).toHaveBeenCalledWith(expect.anything(), target('dash_ground')));
+    await waitFor(() => expect(native.takenClipHeroes).toHaveBeenCalledTimes(1));
     expect(native.takenClipSources).not.toHaveBeenCalled();
     fireEvent.click(await within(card()).findByRole('option', { name: 'Other' }));
     await waitFor(() => expect(native.takenClipSources).toHaveBeenCalledWith(expect.anything(), target('dash_ground'), OTHER));

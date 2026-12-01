@@ -25,8 +25,9 @@ describe('Compact workflow and honest build decisions',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Build mod'}));expect(build).not.toHaveBeenCalled();
     view.rerender(<BuildPage {...buildProps} build={build} report={{...inspected,needs_review:true,unresolved_meshes:['body']}}/>);
     expect(screen.getByRole('button',{name:'Build mod'})).toBeDisabled();
+    // The mapping is edited on step 4: the item opens that page at the table.
     fireEvent.click(screen.getByRole('button',{name:'Configure mappings'}));
-    expect(screen.getByText('Mesh mapping',{selector:'summary > span'}).closest('details')).toHaveAttribute('open');
+    expect(buildProps.go).toHaveBeenCalledWith('mapping','mesh-mapping');
     view.rerender(<BuildPage {...buildProps} build={build}/>);
     expect(screen.getByRole('button',{name:'Build mod'})).toBeEnabled();
     fireEvent.click(screen.getByRole('button',{name:'Build mod'}));expect(build).toHaveBeenCalledWith(true,false);

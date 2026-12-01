@@ -39,24 +39,27 @@ pub(super) fn prepare(
     let original_sk = original_identity(original, &actual)?;
     let (mapped, _) = mapped_source(&actual, &original_sk, source)?;
     let (mapped, _) = rotation_import::reference(&actual, &original_sk, &mapped, &decoded.animations)?;
-    reconcile(original, native, decoded, &actual, &original_sk, &mapped, Bones::Generated)
+    reconcile(original, native, decoded, &actual, &original_sk, &mapped, Bones::Generated, &BTreeSet::new())
 }
 /// Preserve original physics with kept source bones: the compiler stores
 /// their model-skeleton locals with rounding that grows down long chains
 /// (scale 1.000126 eight joints down a hair chain, measured on a test model),
 /// while its animation rest table keeps the source values. The same
 /// reconciliation as for generated bones, without the solver cross-check.
+/// `constrained`: the bones the model's own arms move by bone constraints,
+/// which may carry the constraint-slave flag (`extensions::permitted_flags`).
 pub(crate) fn prepare_kept(
     original: &[u8],
     native: &[u8],
     source: &SourceBinding,
+    constrained: &BTreeSet<String>,
 ) -> Result<(Vec<u8>, Proof)> {
     let decoded = Decoded::read(native)?;
     let actual = skeleton(&decoded.data.root)?;
     let original_sk = original_identity(original, &actual)?;
     // The compiler's spelling of source names (aliases are repaired afterwards).
     let (mapped, _) = mapped_source(&actual, &original_sk, source)?;
-    reconcile(original, native, decoded, &actual, &original_sk, &mapped, Bones::Kept)
+    reconcile(original, native, decoded, &actual, &original_sk, &mapped, Bones::Kept, constrained)
 }
 /// The original skeleton, after checking the compiled original bones keep it exactly.
 fn original_identity(original: &[u8], actual: &Skeleton) -> Result<Skeleton> {
@@ -76,6 +79,7 @@ fn reconcile(
     original_sk: &Skeleton,
     mapped: &SourceBinding,
     kind: Bones,
+    constrained: &BTreeSet<String>,
 ) -> Result<(Vec<u8>, Proof)> {
     if extensions::source_binding(actual, original_sk, mapped, &hash(original)).is_ok() {
         return Ok((native.to_vec(), Proof::default()));
@@ -146,18 +150,10 @@ fn reconcile(
     // This checks complete CTRL/mesh palettes, both inverse-bind multiplication
     // orders, animation parents/channels/rest, and inherited scale. All tables
     // except the custom DATA locals are the original compiler bytes.
-    let audit = match kind {
-        Bones::Generated => bindings::audit_bindings_with_generated_bones,
-        Bones::Kept => bindings::audit_bindings_with_custom_bones,
+    match kind {
+        Bones::Generated => bindings::audit_bindings_with_generated_bones(&decoded.data.root, &decoded.ctrl.root, &decoded.meshes, &decoded.animations, &decoded.layout.blocks, &custom)?,
+        Bones::Kept => bindings::audit_bindings_with_constrained_bones(&decoded.data.root, &decoded.ctrl.root, &decoded.meshes, &decoded.animations, &decoded.layout.blocks, &custom, constrained)?,
     };
-    audit(
-        &decoded.data.root,
-        &decoded.ctrl.root,
-        &decoded.meshes,
-        &decoded.animations,
-        &decoded.layout.blocks,
-        &custom,
-    )?;
     // A valid mesh/animation pair is insufficient if the existing cloth solver
     // was compiled in another rest pose. Cross-check named solver controls too;
     // solver points/offsets/constraints themselves are never rewritten. Kept

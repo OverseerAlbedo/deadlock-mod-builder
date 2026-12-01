@@ -11,7 +11,7 @@ use deadlock_model::{self as model, SourcePaths};
 use deadlock_project::{LodStrategy, Project};
 use serde::Serialize;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 
@@ -126,7 +126,16 @@ impl ModelPipeline<'_> {
                     }
                     model::patch(&original_text,&report.mappings,&paths).map_err(map_error)?
                 };
+                // The hero's own pieces kept beside the user's meshes (a weapon built into its body mesh).
+                let kept=report.kept_meshes(p,self.cancel)?;
+                let patched=crate::built_in::add_to_model(&original_text,&patched,&content,&kept)?;
+                for k in &kept{(self.log)(&format!("Kept from the hero beside {}: {} ({} triangles) as {}.",k.beside,k.pieces.join(", "),k.triangles.values().sum::<usize>(),k.name));}
                 let patched=self.author_secondary(p,report,&content,&source,&patched)?;
+                // The model's own arms: the constraints stored at preparation (never fitted here).
+                let patched=match deadlock_preparation::service::own_arms_plan(p).map_err(map_error)?{
+                    Some(plan)=>{let(text,count)=crate::own_arms_build::with_constraints(&patched,&plan)?;(self.log)(&format!("Own arms: {count} bone constraints of the prepared model written into the hero's model source."));text}
+                    None=>patched,
+                };
                 safety::atomic_write(&source,patched.as_bytes())?;Ok(())
             })?;
             self.clock.measure("Save source provenance",Some(parent.id()),|_|{
@@ -140,7 +149,12 @@ impl ModelPipeline<'_> {
                 }
                 safety::write_json(&root.join("source-provenance/manifest.json"),&provenance)
             })?;
-            let mut created=if p.generate_materials{self.clock.measure("Generate material sources and textures",Some(parent.id()),|_|deadlock_materials::generate(&report.materials,&content,&p.hero_root(),self.cancel).map_err(material_error))?}
+            let mut created=if p.generate_materials{self.clock.measure("Generate material sources and textures",Some(parent.id()),|_|{
+                // Materials that face inward are written without the outline (`deadlock_materials::INWARD_FACING_SHARE`).
+                let inward:BTreeSet<String>=report.inward_materials.keys().cloned().collect();
+                for (material,share) in &report.inward_materials{(self.log)(&format!("Faces inward: {material} is drawn without an outline ({:.0}% of its corners have normals pointing against their faces).",share*100.));}
+                deadlock_materials::generate_with(&report.materials,&content,&p.hero_root(),&inward,self.cancel).map_err(material_error)
+            })?}
             else{
                 for material in report.materials.keys(){if !safety::inside(&content,material)?.is_file(){return Err(invalid(format!("Missing material: {material}")));}}
                 self.clock.skip_step("Generate material sources and textures",Some(parent.id()),"Existing material sources selected")?;vec![]
@@ -161,6 +175,8 @@ impl ModelPipeline<'_> {
             // A cancellation or changed source cannot publish a prepared receipt.
             self.clock.measure("Verify preparation source stability",Some(parent.id()),|_|report.verify_sources(self.cancel))?;
             p.meshes=model::equipment::project_mappings(&report.model,&report.source_mappings,&report.project_mappings,&p.customization).map_err(map_error)?;
+            // Choices for pieces the hero's model no longer has are dropped (Analyze noted them).
+            crate::built_in::drop_unknown_choices(&report.model,&mut p.mesh_pieces);
             p.materials=report.materials.clone();
             p.save(&root.join("last-project.dmb.json")).map_err(map_error)?;
             let prepared=PreparedModel{content,game,model:p.source_model().into(),generated_materials:created,mesh_sources:paths,dmx_sha256:report.source_sha256.clone(),automatic_split:report.automatic_split.clone(),tested_physics:report.original.tested_physics.clone()};

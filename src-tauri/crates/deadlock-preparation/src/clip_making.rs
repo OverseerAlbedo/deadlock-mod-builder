@@ -396,12 +396,18 @@ pub fn load(project_root: &Path, source: &Path, fit: &Path, made: &MadeClip, can
 
 /// Why the game's clip cannot be made from an animation, or None.
 pub fn refusal(raw_clip: &[u8]) -> Result<Option<&'static str>> {
+    refusal_with(raw_clip, false)
+}
+
+/// `refusal`, with a clip of one frame accepted when `one_frame` is set
+/// (`Placement::one_frame`).
+pub fn refusal_with(raw_clip: &[u8], one_frame: bool) -> Result<Option<&'static str>> {
     let clip = Clip::decode(raw_clip).map_err(invalid)?;
     Ok(if clip.additive {
         Some(ADDITIVE)
     } else if clip.model_space_bones > 0 {
         Some(MODEL_SPACE)
-    } else if clip.frames.len() < 2 {
+    } else if clip.frames.is_empty() || (clip.frames.len() < 2 && !one_frame) {
         Some(SINGLE_POSE)
     } else if clip.frames.iter().flatten().any(|l| (l.scale - 1.).abs() > 1e-6) {
         Some(SCALED)
@@ -466,6 +472,24 @@ pub struct MadeReport {
     pub off_hand: Option<clip_author::OffHand>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub off_hand_skipped: Option<String>,
+    /// A held pose (`Placement::held_pose`): the one move that placed the
+    /// body where the game's own held pose has it, or (`held_pose_skipped`)
+    /// why it did not run. Absent when it was not asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_pose: Option<clip_author::HeldPose>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_pose_skipped: Option<String>,
+}
+
+/// Where and how a clip taken from another hero is placed, beside the
+/// `Switches` (clips made from the user's animation always use the default:
+/// the floor lift, and no clip of one frame).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Placement {
+    /// `clip_author::Options::held_pose`.
+    pub held_pose: bool,
+    /// `clip_author::Options::one_frame`.
+    pub one_frame: bool,
 }
 
 fn kind_of(name: &str) -> &'static str {
@@ -489,8 +513,13 @@ fn kind_of(name: &str) -> &'static str {
 /// The game's clip with the packet's action (`made`'s timing, loop blend, in
 /// place and bones, the `switches`). `skeleton` is the clip's `.vnmskel_c`.
 pub fn author(raw_clip: &[u8], skeleton: &Skeleton, export: &Export, made: &MadeClip, switches: Switches) -> Result<(Vec<u8>, MadeReport)> {
+    author_placed(raw_clip, skeleton, export, made, switches, Placement::default())
+}
+
+/// `author` with a `Placement` (clips taken from another hero).
+pub fn author_placed(raw_clip: &[u8], skeleton: &Skeleton, export: &Export, made: &MadeClip, switches: Switches, placement: Placement) -> Result<(Vec<u8>, MadeReport)> {
     made.validate()?;
-    if let Some(reason) = refusal(raw_clip)? {
+    if let Some(reason) = refusal_with(raw_clip, placement.one_frame)? {
         return Err(invalid(reason));
     }
     let data = container::read_blocks(raw_clip, "DATA").map_err(|e| invalid(e.to_string()))?;
@@ -506,6 +535,8 @@ pub fn author(raw_clip: &[u8], skeleton: &Skeleton, export: &Export, made: &Made
         keep_fixed_values: !switches.new_fixed_values,
         floor_lift: switches.floor_lift,
         off_hand: switches.off_hand,
+        held_pose: placement.held_pose,
+        one_frame: placement.one_frame,
     };
     let (frames, authored) = clip_author::author(skeleton, &clip, export, &still, options).map_err(invalid)?;
     let ranges = if switches.refit_ranges { Ranges::Keep } else { Ranges::Never };
@@ -570,6 +601,8 @@ pub fn author(raw_clip: &[u8], skeleton: &Skeleton, export: &Export, made: &Made
         floor_lift_inches: authored.floor_lift_inches,
         off_hand: authored.off_hand.clone(),
         off_hand_skipped: authored.off_hand_skipped.clone(),
+        held_pose: authored.held_pose.clone(),
+        held_pose_skipped: authored.held_pose_skipped.clone(),
     };
     Ok((bytes, report))
 }

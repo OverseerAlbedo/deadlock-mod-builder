@@ -20,6 +20,8 @@ import { Items, keptItemCount } from "./Items";
 import { Objects, keptObjectCount, type Operate } from "./Objects";
 import { objectCounts, pausedObjectRows, savedObjectRows } from "./objectRows";
 import { itemNameCounts, pausedItemNames, savedItemNames } from "./itemNames";
+import { heroTagCounts, pausedHeroTags, savedHeroTags } from "./heroTags";
+import { namePictureCounts, pausedNamePictures, savedNamePictures } from "./namePicture";
 import { clearExtraMediaCache } from "./media";
 import { NOT_A_PICTURE, NOT_A_PICTURE_STATUS, isNotAPicture, usePictureChecks } from "./pictureChecks";
 import { openTabs } from "./extrasTabs";
@@ -27,6 +29,13 @@ import { hasEdit } from "./soundEdit";
 import {
   assetItems,
   assetLabel,
+  iconGroups,
+  namePictures,
+  newReplacementRow,
+  PICTURE_GROUPS,
+  rosterEntry,
+  searchText,
+  sameTarget,
   detailNumber,
   duration,
   extraKinds,
@@ -83,6 +92,8 @@ export interface ExtrasProps {
   operate?: Operate;
   /** Settings → Appearance → Load 3D previews automatically (the Objects view). */
   autoPreviews?: boolean;
+  /** Opens the Select screen page (where the roster picture is edited). */
+  openSelectScreen?: () => void;
 }
 
 export function ExtrasWorkspace({
@@ -98,6 +109,7 @@ export function ExtrasWorkspace({
   openPreparation,
   operate,
   autoPreviews = false,
+  openSelectScreen,
   fail,
 }: ExtrasProps) {
   const t = useT();
@@ -126,8 +138,18 @@ export function ExtrasWorkspace({
   usePictureChecks();
   const catalog =
     incoming?.hero_path === project.original_model ? incoming : null;
+  // The roster picture (Rust `select_screen: "roster"`) is edited on the Select screen page, so
+  // Icons lists every other picture; its saved row stays an ordinary `icons` row.
+  const rosterAll = rosterEntry(catalog);
+  const roster = kind === "icons" ? rosterAll : null;
+  // The name picture moves there too, but only when this version can replace it (Rust offers the
+  // English one as supported); otherwise Icons lists both name pictures as before, view only.
+  const namesAll = namePictures(catalog);
+  const namesMoved = namesAll.some((entry) => entry.supported) ? namesAll : [];
+  const moved = kind === "icons" ? [...(roster ? [roster] : []), ...namesMoved] : [];
   const rows = project.customization[kind] ?? [],
-    items = assetItems(catalog?.[kind] ?? [], rows),
+    items = assetItems(catalog?.[kind] ?? [], rows).filter((item) => !moved.some((entry) => sameTarget(item.entry.target, entry.target))),
+    listedRows = roster ? rows.filter((row) => !sameTarget(row.target ?? "", roster.target)) : rows,
     spec = specs[kind];
   const heroColors = project.customization.hero_materials?.materials ?? [];
   const itemRows = project.customization.item_icons ?? [];
@@ -139,6 +161,8 @@ export function ExtrasWorkspace({
     heroColors.length +
     itemRows.length +
     itemNameCounts(project).saved +
+    heroTagCounts(project).saved +
+    namePictureCounts(project).saved +
     effectEditCounts(project).saved +
     objectCounts(project).saved;
   // Colors as the Colors page counts them: hero colors, or with a replacement model its
@@ -159,6 +183,8 @@ export function ExtrasWorkspace({
       : heroColors.filter((r) => r.enabled !== false).length) +
     itemRows.filter((r) => r.enabled !== false).length +
     itemNameCounts(project).enabled +
+    heroTagCounts(project).enabled +
+    namePictureCounts(project).enabled +
     effectEditCounts(project).enabled +
     objectCounts(project).enabled;
   // Effects: Edit colors (Effects.tsx) or Replace a file (the shared layout below).
@@ -169,14 +195,15 @@ export function ExtrasWorkspace({
   // Sounds has its own library (Sounds.tsx); annotated so the shared layout
   // below keeps its sound branches type-checked.
   const soundsTab: boolean = kind === "audio";
-  const visible = items.filter(
+  const visibleRows = items.filter(
     (item) =>
-      `${assetLabel(item.entry)} ${item.entry.path} ${item.row?.source ?? ""}`
-        .toLowerCase()
-        .includes(query.toLowerCase()) &&
+      searchText(item).includes(query.toLowerCase()) &&
       (filter !== "changed" || item.row) &&
       (filter !== "available" || item.entry.supported),
   );
+  // Icons: grouped as Rust labelled the pictures (hero, abilities 1 to 4, weapon, other).
+  const groups = kind === "icons" ? iconGroups(visibleRows) : null;
+  const visible = groups ? groups.flatMap((group) => group.items) : visibleRows;
   const pageSize = 48,
     pageCount = Math.max(1, Math.ceil(visible.length / pageSize)),
     shownPage = Math.min(page, pageCount - 1);
@@ -244,22 +271,7 @@ export function ExtrasWorkspace({
     const saved = projectRef.current.customization[kind] ?? [];
     if (item.index >= 0) edit(item, { source });
     else if (saved.length < 128)
-      changeRows([
-        ...saved,
-        {
-          enabled: true,
-          source,
-          target: item.entry.target,
-          allow_shared: false,
-          ...(item.entry.original_sha256
-            ? { original_sha256: item.entry.original_sha256 }
-            : {}),
-          ...(kind === "icons" ? { fit: "contain" as const } : {}),
-          ...(kind === "audio"
-            ? { volume_percent: 100, audio_fit: "pad" as const }
-            : {}),
-        },
-      ]);
+      changeRows([...saved, newReplacementRow(kind, item.entry, source)]);
     setSourceRevision((v) => v + 1);
   }
   function select(item: AssetItem) {
@@ -319,11 +331,86 @@ export function ExtrasWorkspace({
       changes.item_icons = itemRows.map((row) => ({ ...row, enabled: value }));
     if (savedItemNames(project).length)
       changes.item_names = pausedItemNames(savedItemNames(project), value);
+    if (savedHeroTags(project).length)
+      changes.hero_tags = pausedHeroTags(savedHeroTags(project), value);
+    if (savedNamePictures(project).length)
+      changes.name_pictures = pausedNamePictures(savedNamePictures(project), value);
     if (savedRows(project).length)
       changes.effect_edits = pausedRows(savedRows(project), value);
     if (savedObjectRows(project).length)
       changes.ability_objects = pausedObjectRows(savedObjectRows(project), value);
     update(changeCustomization(project, changes, value));
+  }
+  /** One tile of the list (a picture, a sound or an effect). */
+  function tile(item: AssetItem) {
+                  const status = replacementStatus(item, active),
+                    seconds = detailNumber(item.entry, "duration");
+                  return (
+                    <div role="listitem" key={item.key}>
+                      <button
+                        className={`extras-asset ${selected === item.key ? "selected" : ""} ${item.row ? "has-replacement" : ""}`}
+                        aria-pressed={selected === item.key}
+                        title={item.entry.picture?.place}
+                        onClick={() => select(item)}
+                      >
+                        {kind === "icons" && !item.missing ? (
+                          <AssetThumbnail
+                            hero={project.original_model}
+                            entry={item.entry}
+                            revision={revision}
+                          />
+                        ) : (
+                          <div className={`extra-asset-symbol ${kind}`}>
+                            <ExtraIcon
+                              name={spec.icon}
+                              size={kind === "icons" ? 30 : 21}
+                            />
+                          </div>
+                        )}
+                        <div className="extra-asset-name">
+                          <strong>{assetLabel(item.entry)}</strong>
+                          <span>
+                            {item.missing
+                              ? t("Saved destination unavailable")
+                              : kind === "icons"
+                                ? `${item.entry.width ?? "—"} × ${item.entry.height ?? "—"}`
+                                : kind === "audio" && seconds !== null
+                                  ? `${duration(seconds)} · ${detailNumber(item.entry, "channels") === 2 ? t("Stereo") : t("Mono")}`
+                                  : item.entry.path.split("/").slice(-2, -1)[0]}
+                          </span>
+                          {kind === "icons" && item.entry.picture && !item.missing && (
+                            <small className="extra-asset-place">{item.entry.picture.place}</small>
+                          )}
+                        </div>
+                        <span
+                          className={`extra-asset-state ${status === "Replaced" ? "changed" : status === "Needs attention" || status === NOT_A_PICTURE_STATUS ? "attention" : ""}`}
+                        >
+                          {item.row ? (
+                            <>
+                              <ExtraIcon
+                                name={
+                                  status === "Replaced"
+                                    ? "check"
+                                    : status === "Paused"
+                                      ? "pause"
+                                      : "warning"
+                                }
+                                size={13}
+                              />
+                              {t(status)}
+                            </>
+                          ) : !item.entry.supported ? (
+                            t("View only")
+                          ) : item.entry.shared ? (
+                            t("Shared")
+                          ) : (
+                            ""
+                          )}
+                        </span>
+                      </button>
+                    </div>
+                  );
+
   }
   return (
     <div className="extras-shell">
@@ -472,8 +559,8 @@ export function ExtrasWorkspace({
               <>
                 <ExtraIcon name={specs[key].icon} />
                 {t(specs[key].title)}
-                <span>{catalog?.[key].length ?? "—"}</span>
-                {((project.customization[key]?.length ?? 0) > 0 ||
+                <span>{catalog ? catalog[key].length - (key === "icons" ? (rosterAll ? 1 : 0) + namesMoved.length : 0) : "—"}</span>
+                {((key === "icons" && rosterAll ? (project.customization.icons ?? []).filter((row) => !sameTarget(row.target ?? "", rosterAll.target)).length : project.customization[key]?.length ?? 0) > 0 ||
                   (key === "effects" && savedRows(project).length > 0)) && (
                   <i title={t("Contains replacements")} />
                 )}
@@ -560,6 +647,19 @@ export function ExtrasWorkspace({
       {kind === "effects" && (
         <EffectsReplaceBar project={project} revision={revision} view={effectsView} setView={setEffectsView} />
       )}
+      {roster && (
+        <p className="extras-moved" role="note">
+          <span aria-hidden="true">→ </span>
+          {namesMoved.length
+            ? t("{hero}’s roster picture and name picture are on the Select screen page, with the hero tags and the menu animations.", { hero })
+            : t("{hero}’s roster picture ({label}) is on the Select screen page, with the hero tags and the menu animations.", { hero, label: assetLabel(roster) })}
+          {openSelectScreen && (
+            <button type="button" className="extra-text-button" onClick={openSelectScreen}>
+              {t("Open Select screen")}
+            </button>
+          )}
+        </p>
+      )}
       <div
         id="extras-panel"
         role="tabpanel"
@@ -594,7 +694,7 @@ export function ExtrasWorkspace({
             <div role="group" aria-label={t("Asset filter")}>
               {[
                 ["all", t("All assets")],
-                ["changed", t("Changed ({count})", { count: rows.length })],
+                ["changed", t("Changed ({count})", { count: listedRows.length })],
                 ["available", t("Replaceable")],
               ].map(([key, label]) => (
                 <button
@@ -690,78 +790,27 @@ export function ExtrasWorkspace({
               )}
             </div>
           ) : (
+            groups ? (
+              <div className="extras-assets extras-icon-groups">
+                {(iconGroups(visible.slice(shownPage * pageSize, (shownPage + 1) * pageSize)) ?? []).map((group) => (
+                  <section key={group.id} className="extras-icon-group" aria-label={t(PICTURE_GROUPS.find((g) => g.id === group.id)!.title, { hero })}>
+                    <h3>{t(PICTURE_GROUPS.find((g) => g.id === group.id)!.title, { hero })}</h3>
+                    <div className="extras-icon-grid" role="list">
+                      {group.items.map((item) => tile(item))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            ) : (
             <div
               className={`extras-assets ${kind === "icons" ? "extras-icon-grid" : "extras-asset-list"}`}
               role="list"
             >
               {visible
                 .slice(shownPage * pageSize, (shownPage + 1) * pageSize)
-                .map((item) => {
-                  const status = replacementStatus(item, active),
-                    seconds = detailNumber(item.entry, "duration");
-                  return (
-                    <div role="listitem" key={item.key}>
-                      <button
-                        className={`extras-asset ${selected === item.key ? "selected" : ""} ${item.row ? "has-replacement" : ""}`}
-                        aria-pressed={selected === item.key}
-                        onClick={() => select(item)}
-                      >
-                        {kind === "icons" && !item.missing ? (
-                          <AssetThumbnail
-                            hero={project.original_model}
-                            entry={item.entry}
-                            revision={revision}
-                          />
-                        ) : (
-                          <div className={`extra-asset-symbol ${kind}`}>
-                            <ExtraIcon
-                              name={spec.icon}
-                              size={kind === "icons" ? 30 : 21}
-                            />
-                          </div>
-                        )}
-                        <div className="extra-asset-name">
-                          <strong>{assetLabel(item.entry)}</strong>
-                          <span>
-                            {item.missing
-                              ? t("Saved destination unavailable")
-                              : kind === "icons"
-                                ? `${item.entry.width ?? "—"} × ${item.entry.height ?? "—"}`
-                                : kind === "audio" && seconds !== null
-                                  ? `${duration(seconds)} · ${detailNumber(item.entry, "channels") === 2 ? t("Stereo") : t("Mono")}`
-                                  : item.entry.path.split("/").slice(-2, -1)[0]}
-                          </span>
-                        </div>
-                        <span
-                          className={`extra-asset-state ${status === "Replaced" ? "changed" : status === "Needs attention" || status === NOT_A_PICTURE_STATUS ? "attention" : ""}`}
-                        >
-                          {item.row ? (
-                            <>
-                              <ExtraIcon
-                                name={
-                                  status === "Replaced"
-                                    ? "check"
-                                    : status === "Paused"
-                                      ? "pause"
-                                      : "warning"
-                                }
-                                size={13}
-                              />
-                              {t(status)}
-                            </>
-                          ) : !item.entry.supported ? (
-                            t("View only")
-                          ) : item.entry.shared ? (
-                            t("Shared")
-                          ) : (
-                            ""
-                          )}
-                        </span>
-                      </button>
-                    </div>
-                  );
-                })}
+                .map((item) => tile(item))}
             </div>
+            )
           )}
           {visible.length > pageSize && (
             <div className="extras-pagination">
@@ -816,7 +865,14 @@ export function ExtrasWorkspace({
                 setFilter("all");
                 setQuery("");
               }}
-            />
+            >
+              {kind === "icons" && selection.entry.picture && !selection.missing && (
+                <p className="extra-picture-place">
+                  <strong>{t("Where the game shows it")}</strong>
+                  {selection.entry.picture.place}
+                </p>
+              )}
+            </ReplacementEditor>
           ) : (
             <div className="extra-editor-empty">
               <div className="extra-comparison-illustration" aria-hidden="true">

@@ -84,6 +84,18 @@ describe('Native preparation review boundary',()=>{
     expect(current().dmx).toBe(output.dmx);
     expect(await screen.findByText('Your prepared model is in use')).toBeVisible();
   });
+  it('says the check still holds after a conversion whose accepted choices come back in another key order',async()=>{
+    // The backend saves the options it converted with, its keys in sorted order.
+    native.preparationAccept.mockImplementation(async(project:Project,result:typeof output)=>{
+      const sorted=Object.fromEntries(Object.entries(project.preparation_options as Record<string,unknown>).sort(([a],[b])=>a<b?-1:1));
+      return {...project,dmx:result.dmx,preparation_report:result.report,preparation_blend:result.blend,preparation_options:sorted};
+    });
+    render(<Harness/>);await check();
+    fireEvent.click(screen.getByRole('button',{name:'Prepare model'}));
+    expect(await screen.findByText('Your prepared model is in use')).toBeVisible();
+    expect(screen.getByText('No problems found.')).toBeVisible();
+    expect(screen.queryByText('Choices changed. Check again.')).toBeNull();
+  });
   it('uses smooth twist weights for fresh inspection and sends a changed arm skinning',async()=>{
     render(<Harness/>);await check();openPanel('Fit & review');openGroup('Arms & hands');
     expect(chosen('Arm skinning')).toBe('smooth_twist');

@@ -25,6 +25,15 @@ describe('Texture assignment visibility',()=>{
     expect(screen.getByRole('button',{name:'Accept all'})).toBeDisabled();
     expect(screen.getByText(/1 material still needs a choice/)).toBeVisible();
   });
+  it('marks a generated material that faces inward in its row, and only that one',()=>{
+    const lining='models/test/materials/prepared/lining_0a1b2c3d.vmat',kept='models/test/materials/prepared/kept_0a1b2c3d.vmat';
+    const project={...initial,materials:{...initial.materials,[lining]:{mode:'generate',confirmed:true},[kept]:{mode:'keep',confirmed:true}}} as Project;
+    const view=render(<MaterialEditor project={project} update={vi.fn()} disabled={false} fail={vi.fn()} analyze={vi.fn()} inward={{[lining]:0.99,[kept]:0.9}}/>);
+    expect(screen.getAllByText('Faces inward: drawn without an outline')).toHaveLength(1);
+    expect(within(screen.getByRole('button',{name:/lining_0a1b2c3d/})).getByText('Faces inward: drawn without an outline')).toBeVisible();
+    view.rerender(<MaterialEditor project={project} update={vi.fn()} disabled={false} fail={vi.fn()} analyze={vi.fn()}/>);
+    expect(screen.queryByText('Faces inward: drawn without an outline')).toBeNull();
+  });
   it('makes Accept all the green button while something can be accepted, and keeps Analyze materials ordinary',()=>{
     const view=render(<MaterialEditor project={initial} update={vi.fn()} disabled={false} fail={vi.fn()} analyze={vi.fn()}/>);
     expect(screen.getByRole('button',{name:'Accept all'})).toHaveClass('accept-all');

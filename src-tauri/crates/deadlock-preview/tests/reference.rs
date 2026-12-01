@@ -148,3 +148,13 @@ fn cancellation_has_no_partial_packet() {
         Err(deadlock_core::CoreError::Cancelled)
     ));
 }
+#[test]
+fn the_details_name_the_source_without_the_long_path_prefix() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/basic.dmx");
+    let clock = TimingRecorder::new("preview");
+    let packet = deadlock_preview::load_packet(&path, &CancellationToken::default(), &clock).unwrap();
+    let jsonlen = u32::from_le_bytes(packet[8..12].try_into().unwrap()) as usize;
+    let metadata: Metadata = serde_json::from_slice(&packet[16..16 + jsonlen]).unwrap();
+    assert!(!metadata.source.starts_with(r"\\?\"), "{}", metadata.source);
+    assert_eq!(Path::new(&metadata.source), deadlock_core::safety::plain_path(&path.canonicalize().unwrap()));
+}

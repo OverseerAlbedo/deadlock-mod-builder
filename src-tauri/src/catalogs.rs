@@ -197,7 +197,30 @@ impl Application {
         })?;
         Ok(weapons)
     }
+    /// A refused image is remembered with its file stamp for the session: asked
+    /// again unchanged, it answers the same refusal without decoding or logging.
     pub fn preview_image(&self, path: &Path, max_dimension: u32) -> Result<Vec<u8>> {
+        // A request with a size out of range is refused for the request, not the file.
+        let stamp = stamp_of(path).filter(|_| (1..=1024).contains(&max_dimension));
+        if let Some(stamp) = stamp {
+            let refused = self.refused_previews.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((seen, error)) = refused.get(path) {
+                if *seen == stamp {
+                    return Err(error.clone());
+                }
+            }
+        }
+        let result = self.preview_image_now(path, max_dimension);
+        if let (Err(error), Some(stamp)) = (&result, stamp) {
+            // Only refusals of the file itself: a cancelled or busy request, a file that cannot be
+            // opened right now (locked by another program) or one that changed meanwhile may work later.
+            if error.kind == "validation" && std::fs::File::open(path).is_ok() && stamp_of(path) == Some(stamp) {
+                self.refused_previews.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), (stamp, error.clone()));
+            }
+        }
+        result
+    }
+    fn preview_image_now(&self, path: &Path, max_dimension: u32) -> Result<Vec<u8>> {
         let (png, _) = self.waiting_operation("Preview local image", |clock, cancel| {
             self.step(clock, "Validate thumbnail image input", || {
                 // Reject links before intake canonicalization resolves them.
@@ -263,6 +286,7 @@ impl Application {
         if let Some(path) = source {
             deadlock_vpk::check_unlinked_path(path, false).map_err(|e| AppError::validation("Unsupported replacement file", e))?;
             crate::intake::validate_asset_path(path, match request.kind.as_str() {
+                "icons" if casefold(&target).ends_with(".vsvg_c") => crate::intake::AssetKind::VectorPicture,
                 "icons" => crate::intake::AssetKind::Icon,
                 "audio" => crate::intake::AssetKind::Audio,
                 "effects" => crate::intake::AssetKind::Effect,
@@ -272,7 +296,18 @@ impl Application {
         match request.kind.as_str() {
             "icons" => {
                 if casefold(&target).ends_with(".vsvg_c") {
-                    if source.is_some() { return Err(AppError::validation("Vector images are preview-only", "Choose a texture icon to use an image replacement.")); }
+                    // The hero's name picture, when this version writes it: the game's file with the
+                    // user's SVG fitted in, exactly as a build writes it.
+                    if let Some(path) = source {
+                        if !deadlock_components::name_pictures::switches().name_pictures {
+                            return Err(AppError::validation("Vector images are preview-only", "Choose a texture icon to use an image replacement."));
+                        }
+                        let (svg, _) = deadlock_components::name_pictures::read_svg(path)?;
+                        let written = deadlock_components::name_pictures::replaced(&original, &svg)?;
+                        let (width, height) = deadlock_components::name_pictures::game_size(&original)?;
+                        let text = deadlock_components::name_pictures::game_svg(&written)?.as_bytes().to_vec();
+                        return media("image/svg+xml",serde_json::json!({"width":width.round() as u32,"height":height.round() as u32}),text);
+                    }
                     let preview = deadlock_components::vector_icons::preview(&original)?;
                     return media("image/svg+xml",serde_json::json!({"width":preview.width,"height":preview.height}),preview.svg);
                 }
@@ -483,6 +518,53 @@ impl Application {
             .ok_or_else(|| AppError::validation("Load this character’s assets first", "The character or game archive changed."))?;
         Ok((cache.archive.clone(), cache.effect_rows.clone(), cache.effects.clone(), cache.archive_key.clone()))
     }
+
+    /// Extras → Effects: the parts of the hero's ambient effects that hang from parts of the
+    /// hero the replacement model removes (`deadlock_pipeline::ambient_effects`), for the note
+    /// that offers to hide them. A note, never an error: empty without a replacement model, a
+    /// prepared model file, the loaded character assets or the hero's decompiled sources of the
+    /// current game archive (this never decompiles), and when anything cannot be read. No
+    /// operation lease; the last answer is kept while its inputs are the same.
+    pub fn ambient_effects(&self, project: Project) -> Result<Vec<deadlock_pipeline::ambient_effects::AmbientPart>> {
+        if project.validate_action().is_err() || !project.customization.model_enabled() || project.dmx.is_empty() {
+            return Ok(vec![]);
+        }
+        let dmx = Path::new(&project.dmx);
+        let Some(dmx_stamp) = stamp_of(dmx) else { return Ok(vec![]) };
+        let Ok((archive, _, _, archive_key)) = self.effects_slot(&project) else { return Ok(vec![]) };
+        let settings = self.settings()?;
+        let Ok(base) = deadlock_pipeline::sources::base_dir(&settings, &project) else { return Ok(vec![]) };
+        let model = project.source_model().to_owned();
+        if !base.join(&model).is_file() {
+            return Ok(vec![]);
+        }
+        let key = serde_json::json!([model, base, dmx, dmx_stamp, project.meshes, archive_key]).to_string();
+        if let Some((k, parts)) = self.ambient_effects.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            if *k == key {
+                return Ok(parts.clone());
+            }
+        }
+        // Sources decompiled from another game version are not read.
+        let fingerprint = deadlock_pipeline::workspace::root(&settings, &project).ok()
+            .and_then(|root| std::fs::read(root.join("base-fingerprint.json")).ok())
+            .and_then(|bytes| serde_json::from_slice::<deadlock_pipeline::sources::BaseFingerprint>(&bytes).ok());
+        if let Some(saved) = fingerprint.and_then(|f| f.pak_index_sha256) {
+            if deadlock_core::safety::digest(Path::new(&settings.pak)).ok().as_deref() != Some(saved.as_str()) {
+                return Ok(vec![]);
+            }
+        }
+        let cancel = CancellationToken::new();
+        let found = deadlock_pipeline::ambient_effects::for_hero(&archive, &base, &model, &project.meshes, || deadlock_pipeline::ambient_effects::skinned_bones(dmx, &cancel), &cancel);
+        let parts = match found {
+            Ok(parts) => parts,
+            Err(e) => {
+                let _ = self.append_log("warning", &format!("Effects on removed hero parts could not be read: {e}"));
+                vec![]
+            }
+        };
+        *self.ambient_effects.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, parts.clone()));
+        Ok(parts)
+    }
 }
 
 /// Size and modification time of a local image, so the character preview can tell whether
@@ -491,6 +573,13 @@ impl Application {
 pub struct FileStamp {
     pub len: u64,
     pub modified_ms: u64,
+}
+
+/// Size and modification time of any file, `None` when it cannot be read.
+fn stamp_of(path: &Path) -> Option<FileStamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(FileStamp { len: meta.len(), modified_ms: modified.as_millis() as u64 })
 }
 
 /// One stamp per path, or `None` for a path `preview_image` would refuse (a link, a missing
@@ -1320,6 +1409,11 @@ pub mod commands {
     pub async fn effect_trees(state: State<'_>, project: Project) -> Result<super::EffectTrees> {
         let app = state.inner().clone();
         background(move || app.effect_trees(project)).await
+    }
+    #[tauri::command]
+    pub async fn ambient_effects(state: State<'_>, project: Project) -> Result<Vec<deadlock_pipeline::ambient_effects::AmbientPart>> {
+        let app = state.inner().clone();
+        background(move || app.ambient_effects(project)).await
     }
     #[tauri::command]
     pub async fn effect_preview(

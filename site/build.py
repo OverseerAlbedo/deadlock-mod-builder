@@ -448,8 +448,8 @@ def build_home(md, config, readme: str, version: str, lang: Language = ENGLISH) 
             after.append(line)
         elif items:
             items[-1].append(line)
-    if len(items) != 5:
-        raise BuildError(f"{source}: 'Quick start' should list 5 steps, found {len(items)}")
+    if len(items) != lang.quick_steps:
+        raise BuildError(f"{source}: 'Quick start' should list {lang.quick_steps} steps, found {len(items)}")
     steps = []
     for item in items:
         text = "\n".join(item)

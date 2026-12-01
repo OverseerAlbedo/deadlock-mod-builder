@@ -10,7 +10,7 @@ import { Check, SelectField } from '../components/CustomizationPages';
 import { NumberField } from '../components/MaterialEditor';
 import { FilePathInput } from '../components/FilePathInput';
 import { type Hand, type PreparationAnalysis, type PreparationOptions, type Vec3, type WeaponCandidate, type WeaponChoice, type WeaponFit, type WeaponPreview } from './models';
-import { adjusted, adjustments, fittedHands, gunName, handGun, heroGun, leftMode, nudge, previewShapes, replaceable, sameObjects as same, withAdjustments, yourGuns, type HeroGun, type Nudge } from './gun';
+import { adjusted, adjustments, fittedHands, gunName, handGun, ownGunName, heroGun, leftMode, nudge, previewShapes, replaceable, sameObjects as same, withAdjustments, yourGuns, type HeroGun, type Nudge } from './gun';
 import { SeparateGun, type SeparateGunProps } from './SeparateGun';
 import '../studio/studio.css';
 import '../studio/studioChoices.css';
@@ -55,7 +55,7 @@ function GunSummary({kind,hero,project,analysis,choice,gunFile}:{kind:HeroGun;he
     :received?.bone?(received.placed?t('it was put in the right hand ({bone})',{bone:received.bone}):t('it is held by ({bone})',{bone:received.bone})):'';
   const yours=file.length>1?(placed?t('Your gun file {file} has two guns, one for each hand: {placed}.',{file:fileName,placed}):t('Your gun file {file} has two guns, one for each hand.',{file:fileName}))
     :file.length===1?(placed?t('Your gun file {file} has one gun; {placed}.',{file:fileName,placed}):t('Your gun file {file} has one gun.',{file:fileName}))
-    :own.length?(own.length===1?t('Your character file has a gun: {names}.',{names:own.map(c=>gunName(c)).join(tc('list separator','; '))}):t('Your character file has {count} possible guns: {names}.',{count:own.length,names:own.map(c=>gunName(c)).join(tc('list separator','; '))}))
+    :own.length?(own.length===1?t('Your character file has a gun: {names}.',{names:own.map(c=>ownGunName(c)).join(tc('list separator','; '))}):t('Your character file has {count} possible guns: {names}.',{count:own.length,names:own.map(c=>ownGunName(c)).join(tc('list separator','; '))}))
     :t('No gun was found in your files yet.');
   const alsoOwn=file.length>0&&own.length>0?t('Your character file also has a gun ({parts}). It stays on the character unless you set it aside in Scene objects.',{parts:own.map(c=>c.objects.join(' + ')).join(', ')}):'';
   const action=choice.enabled?choice.action:undefined;
@@ -75,9 +75,11 @@ function GunSummary({kind,hero,project,analysis,choice,gunFile}:{kind:HeroGun;he
 }
 
 /** One "what should your character hold" card: a radio with its title, an optional badge and a line of help. */
-function HoldCard({checked,disabled,onChange,title,badge,help}:{checked:boolean;disabled?:boolean;onChange:()=>void;title:string;badge?:string;help:ReactNode}){
+/** One choice of What should your character hold?; `name` is its panel's own group (Prepare model stays mounted,
+ * hidden, while Appearance & weapons shows its own panel, and one shared name would uncheck the other panel's radio). */
+function HoldCard({name,checked,disabled,onChange,title,badge,help}:{name:string;checked:boolean;disabled?:boolean;onChange:()=>void;title:string;badge?:string;help:ReactNode}){
   return <label className={`studio-option ${checked?'selected':''} ${disabled?'disabled':''}`}>
-    <input type="radio" name="weapon-action" checked={checked} disabled={disabled} onChange={onChange}/>
+    <input type="radio" name={name} checked={checked} disabled={disabled} onChange={onChange}/>
     <span className="studio-option-text"><span className="studio-option-title"><strong>{title}</strong>{badge&&<small className="studio-option-badge ok">{badge}</small>}</span><span className="studio-option-help">{help}</span></span>
   </label>;
 }
@@ -137,7 +139,7 @@ function FitLine({fit,choice,hand,hero}:{fit:WeaponFit;choice:WeaponChoice;hand:
  * The gun file field shows its label translated and passes its English `name` for the failure titles. */
 export function WeaponPanel({project,analysis,options,change,busy,operate,reinspect,separate,actions}:{project:Project;analysis:PreparationAnalysis;options:PreparationOptions;change:(values:Partial<PreparationOptions>)=>void;busy:boolean;operate:Operate;reinspect?:()=>void;separate?:Omit<SeparateGunProps,'project'|'analysis'|'options'|'busy'|'operate'|'change'>;actions?:ReactNode}){
   const t=useT();
-  const headingId=useId();
+  const headingId=useId(),holdGroup=`weapon-action${useId()}`;
   const weaponModel=project.model_input_mode==='weapon';
   const kind=heroGun(analysis.weapon_reference,weaponModel),hero=heroLabel(project);
   const {all:candidates,file:fileGuns}=yourGuns(analysis);
@@ -220,10 +222,10 @@ export function WeaponPanel({project,analysis,options,change,busy,operate,reinsp
       :<>
         {!weaponModel&&<fieldset className="prep-weapon-actions" disabled={busy}><legend>{t('What should your character hold?')}</legend>
           <div className="studio-options">
-            <HoldCard checked={action==='replace'} disabled={!replaceable(kind)} onChange={hold('replace')} title={dual?t("Use my guns instead of {hero}'s",{hero}):t("Use my gun instead of {hero}'s",{hero})} badge={t('recommended')}
+            <HoldCard name={holdGroup} checked={action==='replace'} disabled={!replaceable(kind)} onChange={hold('replace')} title={dual?t("Use my guns instead of {hero}'s",{hero}):t("Use my gun instead of {hero}'s",{hero})} badge={t('recommended')}
               help={replaceable(kind)?(dual?t("Your guns are fitted to {hero}'s grip, barrel and size.",{hero}):t("Your gun is fitted to {hero}'s grip, barrel and size.",{hero})):unavailable}/>
-            <HoldCard checked={action==='remove'} onChange={hold('remove')} title={dual?t("Keep {hero}'s guns",{hero}):t("Keep {hero}'s gun",{hero})} help={t('Your gun is left out of the character.')}/>
-            <HoldCard checked={action==='keep'} onChange={hold('keep')} title={t('Keep my gun in the hand as an accessory')} help={t("{hero}'s gun stays too, so the character holds both.",{hero})}/>
+            <HoldCard name={holdGroup} checked={action==='remove'} onChange={hold('remove')} title={dual?t("Keep {hero}'s guns",{hero}):t("Keep {hero}'s gun",{hero})} help={t('Your gun is left out of the character.')}/>
+            <HoldCard name={holdGroup} checked={action==='keep'} onChange={hold('keep')} title={t('Keep my gun in the hand as an accessory')} help={t("{hero}'s gun stays too, so the character holds both.",{hero})}/>
           </div>
         </fieldset>}
         {(action==='replace'||weaponModel)&&(kind==='dual'&&!weaponModel||candidates.length>1||fileGuns.length>1)&&<div className="prep-gun-section">

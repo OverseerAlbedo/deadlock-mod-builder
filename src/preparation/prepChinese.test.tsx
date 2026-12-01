@@ -119,7 +119,7 @@ describe('The gun panel in Chinese',()=>{
   it('explains the gun in Chinese, keeps the hero and part names, and saves the chosen action as its id',()=>{
     render(<GunHarness start={{weapon:weaponDefaults(withGun,undefined)}}/>);
     expect(screen.getByText('Haze 的枪械是 Haze 模型的一部分，因此你的枪械可以直接替换它。')).toBeVisible();
-    expect(screen.getByText('你的角色文件中有一把枪：Pistol（在你的角色文件中）。')).toBeVisible();
+    expect(screen.getByText('你的角色文件中有一把枪：Pistol。')).toBeVisible();
     expect(screen.getByLabelText(/用我的枪械替换 Haze 的枪械/)).toBeChecked();
     fireEvent.click(screen.getByLabelText(/保留 Haze 的枪械/));
     const saved=JSON.parse(screen.getByTestId('options').textContent!) as PreparationOptions;

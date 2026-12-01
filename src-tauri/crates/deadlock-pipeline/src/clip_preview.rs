@@ -39,8 +39,17 @@ pub struct Bone {
 pub struct Character {
     pub target: Vec<PreparedBone>,
     pub bones: Vec<Bone>,
+    /// The model's own arms: `AtRest` until `with_own_arms` reads the plan of
+    /// a character that has them, `None` for every other character.
+    pub own_arms: crate::motion_preview::OwnArms,
 }
 impl Character {
+    /// The character with its own arms posed from the project's stored plan
+    /// (read only when the skeleton has the bones the plan adds).
+    pub fn with_own_arms(mut self, project: &deadlock_project::Project) -> Self {
+        self.own_arms = crate::motion_preview::OwnArms::of(project, &self.target);
+        self
+    }
     pub fn load(dmx: &Path, cancel: &CancellationToken) -> Result<Self> {
         if !dmx.is_file() {
             return Err(invalid("Prepare the model first: the clip plays on the prepared character."));
@@ -56,7 +65,8 @@ impl Character {
             .iter()
             .map(|b| Bone { name: b.name.clone(), parent: b.parent.as_deref().and_then(|p| index.get(p)).copied().unwrap_or(-1), position: b.position })
             .collect();
-        Ok(Self { target, bones })
+        let own_arms = crate::motion_preview::OwnArms::unknown(&target);
+        Ok(Self { target, bones, own_arms })
     }
     /// The rest rotation of the character's bone that is the clip skeleton's
     /// root (`root_motion`): the axis turn a compiled clip leaves out
@@ -86,6 +96,9 @@ pub enum Source<'a> {
 pub struct Header {
     pub bones: Vec<Bone>,
     pub clips: Vec<Played>,
+    /// The character's own arms are shown at rest (`motion_preview::OwnArms::AtRest`). Absent otherwise.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own_arms_at_rest: bool,
 }
 
 /// The played clip, in the movement preview's clip form plus what the page
@@ -241,14 +254,23 @@ pub fn packet(archive: &Vpk, character: &Character, target: &str, source: Source
         }
     };
     cancel.check()?;
-    let mut data: Vec<f32> = Vec::with_capacity(poses.len() * character.target.len() * 12);
-    for pose in &poses {
-        let skin = stance::skin_matrices(&character.target, pose);
-        for bone in &character.target {
-            let m = skin.get(&bone.name).copied().unwrap_or_else(deadlock_skeleton::transforms::identity);
-            data.extend((0..3).flat_map(|r| (0..4).map(move |c| m[r][c] as f32)));
+    // The model's own arms follow the hero's hands; when they cannot be posed in
+    // every frame they are shown at rest in all of them, never half posed.
+    let frames_of = |own_arms: &crate::motion_preview::OwnArms| -> Result<Vec<f32>> {
+        let mut data: Vec<f32> = Vec::with_capacity(poses.len() * character.target.len() * 12);
+        for pose in &poses {
+            let skin = own_arms.skin(&character.target, pose)?;
+            for bone in &character.target {
+                let m = skin.get(&bone.name).copied().unwrap_or_else(deadlock_skeleton::transforms::identity);
+                data.extend((0..3).flat_map(|r| (0..4).map(move |c| m[r][c] as f32)));
+            }
         }
-    }
+        Ok(data)
+    };
+    let (data, own_arms_at_rest) = match frames_of(&character.own_arms) {
+        Ok(data) => (data, character.own_arms.at_rest()),
+        Err(_) => (frames_of(&crate::motion_preview::OwnArms::AtRest)?, true),
+    };
     let frames = poses.len();
     let played = Played {
         name: label.clone(),
@@ -266,7 +288,7 @@ pub fn packet(archive: &Vpk, character: &Character, target: &str, source: Source
         which: which.into(),
         marks,
     };
-    let header = serde_json::to_vec(&Header { bones: character.bones.clone(), clips: vec![played] })?;
+    let header = serde_json::to_vec(&Header { bones: character.bones.clone(), clips: vec![played], own_arms_at_rest })?;
     let mut out = (header.len() as u32).to_le_bytes().to_vec();
     out.extend(header);
     out.resize(out.len().div_ceil(4) * 4, b' ');

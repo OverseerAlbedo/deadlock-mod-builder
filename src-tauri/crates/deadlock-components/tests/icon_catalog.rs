@@ -51,6 +51,28 @@ fn compiled_game_definitions_find_unnamed_icons_and_hash_variants_without_foreig
 }
 
 #[test]
+fn the_select_screen_pictures_come_from_the_hero_definition_fields() {
+    let temp=tempfile::tempdir().unwrap();
+    let hd=json!({"hero_future":{"m_strModelName":"models/heroes/future/body.vmdl","m_strIconHeroCard":"file://{images}/heroes/future_card.psd",
+        "m_strTopBarVertical":"file://{images}/heroes/future_vertical.psd","m_strLogoImageEnglish":"file://{images}/heroes/hero_names/future.svg"},
+        "hero_other":{"m_strModelName":"models/heroes/other/body.vmdl","m_strTopBarVertical":"file://{images}/heroes/other_vertical.psd"}});
+    let texture=fs::read(fixture("embedded.vtex_c")).unwrap();
+    let mut files=vec![("scripts/heroes.vdata_c".into(),definition(&hd))];
+    for p in ["panorama/images/heroes/future_card_psd.vtex_c","panorama/images/heroes/future_vertical_psd.vtex_c","panorama/images/heroes/other_vertical_psd.vtex_c"] {files.push((p.to_string(),texture.clone()));}
+    files.push(("panorama/images/heroes/hero_names/future.vsvg_c".into(),vector("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 8\"><path d=\"M0 0L32 8\"/></svg>")));
+    let pak=archive(temp.path(),files);
+    let (rows,_)=icons::discover_with_warnings(&pak,"models/heroes/future/body.vmdl",&CancellationToken::new()).unwrap();
+    let role=|end:&str| rows.iter().find(|r|r.target.ends_with(end)).unwrap_or_else(||panic!("{end}")).select_screen;
+    assert_eq!(role("future_vertical_psd.vtex_c"),Some(icon_catalog::SelectScreenPicture::Roster));
+    assert_eq!(role("hero_names/future.vsvg_c"),Some(icon_catalog::SelectScreenPicture::Name));
+    assert_eq!(role("future_card_psd.vtex_c"),None,"the card pictures stay ordinary Icons rows");
+    assert!(!rows.iter().any(|r|r.target.contains("other_vertical")));
+    let json=serde_json::to_value(rows.iter().find(|r|r.target.ends_with("future_card_psd.vtex_c")).unwrap()).unwrap();
+    assert!(json.get("select_screen").is_none(),"absent for every other picture");
+    assert_eq!(serde_json::to_value(rows.iter().find(|r|r.target.ends_with("vertical_psd.vtex_c")).unwrap()).unwrap()["select_screen"],"roster");
+}
+
+#[test]
 fn legacy_portrait_aliases_are_owned_and_other_heroes_are_excluded() {
     for (model,token) in [("models/heroes_wip/abrams/abrams.vmdl","bull"),("models/heroes_wip/geist/geist.vmdl","spectre"),("models/heroes_wip/dynamo/dynamo.vmdl","sumo"),("models/heroes_staging/viper/viper.vmdl","kali")] {
         let p=format!("panorama/images/heroes/{token}_sm_psd.vtex_c");
@@ -107,4 +129,66 @@ fn all_roster_members_include_every_available_referenced_image_in_the_real_game_
         }
     }
     assert_eq!(checked,47);
+}
+
+#[test]
+fn pictures_are_labelled_from_the_definition_fields_and_the_bound_abilities() {
+    let hd=value(&json!({"hero_future":{"m_strModelName":"models/heroes/future/body.vmdl",
+        "m_strIconHeroCard":"file://{images}/heroes/future_card.psd","m_strIconHeroCardGloat":"file://{images}/heroes/future_card_gloat.psd",
+        "m_strLogoImageEnglish":"file://{images}/heroes/hero_names/future.svg","m_strMinimapImage":"file://{images}/heroes/future_mm.psd",
+        "m_ShopStatDisplay":{"m_eWeaponStatsDisplay":{"m_strWeaponImage":"file://{images}/heroes/guns/future_gun.psd"}},
+        "m_mapBoundAbilities":{"ESlot_Signature_2":"ability_second","ESlot_Signature_1":"ability_first","ESlot_Weapon_Primary":"weapon_future","ESlot_Ability_Innate_1":"ability_run"}}}));
+    let ad=value(&json!({"ability_first":{"m_strAbilityImage":"file://{images}/hud/abilities/future_first.psd","child":"ability_first_child"},
+        "ability_first_child":{"m_strAbilityImage":"file://{images}/hud/abilities/future_first_extra.psd"},
+        "ability_second":{"m_strAbilityImage":"file://{images}/hud/abilities/future_second.psd"},
+        "weapon_future":{"m_strAbilityImage":"file://{images}/hud/abilities/weapon_damage.psd"},
+        "ability_run":{"m_strAbilityImage":"file://{images}/hud/icons/run.svg"}}));
+    let mut names=deadlock_components::effect_catalog::Names::default();
+    names.add_text("\"lang\" { \"Tokens\" { \"ability_first\" \"Opening Move\" \"ability_run\" \"Swift Feet\" } }");
+    let backgrounds=BTreeSet::from(["panorama/images/heroes/backgrounds/future_bg_psd.vtex_c".to_string()]);
+    let uses=icon_catalog::picture_uses(&hd,Some(&ad),"models/heroes/future/body.vmdl",&names,&backgrounds).unwrap();
+    let get=|path:&str| icon_catalog::use_of(&uses,path).unwrap_or_else(||panic!("{path}"));
+    let line=|path:&str| { let u=get(path); (u.group,u.slot,u.label.clone(),u.place.clone()) };
+    use icon_catalog::PictureGroup::*;
+    assert_eq!(line("panorama/images/heroes/future_card_psd.vtex_c"),(Hero,None,Some("Hero card".into()),"The hero's card in the bar at the top of a match".into()));
+    assert_eq!(line("panorama/images/heroes/future_card_gloat_psd.vtex_c").2.as_deref(),Some("Hero card, gloating"));
+    assert_eq!(line("panorama/images/heroes/hero_names/future.vsvg_c").2.as_deref(),Some("Name picture"));
+    assert_eq!(line("panorama/images/heroes/future_mm_psd.vtex_c").2.as_deref(),Some("Minimap icon"));
+    assert_eq!(line("panorama/images/heroes/guns/future_gun_psd.vtex_c"),(Weapon,None,Some("Weapon picture".into()),"The hero's weapon in the shop's weapon stats".into()));
+    // The ability's own picture: its name from the game's text, or from its record; its place 1 to 4.
+    assert_eq!(line("panorama/images/hud/abilities/future_first_psd.vtex_c"),(Ability,Some(1),Some("Opening Move".into()),"Ability 1 in the ability bar".into()));
+    assert_eq!(line("panorama/images/hud/abilities/future_second_psd.vtex_c"),(Ability,Some(2),Some("Second".into()),"Ability 2 in the ability bar".into()));
+    // Other pictures an ability reaches keep their file-name label and say which definition names them.
+    assert_eq!(line("panorama/images/hud/abilities/future_first_extra_psd.vtex_c"),(Ability,Some(1),None,"Named by the definition of Opening Move".into()));
+    assert_eq!(line("panorama/images/hud/abilities/weapon_damage_psd.vtex_c"),(Weapon,None,None,"Named by the weapon's definition".into()));
+    assert_eq!(line("panorama/images/hud/icons/run.vsvg_c"),(Other,None,None,"Named by the definition of Swift Feet".into()));
+    assert_eq!(line("panorama/images/heroes/backgrounds/future_bg_psd.vtex_c").2.as_deref(),Some("Select screen background"));
+    // A copy with the compiler's hash suffix is its base picture.
+    assert_eq!(get("panorama/images/heroes/future_card_psd_1234abcd.vtex_c").label.as_deref(),Some("Hero card"));
+    assert!(icon_catalog::use_of(&uses,"panorama/images/heroes/future_unnamed_psd.vtex_c").is_none());
+    // Within each group the list order follows the table and the places.
+    assert!(get("panorama/images/hud/abilities/future_first_psd.vtex_c").order<get("panorama/images/hud/abilities/future_second_psd.vtex_c").order);
+}
+
+#[test]
+fn discovered_rows_carry_their_label_and_use() {
+    let temp=tempfile::tempdir().unwrap();
+    let hd=json!({"hero_future":{"m_strModelName":"models/heroes/future/body.vmdl","m_strIconHeroCard":"file://{images}/heroes/future_card.psd",
+        "m_mapBoundAbilities":{"ESlot_Signature_3":"ability_future_trick"}}});
+    let ad=json!({"ability_future_trick":{"m_strAbilityImage":"file://{images}/hud/abilities/future_trick.psd"}});
+    let texture=fs::read(fixture("embedded.vtex_c")).unwrap();
+    let mut files=vec![("scripts/heroes.vdata_c".into(),definition(&hd)),("scripts/abilities.vdata_c".into(),definition(&ad))];
+    for p in ["panorama/images/heroes/future_card_psd.vtex_c","panorama/images/hud/abilities/future_trick_psd.vtex_c","panorama/images/heroes/future_extra_psd.vtex_c"] {files.push((p.to_string(),texture.clone()));}
+    let pak=archive(temp.path(),files);
+    let (rows,_)=icons::discover_with_warnings(&pak,"models/heroes/future/body.vmdl",&CancellationToken::new()).unwrap();
+    let row=|end:&str| rows.iter().find(|r|r.target.ends_with(end)).unwrap_or_else(||panic!("{end}"));
+    assert_eq!(row("future_card_psd.vtex_c").label,"Hero card");
+    // Without the game's text beside the archive the ability's record names it.
+    assert_eq!(row("future_trick_psd.vtex_c").label,"Future trick");
+    assert_eq!(row("future_trick_psd.vtex_c").picture.as_ref().unwrap().slot,Some(3));
+    let json=serde_json::to_value(row("future_trick_psd.vtex_c")).unwrap();
+    assert_eq!(json["picture"],json!({"group":"ability","slot":3,"order":3,"place":"Ability 3 in the ability bar"}));
+    // A picture the data does not name keeps the label from its file name and no use.
+    assert_eq!(row("future_extra_psd.vtex_c").label,"future extra");
+    assert!(serde_json::to_value(row("future_extra_psd.vtex_c")).unwrap().get("picture").is_none());
 }

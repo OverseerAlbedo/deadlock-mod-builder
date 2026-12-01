@@ -336,6 +336,8 @@
 .moving-parts-row .field > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 .studio-workspace .moving-parts-row select { width: 100%; min-height: 34px; padding: 4px 8px; font-size: 12.5px; }
 .moving-parts-row .hint { margin: 4px 0 0; font-size: 11.5px; }
+.moving-parts-still { display: inline-flex; align-items: center; min-height: 20px; margin: 0 0 4px; padding: 0 8px; border-radius: 10px; border: 1px solid var(--border-subtle); color: var(--secondary); font-size: 11.5px; white-space: nowrap; }
+.moving-parts > .moving-parts-still-note { margin: 0 0 10px; }
 .moving-parts-note { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--border-subtle); font-size: 12.5px; color: var(--secondary); }
 .moving-parts-note button { margin-top: 8px; }
 @container motion-studio (max-width: 560px) { .moving-parts-row { grid-template-columns: minmax(0, 1fr); } .moving-parts-head { display: none; } }
@@ -376,6 +378,14 @@
 .studio-workspace .tune-chip:hover:not(:disabled) { background: var(--hover); border-color: var(--muted); }
 .studio-workspace .tune-chip[aria-selected=true], .studio-workspace .tune-chip[aria-selected=true]:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); font-weight: 600; }
 .studio-workspace .tune-chip.off { border-style: dashed; background: transparent; color: var(--secondary); }
+/* Fine-tune: every part type is a chip; the number is its parts in the model at the last Analyze. */
+.tune-chip-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 650; }
+.studio-workspace .tune-chip.absent:not([aria-selected=true]) { color: var(--secondary); }
+.tune-absent { margin: 0 0 10px; }
+/* One large button that is hard to miss (Analyze now, Go to Mesh mapping). */
+.studio-workspace button.big-action { min-height: 46px; padding: 10px 22px; font-size: 15px; font-weight: 650; }
+.preview-hint:has(.big-action) { align-items: center; padding: 12px 14px; }
+.capability-notice.mapping-notice { border-color: rgba(var(--warn-rgb), .45); }
 .tune-chip small { font-size: 10.5px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); }
 .tune-chip[aria-selected=true] small { color: var(--accent-strong); }
 .tune-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--accent); }
@@ -388,6 +398,7 @@
 .tune-panel .breast-motion-control .hint { margin: 6px 0 0; }
 .tune-panel .breast-motion-control .field { margin: 12px 0 0; max-width: 360px; }
 .tune-panel .tune-off-reason { margin: 0 0 10px; }
+.tune-panel .tune-limit-note { margin: 8px 0 0; }
 
 /* An on/off switch (a checkbox with the switch role). */
 .motion-switch { position: relative; display: inline-flex; align-items: center; gap: 12px; min-height: 36px; font-weight: 600; cursor: pointer; }

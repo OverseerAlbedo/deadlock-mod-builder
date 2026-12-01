@@ -150,7 +150,8 @@
 .prep-group-row.kept { border-color: var(--border); }
 .prep-group-row.marked { border-color: var(--accent); background: var(--accent-soft); }
 .prep-workspace .prep-group-row input[type=checkbox] { width: 18px; height: 18px; flex: none; }
-.prep-group-row label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; flex: 1; min-width: 0; cursor: pointer; font-size: 13px; overflow-wrap: anywhere; }
+/* position: relative holds the row's visually hidden separator (.sr-only) inside the row. */
+.prep-group-row label { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; flex: 1; min-width: 0; cursor: pointer; font-size: 13px; overflow-wrap: anywhere; }
 .prep-group-row label small { margin-left: auto; color: var(--secondary); font-size: 12px; }
 .prep-physics-card > .studio-note { margin-top: 10px; }
 
@@ -175,8 +176,10 @@
 .prep-workspace .prep-segmented > button + button { border-left: 1px solid var(--border-subtle); }
 .prep-workspace .prep-segmented > button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-strong); }
 .prep-segmented small { font-weight: 500; }
-.prep-match-group { flex: 0 1 180px; min-width: 130px; }
-.prep-match-search { flex: 1 1 200px; min-width: 160px; }
+/* Both hold a visually hidden label (.sr-only, absolutely placed), which would otherwise be placed
+   against the page and make the page itself taller than the window. */
+.prep-match-group { position: relative; flex: 0 1 180px; min-width: 130px; }
+.prep-match-search { position: relative; flex: 1 1 200px; min-width: 160px; }
 .prep-workspace .prep-match-filters select, .prep-workspace .prep-match-filters input { width: 100%; min-height: 34px; padding: 4px 9px; font-size: 12.5px; }
 .prep-bulk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 9px; font-size: 12.5px; }
 .prep-bulk-row .studio-note { margin: 0; }

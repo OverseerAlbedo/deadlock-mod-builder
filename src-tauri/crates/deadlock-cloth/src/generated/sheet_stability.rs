@@ -336,5 +336,11 @@ pub fn apply(fe: &Value, plan: &Plan) -> Result<(Value,Proof)> {
     proof.original_records_preserved &= proof.surface_frames.is_empty();
     let (limited,attachments)=super::attachment_limits::apply(&out,&plan.attachments)?;
     out=limited;proof.original_records_preserved &= attachments.bones.is_empty();proof.attachments=attachments;
+    // Last, on the finished model: a hanging hem piece's base is taken where
+    // the cloth hangs settled under the values in effect.
+    let fitted:BTreeSet<&str>=proof.surface_frames.iter().map(|f|f.bone.as_str()).collect();
+    let fitted:Vec<_>=plan.frames.iter().filter(|f|fitted.contains(f.bone.as_str())).cloned().collect();
+    let turns=super::hang::apply(&mut out,&fitted)?;
+    for frame in &mut proof.surface_frames {frame.hang_turn=turns.get(&frame.bone).copied();}
     Ok((out,proof))
 }

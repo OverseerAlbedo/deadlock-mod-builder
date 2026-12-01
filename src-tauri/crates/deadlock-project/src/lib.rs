@@ -7,9 +7,11 @@ pub mod color_ranges;
 pub mod customization;
 pub mod effect_edit;
 pub mod hero_copy;
+pub mod hero_tags;
 pub mod item_icons;
 pub mod item_names;
 pub mod made_clip;
+pub mod name_pictures;
 pub mod presets;
 pub mod taken_clip;
 
@@ -190,6 +192,12 @@ pub struct Project {
     pub skeleton_reference: String,
     pub expected_dmx_sha256: String,
     pub meshes: BTreeMap<String, MeshMapping>,
+    /// The hero's own pieces kept beside the replacement on a render node, as the
+    /// user switched them on Mesh mapping: base node → piece id → kept. A piece
+    /// without a value follows the analysis' default (weapons built into the body
+    /// mesh are kept); absent from saved files when empty.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub mesh_pieces: BTreeMap<String, BTreeMap<String, bool>>,
     pub materials: BTreeMap<String, MaterialChoices>,
     pub lod_strategy: LodStrategy,
     pub ag2_mode: Ag2Mode,
@@ -244,6 +252,7 @@ impl Default for Project {
             skeleton_reference: String::new(),
             expected_dmx_sha256: String::new(),
             meshes: BTreeMap::new(),
+            mesh_pieces: BTreeMap::new(),
             materials: BTreeMap::new(),
             lod_strategy: LodStrategy::default(),
             ag2_mode: Ag2Mode::default(),
@@ -584,6 +593,7 @@ impl Project {
         if self.original_model != path {
             self.customization.clear_targets();
             self.meshes.clear();
+            self.mesh_pieces.clear();
             self.materials.clear();
             self.review_lods = false;
             self.allow_unskinned = false;

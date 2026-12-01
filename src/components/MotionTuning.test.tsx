@@ -89,30 +89,38 @@ describe('Fine-tune movement', () => {
     fireEvent.keyDown(slider, {key: 'Home'});
     expect(update).toHaveBeenLastCalledWith({tuning: {tail: {stiffness: -1}}});
   });
-  it('lists the analyzed part types of the model as chips', async () => {
+  it('lists every part type as a chip, the model\'s own with their part count', async () => {
     mocks.physicsPresets.mockResolvedValue([]);
     const report = {...inspected, secondary_motion: {preset: 'automatic', source_sha256: 's', proxy_sha256: 'p', proxy_positions: 18, groups: [], parts: [
       {root: 'bangs', kind: 'hair', reason: 'Named hair', roll_locked: true, review_recommended: false},
       {root: 'tail_root', kind: 'tail', reason: 'Long round strand', roll_locked: true, review_recommended: false}]}} as unknown as typeof inspected;
     render(<SecondaryMotion project={motion(['bangs', 'tail_root'])} update={vi.fn()} disabled={false} report={report} fresh/>);
-    // Breasts stays offered: its switch asks Model preparation for breast bones.
-    expect(tabs()).toEqual(['Hair', 'Tails', 'Breasts Off']);
+    // Every part type is listed; the model's own carry their part count from the last Analyze.
+    // Breasts is marked Off: its switch asks Model preparation for breast bones.
+    expect(tabs()).toEqual(['Hair1', 'Streamers and ribbons', 'Tails1', 'Ears', 'Cloth', 'Long skirts', 'Accessories', 'Breasts Off', 'Butt', 'Gun charms']);
+    expect(chip('Hair')).toHaveAccessibleName('Hair, 1 part in your model');
+    expect(chip('Cloth')).toHaveAccessibleName('Cloth');
+    expect(screen.getByText(/The number is how many parts of that type your model had at the last Analyze/)).toBeInTheDocument();
     expect(screen.getByRole('group', {name: 'Fine-tune Hair'})).toBeInTheDocument();
     fireEvent.click(chip('Tails'));
     expect(screen.getByRole('group', {name: 'Fine-tune Tails'})).toBeInTheDocument();
     expect(screen.queryByRole('group', {name: 'Fine-tune Hair'})).not.toBeInTheDocument();
+    // A type the model lacks keeps its sliders, with a note that they wait for a model that has it.
+    fireEvent.click(chip('Cloth'));
+    expect(screen.getByRole('group', {name: 'Fine-tune Cloth'})).toBeInTheDocument();
+    expect(screen.getByText('Your model had no cloth at the last Analyze. These values are kept for any model that has them.')).toBeInTheDocument();
     fireEvent.click(chip('Breasts'));
     expect(screen.queryByRole('group', {name: 'Fine-tune Breasts'})).not.toBeInTheDocument();
     expect(screen.getByLabelText('Breast motion')).not.toBeChecked();
     await waitFor(() => expect(mocks.physicsPresets).toHaveBeenCalled());
   });
-  it('offers every common part type before the model is analyzed', () => {
+  it('lists every part type, unmarked, before the model is analyzed', () => {
     mocks.physicsPresets.mockResolvedValue([]);
     render(<SecondaryMotion project={motion(['胸上2.L', 'hair_a'], {}, {physics_kinds: {'胸上2.L': 'breast'}})} update={vi.fn()} disabled={false} report={null} fresh={false}/>);
-    expect(tabs()).toEqual(['Hair', 'Streamers and ribbons', 'Tails', 'Ears', 'Cloth', 'Long skirts', 'Accessories', 'Breasts']);
+    expect(tabs()).toEqual(['Hair', 'Streamers and ribbons', 'Tails', 'Ears', 'Cloth', 'Long skirts', 'Accessories', 'Breasts', 'Butt', 'Gun charms']);
     fireEvent.click(chip('Breasts'));
     expect(screen.getByRole('group', {name: 'Fine-tune Breasts'})).toBeInTheDocument();
-    expect(screen.getByText(/Showing every common part type/)).toBeInTheDocument();
+    expect(screen.getByText(/Every part type is listed\. After the next Analyze/)).toBeInTheDocument();
   });
   it('moves between part types with the arrow keys, Home and End', () => {
     mocks.physicsPresets.mockResolvedValue([]);
@@ -126,11 +134,11 @@ describe('Fine-tune movement', () => {
     expect(chip('Streamers')).toHaveFocus();
     expect(screen.getByRole('tabpanel')).toHaveAccessibleName(/^Streamers and ribbons/);
     fireEvent.keyDown(list, {key: 'End'});
-    expect(chip('Breasts')).toHaveAttribute('aria-selected', 'true');
+    expect(chip('Gun charms')).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(list, {key: 'ArrowRight'});
     expect(chip('Hair')).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(list, {key: 'ArrowLeft'});
-    expect(chip('Breasts')).toHaveFocus();
+    expect(chip('Gun charms')).toHaveFocus();
     fireEvent.keyDown(list, {key: 'Home'});
     expect(chip('Hair')).toHaveFocus();
   });

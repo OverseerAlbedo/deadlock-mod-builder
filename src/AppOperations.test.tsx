@@ -123,6 +123,23 @@ describe('A failure', () => {
   });
 });
 
+describe('Warnings before building', () => {
+  it('asks about the running game only for a build that installs its VPK', async () => {
+    mocks.buildProject.mockResolvedValue({...built,project:structuredClone(reviewedProject),path:null});
+    await analyzed();
+    const installs = reviewedProject.build_vpk && reviewedProject.install;
+    await buildMod();
+    await waitFor(()=>expect(mocks.prebuildWarnings).toHaveBeenCalledTimes(1));
+    expect(mocks.prebuildWarnings).toHaveBeenLastCalledWith(installs);
+    const install = screen.getByLabelText('Install after successful validation and packaging');
+    if (installs) fireEvent.click(install);
+    expect(install).not.toBeChecked();
+    await buildMod();
+    await waitFor(()=>expect(mocks.prebuildWarnings).toHaveBeenCalledTimes(2));
+    expect(mocks.prebuildWarnings).toHaveBeenLastCalledWith(false);
+  });
+});
+
 describe('Operation results', () => {
   it('Analyze: a success, replaced by the next; a warning when choices wait; a failure', async () => {
     await analyzed();
@@ -224,7 +241,10 @@ describe('Operation results', () => {
     fireEvent.click(screen.getByRole('button',{name:'Analyze project'}));
     await screen.findByRole('heading',{name:'1 issue blocking build'});
     expect(screen.getByRole('button',{name:'Build mod'})).toBeDisabled();
+    // The acknowledgement sits with the mapping on step 4; the list on Build & install ticks it off.
+    nav('Mesh mapping');
     fireEvent.click(screen.getByLabelText('I have reviewed the LOD appearance and performance tradeoffs'));
+    nav('Build & install');
     expect(screen.getByRole('heading',{name:'Everything on the list from the last analysis is handled'})).toBeInTheDocument();
     await buildMod();
     await screen.findByRole('heading',{name:'The last build checked this project'});
@@ -238,7 +258,10 @@ describe('Operation results', () => {
     await start(); nav('Build & install');
     fireEvent.click(screen.getByRole('button',{name:'Analyze project'}));
     await screen.findByRole('heading',{name:'1 issue blocking build'});
+    // The acknowledgement sits with the mapping on step 4; the list on Build & install ticks it off.
+    nav('Mesh mapping');
     fireEvent.click(screen.getByLabelText('I have reviewed the LOD appearance and performance tradeoffs'));
+    nav('Build & install');
     // A compiler failure leaves the kept list ready.
     mocks.buildProject.mockRejectedValueOnce(failure);
     await buildMod();

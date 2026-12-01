@@ -18,11 +18,12 @@ function Row({item, selected, select, state}: {item: ClipItem; selected: boolean
 /** The hero's animations: a search, group chips with counts, All / Replaced, and the rows. With a
  * search or Replaced, matches of every group show under their group's heading. Clips no animation
  * graph of the hero names are folded at the end (shown with a search). */
-export function ClipList({project, items, folded, fits, selected, select, group, setGroup, filter, setFilter, query, setQuery, status}: {
+export function ClipList({project, items, folded, fits, selected, select, group, setGroup, filter, setFilter, query, setQuery, status, note}: {
   project: Project; items: ClipItem[]; folded: ClipItem[]; fits: Map<string, FitReport | 'checking' | Error>;
   selected: string; select: (target: string) => void; group: ClipGroup; setGroup: (group: ClipGroup) => void;
   filter: ListFilter; setFilter: (filter: ListFilter) => void; query: string; setQuery: (query: string) => void;
   /** Shown instead of the rows (not loaded, loading, failed). */status?: ReactNode;
+  /** One line under the heading (where clips this list leaves out are). */note?: ReactNode;
 }) {
   const t = useT();
   const search = useId();
@@ -53,6 +54,7 @@ export function ClipList({project, items, folded, fits, selected, select, group,
         <button type="button" aria-pressed={filter === 'replaced'} onClick={() => setFilter('replaced')}>{t('Replaced {count}', {count: replaced.length})}</button>
       </span>
     </div>
+    {note}
     <label className="sr-only" htmlFor={search}>{t('Search animations')}</label>
     <input id={search} className="clip-search" type="search" placeholder={t('Search animations…')} value={query} onChange={event => setQuery(event.target.value)}/>
     <div className="clip-chips" role="group" aria-label={t('Groups')}>

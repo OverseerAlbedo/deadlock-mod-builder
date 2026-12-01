@@ -74,9 +74,69 @@ pub fn detect(bones: &[Bone], weighted: &[String], roles: &mut BTreeMap<String, 
     }
 }
 
+/// How far from 1 the ratio of a whole-rotation copy may be.
+pub const WHOLE_COPY: f64 = 1e-3;
+
+/// The bone whose rotation `bone` takes in the source rig and the ratio, from the
+/// inspection's `append` record (an MMD "append rotation" link, rotation only).
+fn copied(bone: &Bone) -> Option<(&str, f64)> {
+    let link = bone.details.get("append")?;
+    let ratio = link.get("ratio")?.as_f64()?;
+    Some((link.get("from")?.as_str()?, ratio)).filter(|_| ratio.is_finite())
+}
+
 /// Return alternative joint -> reviewed joint only when all three landmarks
 /// and their actual ancestry agree. No model names, nearest-bone guesses or IK.
-pub fn equivalents(bones: &[Bone], roles: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+///
+/// A weighted deforming bone that is not a role itself and takes the whole
+/// rotation of a leg joint (or of a joint already parallel to one) is parallel
+/// to that joint too, when its parent moves like the copied joint's parent (the
+/// same bone, a bone parallel to it, or a whole-rotation copy of it). Such a
+/// bone can sit anywhere along the leg, so its place is not compared.
+/// Keep in sync with leg_chains.py equivalents.
+pub fn equivalents(bones: &[Bone], weighted: &[String], roles: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut result = equivalent_chains(bones, roles);
+    if !roles.contains_key("pelvis") { return result; }
+    let by_name: BTreeMap<&str, &Bone> = bones.iter().map(|b| (b.name.as_str(), b)).collect();
+    let legs: Vec<&String> = ["L", "R"].iter().flat_map(|side| PARTS.iter().filter_map(move |p| roles.get(&format!("{p}_{side}")))).collect();
+    fn whole(b: &Bone) -> Option<&str> {
+        copied(b).filter(|(_, ratio)| (ratio - 1.).abs() <= WHOLE_COPY).map(|(from, _)| from)
+    }
+    // The bone a bone moves like: through parallel joints and whole-rotation copies.
+    let moves_like = |result: &BTreeMap<String, String>, name: Option<&str>| -> Option<String> {
+        let mut current = name?.to_owned();
+        for _ in 0..=bones.len() {
+            if let Some(primary) = result.get(&current) { return Some(primary.clone()); }
+            match by_name.get(current.as_str()).and_then(|b| whole(b)) {
+                Some(from) if by_name.contains_key(from) => current = from.to_owned(),
+                _ => break,
+            }
+        }
+        Some(current)
+    };
+    loop {
+        let mut changed = false;
+        for bone in bones {
+            if result.contains_key(&bone.name) || roles.values().any(|r| r == &bone.name)
+                || bone.details.get("deform").and_then(|v| v.as_bool()) == Some(false)
+                || !weighted.contains(&bone.name) { continue; }
+            let Some(from) = whole(bone) else { continue; };
+            let Some(copied_bone) = by_name.get(from) else { continue; };
+            let primary = if legs.iter().any(|l| l.as_str() == from) { from.to_owned() }
+                else if let Some(p) = result.get(from).filter(|p| legs.iter().any(|l| l == p)) { p.clone() }
+                else { continue; };
+            if moves_like(&result, bone.parent.as_deref()) != moves_like(&result, copied_bone.parent.as_deref()) { continue; }
+            result.insert(bone.name.clone(), primary);
+            changed = true;
+        }
+        if !changed { break; }
+    }
+    result
+}
+
+/// The parallel joints of whole chains alone (all three joints within 0.5% of
+/// the leg length of the reviewed chain).
+pub fn equivalent_chains(bones: &[Bone], roles: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut result = BTreeMap::new();
     let Some(pelvis) = roles.get("pelvis") else { return result; };
     for side in ["L", "R"] {

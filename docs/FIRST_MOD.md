@@ -2,7 +2,7 @@
 
 This tutorial takes you from a character model to a mod in Deadlock. You end
 up with a VPK in the game's `addons` folder that replaces a hero's model with
-yours. Deadlock Mod Builder, an open-source Windows app, leads you through five
+yours. Deadlock Mod Builder, an open-source Windows app, leads you through six
 steps. Blender runs in the background to prepare the
 model; no separate Python installation is needed.
 
@@ -112,7 +112,23 @@ options**, **Texture folder** and **Saved inputs**.
 ![Gun fit preview](images/gun-fit.png)
 *Appearance & weapons: the fit preview shows your gun over the hero's own, with buttons to turn, tilt and move it.*
 
-## Step 4: Physics & preview
+## Step 4: Mesh mapping
+
+This step says which of your meshes each part of the hero shows in game. Your
+meshes are named after your source (Body, Face), not after the hero's render
+nodes, so the page offers a **suggested mapping**: **Apply suggested mapping**
+puts every mesh no render node uses on the body in one click, keeps the hero's
+weapon parts and the things the hero carries, and switches off the hero's other
+parts. Nothing is applied until you click it. The preview on the left shows how
+your model turns out with the mapping as it stands, and the **In game** list
+names any of your meshes that would be missing in game, with a button that adds
+them to the main node.
+
+On some heroes the weapon is part of the body mesh; the page lists the hero's
+own pieces under the part with a **Keep** switch, and weapons are kept.
+**Analyze and continue** analyzes the project and goes on to step 5.
+
+## Step 5: Physics & preview
 
 Hair, tails, ears, skirts, cloth and streamers can move on their own. Choose
 **Automatic secondary motion** on the **Physics mode** tab, then fine-tune their
@@ -129,19 +145,11 @@ match.
 ![Physics & preview step](images/physics-and-preview.png)
 *Physics & preview: look at your prepared character in 3D and choose how its moving parts move.*
 
-## Step 5: Build & install
+## Step 6: Build & install
 
 Analyze, build and install. The app inspects the project, compiles the model
-and materials, packs the VPK and installs it.
-
-Before you build, look at the mesh mapping on this page. Your meshes are named
-after your source (Body, Face), not after the hero's render nodes, so the page
-offers a **suggested mapping**: **Apply suggested mapping** puts every mesh no
-render node uses on the body in one click, keeps the hero's weapon parts and the
-things the hero carries, and switches off the hero's other parts. Nothing is
-applied until you click it. Source meshes that no render node uses would be
-missing in game; a warning names them, with a button that adds them to the
-main node.
+and materials, packs the VPK and installs it. The checklist on this page lists
+what still needs a choice; its mesh mapping row opens step 4.
 
 If a check blocks the build, fix the reported input. Bypassing a check produces
 a broken or unchanged mod. Analyze also reports a VPK slot another mod uses.
@@ -204,6 +212,9 @@ character in a match. Look at:
 - [Motion](MOTION.md): play the hero's animations on your character and
   replace a clip, also with your own animation or with another hero's
   animation from the game.
+- [Select screen](MOTION.md#select-screen): the hero's menu poses, the roster
+  picture, the hero's three tags and the name picture on the hero select
+  screen.
 - [Projects and installed mods](PROJECTS.md): Undo and Redo, a copy of your
   project for another hero, and the list of installed mods.
 - [Troubleshooting](TROUBLESHOOTING.md): compatibility limits and fixes for

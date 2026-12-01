@@ -1,0 +1,19 @@
+{
+  "about": "Name stems of moving-part group roots (secondary_bones.rs group_stem and secondary-bones.ts groupStem): the root without trailing ASCII digits and separators, or the whole root when nothing else is left.",
+  "cases": [
+    ["sleeve_L_012", "sleeve_L"],
+    ["Sleeve.L.001", "Sleeve.L"],
+    ["skirt_0_1", "skirt"],
+    ["hair-03", "hair"],
+    ["Hair 2", "Hair"],
+    ["Bone.012", "Bone"],
+    ["袖_0_12", "袖"],
+    ["髪10", "髪"],
+    ["tail", "tail"],
+    ["Ribbon_L", "Ribbon_L"],
+    ["ribbon_01_end", "ribbon_01_end"],
+    ["001", "001"],
+    ["_12", "_12"],
+    ["x１", "x１"]
+  ]
+}

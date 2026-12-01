@@ -14,7 +14,8 @@ export interface MotionClip {name:string;sources:string[];fps:number;frames:numb
  * matrix of its nearest stored ancestor (identity without one): nothing is skinned to it. */
 export interface MotionLayout {version:number;stored:number[];frames:number}
 /** `speeds`: the hero's speeds in inches per second from the game's definitions (absent when they could not be read). */
-export interface MotionHeader {bones:MotionBone[];clips:MotionClip[];speeds?:{forward:number;back:number;strafe:number};layout?:MotionLayout}
+/** `own_arms_at_rest`: the model’s own arms could not be posed and are shown at rest (absent otherwise). */
+export interface MotionHeader {bones:MotionBone[];clips:MotionClip[];speeds?:{forward:number;back:number;strafe:number};layout?:MotionLayout;own_arms_at_rest?:boolean}
 export interface MotionPacket {header:MotionHeader;data:Float32Array}
 /** The stored layout `decodeMotion` reads (Rust `motion_preview::LAYOUT`). */
 export const MOTION_LAYOUT=2;
@@ -64,7 +65,7 @@ function expandMotion(stored:MotionHeader,data:Float32Array):MotionPacket{
     if(count!==clip.frames)throw new Error('Invalid movement preview layout.');
     return {...clip,offset};
   });
-  const header:MotionHeader={bones,clips,...(stored.speeds?{speeds:stored.speeds}:{})};
+  const header:MotionHeader={bones,clips,...(stored.speeds?{speeds:stored.speeds}:{}),...(stored.own_arms_at_rest?{own_arms_at_rest:true}:{})};
   return {header,data:out};
 }
 

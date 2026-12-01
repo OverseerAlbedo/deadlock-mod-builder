@@ -239,6 +239,36 @@ fn generation_copies_reviewed_texture_and_keeps_original_unchanged() {
     assert_eq!(fs::read(source).unwrap(), b"opaque texture bytes");
 }
 #[test]
+fn a_material_that_faces_inward_is_written_without_the_outline_and_others_as_before() {
+    let temp = tempfile::tempdir().unwrap();
+    let content = temp.path().join("content");
+    let plans: Plans = serde_json::from_value(serde_json::json!({
+        "models/test/cloak.vmat": {"confirmed": true, "preset": "cloth", "color": [0.1, 0.1, 0.1]},
+        "models/test/lining.vmat": {"confirmed": true, "preset": "cloth", "color": [0.6, 0.1, 0.1]},
+        "models/test/kept.vmat": {"mode": "keep"}
+    }))
+    .unwrap();
+    fs::create_dir_all(content.join("models/test")).unwrap();
+    fs::write(content.join("models/test/kept.vmat"), "Layer0 { shader pbr.vfx }").unwrap();
+    let inward = std::collections::BTreeSet::from(["models/test/lining.vmat".to_owned(), "models/test/kept.vmat".to_owned()]);
+    generate_with(&plans, &content, "models/test", &inward, &CancellationToken::new()).unwrap();
+    let read = |name: &str| fs::read_to_string(content.join("models/test").join(name)).unwrap();
+    let plain = |name: &str| material_text(&plans[&format!("models/test/{name}")], &BTreeMap::new()).unwrap();
+    // The outer layer is byte for byte what it always was.
+    assert_eq!(read("cloak.vmat"), plain("cloak.vmat"));
+    // The lining has one line more, after the status effects line.
+    assert_eq!(
+        read("lining.vmat"),
+        plain("lining.vmat").replace(
+            "\t\"F_USE_STATUS_EFFECTS_PROXY\"\t\"1\"\n",
+            "\t\"F_USE_STATUS_EFFECTS_PROXY\"\t\"1\"\n\t\"F_DISABLE_NPR_OUTLINE\"\t\"1\"\n"
+        )
+    );
+    assert_ne!(read("lining.vmat"), plain("lining.vmat"));
+    // A material kept as its own source is never touched.
+    assert_eq!(read("kept.vmat"), "Layer0 { shader pbr.vfx }");
+}
+#[test]
 fn appearance_validates_every_shader_before_writing_any() {
     let temp = tempfile::tempdir().unwrap();
     fs::write(temp.path().join("a.vmat"), "Layer0 { shader pbr.vfx }").unwrap();

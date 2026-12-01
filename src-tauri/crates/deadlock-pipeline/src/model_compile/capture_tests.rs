@@ -26,7 +26,7 @@ fn captured_graves_reaches_final_mesh_material_and_ag2_validation() {
     let mappings = serde_json::from_value(inspection["mappings"].clone()).unwrap();
     let materials: Vec<String> = serde_json::from_value(inspection["dmx"]["materials"].clone()).unwrap();
     let structure = compiled_structure_with_custom_bones(
-        &output,&reference,&ag2,&mappings,&materials,&audit.custom_bones,true,
+        &output,&reference,&ag2,&mappings,&materials,&audit.custom_bones,true,&BTreeSet::new(),&[],
     ).unwrap();
     assert_eq!(structure.meshes.meshes.len(),17);
     assert!(structure.mesh_mapping_passed && structure.ag2_graph_identities_preserved);

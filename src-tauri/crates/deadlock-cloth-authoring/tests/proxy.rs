@@ -118,6 +118,43 @@ fn native_authoring_refuses_stale_binds_ambiguous_containers_and_hidden_switches
         configure_joint_driven_proxy(&text("empty40-after.vmdl"), "builder_skirt_proxy").is_err()
     );
 }
+/// Source 2 Viewer 21.2 writes a ModelDoc30 header when cloth-stiffen events
+/// carry separate in and out speeds. Cloth is then authored exactly as for
+/// ModelDoc28 (legacy containers, the same fields), and the header is kept.
+#[test]
+fn a_modeldoc30_source_is_authored_like_modeldoc28_and_keeps_its_header() {
+    let input = inputs();
+    let header28 = deadlock_model::modeldoc::header(28).unwrap();
+    let header30 = deadlock_model::modeldoc::header(30).unwrap();
+    let as30 = |text: String| {
+        assert!(text.starts_with(&header28));
+        text.replacen(&header28, &header30, 1)
+    };
+    let (output, receipt) = author_direct_proxy(
+        &as30(text("empty28-before.vmdl")),
+        "models/custom/garment_proxy.dmx",
+        &input.analysis,
+        &input.skeleton,
+        "builder_skirt",
+        false,
+    )
+    .unwrap();
+    assert_eq!(output, as30(text("empty28-after.vmdl")));
+    let mut expected: serde_json::Value = serde_json::from_str(&text("empty28-receipt.json")).unwrap();
+    let mut actual = serde_json::to_value(receipt).unwrap();
+    assert_eq!(actual["source_format"], 30);
+    assert_eq!(actual["native_format_migration_pending"], true);
+    for value in [&mut actual, &mut expected] {
+        let object = value.as_object_mut().unwrap();
+        for key in ["source_format", "source_sha256", "authored_sha256"] {
+            object.remove(key);
+        }
+        value["capsules"][0].as_object_mut().unwrap().remove("endpoints_world");
+    }
+    assert_eq!(actual, expected);
+    let (joint, _) = configure_joint_driven_proxy(&output, "builder_skirt_proxy").unwrap();
+    assert_eq!(joint, as30(text("joint-after.vmdl")));
+}
 #[test]
 fn explicit_movement_only_preview_keeps_runtime_authority_false() {
     let mut input = inputs();

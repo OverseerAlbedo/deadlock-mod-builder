@@ -29,8 +29,11 @@ pub mod source;
 pub mod fbx_images;
 pub mod texture_names;
 pub mod secondary_bones;
+pub mod cloak_rules;
 pub mod structure;
 pub mod weapon;
+pub mod own_arms;
+pub mod own_arms_pose;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(

@@ -13,7 +13,9 @@ export type DialogPurpose =
   | 'tested-cloth' | 'icon-image' | 'sound-file' | 'effect-file' | 'animation-clip' | 'vpk'
   | 'outfit-preset' | 'source-package' | 'tools-folder' | 'log' | 'timing-report' | 'object-file'
   /** Motion → Make it from my animation: the animation file (.blend, .fbx, .glb, .gltf) the clip is made from. */
-  | 'animation-blend';
+  | 'animation-blend'
+  /** Select screen → Name picture: the SVG file of the hero's name. */
+  | 'name-picture';
 
 export const DIALOG_FOLDERS = 'dmb.dialogFolders';
 
@@ -21,7 +23,7 @@ export const DIALOG_FOLDERS = 'dmb.dialogFolders';
 export const PURPOSE_OF_KIND: Record<PathKind, DialogPurpose> = {
   texture_directory: 'texture-folder', texture: 'texture-image', physics: 'tested-cloth', garment: 'clothing-or-prop',
   prop: 'clothing-or-prop', icon: 'icon-image', animation: 'animation-clip', effect: 'effect-file', audio: 'sound-file',
-  variant_project: 'project', weapon: 'gun-file',
+  variant_project: 'project', weapon: 'gun-file', vector_picture: 'name-picture',
 };
 
 function readAll(): Record<string, string> {

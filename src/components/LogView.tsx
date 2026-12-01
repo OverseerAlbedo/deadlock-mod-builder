@@ -19,7 +19,7 @@ export function LogView({ entries, copy, save, busy }: { entries: LogEntry[]; co
   const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(420);
   const viewport = useRef<HTMLDivElement>(null);
-  const lines = useMemo(() => entries.filter(entry=>entry.sequence>=viewStart).flatMap(entry => entry.message.split(/\r?\n/).map((message, index) => ({ ...entry, message, key: `${entry.sequence}-${index}` }))).filter(entry => (level === 'all' || entry.level === level) && entry.message.toLowerCase().includes(query.toLowerCase())), [entries, viewStart, query, level]);
+  const lines = useMemo(() => entries.filter(entry=>entry.sequence>=viewStart).flatMap(entry => entry.message.split(/\r?\n/).map((message, index) => ({ ...entry, message, key: `${entry.sequence}-${index}` }))).filter(entry => entry.message.trim() !== '' && (level === 'all' || entry.level === level) && entry.message.toLowerCase().includes(query.toLowerCase())), [entries, viewStart, query, level]);
   const { start, end } = visibleRange(lines.length, scrollTop, height);
   useEffect(() => {
     if (!viewport.current) return;

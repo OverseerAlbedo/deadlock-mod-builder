@@ -37,3 +37,29 @@ describe('What you get: the arm bones are counted once', () => {
     expect(text(lines, 'kept')).toBe('34 bones keep Haze’s own motion (fingers, other), the arms and hands included');
   });
 });
+
+describe('What you get: a held menu pose', () => {
+  const held = (feet: number) => ({ held_pose: { moved_inches: [9.1, -12.4, 10.3] as [number, number, number], head_bone: 'head', feet_inches: feet } });
+
+  it('says the pose stands at the hero’s own height, with no floor line', () => {
+    const lines = takenLines(report([], held(1.2)), 'Haze', true);
+    expect(text(lines, 'held')).toBe('Placed at Haze’s own height for this menu pose');
+    expect(text(lines, 'held-feet')).toBeUndefined();
+    expect(text(lines, 'lift')).toBeUndefined();
+  });
+
+  it('notes feet that end well above or below the hero’s own', () => {
+    expect(text(takenLines(report([], held(37.31)), 'Haze', true), 'held-feet')).toBe('The feet end 37 in above where Haze’s own pose has them: the pose may look seated or floating, because Other’s own menu scene has something to sit or stand on');
+    expect(text(takenLines(report([], held(-14.2)), 'Haze', true), 'held-feet')).toBe('The feet end 14 in below where Haze’s own pose has them: they may go through the floor');
+  });
+
+  it('says why a pose was put on the floor instead', () => {
+    const lines = takenLines({ ...report([], { held_pose_skipped: 'No pelvis bone', floor_lift_inches: -2 }), floor_lift_inches: -2 }, 'Haze', true);
+    expect(text(lines, 'held')).toBe('Put on the floor, not at Haze’s own height for this menu pose: No pelvis bone');
+    expect(text(lines, 'lift')).toBe('Lowered by 2.0 in so the feet stand on the floor');
+  });
+
+  it('adds nothing for other clips', () => {
+    expect(text(takenLines(report([]), 'Haze', true), 'held')).toBeUndefined();
+  });
+});

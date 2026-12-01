@@ -42,6 +42,10 @@ describe('Movement packet layout', () => {
     // sampleSkins reads the expanded frames as before.
     expect(sampleSkins({header:h,data}, h.clips[1], 2/60, new Float32Array(48))[15]).toBe(6);
   });
+  it('keeps the line that the own arms are shown at rest, and only when the packet says so', () => {
+    expect(decodeMotion(packetBytes(header, stored)).header.own_arms_at_rest).toBeUndefined();
+    expect(decodeMotion(packetBytes({...header, own_arms_at_rest:true}, stored)).header.own_arms_at_rest).toBe(true);
+  });
   it('refuses a stored packet whose runs or frames do not add up', () => {
     expect(() => decodeMotion(packetBytes(header, stored.slice(0, 24)))).toThrow('Truncated');
     expect(() => decodeMotion(packetBytes({...header, clips:[{...header.clips[0], runs:[[2,2]]}]}, stored))).toThrow('Invalid');

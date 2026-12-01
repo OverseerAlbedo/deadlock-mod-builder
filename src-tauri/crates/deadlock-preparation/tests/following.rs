@@ -239,3 +239,220 @@ fn leg_joint_choices_match_the_retarget_and_the_page() {
     current.values.insert("fit_leg_joints".into(), json!("hips"));
     fitting::check_unchanged(&previous, &current).unwrap();
 }
+
+/// Put finger joints on the hero's: one boolean read the same way by Rust, the
+/// Blender worker and the page (unset = on), recorded under its own policy, and
+/// a changed choice needs a new conversion with Preserve source proportions.
+#[test]
+fn finger_joint_choice_matches_the_worker_the_retarget_and_the_page() {
+    use deadlock_preparation::fitting;
+    use serde_json::json;
+    let script = include_str!("../resources/blender/retarget.py");
+    assert!(script.contains(&format!("\nFINGER_JOINT_POLICY = '{}'", fitting::FINGER_JOINT_POLICY)), "retarget.py FINGER_JOINT_POLICY is not {}", fitting::FINGER_JOINT_POLICY);
+    assert!(script.contains("fit_leg_joints='pelvis', fit_finger_joints=True):"), "rest_maps must default fit_finger_joints to on");
+    assert!(script.contains("audit['finger_joint_fit'] = finger_joint_fit("), "the choice must be recorded as finger_joint_fit");
+    // The choice takes effect only with the arms on the hero's joints, in the
+    // snap, the bend's pivot, the record and the note alike.
+    assert!(script.contains("    return bool(fit_finger_joints) and bool(fit_arm_joints) and not fit_own_arms"), "retarget.py finger_joints_apply must need the choice, the arms aligned and the own arms off");
+    assert!(script.contains("fingers_on_joints = finger_joints_apply(fit_finger_joints, fit_arm_joints)
+        if fingers_on_joints:"), "the snap and the record must follow finger_joints_apply");
+    assert!(script.contains("snapped=fingers_on_joints)"), "the bend must turn about the hero's joints only when they apply");
+    let worker = include_str!("../resources/blender/worker.py");
+    assert!(worker.contains("fit_finger_joints=options.get('fit_finger_joints',True)"), "worker.py must read the choice with the default on");
+    assert_eq!(worker.matches("fit_finger_joints=fit_finger_joints").count(), 3, "every rest_maps call in worker.py gets the choice");
+    assert!(worker.contains("finger_joints_apply(fit_finger_joints,fit_arm_joints,fit_own_arms) else None)"), "the note must follow finger_joints_apply");
+    let models = include_str!("../../../../src/preparation/models.ts");
+    assert!(models.contains("fit_finger_joints?:boolean;"), "models.ts PreparationOptions lacks fit_finger_joints");
+    let panel = include_str!("../../../../src/preparation/panels/FitPanel.tsx");
+    assert!(panel.contains("value={options.fit_finger_joints??true}"), "the page must show the choice on when unset");
+    assert!(panel.contains("disabled={busy||ownArms||!(options.fit_arm_joints??true)}"), "the page must disable the choice while the arms are not aligned or the own arms are chosen");
+
+    let mut options = PreparationOptions::default();
+    assert!(fitting::finger_joints(&options).unwrap());
+    options.values.insert("fit_mode".into(), json!("preserve_proportions"));
+    for value in [true, false] {
+        options.values.insert("fit_finger_joints".into(), json!(value));
+        assert_eq!(fitting::finger_joints(&options).unwrap(), value);
+        assert_eq!(fitting::mode(&options).unwrap(), fitting::PRESERVE_PROPORTIONS);
+    }
+    for wrong in [json!("yes"), json!(null), json!(1), json!([])] {
+        options.values.insert("fit_finger_joints".into(), wrong);
+        assert!(fitting::mode(&options).unwrap_err().to_string().contains("Put finger joints on the hero's"));
+    }
+
+    // Unset and true are the same fit; false needs a new conversion.
+    let mut previous = PreparationOptions::default();
+    previous.values.insert("fit_mode".into(), json!("preserve_proportions"));
+    let mut current = previous.clone();
+    current.values.insert("fit_finger_joints".into(), json!(true));
+    fitting::check_unchanged(&previous, &current).unwrap();
+    current.values.insert("fit_finger_joints".into(), json!(false));
+    assert!(fitting::check_unchanged(&previous, &current).unwrap_err().to_string().contains("Model fitting changed"));
+    previous.values.insert("fit_finger_joints".into(), json!(false));
+    fitting::check_unchanged(&previous, &current).unwrap();
+    // With the arms not aligned the choice has no effect, so changing it needs
+    // no new conversion; aligning the arms again makes it count.
+    let mut arms_off = previous.clone();
+    arms_off.values.insert("fit_arm_joints".into(), json!(false));
+    assert!(!fitting::finger_joints_apply(&arms_off).unwrap());
+    let mut arms_off_changed = arms_off.clone();
+    for value in [json!(true), json!(false)] {
+        arms_off_changed.values.insert("fit_finger_joints".into(), value);
+        fitting::check_unchanged(&arms_off, &arms_off_changed).unwrap();
+    }
+    arms_off_changed.values.remove("fit_finger_joints");
+    fitting::check_unchanged(&arms_off, &arms_off_changed).unwrap();
+    let mut arms_on = arms_off.clone();
+    arms_on.values.insert("fit_arm_joints".into(), json!(true));
+    assert!(!fitting::finger_joints_apply(&arms_on).unwrap());
+    let mut arms_on_changed = arms_on.clone();
+    arms_on_changed.values.insert("fit_finger_joints".into(), json!(true));
+    assert!(fitting::finger_joints_apply(&arms_on_changed).unwrap());
+    assert!(fitting::check_unchanged(&arms_on, &arms_on_changed).unwrap_err().to_string().contains("Model fitting changed"));
+    // Match hero proportions always places the joints: the choice does not matter there.
+    previous.values.insert("fit_mode".into(), json!("match_target"));
+    current.values.insert("fit_mode".into(), json!("match_target"));
+    current.values.insert("fit_finger_joints".into(), json!(true));
+    fitting::check_unchanged(&previous, &current).unwrap();
+}
+
+/// Turn the feet toward the hero's: one boolean read the same way by Rust, the
+/// Blender worker and the page (unset = on), one share and one record policy in
+/// Python and Rust, given to every rest map, and a changed choice needs a new
+/// conversion with Preserve source proportions only.
+#[test]
+fn foot_turn_choice_matches_the_worker_the_retarget_and_the_page() {
+    use deadlock_preparation::fitting;
+    use serde_json::json;
+    let script = include_str!("../resources/blender/retarget.py");
+    assert!(script.contains(&format!("\nFOOT_TURN_POLICY = '{}'", fitting::FOOT_TURN_POLICY)), "retarget.py FOOT_TURN_POLICY is not {}", fitting::FOOT_TURN_POLICY);
+    assert!(script.contains("\nFOOT_TURN_SHARE = 2 / 3\n"), "retarget.py FOOT_TURN_SHARE must be two thirds");
+    assert!((fitting::FOOT_TURN_SHARE - 2.0 / 3.0).abs() < 1e-15);
+    assert!(script.contains("fit_finger_curl=True,\n              foot_turn=None, fit_leg_joints='pelvis', fit_finger_joints=True):"), "rest_maps must leave the feet as fitted without a record");
+    assert!(script.contains("    return bool(fit_foot_turn) and fit_mode == 'preserve_proportions' and bool(rigged)"), "the turn needs the choice, Preserve source proportions and a rigged source");
+    assert!(script.contains("turn = round((hero - model) * FOOT_TURN_SHARE, 3)"), "the turn is the share of the hero's toe-out minus the model's");
+    assert!(script.contains("    turn_feet(role_maps, sp, source_roles, foot_turn)\n    floor = min("), "the feet turn before the floor step");
+    assert!(script.contains("            audit['foot_turn'] = foot_turn"), "the choice must be recorded as foot_turn");
+    // The rule's safety limits: no turn over 45 degrees or under half a degree,
+    // and a sole needs enough vertices to be measured.
+    assert!(script.contains("\nFOOT_TURN_MAX_DEGREES = 45.\n") && script.contains("\nFOOT_TURN_MIN_DEGREES = 0.5\n") && script.contains("\nFOOT_SOLE_MIN_VERTICES = 20\n"));
+    let worker = include_str!("../resources/blender/worker.py");
+    assert!(worker.contains("fit_foot_turn=options.get('fit_foot_turn',True)"), "worker.py must read the choice with the default on");
+    assert!(worker.contains("if foot_turn_applies(fit_foot_turn,fit_mode,mode=='rigged_humanoid') and not job.get('correction',False) else None)"), "the measurement must follow foot_turn_applies");
+    assert_eq!(worker.matches("foot_turn=feet)").count(), 3, "every rest_maps call in worker.py gets the turn");
+    let models = include_str!("../../../../src/preparation/models.ts");
+    assert!(models.contains("fit_foot_turn?:boolean;"), "models.ts PreparationOptions lacks fit_foot_turn");
+    let panel = include_str!("../../../../src/preparation/panels/FitPanel.tsx");
+    assert!(panel.contains("value={options.fit_foot_turn??true}"), "the page must show the choice on when unset");
+    assert!(panel.contains("{fitMode==='preserve_proportions'&&<div className=\"prep-fit-switches\">"), "the page must offer the choice with Preserve source proportions");
+    assert!(panel.contains("<Check label={t('Turn the feet toward the hero’s (recommended)')}"), "the page must name the choice");
+    // The page states the same share as the rule.
+    assert!(panel.contains("each foot is turned two thirds of the way toward the hero’s."), "the page's help must give the share");
+    assert!(panel.contains("disabled={busy||!rigged}"), "the page must disable the choice for a model without a skeleton");
+
+    let mut options = PreparationOptions::default();
+    assert!(fitting::foot_turn(&options).unwrap());
+    options.values.insert("fit_mode".into(), json!("preserve_proportions"));
+    for value in [true, false] {
+        options.values.insert("fit_foot_turn".into(), json!(value));
+        assert_eq!(fitting::foot_turn(&options).unwrap(), value);
+        assert_eq!(fitting::mode(&options).unwrap(), fitting::PRESERVE_PROPORTIONS);
+    }
+    for wrong in [json!("yes"), json!(null), json!(1), json!([])] {
+        options.values.insert("fit_foot_turn".into(), wrong);
+        assert!(fitting::mode(&options).unwrap_err().to_string().contains("Turn the feet toward the hero's"));
+    }
+
+    // Unset and true are the same fit; false needs a new conversion.
+    let mut previous = PreparationOptions::default();
+    previous.values.insert("fit_mode".into(), json!("preserve_proportions"));
+    let mut current = previous.clone();
+    current.values.insert("fit_foot_turn".into(), json!(true));
+    fitting::check_unchanged(&previous, &current).unwrap();
+    current.values.insert("fit_foot_turn".into(), json!(false));
+    assert!(fitting::check_unchanged(&previous, &current).unwrap_err().to_string().contains("Model fitting changed"));
+    previous.values.insert("fit_foot_turn".into(), json!(false));
+    fitting::check_unchanged(&previous, &current).unwrap();
+    // Match hero proportions keeps the model's own foot direction: the choice does not matter there.
+    previous.values.insert("fit_mode".into(), json!("match_target"));
+    current.values.insert("fit_mode".into(), json!("match_target"));
+    current.values.insert("fit_foot_turn".into(), json!(true));
+    fitting::check_unchanged(&previous, &current).unwrap();
+}
+
+/// Keep the model's own arms: one boolean read the same way by Rust, the Blender
+/// worker and the page's type (unset = off), refused outside Preserve source
+/// proportions, replacing Align arms to hero joints and the finger-joint choice
+/// under it, a record policy of its own (no fit policy bumped), and a changed
+/// choice needs a new conversion with Preserve source proportions.
+#[test]
+fn own_arms_choice_matches_the_worker_and_the_page() {
+    use deadlock_preparation::{fitting, own_arms};
+    use serde_json::json;
+    let worker = include_str!("../resources/blender/worker.py");
+    assert!(worker.contains("fit_own_arms=options.get('fit_own_arms',False)"), "worker.py must read the choice with the default off");
+    assert!(worker.contains("        if fit_mode!='preserve_proportions':raise ValueError(OWN_ARMS_NEEDS_PRESERVE)\n        if mode!='rigged_humanoid':raise ValueError(OWN_ARMS_NEEDS_RIG)\n        fit_arm_joints=False"),
+        "under the own arms the worker fits with the arms not aligned, on Preserve source proportions and a rigged source only");
+    assert!(worker.contains("if fit_own_arms and (alignment_audit.get('hero_fit') or {}).get('extremes'):raise ValueError(OWN_ARMS_EXTREME_HERO)"), "extreme-proportion heroes are refused");
+    for (name, text) in [("OWN_ARMS_NEEDS_PRESERVE", own_arms::NEEDS_PRESERVE), ("OWN_ARMS_NEEDS_RIG", own_arms::NEEDS_RIG), ("OWN_ARMS_EXTREME_HERO", own_arms::EXTREME_HERO)] {
+        assert!(worker.contains(&format!("\n{name}=\"{text}\"\n")), "worker.py {name} must equal own_arms.rs");
+    }
+    let retarget = include_str!("../resources/blender/retarget.py");
+    assert!(retarget.contains("def finger_joints_apply(fit_finger_joints, fit_arm_joints, fit_own_arms=False):"));
+    let models = include_str!("../../../../src/preparation/models.ts");
+    assert!(models.contains("fit_own_arms?:boolean;"), "models.ts PreparationOptions lacks fit_own_arms");
+    // A record policy of its own; the fit policies are unchanged.
+    assert_eq!(own_arms::POLICY, "own-arms-v1");
+    assert_eq!(fitting::PROPORTIONS_POLICY, "source-proportions-v1");
+    assert!(![fitting::PROPORTIONS_POLICY, fitting::FINGER_JOINT_POLICY, fitting::FOOT_TURN_POLICY, deadlock_preparation::service::REST_POLICY, deadlock_preparation::following::POLICY].contains(&own_arms::POLICY));
+
+    let mut options = PreparationOptions::default();
+    assert!(!fitting::own_arms(&options).unwrap());
+    options.values.insert("fit_mode".into(), json!("preserve_proportions"));
+    for value in [true, false] {
+        options.values.insert("fit_own_arms".into(), json!(value));
+        assert_eq!(fitting::own_arms(&options).unwrap(), value);
+        assert_eq!(fitting::mode(&options).unwrap(), fitting::PRESERVE_PROPORTIONS);
+    }
+    for wrong in [json!("yes"), json!(null), json!(1), json!([])] {
+        options.values.insert("fit_own_arms".into(), wrong);
+        assert!(fitting::mode(&options).unwrap_err().to_string().contains("own-arms choice must be on or off"));
+    }
+    // Refused with Match hero proportions (and with the fit mode unset, which is Match).
+    for mode in [Some("match_target"), None] {
+        let mut matched = PreparationOptions::default();
+        if let Some(mode) = mode { matched.values.insert("fit_mode".into(), json!(mode)); }
+        matched.values.insert("fit_own_arms".into(), json!(true));
+        assert_eq!(fitting::mode(&matched).unwrap_err().to_string(), own_arms::NEEDS_PRESERVE);
+        matched.values.insert("fit_own_arms".into(), json!(false));
+        fitting::mode(&matched).unwrap();
+    }
+    // Under the own arms, Align arms to hero joints has no meaning and the
+    // finger-joint choice does not apply.
+    options.values.insert("fit_own_arms".into(), json!(true));
+    options.values.insert("fit_arm_joints".into(), json!(true));
+    options.values.insert("fit_finger_joints".into(), json!(true));
+    assert!(!fitting::arms_on_hero_joints(&options).unwrap());
+    assert!(!fitting::finger_joints_apply(&options).unwrap());
+    options.values.insert("fit_own_arms".into(), json!(false));
+    assert!(fitting::arms_on_hero_joints(&options).unwrap());
+    assert!(fitting::finger_joints_apply(&options).unwrap());
+
+    // Unset and false are the same fit; true needs a new conversion.
+    let mut previous = PreparationOptions::default();
+    previous.values.insert("fit_mode".into(), json!("preserve_proportions"));
+    let mut current = previous.clone();
+    current.values.insert("fit_own_arms".into(), json!(false));
+    fitting::check_unchanged(&previous, &current).unwrap();
+    current.values.insert("fit_own_arms".into(), json!(true));
+    assert!(fitting::check_unchanged(&previous, &current).unwrap_err().to_string().contains("Model fitting changed"));
+    previous.values.insert("fit_own_arms".into(), json!(true));
+    fitting::check_unchanged(&previous, &current).unwrap();
+    // With the own arms on, Align arms to hero joints and the finger-joint choice
+    // change nothing, so changing them needs no new conversion.
+    for (key, value) in [("fit_arm_joints", json!(false)), ("fit_arm_joints", json!(true)), ("fit_finger_joints", json!(false))] {
+        let mut changed = current.clone();
+        changed.values.insert(key.into(), value);
+        fitting::check_unchanged(&previous, &changed).unwrap();
+    }
+}

@@ -33,9 +33,12 @@ describe('cloth packet values', () => {
     expect(effectiveTuning({hair: {stiffness: 0, swing: 0}, ear: {swing: .2}, tail: undefined})).toEqual({ear: {swing: .2}});
   });
   it('accepts only a consistent packet of the current version', () => {
-    const packet: ClothPacket = {version: 1, source_sha256: 's', proxy_sha256: 'p', bones: [{name: 'a', bind: [0, 0, 0, 1, 0, 0, 0, 1]}], static_nodes: 1, positions: [[0, 0, 0], [0, 0, -1]], node_bones: [0, 0], inv_mass: [0, 1], layers: [65535, 65535], motion: [{kind: 'hair', goal: .5, drag: 0, gravity: 0, travel: 0}], rods: {a: [0], b: [1], min: [1], max: [1], weight0: [0]}, colliders: [], bases: []};
+    const packet: ClothPacket = {version: 2, source_sha256: 's', proxy_sha256: 'p', bones: [{name: 'a', bind: [0, 0, 0, 1, 0, 0, 0, 1]}], static_nodes: 1, positions: [[0, 0, 0], [0, 0, -1]], node_bones: [0, 0], inv_mass: [0, 1], layers: [65535, 65535], motion: [{kind: 'hair', goal: .5, drag: 0, gravity: 0, travel: 0}], rods: {a: [0], b: [1], min: [1], max: [1], weight0: [0]}, colliders: [], bases: []};
     expect(validPacket(packet)).toBe(true);
-    expect(validPacket({...packet, version: 2})).toBe(false);
+    expect(validPacket({...packet, version: 1})).toBe(false);
+    const base = {bone: 0, target: 1, offset: [0, 0, 0], x: [0, 1], y: [0, 1], adjust: [0, 0, 0, 1]};
+    expect(validPacket({...packet, bases: [{...base, hang: 0}]})).toBe(true);
+    expect(validPacket({...packet, bases: [{...base, hang: 3}]})).toBe(false);
     expect(validPacket({...packet, motion: []})).toBe(false);
     expect(validPacket({...packet, rods: {...packet.rods, b: [5]}})).toBe(false);
     expect(validPacket(null)).toBe(false);

@@ -73,6 +73,37 @@ pub struct MeshInfo {
     /// Written only when true.
     #[serde(default, skip_serializing_if = "is_false")]
     pub gun_part: bool,
+    /// The hero's own separable pieces of this base node, which a build can
+    /// keep beside the replacement's meshes (`deadlock-pipeline built_in.rs`,
+    /// set at Analyze). Written only when the node has some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pieces: Vec<Piece>,
+}
+/// One separable piece of a hero's render node: connected faces whose skin
+/// sits on bones of their own (`deadlock-pipeline built_in.rs`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Piece {
+    /// Stable within the node: its materials and the bone most of its skin is on.
+    pub id: String,
+    /// Readable name: that bone and its materials, as the game names them.
+    pub label: String,
+    pub vertices: usize,
+    pub faces: usize,
+    /// The game's materials it draws (paths as the hero's mesh names them).
+    pub materials: Vec<String>,
+    /// A weapon built into the hero's body mesh: kept by default.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub weapon: bool,
+    /// A weapon on the bones the user's fitted gun follows: the fitted gun
+    /// stands in for it, so it is off by default.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub gun_replaced: bool,
+}
+impl Piece {
+    /// Whether a build keeps it when the project has no choice saved for it.
+    pub fn kept_by_default(&self) -> bool {
+        self.weapon && !self.gun_replaced
+    }
 }
 fn is_false(value: &bool) -> bool {
     !*value
@@ -108,6 +139,7 @@ pub fn analyze(text: &str) -> Result<Analysis> {
             lower_lod: lod_base(name) != name,
             carried: false,
             gun_part: false,
+            pieces: vec![],
         });
     }
     if meshes.is_empty() {
@@ -311,6 +343,9 @@ const NOT_MESH_REFERENCES: &[&str] = &[
     // constraint inputs, and the entries of weight lists.
     "parent_bone",
     "bone",
+    // The bone a break piece is placed on, as Source 2 Viewer 21.2 writes a
+    // `BreakPieceExternal` (earlier versions wrote `placementbone`).
+    "placement_bone",
     // Physics bodies: the two ends of a physics joint, physics body markup.
     "parent_body",
     "child_body",

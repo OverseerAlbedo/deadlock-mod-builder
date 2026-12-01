@@ -8,7 +8,7 @@ use crate::{
 };
 use deadlock_core::CancellationToken;
 use deadlock_dmx::Dmx;
-use deadlock_preparation::secondary_bones::MAX_KEPT_BONES;
+use deadlock_preparation::secondary_bones::{MAX_KEPT_BONES, MAX_KEPT_GROUPS};
 use deadlock_project::Project;
 use deadlock_skeleton::{extensions::SourceBinding, transforms};
 use serde::{Deserialize, Serialize};
@@ -20,9 +20,21 @@ pub const TANG_PROXY: &str = "1eebba6483d63387a060fd35331e90868397a835356a3ab8a7
 pub const TANG_REFERENCE_PROXY: &str =
     "8ef0c2fc7e3ae155d0fa8709a5d452953ff5ea2c494418cfb93963176316ce07";
 const PREFIX: &str = "dmb_secondary_";
-/// A body attachment on an arm (upper arm, forearm or hand) of the hero skeleton.
+/// A body attachment on an arm (upper arm, forearm or hand) of the hero
+/// skeleton, or on the twin of one that the model's own arms add
+/// (`deadlock_preparation::own_arms`).
 pub(crate) fn arm_anchor(anchor: &str) -> bool {
+    let anchor = anchor.strip_prefix(deadlock_preparation::own_arms::PREFIX).unwrap_or(anchor);
     ["arm_upper_", "arm_lower_", "hand_"].iter().any(|p| anchor.starts_with(p))
+}
+/// The twins of the model's own arms (`deadlock_preparation::own_arms`) of the
+/// project's prepared model, by name: the added bones kept moving parts on an
+/// arm hang from. Empty when it was prepared without them.
+pub fn own_arm_twins(p: &Project) -> Result<BTreeSet<String>> {
+    Ok(deadlock_preparation::service::own_arms_plan(p)
+        .map_err(|e| invalid(e.to_string()))?
+        .map(|plan| plan.twins.into_iter().map(|t| t.twin).collect())
+        .unwrap_or_default())
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Group {
@@ -122,6 +134,12 @@ pub struct Setup {
     /// Never serialized: the setup's JSON is hashed for build freshness.
     #[serde(skip)]
     pub preview_points: Vec<crate::preview_cloth::PointMotion>,
+    /// Each moving bone's travel before the body shortened it (a long skirt's
+    /// fabric-to-body gap, a dense strand's clearance), only where it did: the
+    /// Fine-tune page says when such a limit, not the pull, holds a part type.
+    /// Never serialized: the setup's JSON is hashed for build freshness.
+    #[serde(skip)]
+    pub travel_before_body: BTreeMap<String, f64>,
 }
 impl Setup {
     /// The groups the cloth solver moves: every group except the parts set to
@@ -168,11 +186,14 @@ pub fn profile(name: &str) -> Result<MotionProfile> {
     })
 }
 pub fn reviewed_groups(d: &Dmx, roots: &[String], source: &SourceBinding) -> Result<Vec<Group>> {
-    if roots.is_empty()
-        || roots.len() > 128
-        || roots.iter().collect::<BTreeSet<_>>().len() != roots.len()
-    {
-        return Err(invalid("Select 1–128 unique reviewed secondary groups."));
+    reviewed_groups_with(d, roots, source, &BTreeSet::new())
+}
+/// [`reviewed_groups`] for a model prepared with its own arms: a group may hang
+/// from exactly one of `twins` (the stored plan's twins, [`own_arm_twins`]),
+/// which are added bones; no other added bone may be a group's anchor.
+pub fn reviewed_groups_with(d: &Dmx, roots: &[String], source: &SourceBinding, twins: &BTreeSet<String>) -> Result<Vec<Group>> {
+    if roots.is_empty() || roots.iter().collect::<BTreeSet<_>>().len() != roots.len() {
+        return Err(invalid(format!("Select 1–{MAX_KEPT_GROUPS} unique reviewed secondary groups.")));
     }
     let bind = surface::binds(d)?;
     let sk = &bind.skeleton;
@@ -209,7 +230,7 @@ pub fn reviewed_groups(d: &Dmx, roots: &[String], source: &SourceBinding) -> Res
         let name = if lookup.contains_key(plain.as_str()) { plain } else { distinct };
         let &root=lookup.get(name.as_str()).ok_or_else(||invalid(format!("The prepared model has no moving-part bones for {source_root}. If you changed moving parts or breast motion, convert again in Model preparation and click Use prepared model; otherwise enable Keep existing physics bones and convert.")))?;
         let parent = sk.parents[root];
-        if parent < 0 || allowed.contains(&sk.names[parent as usize]) {
+        if parent < 0 || (allowed.contains(&sk.names[parent as usize]) && !twins.contains(&sk.names[parent as usize])) {
             return Err(invalid(
                 "Secondary groups must attach directly to a verified original body anchor.",
             ));
@@ -243,7 +264,17 @@ pub fn reviewed_groups(d: &Dmx, roots: &[String], source: &SourceBinding) -> Res
             weighted_bones: used,
         });
     }
+    // The last line of defence behind Prepare model's review, with its message
+    // (the anchors here are the hero bones the review names).
+    if let Some(problem) = too_many_groups(&groups) { return Err(invalid(problem)); }
     Ok(groups)
+}
+/// More groups than automatic motion moves, in the words of Prepare model's
+/// review (`secondary_bones::kept_groups_problem`): each group's anchor is the
+/// hero bone it hangs from in the prepared model, the review's target anchor.
+pub fn too_many_groups(groups: &[Group]) -> Option<String> {
+    (groups.len() > MAX_KEPT_GROUPS).then(|| deadlock_preparation::secondary_bones::too_many_groups_message(
+        groups.iter().map(|g| (g.source_root.as_str(), g.anchor.as_str()))))
 }
 /// The cloth vertex map names of a compiled hero model (`m_VertexMaps` of its
 /// cloth solver), usable as proxy vertex sets; empty when the model has no
@@ -268,6 +299,42 @@ pub const PRESERVE_OFF: &str = "Automatic secondary motion moves the hair, cloth
 /// build. (Kept bones only in meshes left out of the build are reported by
 /// Analyze as a Mesh mapping review instead.)
 pub const NO_MOVING_PART_BONES: &str = "The model in use has no moving-part bones kept from your rig, so automatic secondary motion has nothing to move. If you turned on Keep existing physics bones after converting, click Convert and then Use prepared model in Model preparation, and Analyze again. Clothes weighted only to body bones have no bones of their own to move.";
+/// Roots in the Physics page's choices (`customization.secondary_motion`: roots,
+/// profiles, part types) that the preparation does not keep (`physics_roots`),
+/// for example a part unticked on Prepare model after the Physics page saved its
+/// list. Automatic motion leaves them out; Analyze names them in its notes.
+/// Empty when automatic motion is off or a TangTang preset is chosen.
+pub fn left_out_roots(p: &Project) -> Vec<String> {
+    if !active(p) { return vec![]; }
+    let Some(cfg) = p.customization.secondary_motion.as_ref() else { return vec![] };
+    if matches!(cfg.preset.as_deref(), Some("tangtang_r2" | "tangtang_reference")) { return vec![]; }
+    let reviewed: Vec<String> = p.preparation_options.values.get("physics_roots").cloned()
+        .and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+    let mut out: Vec<String> = vec![];
+    let saved = cfg.roots.iter().flatten()
+        .chain(cfg.profiles.iter().flat_map(|m| m.keys()))
+        .chain(cfg.part_kinds.iter().flat_map(|m| m.keys()));
+    for root in saved {
+        if !reviewed.contains(root) && !out.contains(root) { out.push(root.clone()); }
+    }
+    out
+}
+/// The roots automatic motion moves, in order: the Physics page's saved selection
+/// narrowed to the roots the preparation keeps (`physics_roots`) when any of it
+/// is kept, else every kept root (always for a TangTang preset). Prepare model's
+/// review counts the same groups (`secondary_bones::moving_groups`).
+pub fn moving_roots(p: &Project) -> Vec<String> {
+    let reviewed: Vec<String> = p.preparation_options.values.get("physics_roots").cloned()
+        .and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+    let Some(cfg) = p.customization.secondary_motion.as_ref() else { return reviewed };
+    if matches!(cfg.preset.as_deref(), Some("tangtang_r2" | "tangtang_reference")) { return reviewed; }
+    let chosen: Vec<String> = cfg.roots.iter().flatten().filter(|r| reviewed.contains(r)).cloned().collect();
+    if chosen.is_empty() { reviewed } else { chosen }
+}
+/// The Analyze note for `left_out_roots`.
+pub fn left_out_note(roots: &[String]) -> String {
+    format!("Automatic motion: moving parts that are no longer kept on Prepare model are left out of the Physics & preview choices: {}. They follow the body and stay still.", roots.join(", "))
+}
 pub fn setup(
     p: &Project,
     d: &Dmx,
@@ -312,31 +379,36 @@ pub fn setup_with(
     let cfg = p.customization.secondary_motion.as_ref().unwrap();
     let preset = cfg.preset.as_deref().unwrap_or("automatic");
     let tang = matches!(preset, "tangtang_r2" | "tangtang_reference");
-    let reviewed: Vec<String> =
+    // A malformed list of kept roots is still an error (`moving_roots` reads it).
+    let _reviewed: Vec<String> =
         serde_json::from_value(opts.get("physics_roots").cloned().unwrap_or_default())?;
-    let roots = if tang {
-        &reviewed
+    // Roots the Physics page chose that the preparation no longer keeps (a part
+    // unticked on Prepare model afterwards) are left out, with their profiles and
+    // part types; Analyze lists them as a note (`left_out_roots`).
+    let left_out = left_out_roots(p);
+    let moving = moving_roots(p);
+    let roots = &moving;
+    // Only a model prepared with its own arms has their bones; only then is the
+    // stored plan read.
+    let twins = if source.extra_names.iter().any(|n| n.starts_with(deadlock_preparation::own_arms::PREFIX)) {
+        own_arm_twins(p)?
     } else {
-        cfg.roots.as_ref().unwrap_or(&reviewed)
+        BTreeSet::new()
     };
-    if roots.iter().any(|r| !reviewed.contains(r)) {
-        return Err(invalid(
-            "A motion group was not reviewed in model preparation.",
-        ));
-    }
-    let groups = reviewed_groups(d, roots, source)?;
+    let groups = reviewed_groups_with(d, roots, source, &twins)?;
     let mut profiles = if tang {
         BTreeMap::new()
     } else {
         cfg.profiles.clone().unwrap_or_default()
     };
-    profiles.retain(|_,v|v!="automatic");
+    profiles.retain(|r,v|v!="automatic"&&!left_out.contains(r));
     if profiles.keys().any(|r| !roots.contains(r)) {
         return Err(invalid(
             "A saved motion profile refers to an unselected group.",
         ));
     }
     let mut part_choices=if tang {BTreeMap::new()}else{cfg.part_kinds.clone().unwrap_or_default()};
+    part_choices.retain(|r,_|!left_out.contains(r));
     // Part types chosen in model preparation (for example breast motion) apply
     // unless the part type was changed on the Motion page.
     if !tang {
@@ -460,6 +532,7 @@ pub fn setup_with(
     let mut preset_fit = None;
     let mut preview_nodes = vec![];
     let mut preview_points = vec![];
+    let mut travel_before_body = BTreeMap::new();
     let (proxy, positions, dynamic) = match effective {
         "tangtang_r2" | "tangtang_reference" => {
             // The data is private (see tangtang_assets.rs); a public build has none of it.
@@ -502,10 +575,10 @@ pub fn setup_with(
             }
             // The movement preview's moving parts for the bundled setup as well;
             // the proxy stays the reviewed one (the automatic plan is thrown away).
-            let _ = generate_inner(d, &groups, &profiles, &tuning, &springs, Some(&parts), long_skirt.as_ref(), &still, &hero_vertex_sets, &mut preview_nodes, &mut vec![], cancel);
+            let _ = generate_inner(d, &groups, &profiles, &tuning, &springs, Some(&parts), long_skirt.as_ref(), &still, &hero_vertex_sets, &mut preview_nodes, &mut vec![], &mut BTreeMap::new(), cancel);
             (proxy, 900, 786)
         }
-        "automatic" => generate_inner(d, &groups, &profiles, &tuning, &springs, Some(&parts), long_skirt.as_ref(), &still, &hero_vertex_sets, &mut preview_nodes, &mut preview_points, cancel)?,
+        "automatic" => generate_inner(d, &groups, &profiles, &tuning, &springs, Some(&parts), long_skirt.as_ref(), &still, &hero_vertex_sets, &mut preview_nodes, &mut preview_points, &mut travel_before_body, cancel)?,
         _ => return Err(invalid("Unknown secondary motion preset.")),
     };
     cancel.check()?;
@@ -524,7 +597,7 @@ pub fn setup_with(
     // the TangTang presets keep their accepted setup unchanged).
     let body_colliders = if effective == "automatic" {
         let clear = crate::body_colliders::Clearance::of(&Dmx::parse(proxy.clone())?)?;
-        crate::body_colliders::leg_colliders(d, &clear, cancel)?
+        crate::body_colliders::leg_colliders_with(d, &clear, &twins, cancel)?
     } else {
         vec![]
     };
@@ -555,6 +628,7 @@ pub fn setup_with(
         preset_fit,
         proxy,
         preview_points,
+        travel_before_body,
     }))
 }
 fn frame(
@@ -600,7 +674,7 @@ pub fn generate(
     profiles: &BTreeMap<String, String>,
     cancel: &CancellationToken,
 ) -> Result<(Vec<u8>, usize, usize)> {
-    generate_inner(d,groups,profiles,&BTreeMap::new(),&BTreeMap::new(),None,None,&BTreeSet::new(),&[],&mut vec![],&mut vec![],cancel)
+    generate_inner(d,groups,profiles,&BTreeMap::new(),&BTreeMap::new(),None,None,&BTreeSet::new(),&[],&mut vec![],&mut vec![],&mut BTreeMap::new(),cancel)
 }
 /// Body vertices for strand clearance: skinned at least half to bones outside
 /// every moving part. At most 24,000 evenly sampled points.
@@ -619,7 +693,7 @@ fn body_points(d:&Dmx,groups:&[Group],cancel:&CancellationToken)->Result<crate::
     let step=points.len().div_ceil(24_000).max(1);
     Ok(crate::secondary_auto::Body{points:points.into_iter().step_by(step).collect()})
 }
-fn generate_inner(d:&Dmx,groups:&[Group],profiles:&BTreeMap<String,String>,tuning:&BTreeMap<String,deadlock_project::customization::MotionTuning>,springs:&BTreeMap<String,[f64;3]>,parts:Option<&[crate::parts::Part]>,long_skirt:Option<&crate::long_skirt::Plan>,still:&BTreeSet<String>,hero_sets:&[String],nodes:&mut Vec<PreviewNode>,points:&mut Vec<crate::preview_cloth::PointMotion>,cancel:&CancellationToken)->Result<(Vec<u8>,usize,usize)> {
+fn generate_inner(d:&Dmx,groups:&[Group],profiles:&BTreeMap<String,String>,tuning:&BTreeMap<String,deadlock_project::customization::MotionTuning>,springs:&BTreeMap<String,[f64;3]>,parts:Option<&[crate::parts::Part]>,long_skirt:Option<&crate::long_skirt::Plan>,still:&BTreeSet<String>,hero_sets:&[String],nodes:&mut Vec<PreviewNode>,points:&mut Vec<crate::preview_cloth::PointMotion>,before_body:&mut BTreeMap<String,f64>,cancel:&CancellationToken)->Result<(Vec<u8>,usize,usize)> {
     let bind = surface::binds(d)?;
     let sk = &bind.skeleton;
     let state = transforms::bind_state(sk)?;
@@ -695,7 +769,9 @@ fn generate_inner(d:&Dmx,groups:&[Group],profiles:&BTreeMap<String,String>,tunin
             // Travel limits that hold after Fine-tune (a held root, a held hair
             // strand's upper joints), by bone slot.
             let mut caps=BTreeMap::new();
-            let ring=crate::secondary_auto::append_capped(&mut s,group,part,&slots,&lookup,sk,&state,profiles.get(&group.source_root).map(String::as_str),long_skirt.and_then(|plan| plan.group(&group.source_root)),&mut part_maps,partner,body.as_ref(),&mut caps)?;
+            let mut body_capped=BTreeMap::new();
+            let skirt=long_skirt.and_then(|plan| plan.group(&group.source_root));
+            let ring=crate::secondary_auto::append_capped(&mut s,group,part,&slots,&lookup,sk,&state,profiles.get(&group.source_root).map(String::as_str),skirt,&mut part_maps,partner,body.as_ref(),&mut caps,&mut body_capped)?;
             // A breast's moving ring: kept out of the body colliders, and its
             // travel limit stays a hard maximum after Fine-tune (no pair link
             // keeps the two apart).
@@ -740,6 +816,10 @@ fn generate_inner(d:&Dmx,groups:&[Group],profiles:&BTreeMap<String,String>,tunin
                     None=>None,
                 }};
                 nodes.push(PreviewNode{bone:name.to_string(),root:group.source_root.clone(),kind:part.kind,goal:sum[0]/n,drag:sum[1]/n,gravity:sum[2]/n,travel:sum[3]/n,max_travel});
+                // Where the body shortened this bone's travel, what it was before.
+                if let Some(&free)=skirt.and_then(|g|g.travel_before_body.get(name)).or_else(||body_capped.get(&slot)) {
+                    before_body.insert(name.to_string(),free);
+                }
             }
             if let Some(t)=serde_json::to_value(part.kind).ok().and_then(|k|k.as_str().and_then(|k|tuning.get(k))) {
                 for (i,row) in part_maps.iter_mut().enumerate().skip(before) {

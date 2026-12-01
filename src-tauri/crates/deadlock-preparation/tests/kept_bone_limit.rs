@@ -1,6 +1,6 @@
 //! The limit on kept moving-part bones: one number in Rust, Python and
 //! TypeScript, and the two messages of the check on the kept groups as a whole.
-use deadlock_preparation::{algorithms::{self, Bone}, page_names, secondary_bones::{self as secondary, PhysicsGroup, MAX_KEPT_BONES}};
+use deadlock_preparation::{algorithms::{self, Bone}, page_names, secondary_bones::{self as secondary, PhysicsGroup, MAX_KEPT_BONES, MAX_KEPT_GROUPS}};
 use deadlock_project::PreparationOptions;
 use serde_json::json;
 
@@ -100,6 +100,144 @@ fn one_bone_over_the_limit_is_refused_with_the_total_and_the_largest_groups() {
     // The review shows it on the Moving parts tab, as the page's "things to fix" list does.
     let issues = algorithms::review_issues(&target, &source, &weighted, "rigged_humanoid", "rigged_humanoid", &options);
     assert!(issues.iter().any(|i| i.tab == "physics bones" && i.message == line && i.kind.is_none()), "{issues:?}");
+}
+
+/// The group limit of automatic motion is three constants too.
+#[test]
+fn the_group_limit_is_the_same_number_in_rust_python_and_typescript() {
+    let script = include_str!("../resources/blender/secondary_bones.py");
+    assert!(has_line(script, &format!("MAX_KEPT_GROUPS = {MAX_KEPT_GROUPS}")), "secondary_bones.py has another MAX_KEPT_GROUPS than {MAX_KEPT_GROUPS}");
+    let page = include_str!("../../../../src/preparation/secondary-bones.ts");
+    assert!(has_line(page, &format!("export const MAX_KEPT_GROUPS={MAX_KEPT_GROUPS};")), "secondary-bones.ts has another MAX_KEPT_GROUPS than {MAX_KEPT_GROUPS}");
+}
+
+/// The shared cases of the name stem (the page's test reads the same file).
+#[test]
+fn group_stems_follow_the_shared_cases() {
+    let data: serde_json::Value = serde_json::from_str(include_str!("fixtures/group-stems.json")).unwrap();
+    for case in data["cases"].as_array().unwrap() {
+        let (root, stem) = (case[0].as_str().unwrap(), case[1].as_str().unwrap());
+        assert_eq!(secondary::group_stem(root), stem, "{root}");
+    }
+}
+
+/// A made-up rig with two-bone ribbons under the head, named `{stem}_{i:03}`.
+fn ribbons(families: &[(&str, usize)]) -> (Vec<Bone>, Vec<String>, Vec<Bone>, PreparationOptions) {
+    let mut bones = vec![json!({"name":"pelvis","parent":null,"position":[0,0,0]}), json!({"name":"head","parent":"pelvis","position":[0,0,5]})];
+    let (mut weighted, mut roots) = (vec![], vec![]);
+    let mut at = 0.0;
+    for &(stem, count) in families {
+        for i in 0..count {
+            let (root, end) = (format!("{stem}_{i:03}"), format!("{stem}_{i:03}_end"));
+            at += 0.01;
+            bones.push(json!({"name":root,"parent":"head","position":[at, 0.0, 4.9]}));
+            bones.push(json!({"name":end,"parent":root,"position":[at, 0.0, 4.5]}));
+            weighted.extend([root.clone(), end]);
+            roots.push(root);
+        }
+    }
+    let source: Vec<Bone> = serde_json::from_value(json!(bones)).unwrap();
+    let target: Vec<Bone> = serde_json::from_value(json!([{"name":"pelvis","parent":null,"position":[0,0,0]}, {"name":"head","parent":"pelvis","position":[0,0,5]}])).unwrap();
+    let roles = json!({"pelvis":"pelvis","head":"head"});
+    let options = serde_json::from_value(json!({"preserve_physics_bones":true,"automatic_secondary_motion":true,"physics_roots":roots,"source_roles":roles,"target_roles":roles})).unwrap();
+    (source, weighted, target, options)
+}
+
+/// One group over the limit: the review names the count, the limit and the
+/// largest families (one anchor bone and one name stem), and only when
+/// automatic motion is on; the conversion itself keeps them all.
+#[test]
+fn one_group_over_the_limit_is_caught_at_review_with_its_families() {
+    let ribbon = MAX_KEPT_GROUPS - 28;
+    let (source, weighted, target, options) = ribbons(&[("ribbon", ribbon), ("tail", 20), ("ear", 9)]);
+    let plan = secondary::selection(&source, &weighted, &target, &options).unwrap().unwrap();
+    assert_eq!(plan.groups.len(), MAX_KEPT_GROUPS + 1, "every ribbon is one kept group");
+    let line = format!("Automatic motion can move at most {MAX_KEPT_GROUPS} moving-part groups, and {} are kept. The largest families of groups (one body bone and one name), with their group counts: ribbon on head ({ribbon}), tail on head (20), ear on head (9). On the Moving parts tab, untick whole families or other groups until {MAX_KEPT_GROUPS} or fewer are kept; a part that is left out follows the body and stays still.", MAX_KEPT_GROUPS + 1);
+    assert_eq!(secondary::kept_groups_problem(&plan.groups).as_deref(), Some(line.as_str()));
+    let issues = algorithms::review_issues(&target, &source, &weighted, "rigged_humanoid", "rigged_humanoid", &options);
+    assert!(issues.iter().any(|i| i.tab == "physics bones" && i.message == line && i.kind.is_none()), "{issues:?}");
+    assert_eq!(moving_part_issues(&issues), [line.clone()]);
+    // The kept-bones rule's words are not in it, so each message reaches its own help.
+    assert!(!line.to_lowercase().contains("the kept moving parts have"));
+    // Without automatic motion there is no group limit.
+    let mut rig_only = options.clone();
+    rig_only.values.insert("automatic_secondary_motion".into(), json!(false));
+    assert!(moving_part_issues(&algorithms::review_issues(&target, &source, &weighted, "rigged_humanoid", "rigged_humanoid", &rig_only)).is_empty());
+    // Exactly the limit passes.
+    let (source, weighted, target, options) = ribbons(&[("ribbon", ribbon - 1), ("tail", 20), ("ear", 9)]);
+    assert!(moving_part_issues(&algorithms::review_issues(&target, &source, &weighted, "rigged_humanoid", "rigged_humanoid", &options)).is_empty());
+}
+
+/// The review counts what Analyze would move: more groups kept than the limit
+/// pass when the Physics page's own selection (narrowed to the kept groups) is
+/// within it; with no selection every kept group counts.
+#[test]
+fn the_group_limit_counts_the_physics_page_selection_like_analyze() {
+    let (source, weighted, target, options) = ribbons(&[("ribbon", MAX_KEPT_GROUPS + 2)]);
+    let review = |selection: Option<&[String]>| moving_part_issues(&algorithms::review_issues_for(&target, &source, &weighted, "rigged_humanoid", "rigged_humanoid", &options, None, selection));
+    let kept: Vec<String> = serde_json::from_value(options.values["physics_roots"].clone()).unwrap();
+    // A selection of the limit, plus a root no longer kept (Analyze leaves it out too).
+    let mut chosen = kept[..MAX_KEPT_GROUPS].to_vec();
+    chosen.push("chest_L".into());
+    assert!(review(Some(&chosen)).is_empty());
+    // No selection, or none of it kept: every kept group counts, in Analyze's words.
+    let line = secondary::too_many_groups_message(kept.iter().map(|r| (r.as_str(), "head")));
+    assert!(line.contains(&format!("and {} are kept", MAX_KEPT_GROUPS + 2)), "{line}");
+    assert_eq!(review(None), [line.clone()]);
+    assert_eq!(review(Some(&["chest_L".to_string()])), [line]);
+    // One over within the selection is refused.
+    assert_eq!(review(Some(&kept[..=MAX_KEPT_GROUPS])).len(), 1);
+}
+
+/// The review's moving-part issues and the weighted bones it asks targets for
+/// (the made-up rigs leave the body roles unset, which the review lists too).
+fn moving_part_issues(issues: &[algorithms::ReviewIssue]) -> Vec<String> {
+    issues.iter().filter(|i| i.tab == "physics bones" || i.message.starts_with("Choose targets for weighted source bones")).map(|i| i.message.clone()).collect()
+}
+
+/// Families keep the largest first, then by stem and anchor; only five are named.
+#[test]
+fn families_are_ordered_by_size_then_name() {
+    let roots: Vec<(String, &str)> = [("b_hair", 3, "head"), ("a_hair", 3, "head"), ("a_hair", 3, "neck"), ("sleeve", 7, "arm_lower_L"), ("x", 1, "head"), ("y", 1, "head"), ("z", 1, "head")]
+        .iter().flat_map(|&(stem, n, anchor)| (0..n).map(move |i| (format!("{stem}_{i:02}"), anchor))).collect();
+    let families = secondary::group_families(roots.iter().map(|(r, a)| (r.as_str(), *a)));
+    let shown: Vec<_> = families.iter().map(|f| (f.stem.as_str(), f.anchor.as_str(), f.roots.len())).collect();
+    assert_eq!(shown, [("sleeve", "arm_lower_L", 7), ("a_hair", "head", 3), ("a_hair", "neck", 3), ("b_hair", "head", 3), ("x", "head", 1), ("y", "head", 1), ("z", "head", 1)]);
+    let message = secondary::too_many_groups_message(roots.iter().map(|(r, a)| (r.as_str(), *a)));
+    assert!(message.contains("sleeve on arm_lower_L (7), a_hair on head (3), a_hair on neck (3), b_hair on head (3), x on head (1). On"), "{message}");
+}
+
+/// A gun with a long charm that the conversion leaves out: the review counts the
+/// kept bones as the conversion does (without the charm), and the charm's bones
+/// need no body mapping.
+#[test]
+fn the_review_counts_kept_bones_with_the_gun_plan() {
+    use deadlock_preparation::weapon;
+    let mut strands = strands();
+    strands[5].1 -= 20;
+    let (mut source, mut weighted, target, mut options, mut roots) = rig(&strands);
+    // An unweighted gun bone on the head with a 30-bone ribbon hanging from it.
+    source.push(serde_json::from_value(json!({"name":"pistol","parent":"head","position":[1.0,0.0,4.8],"weapon":["Pistol"]})).unwrap());
+    let mut parent = "pistol".to_string();
+    for at in 1..=30 {
+        let name = format!("charm_ribbon_{at:02}");
+        source.push(serde_json::from_value(json!({"name":name,"parent":parent,"position":[1.0, 0.0, 4.7 - at as f64 * 0.01]})).unwrap());
+        weighted.push(name.clone());
+        parent = name;
+    }
+    roots.push("charm_ribbon_01".into());
+    options.values.insert("physics_roots".into(), json!(roots));
+    let kept: usize = strands.iter().map(|s| s.1).sum();
+    assert_eq!(kept, MAX_KEPT_BONES - 19);
+    // Without the gun plan the charm counts and the total is over the limit.
+    let without = algorithms::review_issues(&target, &source, &weighted, "rigged_humanoid", "rigged_humanoid", &options);
+    assert!(without.iter().any(|i| i.message.contains(&format!("have {} bones", kept + 30))), "{without:?}");
+    // The conversion leaves the gun out, and the charm with it.
+    let removed = weapon::Plan { policy: weapon::POLICY.into(), objects: vec!["Pistol".into()], action: "remove".into(), ..Default::default() };
+    let plan = secondary::selection_for(&source, &weighted, &target, &options, Some(&removed)).unwrap().unwrap();
+    assert_eq!(plan.exported_bones.len(), kept);
+    let with = algorithms::review_issues_for(&target, &source, &weighted, "rigged_humanoid", "rigged_humanoid", &options, Some(&removed), None);
+    assert!(moving_part_issues(&with).is_empty(), "{with:?}");
 }
 
 #[test]

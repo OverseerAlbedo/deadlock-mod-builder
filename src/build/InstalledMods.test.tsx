@@ -201,6 +201,17 @@ describe('Installed mods wording', () => {
   });
 });
 
+describe('Installed mods: hero text files', () => {
+  it('names the hero text files and counts them for every hero, not under Items', () => {
+    const tags: InstalledMod = {
+      path: `${ADDONS}pak21_dir.vpk`, file: 'pak21_dir.vpk', bytes: 5000000, status: 'no_hero_model', note: '', models: [], identity: id(8),
+      contents: contents({ files: 17, kinds: { hero_text: 17 }, every_hero: 17, samples: { hero_text: ['resource/localization/citadel_heroes/citadel_heroes_english.txt'] } }),
+    };
+    expect(summary(tags)).toBe('17 hero text files');
+    expect(heroText(tags)).toBe('Every hero');
+  });
+});
+
 describe('Installed mods: item names files', () => {
   const names = (files: string[], note = ''): InstalledMod => ({
     path: `${ADDONS}pak20_dir.vpk`, file: 'pak20_dir.vpk', bytes: 30000, status: 'no_hero_model', note, models: [], identity: id(7),

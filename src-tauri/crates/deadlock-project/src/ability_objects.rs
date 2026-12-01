@@ -98,6 +98,11 @@ pub struct AbilityObjectRow {
     /// unless set, so rows without it keep their bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow: Option<Follow>,
+    /// The user's model stands in for the object's frame too, not only for the part it
+    /// normally replaces (a door's leaves): offered only where the catalog says so, refused
+    /// by the build for any other object. Absent unless set, so rows without it keep their bytes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub with_frame: bool,
 }
 /// The three ways the user's model follows the bones of a game object.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -218,7 +223,7 @@ mod tests {
         ] {
             assert!(serde_json::from_value::<AbilityObjectRow>(bad.clone()).is_err(), "{bad}");
         }
-        let row = |target: &str, fit: ObjectFit| AbilityObjectRow { target: target.into(), enabled: true, source: String::new(), fit, follow: None };
+        let row = |target: &str, fit: ObjectFit| AbilityObjectRow { target: target.into(), enabled: true, source: String::new(), fit, follow: None, with_frame: false };
         // One row per target, case-blind; targets are relative .vmdl paths.
         assert!(validate_rows(&[row("models/a.vmdl", ObjectFit::default()), row("MODELS/A.vmdl", ObjectFit::default())]).is_err());
         for target in ["models/a.vmdl_c", "models/a.vmat", "../a.vmdl", "", "C:/models/a.vmdl"] {
@@ -261,6 +266,19 @@ mod tests {
         assert!(validate_rows(&[with(serde_json::json!({"way": "by_parts", "bone": "main"}))]).is_err());
         assert!(validate_rows(&[with(serde_json::json!({"way": "same_skeleton", "bone": "main"}))]).is_err());
         assert!(validate_rows(&[with(serde_json::json!({"way": "one_piece", "bone": ""}))]).is_err());
+    }
+
+    #[test]
+    fn the_frame_choice_is_absent_unless_set() {
+        let plain: AbilityObjectRow = serde_json::from_value(serde_json::json!({"target": "models/a.vmdl"})).unwrap();
+        assert!(!plain.with_frame);
+        assert!(serde_json::to_value(&plain).unwrap().get("with_frame").is_none(), "rows without it keep their bytes");
+        let framed: AbilityObjectRow = serde_json::from_value(serde_json::json!({"target": "models/a.vmdl", "with_frame": true})).unwrap();
+        assert!(framed.with_frame);
+        validate_rows(&[framed.clone()]).unwrap();
+        assert_eq!(serde_json::to_value(&framed).unwrap()["with_frame"], serde_json::json!(true));
+        assert_eq!(serde_json::from_value::<AbilityObjectRow>(serde_json::to_value(&framed).unwrap()).unwrap(), framed);
+        assert!(serde_json::from_value::<AbilityObjectRow>(serde_json::json!({"target": "models/a.vmdl", "with_frame": "yes"})).is_err());
     }
 
     #[test]

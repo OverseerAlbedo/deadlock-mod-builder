@@ -65,14 +65,17 @@ impl Application {
     pub(crate) fn clip_character(&self, project: &Project, cancel: &CancellationToken) -> Result<Arc<Character>> {
         let dmx = Path::new(&project.dmx);
         let current = stamp(dmx).filter(|_| !project.dmx.is_empty()).ok_or_else(|| AppError::validation("Prepare the model first: the clip plays on the prepared character", "No prepared model."))?;
+        // Kept per prepared model and preparation record (the own arms' plan sits beside the record).
+        let key = format!("{}|{}", project.dmx, project.preparation_report);
         {
             let kept = characters().lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(kept) = kept.as_ref().filter(|k| k.path == project.dmx && k.stamp == current) {
+            if let Some(kept) = kept.as_ref().filter(|k| k.path == key && k.stamp == current) {
                 return Ok(kept.value.clone());
             }
         }
-        let character = Arc::new(Character::load(dmx, cancel)?);
-        *characters().lock().unwrap_or_else(|e| e.into_inner()) = Some(Kept { path: project.dmx.clone(), stamp: current, value: character.clone() });
+        // The model's own arms are posed from the stored plan of this preparation.
+        let character = Arc::new(Character::load(dmx, cancel)?.with_own_arms(project));
+        *characters().lock().unwrap_or_else(|e| e.into_inner()) = Some(Kept { path: key, stamp: current, value: character.clone() });
         Ok(character)
     }
 

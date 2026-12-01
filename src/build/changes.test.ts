@@ -15,6 +15,11 @@ describe('What changed since the last build', () => {
     now.customization = { ...now.customization, item_icons: [{ target: 'panorama/images/items/weapon/close_quarters_psd.vtex_c', source: 'C:\\Art\\dome.png' }] };
     expect(changesSince(base, now)).toEqual(['Item names', 'Item icons']);
   });
+  it('names the hero tags', () => {
+    const now = structuredClone(base);
+    now.customization = { ...base.customization, hero_tags: [{ slot: 1, enabled: true, text: 'Sample' }] };
+    expect(changesSince(base, now)).toEqual(['Hero tags']);
+  });
   it('names the customization switch only when it is the one customization change', () => {
     const off: Project = { ...structuredClone(base), customization: { ...base.customization, enabled: false } };
     const on: Project = { ...structuredClone(off), customization: { ...off.customization, enabled: true } };

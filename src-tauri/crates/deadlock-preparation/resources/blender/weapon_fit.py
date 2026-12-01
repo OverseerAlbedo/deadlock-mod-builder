@@ -52,6 +52,13 @@ def _shape(rows, limit=SHAPE_TRIANGLES):
     method as weapon.rs simplify."""
     points, triangles, base = [], [], 0
     for row in rows:
+        if 'triangles' in row:
+            # A gun inside a body mesh: its own triangles, numbered within its points.
+            if len(row['triangles']):
+                triangles.append(row['triangles'] + base)
+                points.append(row['points'])
+                base += len(row['points'])
+            continue
         mesh = row['obj'].data
         if hasattr(mesh, 'calc_loop_triangles'):
             mesh.calc_loop_triangles()
@@ -198,13 +205,252 @@ def _weighted(obj, deform):
     return {names.get(g.group) for v in obj.data.vertices for g in v.groups if g.weight > 0 and names.get(g.group) in deform}
 
 
-def candidates(meshes, rigs, height, weapon_model=False):
+# A gun that is part of a body mesh (an MMD model is one merged mesh): a
+# deforming bone below a hand whose bone subtree holds at least this many
+# vertices that are fully on it (share of the vertex's deform weight).
+BONE_PART_VERTICES = 200
+BONE_PART_WEIGHT = .999
+FINGER_WORDS = ('finger', 'thumb', 'pinky', '指')
+
+
+def _finger_named(name):
+    lower = name.lower()
+    return any(word in lower for word in FINGER_WORDS) or bool(_name_words(name) & {'index', 'middle', 'ring'})
+
+
+def finger_holders(rig):
+    """Bones with two or more finger-named children: the hands of a rig whose
+    names the role table does not know (an MMD rig's 手首)."""
+    return [b.name for b in rig.data.bones if sum(_finger_named(c.name) for c in b.children) >= 2]
+
+
+def _subtree(bone):
+    found, pending = [], [bone]
+    while pending:
+        current = pending.pop()
+        found.append(current)
+        pending.extend(current.children)
+    return found
+
+
+def _fully_on(mesh_data, bones):
+    """Per mesh (name -> bool array): the vertices whose deform weight lies on `bones` alone."""
+    result = {}
+    for name, (count, index, groups, weights, names) in mesh_data.items():
+        inside = np.array([n in bones for n in names], dtype=bool) if names else np.zeros(0, dtype=bool)
+        if not inside.any():
+            continue
+        on = np.bincount(index, weights=weights * inside[groups], minlength=count)
+        total = np.bincount(index, weights=weights, minlength=count)
+        full = (total > 0) & (on >= total * BONE_PART_WEIGHT)
+        if full.any():
+            result[name] = full
+    return result
+
+
+def _deform_weights(meshes, deform):
+    """(vertex count, vertex index, group index, weight, group names) of each mesh,
+    deform groups only, read in bulk."""
+    data = {}
+    for obj in meshes:
+        index, groups, weights = mx.flat_raw_groups(obj)
+        names = [g.name for g in obj.vertex_groups]
+        keep = np.array([n in deform for n in names], dtype=bool)
+        mask = (weights > 0) & (keep[groups] if len(groups) else np.zeros(0, dtype=bool))
+        data[obj.name] = (len(obj.data.vertices), index[mask], groups[mask], weights[mask], names)
+    return data
+
+
+def bone_parts(meshes, rig, hands, skip=(), gun_file_bones=()):
+    """Guns inside body meshes: for each hand, the topmost deforming bones below
+    it (no finger, no gun-file bone in their subtree) whose subtree holds at
+    least BONE_PART_VERTICES vertices fully on it. Returns {bone: {mesh: mask}};
+    meshes in `skip` (already offered whole) are not looked into."""
+    if rig is None:
+        return {}
+    deform = {b.name for b in rig.data.bones if b.use_deform}
+    looked = [m for m in meshes if m.name not in skip]
+    data = _deform_weights(looked, deform)
+    gun_file_bones = set(gun_file_bones)
+    found = {}
+    for hand in hands:
+        bone = rig.data.bones.get(hand) if hand else None
+        if bone is None:
+            continue
+        pending = list(bone.children)
+        while pending:
+            current = pending.pop(0)
+            if _finger_named(current.name) or current.name in gun_file_bones:
+                continue
+            below = _subtree(current)
+            names = {b.name for b in below}
+            if (not current.use_deform or any(_finger_named(b.name) for b in below[1:])
+                    or names & gun_file_bones or current.name in found):
+                pending.extend(current.children)
+                continue
+            masks = _fully_on(data, names)
+            if sum(int(mask.sum()) for mask in masks.values()) >= BONE_PART_VERTICES:
+                found[current.name] = masks
+            else:
+                pending.extend(current.children)
+    return found
+
+
+def _part_rows(meshes, rig, hands, height, skip, gun_file_bones):
+    """Candidate rows for the guns inside body meshes (`bone_parts`), plausible
+    as a held gun by the same test as a whole object."""
+    import bpy
+    by_name = {m.name: m for m in meshes}
+    rows = []
+    for bone, masks in bone_parts(meshes, rig, hands, skip, gun_file_bones).items():
+        # The separated gun takes the bone's name (prepare); never one an object has.
+        if bone in bpy.data.objects:
+            continue
+        points, triangles, materials, weighted, base = [], [], set(), set(), 0
+        for name, mask in sorted(masks.items()):
+            obj = by_name[name]
+            mesh = obj.data
+            chosen = np.flatnonzero(mask)
+            numbered = np.full(len(mask), -1, dtype=np.int64)
+            numbered[chosen] = np.arange(len(chosen)) + base
+            points.append(world_points(obj)[chosen])
+            if hasattr(mesh, 'calc_loop_triangles'):
+                mesh.calc_loop_triangles()
+            if len(mesh.loop_triangles):
+                corners = np.empty(len(mesh.loop_triangles) * 3, dtype=np.int32)
+                mesh.loop_triangles.foreach_get('vertices', corners)
+                corners = numbered[corners.reshape(-1, 3)]
+                triangles.append(corners[(corners >= 0).all(axis=1)])
+            if len(mesh.polygons):
+                slots = np.empty(len(mesh.polygons), dtype=np.int32)
+                mesh.polygons.foreach_get('material_index', slots)
+                starts = np.empty(len(mesh.polygons), dtype=np.int32)
+                mesh.polygons.foreach_get('loop_start', starts)
+                loops = np.empty(len(mesh.loops), dtype=np.int32)
+                mesh.loops.foreach_get('vertex_index', loops)
+                first = mask[loops[starts]]
+                for slot in np.unique(slots[first]):
+                    if slot < len(obj.material_slots) and obj.material_slots[slot].material:
+                        materials.add(obj.material_slots[slot].material.name)
+            index, groups, weights = mx.flat_raw_groups(obj)
+            names = [g.name for g in obj.vertex_groups]
+            on = mask[index] & (weights > 0)
+            weighted |= {names[g] for g in np.unique(groups[on]) if g < len(names)}
+            base += len(chosen)
+        points = np.concatenate(points)
+        _, values, vectors = _pca(points)
+        extent = points @ vectors
+        length = float(np.ptp(extent[:, 0]))
+        width = float(max(np.ptp(extent[:, 1]), 1e-9))
+        words = weapon_words(bone, *sorted(materials))
+        if not (words or (length / width >= 1.8 and height * .03 < length < height * .9)):
+            continue
+        rows.append({'object': bone, 'obj': None, 'points': points, 'vertices': len(points), 'bone': bone,
+                     'kind': 'bone_part', 'keywords': words, 'elongation': length / width, 'length': length,
+                     'gun_file': False, 'bones': weighted & {b.name for b in _subtree(rig.data.bones[bone])},
+                     'side': None, 'part': True,
+                     'triangles': np.concatenate(triangles) if triangles else np.zeros((0, 3), dtype=np.int64)})
+    return rows
+
+
+def separate_bone_parts(bpy, meshes, rigs, plan):
+    """Before the gun plan is applied: a planned gun object that is not in the
+    scene but names a bone with a gun inside a body mesh (`bone_parts`) is made
+    by moving those vertices into a new object of that name. Returns the
+    meshes with the new objects added."""
+    if not plan or not rigs:
+        return meshes
+    rig = rigs[0]
+    wanted = {name for hand in hands(plan) for name in hand.get('objects', [])}
+    wanted |= {name for objects in plan.get('drop', []) for name in objects}
+    present = {m.name for m in meshes}
+    for name in sorted(wanted - present):
+        bone = rig.data.bones.get(name)
+        if bone is None or name in bpy.data.objects:
+            continue
+        masks = _fully_on(_deform_weights(meshes, {b.name for b in rig.data.bones if b.use_deform}),
+                          {b.name for b in _subtree(bone)})
+        if sum(int(mask.sum()) for mask in masks.values()) < BONE_PART_VERTICES:
+            continue
+        parts = [_separate(bpy, obj, masks[obj.name]) for obj in meshes if obj.name in masks]
+        if len(parts) > 1:
+            with bpy.context.temp_override(active_object=parts[0], object=parts[0], selected_objects=parts,
+                                           selected_editable_objects=parts, view_layer=bpy.context.view_layer):
+                bpy.ops.object.join()
+        part = parts[0]
+        part.name = name
+        part.data.name = name
+        meshes = meshes + [part]
+    return meshes
+
+
+def _separate(bpy, obj, mask):
+    """Move the masked vertices of obj (and the faces made of them only) into a
+    copy of obj; the copy keeps only the material slots its faces use, and obj
+    loses the slots only the moved faces used."""
+    import bmesh
+    mesh = obj.data
+    before = np.empty(len(mesh.polygons), dtype=np.int32)
+    mesh.polygons.foreach_get('material_index', before)
+    part = obj.copy()
+    part.data = mesh.copy()
+    for collection in obj.users_collection:
+        collection.objects.link(part)
+    bm = bmesh.new()
+    bm.from_mesh(part.data)
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.flatnonzero(~mask)], context='VERTS')
+    bm.to_mesh(part.data)
+    bm.free()
+    if part.data.shape_keys:
+        part.shape_key_clear()
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bm.verts.ensure_lookup_table()
+    moved = [bm.verts[i] for i in np.flatnonzero(mask)]
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if all(mask[v.index] for v in f.verts)], context='FACES_ONLY')
+    bmesh.ops.delete(bm, geom=[v for v in moved if v.is_valid and not v.link_faces], context='VERTS')
+    bm.to_mesh(mesh)
+    bm.free()
+    _drop_slots(part, None)
+    _drop_slots(obj, set(np.unique(before).tolist()) - set(np.unique(_slots(mesh)).tolist()))
+    return part
+
+
+def _slots(mesh):
+    values = np.empty(len(mesh.polygons), dtype=np.int32)
+    mesh.polygons.foreach_get('material_index', values)
+    return values
+
+
+def _drop_slots(obj, droppable):
+    """Remove material slots no face uses (only those in `droppable` when given);
+    slots linked to the object are left as they are."""
+    mesh = obj.data
+    if any(slot.link != 'DATA' for slot in obj.material_slots):
+        return
+    values = _slots(mesh)
+    used = set(np.unique(values).tolist())
+    keep = [i for i in range(len(mesh.materials)) if i in used or (droppable is not None and i not in droppable)]
+    if len(keep) == len(mesh.materials):
+        return
+    materials = [mesh.materials[i] for i in keep]
+    renumber = np.zeros(max(len(mesh.materials), 1), dtype=np.int32)
+    renumber[keep] = np.arange(len(keep))
+    mesh.materials.clear()
+    for material in materials:
+        mesh.materials.append(material)
+    mesh.polygons.foreach_set('material_index', renumber[values])
+
+
+def candidates(meshes, rigs, height, weapon_model=False, hands=()):
     """Rigid, elongated or weapon-named objects that could be a held weapon.
 
     Objects from the gun file are always one candidate. A weapon model's
     source may be a gun-only file: there the gun may hold most of the scene's
     vertices, and when nothing qualifies the whole scene (without ground or
-    backdrop) is the gun.
+    backdrop) is the gun. `hands`: the hand role bones; a gun inside a body
+    mesh below one of them (`bone_parts`) is a candidate of its own.
     """
     rig = rigs[0] if rigs else None
     deform = {b.name for b in rig.data.bones if b.use_deform} if rig else set()
@@ -243,6 +489,10 @@ def candidates(meshes, rigs, height, weapon_model=False):
                      # charm's holder bone (not weighted) that the charm hangs from.
                      'bones': (_weighted(obj, deform) | set(row.get('gun_bones', []))) if rig else set(),
                      'side': row.get('side') if from_file else None})
+    if hands and rig is not None and not weapon_model:
+        skip = {r['object'] for r in rows} | {name for name, row in receipt.items() if row.get('gun_file')}
+        gun_file_bones = {b for row in receipt.values() for b in row.get('gun_bones', [])}
+        rows += _part_rows(meshes, rig, hands, height, skip, gun_file_bones)
     if weapon_model and not rows:
         rows = _whole_scene(meshes, rig, deform)
     # Multi-part guns: parts on the same bone whose bounds touch form one
@@ -252,6 +502,10 @@ def candidates(meshes, rigs, height, weapon_model=False):
     for row in rows:
         box = np.array([row['points'].min(axis=0), row['points'].max(axis=0)])
         margin = max(row['length'] * .1, height * .005)
+        if row.get('part'):
+            # A gun inside a body mesh is one weapon of its own.
+            groups.append({'bone': row['bone'], 'box': box, 'rows': [row], 'whole': True, 'key': ('part', row['object'])})
+            continue
         if row['gun_file'] or row.get('whole'):
             key = ('file', row['side']) if row['gun_file'] else ('whole', None)
             group = next((g for g in groups if g['whole'] and g['key'] == key), None)

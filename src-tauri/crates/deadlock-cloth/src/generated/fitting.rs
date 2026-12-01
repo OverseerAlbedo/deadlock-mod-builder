@@ -206,13 +206,29 @@ pub fn audit(
     selected: &BTreeSet<String>,
     weighted: &BTreeSet<String>,
 ) -> Result<Proof> {
-    audit_with_roll_lock(fe, skeleton_names, selected, weighted, &BTreeMap::new())
+    audit_with_roll_lock(fe, skeleton_names, selected, weighted, &BTreeMap::new(), &BTreeMap::new())
+}
+/// `audit` for a model with hanging hem bases (`hang`): each listed base (by
+/// control name) must give its rest orientation turned by its recorded turn
+/// (x, y, z, w), within the same tolerance as every other base.
+pub fn audit_with_turns(
+    fe: &Value,
+    skeleton_names: &[String],
+    selected: &BTreeSet<String>,
+    weighted: &BTreeSet<String>,
+    turned: &BTreeMap<String, [f64; 4]>,
+) -> Result<Proof> {
+    audit_with_roll_lock(fe, skeleton_names, selected, weighted, &BTreeMap::new(), turned)
 }
 // Only rows deterministically reconstructed from the immutable native snapshot
 // by roll_lock::apply may use a fixed roll reference. Public audit stays strict.
+// A hanging hem piece's base (`hang`) must give its rest orientation turned by
+// its recorded turn (x, y, z, w, by control name), checked as every other
+// base; each recorded turn must be checked.
 pub(super) fn audit_with_roll_lock(
     fe: &Value, skeleton_names: &[String], selected: &BTreeSet<String>,
     weighted: &BTreeSet<String>, locked: &BTreeMap<usize, Value>,
+    turned: &BTreeMap<String, [f64; 4]>,
 ) -> Result<Proof> {
     let names = strings(field(fe, "m_CtrlName")?)?;
     let poses = field(fe, "m_InitPose")?.array()?;
@@ -298,6 +314,7 @@ pub(super) fn audit_with_roll_lock(
         return Err(invalid("Unsupported SIMD compact joint fitting; scalar and SIMD correspondence needs verification."));
     }
     let mut seen = BTreeSet::new();
+    let mut verified_turns = BTreeSet::new();
     for base in bases {
         let node = usize_field(base, "nNode")?;
         if node >= count || !seen.insert(node) {
@@ -361,11 +378,23 @@ pub(super) fn audit_with_roll_lock(
         let adjust = rotation(vector::<4>(field(base, "qAdjust")?)?)?;
         let rest = pose(&poses[node])?;
         let expected = rotation([rest[4], rest[5], rest[6], rest[7]])?;
+        // A hanging piece: its rest orientation composed with its recorded turn.
+        let drawn: Mat3 = match turned.get(target) {
+            Some(&turn) => {
+                if roll_locked {
+                    return Err(invalid(format!("A hanging hem base is also roll locked: {target}")));
+                }
+                let turn = rotation(turn)?;
+                verified_turns.insert(target.clone());
+                std::array::from_fn(|r| std::array::from_fn(|c| (0..3).map(|k| turn[r][k] * expected[k][c]).sum()))
+            }
+            None => expected,
+        };
         let mut rotation_error: f64 = 0.;
         for r in 0..3 {
             for c in 0..3 {
                 let actual: f64 = (0..3).map(|k| basis[r][k] * adjust[k][c]).sum();
-                rotation_error = rotation_error.max((actual - expected[r][c]).abs());
+                rotation_error = rotation_error.max((actual - drawn[r][c]).abs());
             }
         }
         if rotation_error > 1e-4 {
@@ -406,6 +435,9 @@ pub(super) fn audit_with_roll_lock(
         return Err(invalid(
             "Native reverse offsets have no verified compact bone basis.",
         ));
+    }
+    if let Some(missing) = turned.keys().find(|name| !verified_turns.contains(*name)) {
+        return Err(invalid(format!("A hanging hem base has no verified compact basis: {missing}")));
     }
     if !weighted.is_subset(&fitted) {
         let missing = weighted.difference(&fitted).cloned().collect::<Vec<_>>();
