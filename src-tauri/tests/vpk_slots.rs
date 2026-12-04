@@ -99,7 +99,7 @@ fn full_scan_and_unreadable_folder_are_reported_without_replacing_a_built_slot()
         .choose_free_vpk_slot(project.clone())
         .unwrap_err()
         .to_string()
-        .contains("02–99"));
+        .contains("Every VPK slot from pak02 to pak99 is taken"));
     assert_eq!(app.get_timings().unwrap().status, TimingStatus::Failed);
     fs::remove_dir_all(&addons).unwrap();
     fs::write(&addons, b"a file cannot be scanned as a folder").unwrap();
@@ -107,7 +107,7 @@ fn full_scan_and_unreadable_folder_are_reported_without_replacing_a_built_slot()
         .get_vpk_slots(project)
         .unwrap_err()
         .to_string()
-        .contains("Could not check VPK slots"));
+        .contains("to find a free VPK slot"));
     assert!(!output.exists());
     assert!(!app.is_busy());
     assert_eq!(app.get_timings().unwrap().status, TimingStatus::Failed);
@@ -121,7 +121,7 @@ fn no_game_configuration_does_not_claim_global_availability() {
         .choose_free_vpk_slot(Project::default())
         .unwrap_err()
         .to_string()
-        .contains("Select Deadlock"));
+        .contains("Choose the Deadlock folder in Settings"));
     assert!(!app.is_busy());
 }
 

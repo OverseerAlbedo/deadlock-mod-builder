@@ -55,7 +55,7 @@ describe('In Chinese', () => {
   it('Test my setup started from Settings ends with its result, its notification and Done', async () => {
     await startInChinese();
     mocks.testSetup.mockResolvedValue({passed:true,steps:[{name:'Paths',passed:true,detail:'Every path was found.'}]});
-    openSettings();
+    openSettings(); fireEvent.click(within(screen.getByRole('navigation',{name:'设置分区'})).getByRole('button',{name:'文件夹与工具'}));
     fireEvent.click(screen.getByRole('button',{name:'测试我的设置'}));
     expect(await screen.findByText('你的设置可以正常工作。请构建一次英雄，确认模型能够编译。')).toBeInTheDocument();
     expect(mocks.testSetup).toHaveBeenCalledWith(chinese);
@@ -69,7 +69,7 @@ describe('In Chinese', () => {
     const detected = {...chinese, pak:'C:\\Games\\Deadlock\\game\\citadel\\pak01_dir.vpk'};
     mocks.detectSettings.mockResolvedValue(detected);
     mocks.setupStatus.mockResolvedValue({files_found:{Deadlock:true,'Original VPK':true},model_files_found:false,model_status:'No model compiler is set.',fields:[]});
-    openSettings();
+    openSettings(); fireEvent.click(within(screen.getByRole('navigation',{name:'设置分区'})).getByRole('button',{name:'文件夹与工具'}));
     fireEvent.click(screen.getAllByRole('button',{name:'检测工具'})[0]);
     expect(await screen.findByRole('heading',{name:'路径检查'})).toBeInTheDocument();
     expect(mocks.detectSettings).toHaveBeenCalledWith(chinese, []);
@@ -80,19 +80,20 @@ describe('In Chinese', () => {
   it('a failure still gets its failure title, its help and its details', async () => {
     await startInChinese();
     mocks.testSetup.mockRejectedValue(failure);
-    openSettings();
+    openSettings(); fireEvent.click(within(screen.getByRole('navigation',{name:'设置分区'})).getByRole('button',{name:'文件夹与工具'}));
     fireEvent.click(screen.getByRole('button',{name:'测试我的设置'}));
     expect(await screen.findByRole('alert')).toHaveTextContent('Compiler stopped');
     const row = await notices().findByRole('button',{name:/设置测试未通过/});
     expect(row.querySelector('.sr-only')?.textContent).toBe('错误');
-    expect(notices().getByRole('button',{name:'Open Logs'})).toBeInTheDocument();
+    // The newest failure opens by itself a moment after its row appears.
+    expect(await notices().findByRole('button',{name:'Open Logs'})).toBeInTheDocument();
     fireEvent.click(notices().getByRole('button',{name:'显示完整详情'}));
     expect(within(screen.getByRole('alert')).getByText('A material could not be compiled.')).toBeInTheDocument();
     await waitFor(() => expect(statusText()).toBe('因错误而停止'));
   });
   it('the theme editor saves a new theme under its English suggested name or the name typed', async () => {
     await startInChinese();
-    openSettings();
+    openSettings(); fireEvent.click(within(screen.getByRole('navigation',{name:'设置分区'})).getByRole('button',{name:'外观'}));
     expect(screen.getByRole('button',{name:'原版主题'})).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:'+ 自定义…'}));
     expect(screen.getByText('基于原版的新主题')).toBeInTheDocument();

@@ -8,12 +8,17 @@
  * kinds of bones the engine names stay as they come. */
 // i18n-area: motion
 import type { ResourceReplacement } from '../models';
-import { t, tc, tp } from '../i18n';
+import { mc, t, tc, tp } from '../i18n';
 import { nameList } from '../build/words';
 import {
-  ANIMATION_FILE_SUFFIXES, MAX_ACTION_CHARS, MAX_LOOP_BLEND, MAX_PART_START,
-  type ActionInfo, type ActionList, type ClipBones, type ClipMode, type MadeClip, type MadeReport,
+  ANIMATION_FILE_SUFFIXES, MAX_ACTION_CHARS, MAX_HEIGHT_OFFSET, MAX_LOOP_BLEND, MAX_PART_START,
+  type ActionInfo, type ActionList, type ClipBones, type ClipMode, type MadeClip, type MadeReport, type PoseHeight,
 } from './makeTypes';
+
+/** The kinds of the bones that keep the game's motion, as the report names them (`clip_making::kind_of`). */
+export const KEPT_KINDS: readonly string[] = [mc('kept bones', 'fingers'), mc('kept bones', 'gun'), mc('kept bones', 'cloth'), mc('kept bones', 'face'), mc('kept bones', 'IK targets'), mc('kept bones', 'other')];
+/** A kind in the interface language (one the app does not know stays as it came). */
+export const keptKindWord = (kind: string) => (KEPT_KINDS.includes(kind) ? tc('kept bones', kind) : kind);
 
 /** The loop blend a new Loop starts with (seconds). */
 export const DEFAULT_LOOP_BLEND = 0.25;
@@ -45,12 +50,25 @@ const ms = (value: number) => Number(round(value, 0.001).toFixed(3));
  * dropped (Rust refuses them). */
 export function cleanMade(made: MadeClip): MadeClip {
   const out: MadeClip = { action: made.action.slice(0, MAX_ACTION_CHARS), mode: made.mode === 'from_rest' ? 'from_rest' : 'as_it_looks' };
-  if (typeof made.part_start_seconds === 'number' && Number.isFinite(made.part_start_seconds))
+  // A way on a menu screen plays the whole animation at its own speed: no part; only a loop blends.
+  const way = (['loop', 'once', 'hold'] as const).find(w => w === made.way);
+  if (!way && typeof made.part_start_seconds === 'number' && Number.isFinite(made.part_start_seconds))
     out.part_start_seconds = ms(clamp(made.part_start_seconds, 0, MAX_PART_START));
-  if (typeof made.loop_blend_seconds === 'number' && Number.isFinite(made.loop_blend_seconds) && made.loop_blend_seconds > 0)
+  if ((!way || way === 'loop') && typeof made.loop_blend_seconds === 'number' && Number.isFinite(made.loop_blend_seconds) && made.loop_blend_seconds > 0)
     out.loop_blend_seconds = ms(clamp(made.loop_blend_seconds, 0.001, MAX_LOOP_BLEND));
   if (made.in_place === false) out.in_place = false;
   out.bones = made.bones === 'keyed' ? 'keyed' : 'all';
+  if (way) out.way = way;
+  if (way === 'hold') {
+    const at = typeof made.hold_seconds === 'number' && Number.isFinite(made.hold_seconds) ? made.hold_seconds : 0;
+    out.hold_seconds = ms(clamp(at, 0, MAX_PART_START));
+  }
+  // The height of a held menu pose: written only when it differs from the head and no offset.
+  if (made.pose_height === 'feet') out.pose_height = 'feet';
+  if (typeof made.height_offset_inches === 'number' && Number.isFinite(made.height_offset_inches)) {
+    const offset = Math.round(clamp(made.height_offset_inches, -MAX_HEIGHT_OFFSET, MAX_HEIGHT_OFFSET) * 10) / 10;
+    if (offset !== 0) out.height_offset_inches = offset;
+  }
   return out;
 }
 
@@ -68,6 +86,11 @@ export function madeRow(target: string, source: string, action: ActionInfo, list
   const made: MadeClip = { action: action.name, mode: old?.mode ?? 'as_it_looks', bones: defaultBones(action, list) };
   if (old?.loop_blend_seconds !== undefined) made.loop_blend_seconds = old.loop_blend_seconds;
   if (old?.in_place === false) made.in_place = false;
+  // The way stays; a held moment starts again from the beginning of the new animation.
+  if (old?.way) { made.way = old.way; if (old.way === 'hold') made.hold_seconds = 0; }
+  // The height of the pose stays.
+  if (old?.pose_height) made.pose_height = old.pose_height;
+  if (old?.height_offset_inches !== undefined) made.height_offset_inches = old.height_offset_inches;
   return { enabled: true, source, target, allow_shared: false, made: cleanMade(made) };
 }
 
@@ -75,6 +98,10 @@ export function madeRow(target: string, source: string, action: ActionInfo, list
 export interface MadeChange {
   mode?: ClipMode; bones?: ClipBones; in_place?: boolean;
   part_start_seconds?: number | null; loop_blend_seconds?: number | null;
+  /** `null`: the game's length (no way, no moment). */
+  way?: import('./takenTypes').TakenWay | null; hold_seconds?: number;
+  /** The height of a held menu pose ('head' and 0 are the defaults, written as nothing). */
+  pose_height?: PoseHeight; height_offset_inches?: number;
 }
 /** The row with one option changed (every other field of the row kept). */
 export function withMade(row: ResourceReplacement, change: MadeChange): ResourceReplacement {
@@ -88,6 +115,11 @@ export function withMade(row: ResourceReplacement, change: MadeChange): Resource
   else if (change.part_start_seconds !== undefined) made.part_start_seconds = change.part_start_seconds;
   if (change.loop_blend_seconds === null) delete made.loop_blend_seconds;
   else if (change.loop_blend_seconds !== undefined) made.loop_blend_seconds = change.loop_blend_seconds;
+  if (change.way === null) { delete made.way; delete made.hold_seconds; }
+  else if (change.way) made.way = change.way;
+  if (change.hold_seconds !== undefined) made.hold_seconds = change.hold_seconds;
+  if (change.pose_height) made.pose_height = change.pose_height;
+  if (change.height_offset_inches !== undefined) made.height_offset_inches = change.height_offset_inches;
   return { ...row, made: cleanMade(made) };
 }
 
@@ -148,7 +180,7 @@ export function someBones(names: string[], count = 4): string {
 export interface MakesLine { id: string; mark: 'kept' | 'yours' | 'note'; text: string; side?: string }
 /** "What the app makes", only from the report. A made clip always keeps the game's length, events
  * and root motion, so there is no pass or fail here. */
-export function makesLines(report: MadeReport): MakesLine[] {
+export function makesLines(report: MadeReport, hero = t('The hero')): MakesLine[] {
   const fromFile = t('from your file');
   const out: MakesLine[] = [{ id: 'kept', mark: 'kept', text: t('Length, events and root motion are the game’s own'), side: t('kept by the app') }];
   out.push({ id: 'follow', mark: 'yours', text: report.follow.length
@@ -160,15 +192,29 @@ export function makesLines(report: MadeReport): MakesLine[] {
   const kinds = Object.entries(report.kept_kinds).filter(([kind, n]) => n > 0 && kind !== 'other').sort((a, b) => b[1] - a[1]).map(([kind]) => kind);
   if ((report.kept_kinds.other ?? 0) > 0 && kinds.length) kinds.push('other');
   if (report.kept_count > 0) out.push({ id: 'game', mark: 'note', text: kinds.length
-    ? tp(report.kept_count, { one: '{count} bone keep the game’s motion ({kinds})', other: '{count} bones keep the game’s motion ({kinds})' }, { kinds: nameList(kinds) })
+    ? tp(report.kept_count, { one: '{count} bone keep the game’s motion ({kinds})', other: '{count} bones keep the game’s motion ({kinds})' }, { kinds: nameList(kinds.map(keptKindWord)) })
     : tp(report.kept_count, { one: '{count} bone keep the game’s motion', other: '{count} bones keep the game’s motion' }), side: t('unchanged') });
   if (report.still_made_moving.length) out.push({ id: 'moving', mark: 'note', text: tp(report.still_made_moving.length, { one: '{count} bone the game holds still now moves ({bones})', other: '{count} bones the game holds still now move ({bones})' }, { bones: someBones(report.still_made_moving, 3) }), side: fromFile });
   if (report.still_new_fixed_value.length) out.push({ id: 'fixed', mark: 'note', text: tp(report.still_new_fixed_value.length, { one: '{count} bone the game holds still gets a new fixed position ({bones})', other: '{count} bones the game holds still get a new fixed position ({bones})' }, { bones: someBones(report.still_new_fixed_value, 3) }), side: fromFile });
   const lift = liftLine(report);
   if (lift) out.push({ id: 'lift', mark: 'note', text: lift });
-  const feet = feetLine(report);
+  // A held menu pose stands where the chosen height puts it: its feet against the hero's own pose.
+  const feet = report.held_pose ? heldFeetLine(report.held_pose.feet_inches, hero) : feetLine(report);
   if (feet) out.push({ id: 'feet', mark: 'note', text: feet });
   return out;
+}
+
+/** Feet this far (inches) above or below the hero's own held pose get a note. */
+export const HELD_FEET_NOTE_INCHES = 6;
+/** The feet of a held menu pose against where `hero`'s own pose has them (the report's
+ * `held_pose.feet_inches`, measured after the height of the pose), when at least
+ * `HELD_FEET_NOTE_INCHES` away. */
+export function heldFeetLine(feet: number, hero: string): string | null {
+  if (!Number.isFinite(feet) || Math.abs(feet) < HELD_FEET_NOTE_INCHES) return null;
+  const amount = Math.abs(feet).toFixed(0);
+  return feet > 0
+    ? t('The feet end {amount} in above where {hero}’s own pose has them: the pose may look seated or floating', { amount, hero })
+    : t('The feet end {amount} in below where {hero}’s own pose has them: they may go through the floor', { amount, hero });
 }
 
 /** "Raised by 0.8 in so the feet stand on the floor" (or lowered), when the clip holds a lift. */

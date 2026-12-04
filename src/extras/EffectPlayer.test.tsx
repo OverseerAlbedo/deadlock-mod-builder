@@ -1,10 +1,11 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../models";
 import { EffectPlayer, FPS_KEY, nothingToDraw, playerNotes, resetSessionView, savedFps, type PlayerBridge } from "./EffectPlayer";
 import { BOMB, effectTrees } from "./effectFixtures";
 import { FRAME_PREFIX, parseFrame, type PlayerAnswer, type PlayerEvent, type PlayerFrame, type PlayerLoaded } from "./effectPlayerTypes";
-import type { EffectEdit } from "./effectTypes";
+import { EFFECTS_GAME_CHANGED, EFFECTS_NOT_LOADED, type EffectEdit } from "./effectTypes";
+import { MIRROR_KEY, setLanguage } from "../i18n";
 
 const project = { id: "a".repeat(32), original_model: "models/heroes_wip/test/test.vmdl" } as unknown as Project;
 const tree = effectTrees.trees.find((t) => t.target === BOMB)!;
@@ -338,5 +339,58 @@ describe("notes and frames", () => {
     expect(f).toMatchObject({ counter: 7, sequence: 7, generation: 3, time: 1.25, width: 640, height: 360, coverage: 0.5, compare: true, paused: false, finished: true });
     expect(f.jpeg.byteLength).toBe(4);
     expect(parseFrame(new ArrayBuffer(0))).toBeNull();
+  });
+});
+
+describe("the backend's line and the page's sentence, in either language", () => {
+  afterEach(async () => {
+    cleanup();
+    await act(() => setLanguage("en"));
+    localStorage.removeItem(MIRROR_KEY);
+  });
+
+  it("a refused play without a final stop reads as two sentences", async () => {
+    const m = mockBridge();
+    m.bridge.play.mockRejectedValue({ message: EFFECTS_GAME_CHANGED });
+    render(<EffectPlayer project={project} tree={tree} edit={{}} bridge={m.bridge} />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.querySelector("span")!.textContent).toBe(`${EFFECTS_GAME_CHANGED}. The color strips below still show your edit.`);
+    await act(() => setLanguage("zh-CN"));
+    expect(alert.querySelector("span")!.textContent).toBe(`${EFFECTS_GAME_CHANGED}. 下方的颜色条仍会显示你的编辑。`);
+  });
+
+  it("the list-not-loaded line reads as two sentences", async () => {
+    const m = mockBridge();
+    m.bridge.play.mockRejectedValue({ message: EFFECTS_NOT_LOADED });
+    render(<EffectPlayer project={project} tree={tree} edit={{}} bridge={m.bridge} />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.querySelector("span")!.textContent).toBe("The effect list is not loaded. Open Extras → Effects again. The color strips below still show your edit.");
+    await act(() => setLanguage("zh-CN"));
+    expect(alert.querySelector("span")!.textContent).toBe("特效列表尚未加载，请重新打开“附加内容 → 特效”。下方的颜色条仍会显示你的编辑。");
+  });
+
+  it("the helper's failure without a final stop reads as two sentences", async () => {
+    const m = mockBridge();
+    m.bridge.play.mockResolvedValue(answer({ state: { state: "failed", message: "The effect player stopped (exit code 3)" }, generation: undefined }));
+    render(<EffectPlayer project={project} tree={tree} edit={{}} bridge={m.bridge} />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.querySelector("span")!.textContent).toBe("The effect player stopped (exit code 3). The color strips below still show your edit.");
+  });
+
+  it("the helper's reason it cannot run, without a final stop, ends the page's sentence", async () => {
+    const m = mockBridge();
+    m.bridge.play.mockResolvedValue(answer({ state: { state: "unavailable", reason: "opengl", message: "OpenGL 4.6 is missing" }, generation: undefined }));
+    render(<EffectPlayer project={project} tree={tree} edit={{}} bridge={m.bridge} />);
+    const note = await screen.findByRole("note");
+    expect(note.textContent).toBe("The moving preview cannot run on this computer: OpenGL 4.6 is missing. The color strips below show your edit.");
+    await act(() => setLanguage("zh-CN"));
+    expect(note.textContent).toBe("动态预览无法在此电脑上运行：OpenGL 4.6 is missing。下方的颜色条会显示你的编辑。");
+  });
+
+  it("names the untinted model parts with the list mark", async () => {
+    const loaded: PlayerLoaded = { notes: { untintedModels: { renderers: 2, parts: ["particles/a/one_model.vpcf_c", "particles/a/two_model.vpcf_c"], note: "x" } } };
+    expect(playerNotes(loaded, false)[0]).toContain("(one model, two model)");
+    await setLanguage("zh-CN");
+    expect(playerNotes(loaded, false)[0]).toContain("one model、two model");
   });
 });

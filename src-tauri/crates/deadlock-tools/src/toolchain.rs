@@ -112,11 +112,16 @@ pub fn sdk_game(settings: &Settings) -> Result<PathBuf> {
         crate::setup_checks::sdk_layout(&root)
             .map_or(crate::setup_checks::CURRENT_CSDK_COMPILER, |l| l.compiler()),
     );
-    if settings.resourcecompiler.is_empty() || !compiler.is_file() {
-        return Err(fail(format!("Select the material compiler in Settings → Resource compiler: {}.", expected.display())));
+    // Paths in these messages read as the user knows them, without the verbatim prefix.
+    let plain = |path: &Path| deadlock_core::safety::plain_path(path).display().to_string();
+    if settings.resourcecompiler.is_empty() {
+        return Err(fail(format!("Settings → Resource compiler is empty. Choose the Community SDK's own material compiler: {}.", plain(&expected))));
+    }
+    if !compiler.is_file() {
+        return Err(fail(format!("Select the material compiler in Settings → Resource compiler: {}.", plain(&expected))));
     }
     if !compiler.starts_with(&root) {
-        return Err(fail(format!("Settings → Resource compiler points outside the Community SDK ({}). Use the SDK's own compiler, {}. The model toolset's compiler belongs only under Advanced configuration.", compiler.display(), expected.display())));
+        return Err(fail(format!("Settings → Resource compiler points outside the Community SDK ({}). Use the SDK's own compiler, {}. The model toolset's compiler belongs only under Settings → Advanced → Downloaded model toolset (older setups).", plain(&compiler), plain(&expected))));
     }
     if !settings.deadlock.is_empty()
         && root.starts_with(resolve_path(Path::new(&settings.deadlock))?)
@@ -130,8 +135,8 @@ pub fn sdk_game(settings: &Settings) -> Result<PathBuf> {
     if !configuration.is_file() {
         let nested = crate::setup_checks::csdk_root(&root).filter(|r| *r != root);
         return Err(fail(match nested {
-            Some(inner) => format!("Settings → Community SDK points to the folder around the SDK. Choose {} instead (the SDK was extracted inside a folder of the same name).", inner.display()),
-            None => format!("The Community SDK is incomplete: {} is missing. Extract the whole Reduced CSDK 13 ZIP into a new, empty folder such as C:\\CSDK13 and select that folder in Settings → Community SDK.", configuration.display()),
+            Some(inner) => format!("Settings → Community SDK points to the folder around the SDK. Choose {} instead (the SDK was extracted inside a folder of the same name).", plain(&inner)),
+            None => format!("The Community SDK is incomplete: {} is missing. Extract the whole Reduced CSDK 13 ZIP into a new, empty folder such as C:\\CSDK13 and select that folder in Settings → Community SDK.", plain(&configuration)),
         }));
     }
     deadlock_vpk::check_unlinked_path(&configuration, false).map_err(|e| fail(e.to_string()))?;
@@ -178,10 +183,10 @@ pub fn select(settings: &Settings, require_files: bool) -> Result<ModelToolset> 
         }
         "cswin" => "cswin",
         "csdk" => "csdk",
-        _ => {
-            return Err(fail(
-                "Choose Auto, Local AG2 toolset or CSDK candidate in Setup.",
-            ));
+        other => {
+            return Err(fail(format!(
+                "Model compiler backend is set to {other}, which the app does not know. Switch the top bar to Expert, open Settings → Advanced and set Model compiler backend back to auto."
+            )));
         }
     };
     let root_text = if backend == "csdk" {
@@ -251,7 +256,7 @@ pub fn select(settings: &Settings, require_files: bool) -> Result<ModelToolset> 
         };
         if !root.is_dir() || !compiler.is_file() {
             return Err(fail(format!(
-                "Model compiler is missing: {}.{} Open Settings → Advanced configuration → Downloaded model toolset → Set up model compiler…, download or verify the toolset, then click Use this toolset in settings and save.",
+                "Model compiler is missing: {}.{} Open Settings → Advanced → Downloaded model toolset (older setups) → Set up model compiler…, download or verify the toolset, then click Use this toolset in settings and save.",
                 compiler.display(),
                 mistake()
             )));

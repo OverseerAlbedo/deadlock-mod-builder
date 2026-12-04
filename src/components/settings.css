@@ -1,0 +1,60 @@
+/* Settings, layout A: the section list at the left and one section card. Painted
+ * only with theme tokens. */
+.settings-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 28px; align-items: start; max-width: 1180px; }
+.settings-nav { display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; }
+/* Stronger than the workspace's button rules (.studio-workspace button). */
+.settings-nav button.settings-nav-item { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; row-gap: 1px; width: 100%; min-height: 0; padding: 8px 12px; border: 0; border-left: 3px solid transparent; border-radius: 6px; background: transparent; color: var(--text); text-align: left; }
+.settings-nav button.settings-nav-item:hover:not(:disabled) { background: var(--hover); border-color: transparent; border-left-color: var(--border); }
+.settings-nav button.settings-nav-item[aria-current="true"], .settings-nav button.settings-nav-item[aria-current="true"]:hover:not(:disabled) { background: var(--accent-selected); border-left-color: var(--accent); color: var(--accent-selected-text); }
+.settings-nav-name { font-size: 13.5px; font-weight: 600; }
+.settings-nav-item small { grid-column: 1; font-size: 11.5px; color: var(--secondary); }
+.settings-nav-item[aria-current="true"] small { color: var(--accent-selected-text); }
+.settings-nav-badge { grid-column: 2; grid-row: 1 / span 2; padding: 1px 8px; border: 1px solid var(--accent-soft-border); border-radius: 999px; background: var(--accent-soft); color: var(--text); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.settings-nav-foot { margin: 10px 0 0; padding: 12px 12px 0; border-top: 1px solid var(--border-subtle); font-size: 12px; line-height: 1.5; color: var(--secondary); }
+.settings-nav-foot strong { color: var(--text); }
+.settings-card { min-width: 0; padding: 20px 22px 22px; border: 1px solid var(--studio-border); border-radius: 10px; background: var(--studio-card); }
+.settings-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--border-subtle); }
+.settings-card-title { margin: 0; color: var(--text); font-size: 16px; font-weight: 600; line-height: 1.4; }
+.settings-path-check summary h3 { display: inline; margin: 0; font-size: inherit; font-weight: inherit; color: inherit; }
+.settings-card-head .hint { margin: 2px 0 0; }
+.settings-saves { flex-shrink: 0; padding: 2px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 11.5px; color: var(--secondary); white-space: nowrap; }
+.settings-saves.now { border-color: var(--accent-soft-border); background: var(--accent-soft); color: var(--text); }
+.settings-card > .row { margin-bottom: 14px; }
+.settings-card .settings-fields { margin-bottom: 14px; }
+/* One clear column of fields, each closed by a thin line (stronger than .studio-workspace .settings-fields). */
+.studio-workspace .settings-card .settings-fields { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.studio-workspace .settings-card .settings-fields > div, .studio-workspace .settings-card .settings-fields > .checkbox-line, .studio-workspace .settings-card .settings-fields > .checkbox-line:has(input:checked) { min-height: 0; margin: 0; padding: 14px 0; border: 0; border-bottom: 1px solid var(--border-subtle); border-radius: 0; background: transparent; }
+.studio-workspace .settings-card .settings-fields > div:last-child { border-bottom: 0; }
+/* The fold's count on the summary's own line (stronger than .studio-workspace .disclosure > summary small). */
+.studio-workspace .disclosure.settings-path-check > summary small, .disclosure.settings-path-check > summary small { display: inline; margin: 0 0 0 10px; font-size: 12px; font-weight: 400; color: var(--secondary); }
+/* The parts the app renders into a card keep their own markup; their heading repeats the card's. */
+.settings-card-storage > .section { margin: 0; max-width: none; }
+/* Storage sits in the card itself, not in a second box (stronger than .studio-workspace .section). */
+.studio-workspace .settings-card-storage > .section { padding: 0; border: 0; border-radius: 0; background: transparent; }
+.settings-card-storage > .section > .section-heading { border-bottom: 0; padding-bottom: 0; margin-bottom: 10px; }
+.settings-card-storage > .section > .section-heading h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.settings-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--border-subtle); }
+.settings-row > div { min-width: 0; flex: 1; }
+.settings-row > button { flex-shrink: 0; }
+.settings-row-label { color: var(--text); font-weight: 600; font-size: 13.5px; }
+.settings-row .hint { margin: 2px 0 0; }
+.settings-card-general .settings-preferences { padding-top: 12px; }
+.settings-card-general > .row { margin-top: 12px; }
+
+/* The on/off switch: a checkbox drawn as a track and a knob. */
+.switch-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 34px; color: var(--text); font-weight: 600; font-size: 13.5px; cursor: pointer; }
+/* Stronger than the general checkbox sizes (input[type=checkbox], .studio-workspace input[type=checkbox]). */
+.switch-line input.switch[type=checkbox] { min-width: 38px; min-height: 22px; padding: 0; box-sizing: border-box; appearance: none; -webkit-appearance: none; flex-shrink: 0; position: relative; width: 38px; height: 22px; margin: 0; border: 1px solid var(--border); border-radius: 999px; background: var(--elevated); cursor: pointer; transition: background .15s, border-color .15s; }
+.switch-line input.switch[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform .15s, background .15s; }
+.switch-line input.switch[type=checkbox]:checked { background: var(--accent-dim); border-color: var(--accent); }
+.switch-line input.switch[type=checkbox]:checked::after { transform: translateX(16px); background: var(--accent); }
+.switch-line input.switch[type=checkbox]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.switch-line input.switch[type=checkbox]:disabled { cursor: not-allowed; opacity: .55; }
+.switch-line:has(.switch:disabled) { cursor: not-allowed; }
+
+@media (max-width: 900px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); }
+  .settings-nav { position: static; flex-direction: row; flex-wrap: wrap; }
+  .settings-nav-item { width: auto; }
+  .settings-nav-foot { display: none; }
+}

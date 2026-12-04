@@ -2448,6 +2448,10 @@ pub struct ObjectCatalog {
     /// when there are none. Kept beside the rows, never in them, so rows keep their bytes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scenery: Vec<String>,
+    /// The hero's reload prop may take the user's own object (`reload_doors`,
+    /// switch `RELOAD_DOOR_SWAP`); set by the app's answer, never cached here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reload_door: bool,
 }
 /// The folders the game keeps its ability, effect, weapon, item, interface and
 /// gameplay models in (every `models/heroes…/` folder counts as well).
@@ -2623,7 +2627,7 @@ pub fn hero_catalog_with(game: &dyn Game, defs: &Definitions, names: &Names, use
     counts.listed = rows.len();
     counts.offered = rows.iter().filter(|r| r.offered).count();
     let scenery: BTreeSet<String> = rows.iter().filter(|r| is_scenery(&r.target)).map(|r| r.target.clone()).collect();
-    Ok(ObjectCatalog { hero_path: hero_model.to_owned(), profile: PROFILE.into(), rows, counts, scenery: scenery.into_iter().collect() })
+    Ok(ObjectCatalog { hero_path: hero_model.to_owned(), profile: PROFILE.into(), rows, counts, scenery: scenery.into_iter().collect(), reload_door: false })
 }
 static CATALOG_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// How many catalogs this process has made (tests: a project without ability
@@ -4397,7 +4401,7 @@ mod tests {
             assert!(!is_scenery(path), "{path}");
         }
         // On the answer, beside the rows (absent when there is none), never inside a row.
-        let mut catalog = ObjectCatalog { hero_path: "h".into(), profile: PROFILE.into(), rows: vec![], counts: Counts::default(), scenery: vec![] };
+        let mut catalog = ObjectCatalog { hero_path: "h".into(), profile: PROFILE.into(), rows: vec![], counts: Counts::default(), scenery: vec![], reload_door: false };
         assert!(serde_json::to_value(&catalog).unwrap().get("scenery").is_none());
         catalog.scenery = vec!["models/props/ibeam_a_148_wood.vmdl".into()];
         assert_eq!(serde_json::to_value(&catalog).unwrap()["scenery"], serde_json::json!(["models/props/ibeam_a_148_wood.vmdl"]));

@@ -571,3 +571,125 @@ fn malformed_sparse_stream_and_texture_fail_closed() {
     )
     .is_err());
 }
+/// A mesh of `vertices` points (one triangle) with `keys` shape keys, written
+/// as `shapes.gltf` and `shapes.bin`. `moved(key)` gives the rows a key moves
+/// (stored sparse) or None for a key stored in full from `full` (one shared
+/// block of non-zero offsets). A second small part carries the same keys and
+/// none of them moves it.
+fn shape_key_mesh(
+    folder: &Path,
+    vertices: usize,
+    keys: usize,
+    moved: impl Fn(usize) -> Option<Vec<u32>>,
+    saved: &[f64],
+) -> PathBuf {
+    let mut bin = Vec::new();
+    let mut views = Vec::new();
+    let mut accessors = Vec::new();
+    let mut view = |bin: &mut Vec<u8>, bytes: Vec<u8>| {
+        while bin.len() % 4 != 0 {
+            bin.push(0);
+        }
+        views.push(json!({"buffer":0,"byteOffset":bin.len(),"byteLength":bytes.len()}));
+        bin.extend(bytes);
+        views.len() - 1
+    };
+    let floats = |values: &mut dyn Iterator<Item = f32>| values.flat_map(f32::to_le_bytes).collect::<Vec<u8>>();
+    let positions = view(&mut bin, floats(&mut (0..vertices).flat_map(|i| [i as f32 * 1e-6, 0., 0.])));
+    let normals = view(&mut bin, floats(&mut (0..vertices).flat_map(|_| [0f32, 1., 0.])));
+    let triangle = view(&mut bin, [0u32, 1, 2].iter().flat_map(|v| v.to_le_bytes()).collect());
+    let full = view(&mut bin, floats(&mut (0..vertices).flat_map(|_| [0.01f32, 0., 0.])));
+    accessors.push(json!({"bufferView":positions,"componentType":5126,"count":vertices,"type":"VEC3"}));
+    accessors.push(json!({"bufferView":normals,"componentType":5126,"count":vertices,"type":"VEC3"}));
+    accessors.push(json!({"bufferView":triangle,"componentType":5125,"count":3,"type":"SCALAR"}));
+    let mut targets = Vec::new();
+    for key in 0..keys {
+        let accessor = match moved(key) {
+            Some(rows) => {
+                let indices = view(&mut bin, rows.iter().flat_map(|v| v.to_le_bytes()).collect());
+                let values = view(&mut bin, floats(&mut rows.iter().flat_map(|_| [0f32, 0.01, 0.])));
+                json!({"componentType":5126,"count":vertices,"type":"VEC3","sparse":{"count":rows.len(),
+                    "indices":{"bufferView":indices,"componentType":5125},"values":{"bufferView":values}}})
+            }
+            None => json!({"bufferView":full,"componentType":5126,"count":vertices,"type":"VEC3"}),
+        };
+        accessors.push(accessor);
+        targets.push(json!({"POSITION":accessors.len() - 1}));
+    }
+    // The small part: three points, every key all zeros (no buffer view).
+    let small = view(&mut bin, floats(&mut [0f32, 0., 0., 1., 0., 0., 0., 1., 0.].into_iter()));
+    accessors.push(json!({"bufferView":small,"componentType":5126,"count":3,"type":"VEC3"}));
+    let small_position = accessors.len() - 1;
+    accessors.push(json!({"componentType":5126,"count":3,"type":"VEC3"}));
+    let still = accessors.len() - 1;
+    let names = (0..keys).map(|k| format!("Key {k}")).collect::<Vec<_>>();
+    let doc = json!({
+        "asset":{"version":"2.0"},
+        "scene":0,"scenes":[{"nodes":[0]}],
+        "nodes":[{"mesh":0}],
+        "meshes":[{"name":"Body","weights":saved,"extras":{"targetNames":names},"primitives":[
+            {"attributes":{"POSITION":0,"NORMAL":1},"indices":2,"targets":targets},
+            {"attributes":{"POSITION":small_position},"targets":(0..keys).map(|_| json!({"POSITION":still})).collect::<Vec<_>>()}
+        ]}],
+        "accessors":accessors,
+        "bufferViews":views,
+        "buffers":[{"uri":"shapes.bin","byteLength":bin.len()}]
+    });
+    fs::write(folder.join("shapes.bin"), &bin).unwrap();
+    let path = folder.join("shapes.gltf");
+    fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
+    path
+}
+/// 80 shape keys on 700,000 vertices, each moving three of them: in full
+/// they would decode to more than the 1 GiB budget, but the keys are held,
+/// counted and sent by the rows they move.
+#[test]
+fn many_shape_keys_that_each_move_a_few_vertices_of_a_large_mesh_load() {
+    let temp = tempfile::tempdir().unwrap();
+    let (vertices, keys) = (700_000usize, 80usize);
+    assert!(keys * vertices * 3 * 8 > 1024 * 1024 * 1024);
+    let mut saved = vec![0.; keys];
+    saved[0] = 0.5;
+    let path = shape_key_mesh(temp.path(), vertices, keys, |k| Some((0..3).map(|j| (k * 3 + j) as u32).collect()), &saved);
+    let bytes = packet(&path);
+    assert!(bytes.len() < 32 * 1024 * 1024, "{}", bytes.len());
+    let (meta, glb) = parts(&bytes);
+    assert_eq!(meta["vertex_count"], json!(vertices + 3));
+    let doc = glb_json(glb);
+    let mesh = &doc["meshes"][0];
+    assert_eq!(mesh["extras"]["targetNames"].as_array().unwrap().len(), keys);
+    assert_eq!(mesh["weights"][0], json!(0.5));
+    let targets = mesh["primitives"][0]["targets"].as_array().unwrap();
+    assert_eq!(targets.len(), keys);
+    for (key, target) in targets.iter().enumerate() {
+        let accessor = &doc["accessors"][target["POSITION"].as_u64().unwrap() as usize];
+        assert!(accessor.get("bufferView").is_none(), "{accessor}");
+        assert_eq!(accessor["count"], json!(vertices));
+        assert_eq!(accessor["sparse"]["count"], json!(3), "key {key}");
+        assert_eq!(accessor["sparse"]["indices"]["componentType"], json!(5125));
+    }
+    // The part no key moves is sent without its targets.
+    assert!(mesh["primitives"][1].get("targets").is_none(), "{}", mesh["primitives"][1]);
+    // The packet reads back through the same reader.
+    let temp2 = tempfile::tempdir().unwrap();
+    let copy = temp2.path().join("embedded.glb");
+    fs::write(&copy, glb).unwrap();
+    let (again, _) = parts(&packet(&copy));
+    assert_eq!(again["vertex_count"], meta["vertex_count"]);
+}
+/// Shape keys that truly move more than the budget allows are still
+/// refused: 256 keys that each move all 180,000 vertices.
+#[test]
+fn shape_keys_that_move_more_than_the_budget_are_refused() {
+    let temp = tempfile::tempdir().unwrap();
+    let (vertices, keys) = (180_000usize, 256usize);
+    assert!(keys * vertices * 3 * 8 > 1024 * 1024 * 1024);
+    let path = shape_key_mesh(temp.path(), vertices, keys, |_| None, &[0.; 256]);
+    match load_packet(&path, &CancellationToken::default(), &TimingRecorder::new("over budget")) {
+        Ok(packet) => panic!("a packet of {} bytes was made", packet.len()),
+        Err(error) => assert!(
+            error.to_string().contains("Decoded glTF streams exceed memory budget"),
+            "{error}"
+        ),
+    }
+}

@@ -1,0 +1,15 @@
+[
+  {
+    "model": "models/heroes_wip/doorman_v2/doorman.vmdl",
+    "nodes": ["reload_door", "parry_door"],
+    "piece_bones": ["door_scale", "door_hinge"],
+    "effects": [
+      "particles/abilities/doorman/doorman_anim_reload.vpcf_c",
+      "particles/abilities/doorman/doorman_anim_reload_blue.vpcf_c"
+    ],
+    "parts": [
+      "particles/abilities/doorman/doorman_anim_reload_trace.vpcf_c",
+      "particles/abilities/doorman/doorman_anim_reload_burst.vpcf_c"
+    ]
+  }
+]

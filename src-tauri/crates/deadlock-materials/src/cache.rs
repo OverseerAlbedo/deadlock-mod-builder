@@ -103,7 +103,7 @@ pub fn plan_cache(
     let material = safety::relative_asset(material)?;
     let source = inside(content, &material)?;
     if !compiler.is_file() {
-        return Err(invalid("Select resourcecompiler.exe in Setup."));
+        return Err(invalid("Select resourcecompiler.exe in Settings."));
     }
     deadlock_vpk::check_unlinked_path(compiler, false)?;
     let text = read_text(&source)?;

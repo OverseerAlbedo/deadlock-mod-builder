@@ -14,7 +14,10 @@ use std::{
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StorageClear {
     pub result: ClearResult,
-    pub report: StorageReport,
+    /// Measured again after the removal; absent when a cancel stopped it or
+    /// the measure failed (the page measures again on its own then), so what
+    /// was removed is still reported.
+    pub report: Option<StorageReport>,
 }
 
 /// Saved project files by project ID.
@@ -125,12 +128,34 @@ impl Application {
                     result.removed_bytes as f64 / 1_048_576.0
                 ),
             )?;
+            if !request.projects.is_empty() {
+                self.append_log(
+                    "info",
+                    &format!(
+                        "Removed {} of {} project(s); {} not removed{}",
+                        result.projects_removed.len(),
+                        request.projects.iter().collect::<BTreeSet<_>>().len(),
+                        result.projects_kept.len(),
+                        if result.cancelled { "; stopped by the cancel" } else { "" }
+                    ),
+                )?;
+            }
             for skipped in &result.skipped {
                 self.append_log("warning", &format!("Not removed: {skipped}"))?;
             }
+            if result.cancelled {
+                return Ok(StorageClear { result, report: None });
+            }
             let report = self.step(clock, "Measure workspace and compiler folders", || {
                 storage::report(&settings, &known, cancel).map_err(AppError::from)
-            })?;
+            });
+            let report = match report {
+                Ok(report) => Some(report),
+                Err(error) => {
+                    self.append_log("warning", &format!("Could not measure again after the removal: {error}"))?;
+                    None
+                }
+            };
             Ok(StorageClear { result, report })
         })
         .map(|(value, _)| value)

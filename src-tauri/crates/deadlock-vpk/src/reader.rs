@@ -193,6 +193,19 @@ impl Vpk {
         })
     }
 
+    /// The same archive without its file held open between reads, for an
+    /// archive that is kept for a long time. An open archive holds its file,
+    /// and on Windows no other program can then write, replace or delete it:
+    /// an update of the game could not be applied while the archive is kept.
+    /// A released archive holds nothing between reads. Each read still opens
+    /// the file, compares its size and timestamps with the ones read at
+    /// `open`, holds the file for the length of the read and checks the
+    /// entry's checksum, so a changed file is refused, not read wrongly.
+    pub fn released(mut self) -> Self {
+        self.baseline.release();
+        self
+    }
+
     fn entry(&self, relative: &str) -> Result<&Entry> {
         self.entries
             .get(&key(&relative_asset(relative)?))
@@ -275,6 +288,29 @@ impl Vpk {
             )));
         }
         Ok(())
+    }
+
+    /// The first `limit` bytes of an entry (all of it when it is shorter), from
+    /// its preload and the data after it. The rest is not read, so the entry's
+    /// checksum is not verified: for a header only, never for content.
+    pub fn read_head(&self, relative: &str, limit: usize) -> Result<Vec<u8>> {
+        let mut data = Vec::with_capacity(limit.min(CHUNK_BYTES));
+        let mut full = false;
+        let streamed = self.stream(relative, false, &mut || Ok(()), &mut |bytes| {
+            let take = (limit - data.len()).min(bytes.len());
+            data.extend_from_slice(&bytes[..take]);
+            if data.len() >= limit {
+                // Stop the stream: the rest of the entry is not wanted.
+                full = true;
+                return Err(Error::invalid("head read"));
+            }
+            Ok(())
+        });
+        match streamed {
+            Ok(()) => Ok(data),
+            Err(_) if full => Ok(data),
+            Err(error) => Err(error),
+        }
     }
 
     pub fn read(&self, relative: &str) -> Result<Vec<u8>> {

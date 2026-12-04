@@ -28,7 +28,23 @@ export type TakenClip = {
   start_seconds?: number;
   /** Default 'source': the whole body follows the other hero. 'own': the arms and hands keep this hero's own motion (its own grip). */
   arms?: TakenArms;
+  /** Menu screens only, and only while the app's switch for it is on: the whole taken animation at
+   * its own speed, in a loop, once (then the last pose stays), or held at `hold_seconds`. Absent:
+   * the clip keeps the game's length. Not with 'own_speed' or `start_seconds`. */
+  way?: TakenWay;
+  /** With 'hold' only (0 to MAX_TAKEN_START; seconds into the taken animation). */
+  hold_seconds?: number;
+  /** With 'once' or 'hold' only, and only while the app's switch for it is on: the held pose turned
+   * so its chest faces the camera of the hero selection screen. Absent: as the animation is made. */
+  turn?: TakenTurn;
 };
+/** How a taken pose is turned (Rust `taken_clip::TakenTurn`). */
+export type TakenTurn = 'camera';
+/** Where the game plays a menu clip (Rust `motion::MenuPlace`): hovered on the hero selection
+ * screen, the moment the hero is picked, the shop during a match. */
+export type MenuPlace = 'hover' | 'click' | 'shop';
+/** How a taken animation plays on a menu screen (Rust `taken_clip::TakenWay`). */
+export type TakenWay = 'loop' | 'once' | 'hold';
 export const MAX_TAKEN_START = 3600;
 export const MAX_TAKEN_PATH_CHARS = 512;
 /** The arm and hand bones 'own' leaves to this hero (Rust `hero_clips::ARMS`). */
@@ -39,8 +55,14 @@ export const TAKEN_SETS: Record<string, readonly string[]> = {
   slide: ["slide_start", "slide_loop", "slide_getup"],
 };
 
-/** `taken_clip_check`: why this hero's clip cannot be taken (TAKEN_TARGET_ADDITIVE or TAKEN_TARGET_NOT_FULL), or null when it can. */
-export interface TakenClipCheck { target: string; refusal: string | null }
+/** `taken_clip_check`: why this hero's clip cannot be taken (one of the TAKEN_TARGET_ sentences: the one reason that applies), or null when it can. */
+export interface TakenClipCheck {
+  target: string; refusal: string | null;
+  /** What the card may offer on a menu screen (Rust `hero_clips::MenuOffer`, read with the app's
+   * switches): the places the game plays the clip on, the ways it may play there, and whether the
+   * turn towards the camera may be asked. Absent while the app offers none. */
+  places?: MenuPlace[]; ways?: TakenWay[]; turn?: boolean;
+}
 /** One hero a clip can be taken from (`taken_clip_heroes`). */
 export interface SourceHero {
   /** The roster's model path: what `TakenClip.hero` holds. */
@@ -51,7 +73,7 @@ export interface SourceHero {
   /** Why not, one sentence (TAKEN_BODY_NOT_CARRIED, TAKEN_NO_SOURCE_HERO or TAKEN_SOURCE_UNREADABLE first), when not usable. */
   reason?: string;
 }
-/** One clip of the other hero for this hero's chosen clip. */
+/** One clip of the source hero (another hero, or this hero itself) for this hero's chosen clip. */
 export interface SourceClip {
   /** Its game path: what `TakenClip.clip` holds. */
   clip: string;
@@ -66,6 +88,8 @@ export interface SourceClip {
   /** False for layers (TAKEN_SOURCE_ADDITIVE). */
   usable: boolean;
   reason?: string;
+  /** A clip of the hero's menu screens (the catalog's `menu_screen`). */
+  menu_screen?: 'held' | 'moving';
 }
 /** One clip of a set: this hero's clip and the other hero's of the same name. */
 export interface SetMember {
@@ -108,12 +132,14 @@ export interface TakenReport {
 
 // Messages the page compares (the error's `message`, or the start of it).
 export const TAKEN_TARGET_ADDITIVE = "This clip cannot be taken from another hero. The game adds it on top of other clips (a lean or a layer, not a full pose), and only full poses can be taken. A compiled clip file can still replace it.";
-export const TAKEN_TARGET_NOT_FULL = "This clip cannot be taken from another hero. The game stores it in a way the app does not write (a single pose, bones sampled in the model's space, or bones that change size). A compiled clip file can still replace it.";
+export const TAKEN_TARGET_SINGLE_POSE = "This clip cannot be taken from another hero. It holds a single pose, not a motion. A compiled clip file can still replace it.";
+export const TAKEN_TARGET_MODEL_SPACE = "This clip cannot be taken from another hero. The game stores some of its bones measured from the model instead of from their parent bone, which the app does not write. A compiled clip file can still replace it.";
+export const TAKEN_TARGET_SCALED = "This clip cannot be taken from another hero. Some of its bones change size while it plays, or a bone of the body changes size or hangs below one that does, which the app does not write. A compiled clip file can still replace it.";
+export const TAKEN_TARGET_NOT_FULL = "This clip cannot be taken from another hero. The game stores it in a way the app does not write. A compiled clip file can still replace it.";
 export const TAKEN_SOURCE_ADDITIVE = "That clip of the other hero cannot be used. The game adds it on top of other clips (a lean or a layer, not a full pose): choose one of that hero's full-pose clips.";
 export const TAKEN_SOURCE_MODEL_SPACE = "That clip of the other hero cannot be used. The game samples some of its bones in the model's space, which the app does not read: choose another of that hero's clips.";
 export const TAKEN_NO_SOURCE_HERO = "The hero this clip is taken from is not in the game any more. Choose another hero for the clip on the Motion page";
 export const TAKEN_NO_SOURCE_CLIP = "The other hero's clip this clip is taken from is not in the game any more. Choose another of that hero's clips on the Motion page";
-export const TAKEN_SAME_HERO = "A clip is taken from another hero, not from this hero itself. Choose another hero for the clip on the Motion page.";
 export const TAKEN_BODY_NOT_CARRIED = "These two heroes do not share the body a clip is carried on";
 export const TAKEN_SOURCE_UNREADABLE = "The other hero's clip could not be read";
 export const TAKEN_PART_TOO_LONG = "The part of the other hero's clip that plays does not fit: it starts too late for this clip's length";
@@ -127,3 +153,15 @@ export const TAKEN_BAD_START = "The part of the other hero's clip that plays mus
 export const TAKEN_SUPERSEDED = "superseded";
 export const TAKEN_NOT_A_ROW = "Choose the other hero and the clip this clip is taken from";
 export const TAKEN_NOT_A_CLIP = "Choose one of this hero's clips to take from another hero";
+export const TAKEN_BAD_WAY = "A taken animation on a menu screen plays in a loop, once, or held at one moment from 0 to 3600 seconds into it. A way plays the whole animation at its own speed, so it has no timing or start of its own.";
+export const TAKEN_WAYS_OFF = "This version of the app cannot yet play a taken animation in a loop, once, or held at one moment. Remove that choice from the clip on the Motion page.";
+export const TAKEN_WAY_NOT_MENU = "A taken animation can be played in a loop, once, or held at one moment only where the game shows the hero on the hero selection screen or in the shop during a match. This clip plays elsewhere, where the game moves on when an animation ends or nothing of it is seen, so it keeps the game's length.";
+export const TAKEN_WAY_LOOP_HELD = "On the hero selection screen the game plays this animation once and keeps its last pose, so a taken animation cannot loop there. Choose to play it once.";
+export const TAKEN_WAY_ONCE_LOOPING = "In the shop during a match the game repeats this animation, so a taken animation cannot play once and stop there. Choose to play it in a loop.";
+export const TAKEN_WAY_HOLD_NOT_OFFERED = "Holding one moment is offered only for the animation of the hero hovered on the hero selection screen, not for the moment the hero is picked or the shop during a match. Choose another way for this clip.";
+export const TAKEN_WAY_NO_SHARED = "This animation plays in the shop during a match, where the game repeats it, and also on the hero selection screen, where the game plays it once, so no way of playing a taken animation suits every place it plays. It keeps the game's length.";
+export const TAKEN_WAY_ONE_FRAME = "This menu pose is a single frame in the game, so a taken animation cannot play on it once or in a loop yet. Hold one moment instead.";
+export const TAKEN_BAD_TURN = "A taken animation is turned towards the camera only when it plays once or holds one moment on a menu screen. Choose again how it plays, or keep it as the animation is made.";
+export const TAKEN_TURN_OFF = "This version of the app cannot yet turn a taken animation towards the camera. Choose As the animation is made for this clip on the Motion page.";
+export const TAKEN_TURN_NOT_HOVERED = "A taken animation is turned towards the camera only while the hero is hovered on the hero selection screen. This clip plays elsewhere, so choose As the animation is made for it.";
+export const TAKEN_HOLD_PAST_END = "The moment to hold is past the end of the taken animation. Choose a moment within its length.";

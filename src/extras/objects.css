@@ -32,8 +32,19 @@
 .objects-seg { display: inline-flex; flex-wrap: nowrap; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .objects-studio .objects-seg > button { min-height: 28px; padding: 3px 11px; border: 0; border-radius: 0; background: transparent; color: var(--secondary); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 .objects-studio .objects-seg > button + button { border-left: 1px solid var(--border-subtle); }
-.objects-studio .objects-seg > button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-strong); }
-.objects-studio .objects-seg > button:hover:not(:disabled):not([aria-pressed=true]) { background: var(--hover); color: var(--text); }
+.objects-studio .objects-seg > button[aria-pressed=true],
+.objects-studio .objects-seg > button[aria-checked=true] { background: var(--accent-soft); color: var(--accent-strong); }
+.objects-studio .objects-seg > button:hover:not(:disabled):not([aria-pressed=true]):not([aria-checked=true]) { background: var(--hover); color: var(--text); }
+
+/* The reload door card (ReloadDoorCard.tsx; a radio group, so its chosen option is aria-checked): in the
+   narrow list column its choices stack, one under the other, instead of running past the column. */
+.objects-door { container: objects-door / inline-size; }
+.objects-door .objects-seg { max-width: 100%; }
+@container objects-door (max-width: 420px) {
+  .objects-door .objects-seg { display: flex; flex-direction: column; }
+  .objects-studio .objects-door .objects-seg > button { justify-content: flex-start; text-align: left; white-space: normal; }
+  .objects-studio .objects-door .objects-seg > button + button { border-left: 0; border-top: 1px solid var(--border-subtle); }
+}
 
 /* The list */
 .objects-groups { display: grid; gap: 4px; }
@@ -48,6 +59,8 @@
 .objects-row.off .objects-row-text strong, .objects-row.off .objects-row-text .mono { color: var(--muted); }
 .objects-row .objects-reason { color: var(--muted); }
 .objects-also { color: var(--warn-text); }
+.objects-marks { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+.objects-also-used { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .objects-badge { display: inline-flex; align-items: center; min-height: 20px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .objects-badge.quiet { border-color: var(--border); background: var(--surface); color: var(--secondary); }
 .objects-foot { margin: 14px 2px 0; color: var(--secondary); font-size: 12.5px; }
@@ -60,7 +73,7 @@
 .objects-view .studio-view-bar { padding: 9px 12px; }
 .objects-view-title { font-size: 14px; }
 .objects-view-sub { color: var(--secondary); font-size: 12.5px; }
-.objects-stage { position: relative; height: clamp(320px, 56vh, 640px); background: hsl(calc(var(--hue) + 4) 22% 5%); }
+.objects-stage { position: relative; height: clamp(320px, 56vh, 640px); background: hsl(calc(var(--hue) + 4) 22% calc(var(--shade-flip) + var(--shade-sign) * 5%)); }
 .objects-canvas { position: absolute; inset: 0; }
 .objects-stage.empty .objects-canvas { visibility: hidden; }
 .objects-overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 20px; text-align: center; }

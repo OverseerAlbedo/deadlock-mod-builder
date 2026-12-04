@@ -12,6 +12,8 @@ describe('Gun helpers',()=>{
     expect(heroGun(reference({meshes:['g']}),false)).toBe('single');
     expect(heroGun(reference({unreadable:['haze_gun_l']}),false)).toBe('unreadable');
     expect(heroGun(reference({}),false)).toBe('separate');
+    // A weapon inside the body mesh is no gun to fit to and no separate model either.
+    expect(heroGun(reference({gun_in_body:true}),false)).toBe('in_body');
     expect(heroGun(reference({separate_model:true}),true)).toBe('weapon_model');
     expect(heroGun(null,false)).toBe('unknown');
   });

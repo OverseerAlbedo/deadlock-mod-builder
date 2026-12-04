@@ -259,3 +259,203 @@ fn a_light_head_bone_with_facial_bones_keeps_the_head() {
     assert_eq!(found.roles["head"], "Abc_Head", "{}", found.evidence);
     assert!(found.also.is_empty());
 }
+
+/// A hero whose upper body carries a name prefix beside plainly named legs,
+/// pelvis and hands (names and parents only). The plain pelvis carries a
+/// seat on which a second, prefixed pelvis and legs sit; the plain hands hang
+/// below the prefixed ones; a second prefix word names a pet's body.
+const PREFIXED_HERO: [(&str, Option<&str>); 58] = [
+    ("root_motion", None),
+    ("weaponPivot", Some("root_motion")),
+    ("weapon", Some("weaponPivot")),
+    ("leg_L_IKTARGET", Some("root_motion")),
+    ("leg_R_IKTARGET", Some("root_motion")),
+    ("pelvis", Some("root_motion")),
+    ("leg_upper_L", Some("pelvis")),
+    ("leg_lower_L", Some("leg_upper_L")),
+    ("ankle_L", Some("leg_lower_L")),
+    ("ball_L", Some("ankle_L")),
+    ("leg_lower_b_hlp_L", Some("leg_lower_L")),
+    ("leg_upper_b_hlp_L", Some("leg_upper_L")),
+    ("leg_upper_R", Some("pelvis")),
+    ("leg_lower_R", Some("leg_upper_R")),
+    ("ankle_R", Some("leg_lower_R")),
+    ("ball_R", Some("ankle_R")),
+    ("leg_lower_b_hlp_R", Some("leg_lower_R")),
+    ("leg_upper_b_hlp_R", Some("leg_upper_R")),
+    ("bench_yaw", Some("pelvis")),
+    ("bench_pitch", Some("bench_yaw")),
+    ("baba_pelvis", Some("bench_pitch")),
+    ("baba_leg_upper_L", Some("baba_pelvis")),
+    ("baba_leg_lower_L", Some("baba_leg_upper_L")),
+    ("baba_ankle_L", Some("baba_leg_lower_L")),
+    ("baba_ball_L", Some("baba_ankle_L")),
+    ("baba_leg_upper_R", Some("baba_pelvis")),
+    ("baba_leg_lower_R", Some("baba_leg_upper_R")),
+    ("baba_ankle_R", Some("baba_leg_lower_R")),
+    ("baba_ball_R", Some("baba_ankle_R")),
+    ("baba_spine_0", Some("baba_pelvis")),
+    ("baba_spine_1", Some("baba_spine_0")),
+    ("baba_spine_2", Some("baba_spine_1")),
+    ("baba_spine_3", Some("baba_spine_2")),
+    ("baba_clavicle_L", Some("baba_spine_3")),
+    ("baba_arm_upper_L", Some("baba_clavicle_L")),
+    ("baba_arm_lower_L", Some("baba_arm_upper_L")),
+    ("baba_hand_L", Some("baba_arm_lower_L")),
+    ("baba_clavicle_R", Some("baba_spine_3")),
+    ("baba_arm_upper_R", Some("baba_clavicle_R")),
+    ("baba_arm_lower_R", Some("baba_arm_upper_R")),
+    ("baba_hand_R", Some("baba_arm_lower_R")),
+    ("baba_neck_0", Some("baba_spine_3")),
+    ("baba_head", Some("baba_neck_0")),
+    ("hand_L", Some("baba_hand_L")),
+    ("hand_R", Some("baba_hand_R")),
+    ("accessories_hlp", Some("bench_pitch")),
+    ("pidge_pelvis", Some("accessories_hlp")),
+    ("pidge_torso_0", Some("pidge_pelvis")),
+    ("pidge_torso_1", Some("pidge_torso_0")),
+    ("pidge_tail_0", Some("pidge_pelvis")),
+    ("bangsA_0", Some("baba_head")),
+    ("bangsA_1", Some("bangsA_0")),
+    ("glasses_0", Some("baba_head")),
+    ("toeA_0_L", Some("ball_L")),
+    ("toeA_0_R", Some("ball_R")),
+    ("index_0_L", Some("hand_L")),
+    ("index_0_R", Some("hand_R")),
+    ("teapot_0", Some("accessories_hlp")),
+];
+
+/// Invented rest positions (Z up, left = +X): each bone sits at its parent
+/// plus a step chosen by the words of its name.
+fn hero(rows: &[(String, Option<String>)]) -> Vec<Bone> {
+    let mut at: BTreeMap<String, [f64; 3]> = BTreeMap::new();
+    rows.iter()
+        .map(|(name, parent)| {
+            let s = if name.ends_with("_L") { 1. } else if name.ends_with("_R") { -1. } else { 0. };
+            let step = if name.ends_with("pelvis") && parent.as_deref() == Some("root_motion") {
+                [0., 0., 1.]
+            } else if name.contains("leg_upper") {
+                [0.1 * s, 0., -0.05]
+            } else if name.contains("leg_lower") || name.contains("ankle") {
+                [0., 0., -0.4]
+            } else if name.contains("ball") || name.contains("toe") {
+                [0., -0.1, -0.05]
+            } else if name.contains("spine") {
+                [0., 0., 0.12]
+            } else if name.contains("neck") || name.contains("head") {
+                [0., 0., 0.1]
+            } else if name.contains("clavicle") {
+                [0.08 * s, 0., 0.05]
+            } else if name.contains("arm_upper") {
+                [0.1 * s, 0., 0.]
+            } else if name.contains("arm_lower") || name.contains("hand") {
+                [0.25 * s, 0., 0.]
+            } else {
+                [0.02 * s, 0., 0.]
+            };
+            let base = parent.as_ref().map_or([0.; 3], |p| at[p]);
+            let position = [base[0] + step[0], base[1] + step[1], base[2] + step[2]];
+            at.insert(name.clone(), position);
+            serde_json::from_value(json!({"name": name, "parent": parent, "position": position})).unwrap()
+        })
+        .collect()
+}
+fn prefixed_hero() -> Vec<Bone> {
+    hero(&PREFIXED_HERO.map(|(n, p)| (n.to_string(), p.map(str::to_string))))
+}
+
+#[test]
+fn a_hero_whose_upper_body_carries_a_name_prefix_gets_every_body_role() {
+    let target = prefixed_hero();
+    // The plain names alone find only the legs, the pelvis and the hands.
+    let plain = automap::roles(&target, &[], &Default::default()).unwrap();
+    assert!(!plain.errors.is_empty());
+    let found = automap::suggest(&[], &[], &target, &PreparationOptions::default()).unwrap().target;
+    assert!(found.errors.is_empty(), "{:?}", found.errors);
+    let expected: BTreeMap<String, String> = [
+        ("pelvis", "pelvis"), ("spine", "baba_spine_1"), ("chest", "baba_spine_3"), ("neck", "baba_neck_0"),
+        ("head", "baba_head"), ("upperarm_L", "baba_arm_upper_L"), ("forearm_L", "baba_arm_lower_L"), ("hand_L", "hand_L"),
+        ("thigh_L", "leg_upper_L"), ("shin_L", "leg_lower_L"), ("foot_L", "ankle_L"), ("upperarm_R", "baba_arm_upper_R"),
+        ("forearm_R", "baba_arm_lower_R"), ("hand_R", "hand_R"), ("thigh_R", "leg_upper_R"), ("shin_R", "leg_lower_R"),
+        ("foot_R", "ankle_R"),
+    ]
+    .into_iter()
+    .map(|(a, b)| (a.to_string(), b.to_string()))
+    .collect();
+    assert_eq!(found.roles, expected);
+    for (role, name) in &plain.roles {
+        assert_eq!(&found.roles[role], name, "{role}");
+    }
+}
+
+#[test]
+fn prefixed_names_get_the_bones_the_unprefixed_names_would() {
+    // The same skeleton with the prefix taken off wherever the plain name is free.
+    let names: Vec<&str> = PREFIXED_HERO.iter().map(|(n, _)| *n).collect();
+    let strip = |n: &str| match n.strip_prefix("baba_") {
+        Some(rest) if !names.contains(&rest) => rest.to_string(),
+        _ => n.to_string(),
+    };
+    let plain = hero(&PREFIXED_HERO.map(|(n, p)| (strip(n), p.map(strip))));
+    let usual = automap::roles(&plain, &[], &Default::default()).unwrap();
+    assert!(usual.errors.is_empty(), "{:?}", usual.errors);
+    let found = automap::hero_roles(&prefixed_hero(), &Default::default()).unwrap();
+    let back: BTreeMap<String, String> = names.iter().map(|n| (strip(n), n.to_string())).collect();
+    let usual: BTreeMap<String, String> = usual.roles.into_iter().map(|(r, n)| (r, back[&n].clone())).collect();
+    assert_eq!(found.roles, usual);
+}
+
+#[test]
+fn chosen_hero_roles_keep_their_prefixed_names() {
+    let target = prefixed_hero();
+    let chosen = BTreeMap::from([("chest".to_string(), "baba_spine_2".to_string()), ("head".to_string(), "baba_head".to_string())]);
+    let found = automap::hero_roles(&target, &chosen).unwrap();
+    assert!(found.errors.is_empty(), "{:?}", found.errors);
+    assert_eq!(found.roles["chest"], "baba_spine_2");
+    assert_eq!(found.roles["head"], "baba_head");
+    assert_eq!(found.roles["spine"], "baba_spine_1");
+    assert_eq!(found.roles["upperarm_L"], "baba_arm_upper_L");
+}
+
+#[test]
+fn two_words_that_could_each_name_the_body_change_nothing() {
+    // A second family names the same missing bones, and either family alone
+    // makes a whole body (the hands are prefixed too): no word is preferred.
+    let mut rows: Vec<(String, Option<String>)> = PREFIXED_HERO
+        .iter()
+        .filter(|(n, _)| !["hand_L", "hand_R"].contains(n))
+        .map(|(n, p)| (n.to_string(), p.map(|p| if p.starts_with("hand_") { format!("baba_{p}") } else { p.to_string() })))
+        .collect();
+    let alone = hero(&rows);
+    assert!(automap::hero_roles(&alone, &Default::default()).unwrap().errors.is_empty());
+    let copies: Vec<(String, Option<String>)> = rows
+        .iter()
+        .filter(|(n, _)| n.starts_with("baba_"))
+        .map(|(n, p)| (n.replacen("baba_", "other_", 1), p.as_ref().map(|p| p.replacen("baba_", "other_", 1))))
+        .collect();
+    rows.extend(copies);
+    let target = hero(&rows);
+    let plain = automap::roles(&target, &[], &Default::default()).unwrap();
+    assert_eq!(automap::hero_roles(&target, &Default::default()).unwrap(), plain);
+}
+
+#[test]
+fn plainly_named_heroes_keep_the_roles_they_had() {
+    let usual = automap::roles(&target(), &[], &Default::default()).unwrap();
+    assert!(usual.errors.is_empty());
+    assert_eq!(automap::hero_roles(&target(), &Default::default()).unwrap(), usual);
+    // Prefixed copies of bones the plain names already prove are never read.
+    let mut extra = target();
+    for (name, parent, z) in [("pet_spine_1", "pelvis", 1.0), ("pet_head", "pet_spine_1", 1.1), ("pet_arm_upper_L", "pet_spine_1", 1.0)] {
+        extra.push(serde_json::from_value(json!({"name": name, "parent": parent, "position": [0.3, 0.3, z]})).unwrap());
+    }
+    let before = automap::roles(&extra, &[], &Default::default()).unwrap();
+    assert_eq!(automap::hero_roles(&extra, &Default::default()).unwrap(), before);
+    // A plain hero with a role left out keeps the guess it had when no word names the gap.
+    let gap: Vec<Bone> = target().into_iter().filter(|b| b.name != "neck_0").map(|mut b| {
+        if b.parent.as_deref() == Some("neck_0") { b.parent = Some("spine_3".into()); }
+        b
+    }).collect();
+    let before = automap::roles(&gap, &[], &Default::default()).unwrap();
+    assert_eq!(automap::hero_roles(&gap, &Default::default()).unwrap(), before);
+}

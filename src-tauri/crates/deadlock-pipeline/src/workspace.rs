@@ -12,7 +12,7 @@ pub fn root(settings: &Settings, project: &Project) -> Result<PathBuf> {
         .validate_draft()
         .map_err(|e| invalid(e.to_string()))?;
     if settings.workspace.is_empty() {
-        return Err(invalid("Choose a workspace in Setup."));
+        return Err(invalid("Choose a workspace in Settings."));
     }
     let workspace =
         asset_paths::resolve(Path::new(&settings.workspace)).map_err(|e| invalid(e.to_string()))?;

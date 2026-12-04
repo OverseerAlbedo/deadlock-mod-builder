@@ -48,9 +48,9 @@ impl ModelPipeline<'_> {
             return Ok(before.into());
         };
         self.clock.measure("Author secondary motion",None,|_|{
-            let binding=report.source_binding().ok_or_else(||invalid("Secondary rig source authority is missing."))?;
+            let binding=report.source_binding().ok_or_else(||deadlock_core::CoreError::inner("making the automatic motion", "Secondary rig source authority is missing."))?;
             let asset=format!("{}/dmx/dmb_secondary_proxy.dmx",p.hero_root());
-            if safety::inside(content,&asset)?.exists(){return Err(invalid("Secondary proxy path conflicts with an existing source asset."));}
+            if safety::inside(content,&asset)?.exists(){return Err(deadlock_core::CoreError::inner("making the automatic motion", "Secondary proxy path conflicts with an existing source asset."));}
             safety::atomic_write(&safety::inside(content,&asset)?,&setup.proxy)?;
             // Leg colliders measured at Analyze (none for the TangTang presets).
             let analysis=proxy_source::Analysis{units:proxy_source::UNITS.into(),millimeters_per_unit:25.4,leg_colliders:setup.body_colliders.clone(),collision_disabled:setup.body_colliders.is_empty()};
@@ -72,10 +72,10 @@ impl ModelPipeline<'_> {
                 let setup = report
                     .secondary_motion
                     .as_ref()
-                    .ok_or_else(|| invalid("Missing generated source plan."))?;
+                    .ok_or_else(|| deadlock_core::CoreError::inner("making the automatic motion", "Missing generated source plan."))?;
                 let source = report
                     .source_binding()
-                    .ok_or_else(|| invalid("Missing generated source binding."))?;
+                    .ok_or_else(|| deadlock_core::CoreError::inner("making the automatic motion", "Missing generated source binding."))?;
                 let original = report.original.compiled_bytes(self.cancel)?;
                 let native = read_resource(output, 512 * 1024 * 1024, self.cancel)?;
                 let sha = crate::inspect::hash(&native);
@@ -85,7 +85,7 @@ impl ModelPipeline<'_> {
                     .join(format!("{sha}.vmdl_c"));
                 if snapshot.exists() {
                     if safety::digest_with_cancel(&snapshot, self.cancel)? != sha {
-                        return Err(invalid("Native secondary backup changed."));
+                        return Err(deadlock_core::CoreError::inner("making the automatic motion", "Native secondary backup changed."));
                     }
                 } else {
                     safety::atomic_write(&snapshot, &native)?;

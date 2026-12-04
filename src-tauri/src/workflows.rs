@@ -30,6 +30,26 @@ pub struct ProjectBuild {
     pub project: Project,
     pub result: BuildResult,
     pub path: std::path::PathBuf,
+    /// The install's line about the hero tags (the app's shared package), when it has one.
+    pub tags: Option<String>,
+    /// The install's line about the app's items file (only while it is switched on).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub items: Option<String>,
+    /// The install's line about the app's map textures file (only while map textures are switched on).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub maps: Option<String>,
+}
+#[derive(Debug, Serialize)]
+pub struct InstalledProject {
+    pub path: std::path::PathBuf,
+    /// As in [`ProjectBuild::tags`].
+    pub tags: Option<String>,
+    /// As in [`ProjectBuild::items`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub items: Option<String>,
+    /// As in [`ProjectBuild::maps`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub maps: Option<String>,
 }
 impl Application {
     fn with_pipeline<T>(
@@ -54,9 +74,70 @@ impl Application {
                     reader_root: &reader,
                 },
             };
-            work(&service)
+            // Every install keeps its hero tag values in the app's record before the copy.
+            let values = self.state_directory.join(crate::shared_tags::VALUES_FILE);
+            let hook: std::rc::Rc<deadlock_pipeline::shared_package::BeforeCopy> =
+                std::rc::Rc::new(move |call| crate::shared_tags::record(&values, call));
+            deadlock_pipeline::shared_package::with_before_copy(hook, || work(&service))
         })
         .map(|(value, _)| value)
+    }
+    /// After an install: the app's shared package brought in line with the
+    /// loaded mods (one lock inside; its problems are the line, not an error).
+    fn reconcile_tags(&self, service: &BuildService<'_>) -> Option<String> {
+        let line = service.model.clock.measure("Apply hero tags", None, |_| {
+            Ok::<_, deadlock_core::CoreError>(crate::shared_tags::reconcile(
+                &self.state_directory,
+                service.model.settings,
+                self.old_mods(),
+                service.model.cancel,
+            ))
+        });
+        let line = line.unwrap_or_else(|error| Some(format!("{}: {error}", crate::shared_tags::NOT_APPLIED)));
+        if let Some(line) = &line {
+            let _ = self.append_log("info", line);
+        }
+        line
+    }
+    /// After an install, with the items file switched on: the installed
+    /// project's item changes applied (after the tags file took its number;
+    /// its problems are the line, not an error).
+    fn apply_items(&self, service: &BuildService<'_>, project: &Project, file: Option<&Path>) -> Option<String> {
+        if !deadlock_components::items_file::on() {
+            return None;
+        }
+        let place = crate::items_file::Place::of(&self.state_directory, service.model.settings)?;
+        let line = service.model.clock.measure("Apply item changes", None, |_| {
+            Ok::<_, deadlock_core::CoreError>(crate::items_file::apply_project(&place, project, file, &[], service.model.cancel))
+        });
+        let line = line.unwrap_or_else(|error| Some(format!("{}: {error}", crate::items_file::NOT_APPLIED)));
+        if let Some(line) = &line {
+            let _ = self.append_log("info", line);
+        }
+        line
+    }
+    /// After an install (after the items), with map textures switched on: the
+    /// installed project's map pictures applied (its problems are the line, not an error).
+    fn apply_maps(&self, service: &BuildService<'_>, project: &Project, file: Option<&Path>) -> Option<String> {
+        if !deadlock_components::map_pictures::on() {
+            return None;
+        }
+        let place = crate::items_file::Place::of(&self.state_directory, service.model.settings)?;
+        let line = service.model.clock.measure("Apply map texture changes", None, |_| {
+            let components = deadlock_components::service::ComponentService {
+                settings: service.model.settings,
+                runner: service.model.runner,
+                cancel: service.model.cancel,
+                clock: service.model.clock,
+                log: service.model.log,
+            };
+            Ok::<_, deadlock_core::CoreError>(crate::map_textures_file::apply_with(&components, &place, project, file, &[]).0)
+        });
+        let line = line.unwrap_or_else(|error| Some(format!("{}: {error}", crate::map_textures_file::NOT_APPLIED)));
+        if let Some(line) = &line {
+            let _ = self.append_log("info", line);
+        }
+        line
     }
     pub fn inspect_project(&self, mut project: Project) -> Result<ProjectInspection> {
         self.with_pipeline("Analyze project", |service| {
@@ -136,8 +217,12 @@ impl Application {
                         .map_err(|e| deadlock_core::CoreError::Integrity(e.to_string()))
                 })?;
             self.remember_project(&path, &project);
+            let (mut tags, mut items, mut maps) = (None, None, None);
             if let Some(installed) = &result.installed {
                 self.record_install(&project, installed);
+                tags = self.reconcile_tags(service);
+                items = self.apply_items(service, &project, Some(&path));
+                maps = self.apply_maps(service, &project, Some(&path));
             }
             if service.model.settings.clear_build_data_after_build {
                 // Optional: caches and compiler folders the next build recreates.
@@ -153,6 +238,9 @@ impl Application {
                 project,
                 result,
                 path,
+                tags,
+                items,
+                maps,
             })
         })
     }
@@ -161,13 +249,17 @@ impl Application {
         mut project: Project,
         path: &Path,
         overwrite: bool,
-    ) -> Result<std::path::PathBuf> {
+    ) -> Result<InstalledProject> {
         self.with_pipeline("Install verified package", |service| {
             let installed = service
                 .install(&mut project, path, overwrite)
                 .map_err(AppError::from)?;
             self.record_install(&project, &installed);
-            Ok(installed)
+            let tags = self.reconcile_tags(service);
+            let file = self.project_file(service.model.settings, &project.id).map(std::path::PathBuf::from);
+            let items = self.apply_items(service, &project, file.as_deref());
+            let maps = self.apply_maps(service, &project, file.as_deref());
+            Ok(InstalledProject { path: installed, tags, items, maps })
         })
     }
     pub fn validate_original(&self, project: Project, compile: bool) -> Result<OriginalValidation> {

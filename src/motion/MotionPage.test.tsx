@@ -134,6 +134,20 @@ describe('Motion page list', () => {
     expect(screen.getByRole('region', { name: 'Clip Aim idle' })).toHaveTextContent('An additive layer');
     expect(screen.queryByText(/Used by/)).not.toBeInTheDocument();
   });
+
+  it('marks a clip other heroes play with "Also used" and names them; there is no choice to allow it', async () => {
+    const shared = ENTRIES.map(entry => entry.label === 'run_n' ? { ...entry, also_used_by: ['Viscous'] } : entry);
+    native.motionCatalog.mockImplementation(async () => ({ hero_path: catalog.hero_path, animations: shared }));
+    await open(<Page initial={withRows([{ enabled: true, source: 'C:\\clips\\run.vnmclip_c', target: target('run_n'), allow_shared: false }])}/>);
+    fireEvent.click(rowButton(/Run, forward/));
+    const card = screen.getByRole('region', { name: 'Clip Run, forward' });
+    expect(card.querySelector('[data-reach="also-used"]')).toHaveTextContent(/^Also used/);
+    expect(within(card).getByText('Also used by: Viscous.')).toBeVisible();
+    expect(within(card).queryByRole('checkbox', { name: /other characters/ })).toBeNull();
+    // A clip no other hero plays has no mark.
+    fireEvent.click(rowButton(/Run, backward/));
+    expect(screen.getByRole('region', { name: 'Clip Run, backward' }).querySelector('[data-reach]')).toBeNull();
+  });
 });
 
 describe('Motion page opening', () => {
@@ -153,7 +167,7 @@ describe('Motion page opening', () => {
     expect(screen.getByLabelText('Include animation 1')).toBeChecked();
   });
   it('says why the list could not be read and reads it again on Try again', async () => {
-    native.motionCatalog.mockRejectedValueOnce({ message: 'Choose the current Deadlock pak01_dir.vpk in Setup' });
+    native.motionCatalog.mockRejectedValueOnce({ message: 'Choose the current Deadlock pak01_dir.vpk in Settings' });
     render(<Page initial={withRows([])}/>);
     expect(await within(list()).findByText(/could not be read: Choose the current Deadlock/)).toBeInTheDocument();
     fireEvent.click(within(list()).getByRole('button', { name: 'Try again' }));

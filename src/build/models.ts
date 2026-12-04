@@ -1,11 +1,19 @@
 import type { Material, ModelSummary, Project } from '../models';
-/** One of the hero's own separable pieces of a render node (Rust deadlock-model Piece): a weapon built into the body mesh is kept by default; a weapon the user's fitted gun stands in for (gun_replaced) is not. */
-export interface HeroPiece { id: string; label: string; vertices: number; faces: number; materials: string[]; weapon?: boolean; gun_replaced?: boolean }
+/** One of the hero's own separable pieces of a render node (Rust deadlock-model Piece): a weapon built into the body mesh is kept by default; a weapon the user's fitted gun stands in for (gun_replaced) is not; a piece held in a hand (held) is kept by default, a fitted gun or not. */
+export interface HeroPiece { id: string; label: string; vertices: number; faces: number; materials: string[]; weapon?: boolean; gun_replaced?: boolean; held?: boolean }
+/** A prop the hero shows only at a reload (Doorman's little door): the render nodes (every detail
+ * level) and the hero's own pieces of other nodes that Mesh mapping's choice sets (Rust
+ * `reload_doors::Offer`). */
+export interface ReloadDoorOffer { nodes: string[]; pieces: {node: string; id: string}[]; /** Your own object may be chosen (Rust `RELOAD_DOOR_SWAP`); absent while off. */ swap?: boolean }
 export interface InspectionReport {
+  /** The reload prop's offer; absent while the app keeps that choice switched off. */
+  reload_door?: ReloadDoorOffer;
   /** The movement preview's moving parts, also while mesh mapping is still open. */
   motion_preview_nodes?: {bone:string;root:string;kind:string;goal:number;drag:number;gravity:number;travel:number;max_travel?:number}[];
   /** Each moving bone's travel (inches) before the body shortened it, only where it did (the Fine-tune note on limits). */
   motion_travel_before_body?: Record<string,number>;
+  /** Kept moving parts (source roots) the prepared model hangs from another hero bone than this version would: Prepare model again moves them. */
+  moving_parts_prepared_earlier?: string[];
   /** Meshes left out of the build that carry the kept moving-part bones: automatic motion waits for Mesh mapping. */
   secondary_meshes_left_out?: string[];
   /** Generated materials that face inward (the share of corners whose stored normal opposes the polygon): built without the outline. */
@@ -27,7 +35,7 @@ export interface PreparedModel {content:string;game:string;model:string;generate
 export interface PrepareResult {project:Project;prepared:PreparedModel}
 export interface OriginalValidation {compiled:boolean;compiled_model?:string;replacement_dmx_used:boolean;packaged:boolean;installed:boolean;compiler_plan:unknown;original:unknown;toolchain_evidence?:unknown;validation_evidence?:unknown}
 
-export interface BuildResult {prepared:string|null;compiled:boolean;vpk:string|null;installed:string|null;manifest:string|null}
+export interface BuildResult {prepared:string|null;compiled:boolean;vpk:string|null;installed:string|null;manifest:string|null;/** How large the package is and what takes the space; absent without a package or when it could not be measured. */size?:import('../models').ModSize}
 export interface BuildResponse {project:Project;result:BuildResult;path:string}
 export interface ComponentInspection {model_enabled:false;icons:unknown[];/** Extras → Items: the game's item icons. */item_icons?:unknown[];/** Extras → Items: the renamed items applied (absent without any). */item_names?:{rows?:unknown[];unknown?:string[]};/** The hero's tags on the select screen applied (absent without any). */hero_tags?:{rows?:unknown[];unknown?:string};/** The hero's name picture written (absent without one). */name_pictures?:{rows?:unknown[];files?:unknown[]};animations:unknown[];effects:unknown[];audio:unknown[];/** Hero colors (recolored hero materials). */materials?:unknown[];/** Extras → Effects: the enabled effect edits, each part with its build outcome. */effect_edits?:import('../extras/effectTypes').EffectEditedTree[];/** Extras → Objects: the enabled ability objects the check found offered and prepared. */ability_objects?:string[];clothing:unknown|null;native_compile_required:boolean;warnings:string[];native_validated:false;in_game_validated:false}
 export type ProjectInspection = InspectionReport | ComponentInspection;

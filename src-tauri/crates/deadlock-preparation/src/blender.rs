@@ -103,10 +103,15 @@ pub fn detect() -> Option<PathBuf> {
     // By version number, highest supported first (not by folder name order).
     deadlock_core::blender_version::choose_install(candidates)
 }
-const SCRIPTS: [(&str, &[u8]); 30] = [
+const SCRIPTS: [(&str, &[u8]); 34] = [
+    // Flat sheets of loose bones tied by MMD joints (sheets.rs): re-hang and rest drape.
+    ("mmd_sheets.py", include_bytes!("../resources/blender/mmd_sheets.py")),
+    ("sheet_rest.py", include_bytes!("../resources/blender/sheet_rest.py")),
     ("mmd_source.py", include_bytes!("../resources/blender/mmd_source.py")),
     // The fit a clip made from an animation is retargeted with (worker.py writes it at Convert).
     ("animation_fit.py", include_bytes!("../resources/blender/animation_fit.py")),
+    ("made_lids.py", include_bytes!("../resources/blender/made_lids.py")),
+    ("made_mouth.py", include_bytes!("../resources/blender/made_mouth.py")),
     // Clips made from an animation (its own --python entry, `execute_script`).
     ("animation_export.py", include_bytes!("../resources/blender/animation_export.py")),
     // Ability objects (its own --python entry, `execute_script`).
@@ -225,6 +230,16 @@ pub enum Request {
         /// Add the gun file's meshes (the right hand holds them).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         weapon_source: Option<crate::weapon::GunFile>,
+        /// Ask for the model's joint graph (`sheets::automatic` only).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        sheet_graph: bool,
+        /// Re-hang flat sheets of loose bones by this `sheets::Plan`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sheets: Option<serde_json::Value>,
+        /// Measure which bones carry what each shape key moves down (`made_mouth.measure`),
+        /// asked only for a hero whose face the app moves (`face_track::moves_hero`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        face_lips: bool,
         /// Weapon-model projects: the source may be a gun-only file.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mode: Option<deadlock_project::ModelInputMode>,
@@ -269,6 +284,9 @@ pub enum Request {
         /// follows the switch in force (its own default is not used).
         #[serde(default)]
         chest_anchor: bool,
+        /// The sheet plan the inspection used, repeated here (absent without sheets).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sheets: Option<serde_json::Value>,
     },
 }
 /// What an inspection repeats besides the source and its rotation.
@@ -279,6 +297,12 @@ pub struct InspectInputs {
     pub breast_bones: Option<serde_json::Value>,
     pub weapon_source: Option<crate::weapon::GunFile>,
     pub weapon_model: bool,
+    /// Ask for the joint graph (`sheets::automatic`).
+    pub sheet_graph: bool,
+    /// A `sheets::Plan` to re-hang by.
+    pub sheets: Option<serde_json::Value>,
+    /// Measure the lips for Face in the game (`Request::Inspect::face_lips`).
+    pub face_lips: bool,
 }
 impl BlenderBridge {
     /// Runs one of the bridge's own scripts other than `worker.py` (its own
@@ -431,6 +455,9 @@ impl BlenderBridge {
                 scene: inputs.scene.clone(),
                 breast_bones: inputs.breast_bones.clone(),
                 weapon_source: inputs.weapon_source.clone(),
+                sheet_graph: inputs.sheet_graph,
+                sheets: inputs.sheets.clone(),
+                face_lips: inputs.face_lips,
                 mode: inputs.weapon_model.then_some(deadlock_project::ModelInputMode::Weapon),
             },
             destination,

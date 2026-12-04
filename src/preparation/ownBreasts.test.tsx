@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { fireEvent,render,screen,waitFor,within } from '@testing-library/react';
-import { beforeEach,describe,expect,it,vi } from 'vitest';
+import { act,cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react';
+import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import { PreparationPage } from './PreparationPage';
 import type { Bone, PreparationAnalysis, PreparationOptions } from './models';
 import type { Project } from '../models';
+import { MIRROR_KEY, setLanguage } from '../i18n';
 import sourceFixture from '../../src-tauri/crates/deadlock-preparation/tests/fixtures/reference.json';
 import projectFixture from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 const native=vi.hoisted(()=>({preparationInspect:vi.fn(),preparationResume:vi.fn(),preparationSuggest:vi.fn(),preparationReview:vi.fn(),preparationConvert:vi.fn(),preparationAccept:vi.fn(),preparationSaveMappingPreset:vi.fn(),preparationWeaponPreview:vi.fn(),validateAssetPath:vi.fn()}));
@@ -78,5 +79,18 @@ describe('A project that uses the added breast bones on a model with its own',()
     fireEvent.click(screen.getByRole('button',{name:'Check for problems'}));
     await screen.findByRole('region',{name:'Review results'});
     expect(screen.queryByText(SUGGESTION)).toBeNull();
+  });
+});
+describe('The own breast bones suggestion in Chinese',()=>{
+  afterEach(async()=>{cleanup();await act(()=>setLanguage('en'));localStorage.removeItem(MIRROR_KEY);});
+  it('names the bones with the Chinese list mark, and with ", " in English',async()=>{
+    native.preparationInspect.mockResolvedValue(inspection(true));
+    render(<Harness/>);await check();
+    fireEvent.click(screen.getByRole('button',{name:'Check for problems'}));
+    const results=await screen.findByRole('region',{name:'Review results'});
+    expect(within(results).getByText(SUGGESTION)).toBeVisible();
+    await act(()=>setLanguage('zh-CN'));
+    expect(within(results).getByText(/Chest_L、Chest_R/)).toBeVisible();
+    expect(within(results).queryByText(/Chest_L, Chest_R/)).toBeNull();
   });
 });

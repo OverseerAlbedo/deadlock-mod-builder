@@ -6,7 +6,9 @@ import type { InspectionReport } from '../build/models';
 import type { PreviewScene } from '../preview/packet';
 import { reviewedProject } from '../build/testFixtures';
 import { MappingPage } from './MappingPage';
+import { forgetScene, heroSceneKey } from '../extras/colorScenes';
 import type { MappingDraw, MappingPick } from './MappingScene';
+import { MIRROR_KEY, setLanguage } from '../i18n';
 
 // The 3D view is replaced by a probe: it counts mounts and keeps the last draw it was given.
 const probe = vi.hoisted(() => ({mounts: 0, draw: null as MappingDraw | null, pick: null as ((pick: MappingPick) => void) | null}));
@@ -39,9 +41,21 @@ const saved = () => JSON.parse(screen.getByTestId('meshes').textContent!);
 const row = (name: string) => document.querySelector<HTMLElement>(`tr[data-node="${name}"]`)!;
 const scene = () => screen.findByTestId('mapping-scene');
 
-beforeEach(() => { probe.mounts = 0; probe.draw = null; probe.pick = null; native.heroScene.mockReset(); native.discoverExtras.mockReset(); });
+beforeEach(() => { probe.mounts = 0; probe.draw = null; probe.pick = null; native.heroScene.mockReset(); native.discoverExtras.mockReset(); forgetScene(heroSceneKey(start)!); });
 
 describe('Mesh mapping, step 4 of 6', () => {
+  it('the 3D card says what it is drawn from: before Analyze only while the mapping changed since the last one', async () => {
+    const sub = () => document.querySelector('.mapping-view-sub')?.textContent;
+    const {unmount} = render(<Page analyzedAs={null}/>);
+    expect(sub()).toBe('your prepared model');
+    unmount();
+    render(<Page/>);
+    await scene();
+    expect(sub()).toBe('from this mapping');
+    fireEvent.change(screen.getByLabelText('Action for gun'), {target: {value: '@keep'}});
+    expect(sub()).toBe('from this mapping, before Analyze');
+  });
+
   it('opens without writing the project or analyzing, and names the step', async () => {
     const update = vi.fn(), analyze = vi.fn();
     render(<MappingPage project={start} update={update} report={report} fresh busy={false} analyze={analyze} next={vi.fn()} preview={prepared} load={vi.fn()}/>);
@@ -208,10 +222,10 @@ describe('Mesh mapping: the hero’s own pieces of a part', () => {
   const piecesReport = {...report, model: {...report.model, meshes: [
     {...node('ghost'), pieces: [piece('crossbow:crossbow', 'crossbow (sample_crossbow)', {weapon: true}), piece('bag:bag', 'bag (sample_bag)'), piece('gun:weapon', 'weapon (sample_gun)', {weapon: true, gun_replaced: true})]},
     node('gun'), node('ghost_lod1', true), node('gun_lod1', true)]}} as unknown as InspectionReport;
-  function PiecesPage({initial}: {initial: Project}) {
+  function PiecesPage({initial, analyze = vi.fn(), shown = piecesReport}: {initial: Project; analyze?: () => void; shown?: InspectionReport}) {
     const [project, setProject] = useState(initial);
     const [steps, setSteps] = useState(0);
-    return <><MappingPage project={project} update={next => { setProject(next); setSteps(value => value + 1); }} report={piecesReport} fresh busy={false} analyze={vi.fn()} next={vi.fn()} preview={prepared} load={vi.fn()}/>
+    return <><MappingPage project={project} update={next => { setProject(next); setSteps(value => value + 1); }} report={shown} fresh busy={false} analyze={analyze} next={vi.fn()} preview={prepared} load={vi.fn()}/>
       <output data-testid="pieces">{JSON.stringify(project.mesh_pieces ?? null)}</output><output data-testid="steps">{steps}</output></>;
   }
   const mapped = {...start, meshes: {ghost: ['Body', 'Face'], gun: '@keep', ghost_lod1: ['Body', 'Face'], gun_lod1: '@keep'}} as unknown as Project;
@@ -227,14 +241,98 @@ describe('Mesh mapping: the hero’s own pieces of a part', () => {
     expect(within(list).getByText('Off by default: your fitted gun follows the same bones.')).toBeInTheDocument();
     expect(within(list).getAllByText('weapon')).toHaveLength(2);
     expect(screen.getByText('1 of 3 kept beside your meshes')).toBeInTheDocument();
-    // Listed as kept from the hero, and said not to be drawn in the preview.
+    // Listed as kept from the hero and drawn as kept; nothing says it is not drawn while the hero's parts are not loaded.
     expect(screen.getByRole('group', {name: 'The hero’s own pieces kept beside your meshes'}).textContent).toContain('crossbow (sample_crossbow)');
-    expect(screen.getByText(/Not drawn here: the hero’s own pieces kept beside your meshes \(crossbow \(sample_crossbow\)\)/)).toBeInTheDocument();
+    expect(probe.draw?.pieces).toEqual({'ghost\ncrossbow:crossbow': 'kept'});
+    expect(screen.queryByText(/Not drawn here: the hero’s own pieces/)).toBeNull();
     expect(screen.getByTestId('pieces').textContent).toBe('null');
   });
 
-  it('saves a switch only where it differs from the default, one step per switch', async () => {
-    render(<PiecesPage initial={mapped}/>);
+  it('keeps a piece held in a hand by default, a fitted gun or not, and saves only a switch that turns it off', async () => {
+    // A held piece is never one the fitted gun stands in for: only weapons are.
+    const heldReport = {...report, model: {...report.model, meshes: [
+      {...node('ghost'), pieces: [piece('satchel:satchel', 'satchel (sample_satchel)', {held: true}), piece('gun:weapon', 'weapon (sample_gun)', {weapon: true, gun_replaced: true})]},
+      node('gun'), node('ghost_lod1', true), node('gun_lod1', true)]}} as unknown as InspectionReport;
+    render(<PiecesPage initial={mapped} shown={heldReport}/>);
+    await scene();
+    const list = screen.getByRole('list', {name: 'The hero’s own pieces in ghost'});
+    const satchel = within(list).getByRole('switch', {name: 'Keep satchel (sample_satchel)'});
+    expect(satchel).toBeChecked();
+    expect(within(list).getByText('held')).toBeInTheDocument();
+    expect(within(list).getAllByText('weapon')).toHaveLength(1);
+    expect(screen.getByText('1 of 2 kept beside your meshes')).toBeInTheDocument();
+    expect(screen.getByTestId('pieces').textContent).toBe('null');
+    // Turned off, the choice is saved; turned on again, the default needs no entry.
+    fireEvent.click(satchel);
+    expect(JSON.parse(screen.getByTestId('pieces').textContent!)).toEqual({ghost: {'satchel:satchel': false}});
+    fireEvent.click(satchel);
+    expect(screen.getByTestId('pieces').textContent).toBe('null');
+  });
+
+  /** The hero's own parts as a packet without meshes, holding the given pieces (each without faces). */
+  const heroParts = (pieces: {node: string; id: string}[]) => {
+    const json = new TextEncoder().encode(JSON.stringify({schema_version: 1, source: 'm/hero.vmdl', source_sha256: '', up_axis: 'Z', warnings: [], bounds: {min: [0, 0, 0], max: [1, 1, 2]}, meshes: [], bones: [], pieces: pieces.map(piece => ({...piece, parts: []}))}));
+    const buffer = new ArrayBuffer(16 + Math.ceil(json.length / 4) * 4);
+    const header = new DataView(buffer);
+    header.setUint32(0, 0x50424d44, true); header.setUint32(4, 1, true); header.setUint32(8, json.length, true);
+    new Uint8Array(buffer, 16).set(json);
+    return buffer;
+  };
+
+  it('draws a kept piece at once with its switch, from the hero’s own parts and with no Analyze', async () => {
+    native.discoverExtras.mockResolvedValue({});
+    native.heroScene.mockResolvedValue(heroParts([{node: 'ghost', id: 'crossbow:crossbow'}]));
+    const analyze = vi.fn();
+    // No part of the hero is kept whole here: only the piece needs the hero's own parts.
+    render(<PiecesPage initial={{...mapped, meshes: {...mapped.meshes, gun: '@disable', gun_lod1: '@disable'}} as unknown as Project} analyze={analyze}/>);
+    await scene();
+    expect(probe.draw?.pieces).toEqual({'ghost\ncrossbow:crossbow': 'kept'});
+    // The crossbow is kept by default: the hero's own parts load by themselves, once.
+    await waitFor(() => expect(native.heroScene).toHaveBeenCalledTimes(1));
+    // Keeping another piece draws it as kept from the parts already loaded.
+    fireEvent.click(screen.getByRole('switch', {name: 'Keep bag (sample_bag)'}));
+    expect(probe.draw?.pieces).toEqual({'ghost\ncrossbow:crossbow': 'kept', 'ghost\nbag:bag': 'kept'});
+    // The loaded parts hold faces for the crossbow, not for the bag: only the bag is said not to be drawn.
+    expect(await screen.findByText(/Not drawn here: the hero’s own pieces kept beside your meshes \(bag \(sample_bag\)\)/)).toBeInTheDocument();
+    // Switched off, a piece goes at once.
+    fireEvent.click(screen.getByRole('switch', {name: 'Keep bag (sample_bag)'}));
+    expect(probe.draw?.pieces).toEqual({'ghost\ncrossbow:crossbow': 'kept'});
+    expect(screen.queryByText(/Not drawn here: the hero’s own pieces/)).toBeNull();
+    fireEvent.click(screen.getByRole('switch', {name: 'Keep crossbow (sample_crossbow)'}));
+    expect(probe.draw?.pieces).toEqual({});
+    expect(analyze).not.toHaveBeenCalled();
+    expect(native.heroScene).toHaveBeenCalledTimes(1);
+    expect(probe.mounts).toBe(1);
+  });
+
+  it('a switch that keeps a piece loads the hero’s own parts when none was kept on opening', async () => {
+    native.discoverExtras.mockResolvedValue({});
+    native.heroScene.mockResolvedValue(heroParts([{node: 'ghost', id: 'bag:bag'}]));
+    render(<PiecesPage initial={{...mapped, mesh_pieces: {ghost: {'crossbow:crossbow': false}}} as unknown as Project}/>);
+    await scene();
+    fireEvent.click(screen.getByRole('switch', {name: 'Keep bag (sample_bag)'}));
+    await waitFor(() => expect(native.heroScene).toHaveBeenCalledTimes(1));
+  });
+
+  it('lists what is not drawn with the Chinese list mark, and with ", " in English', async () => {
+    native.discoverExtras.mockResolvedValue({});
+    native.heroScene.mockResolvedValue(heroParts([]));
+    const shown = {...piecesReport, model: {...piecesReport.model, meshes: [...piecesReport.model.meshes, node('holster'), node('sword', false, {carried: true}), node('shield', false, {carried: true})]}} as unknown as InspectionReport;
+    render(<PiecesPage shown={shown} initial={{...mapped, meshes: {...mapped.meshes, holster: '@keep', sword: '@keep', shield: '@keep'}} as unknown as Project}/>);
+    await scene();
+    fireEvent.click(screen.getByRole('switch', {name: 'Keep bag (sample_bag)'}));
+    expect(await screen.findByText(/^Not drawn here: gun, holster\. /)).toBeInTheDocument();
+    expect(screen.getByText(/^Not drawn here: sword, shield\. /)).toBeInTheDocument();
+    expect(screen.getByText(/\(crossbow \(sample_crossbow\), bag \(sample_bag\)\)/)).toBeInTheDocument();
+    await act(() => setLanguage('zh-CN'));
+    expect(screen.getByText(/gun、holster/)).toBeInTheDocument();
+    expect(screen.getByText(/sword、shield/)).toBeInTheDocument();
+    expect(screen.getByText(/crossbow \(sample_crossbow\)、bag \(sample_bag\)/)).toBeInTheDocument();
+    await act(() => setLanguage('en'));
+    localStorage.removeItem(MIRROR_KEY);
+  });
+
+  it('saves a switch only where it differs from the default, one step per switch', async () => {    render(<PiecesPage initial={mapped}/>);
     await scene();
     fireEvent.click(screen.getByRole('switch', {name: 'Keep crossbow (sample_crossbow)'}));
     expect(JSON.parse(screen.getByTestId('pieces').textContent!)).toEqual({ghost: {'crossbow:crossbow': false}});
@@ -256,5 +354,107 @@ describe('Mesh mapping: the hero’s own pieces of a part', () => {
     render(<PiecesPage initial={{...start, meshes: {}} as unknown as Project}/>);
     await scene();
     expect(screen.getByText('Kept from the hero beside your meshes: crossbow (sample_crossbow).')).toBeInTheDocument();
+  });
+});
+
+describe('Mesh mapping: the hero’s own parts load by themselves while a piece is kept', () => {
+  const piece = (id: string, label: string, extra: Record<string, unknown> = {}) => ({id, label, vertices: 400, faces: 300, materials: [`models/sample/${id}.vmat`], ...extra});
+  const piecesReport = {...report, model: {...report.model, meshes: [
+    {...node('ghost'), pieces: [piece('crossbow:crossbow', 'crossbow (sample_crossbow)', {weapon: true}), piece('bag:bag', 'bag (sample_bag)')]},
+    node('gun'), node('ghost_lod1', true), node('gun_lod1', true)]}} as unknown as InspectionReport;
+  const mapped = {...start, meshes: {ghost: ['Body', 'Face'], gun: '@disable', ghost_lod1: ['Body', 'Face'], gun_lod1: '@disable'}} as unknown as Project;
+  function KeptPage({initial, ...props}: Props & {initial: Project}) {
+    const [project, setProject] = useState(initial);
+    return <MappingPage project={project} update={setProject} report={piecesReport} fresh busy={false} analyze={vi.fn()} next={vi.fn()} preview={prepared} load={vi.fn()} autoPreviews={false} {...props}/>;
+  }
+  /** Long enough for an automatic load to have started (it waits a short pause first). */
+  const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 200)));
+  beforeEach(() => { native.discoverExtras.mockResolvedValue({}); });
+
+  it('a weapon kept by default loads them on opening, with Load 3D previews automatically off, and Analyze waits', async () => {
+    let finish: (value: ArrayBuffer) => void = () => undefined;
+    native.heroScene.mockReturnValue(new Promise<ArrayBuffer>(resolve => { finish = resolve; }));
+    render(<KeptPage initial={mapped}/>);
+    await scene();
+    await waitFor(() => expect(native.heroScene).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('Loading Lady Geist’s own parts…')).toBeInTheDocument();
+    expect(screen.getByRole('button', {name: /Analyze and continue/})).toBeDisabled();
+    finish(new ArrayBuffer(0));
+    await settle();
+    expect(native.heroScene).toHaveBeenCalledTimes(1);
+  });
+
+  it('a saved Keep switch loads them on opening, once, whatever the switches do next', async () => {
+    native.heroScene.mockReturnValue(new Promise<ArrayBuffer>(() => undefined));
+    render(<KeptPage initial={{...mapped, mesh_pieces: {ghost: {'crossbow:crossbow': false, 'bag:bag': true}}} as unknown as Project}/>);
+    await scene();
+    await waitFor(() => expect(native.heroScene).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('switch', {name: 'Keep crossbow (sample_crossbow)'}));
+    fireEvent.click(screen.getByRole('switch', {name: 'Keep crossbow (sample_crossbow)'}));
+    await settle();
+    expect(native.heroScene).toHaveBeenCalledTimes(1);
+  });
+
+  it('a project without a kept piece loads nothing by itself', async () => {
+    render(<KeptPage initial={{...mapped, mesh_pieces: {ghost: {'crossbow:crossbow': false}}} as unknown as Project}/>);
+    await scene();
+    await settle();
+    expect(native.heroScene).not.toHaveBeenCalled();
+    expect(native.discoverExtras).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', {name: 'Show Lady Geist’s own parts'})).toBeInTheDocument();
+  });
+
+  it('a failed load is not tried again by itself; Try again does', async () => {
+    native.heroScene.mockRejectedValue({kind: 'io', message: 'The archive could not be read', details: ''});
+    render(<KeptPage initial={mapped}/>);
+    await scene();
+    expect(await screen.findByText(/Lady Geist’s own parts could not be loaded/)).toBeInTheDocument();
+    // A switch change is no new attempt either.
+    fireEvent.click(screen.getByRole('switch', {name: 'Keep bag (sample_bag)'}));
+    await settle();
+    expect(native.heroScene).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', {name: 'Try again'}));
+    await waitFor(() => expect(native.heroScene).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('Mesh mapping: the little door at a reload', () => {
+  const doorReport = {
+    ...report,
+    model: {...report.model, meshes: [node('doorman'), node('reload_door'), node('reload_door_lod1', true)]},
+    reload_door: {nodes: ['reload_door', 'reload_door_lod1'], pieces: [{node: 'doorman', id: 'doorman_door:door_hinge'}]},
+  } as unknown as InspectionReport;
+  const doorProject = {...start, hero_name: 'Doorman', meshes: {doorman: 'Body', reload_door: '@disable', reload_door_lod1: '@disable'}} as unknown as Project;
+  function DoorPage({withOffer = true, door}: {withOffer?: boolean; door?: object}) {
+    const [project, setProject] = useState(door ? {...doorProject, customization: {...doorProject.customization, reload_door: door}} as Project : doorProject);
+    const [updates, setUpdates] = useState(0);
+    const shown = withOffer ? doorReport : {...doorReport, reload_door: undefined} as InspectionReport;
+    return <><MappingPage project={project} update={next => { setProject(next); setUpdates(n => n + 1); }} report={shown} fresh busy={false} analyze={vi.fn()} next={vi.fn()} preview={prepared} load={vi.fn()}/>
+      <output data-testid="door-project">{JSON.stringify({meshes: project.meshes, pieces: project.mesh_pieces ?? null, show: project.customization.reload_door?.show ?? null, updates})}</output></>;
+  }
+  const state = () => JSON.parse(screen.getByTestId('door-project').textContent!);
+
+  it('says nothing while the app keeps the choice switched off (no offer in the report)', () => {
+    render(<DoorPage withOffer={false}/>);
+    expect(screen.queryByRole('region', {name: 'The little door at a reload'})).toBeNull();
+  });
+
+  it('shows the game’s door whole in one change, and leaves it out again', () => {
+    render(<DoorPage/>);
+    const section = screen.getByRole('region', {name: 'The little door at a reload'});
+    expect(section.textContent).toContain('Doorman opens a little door at a reload and at a parry. Your model leaves it out, and its glowing outline too.');
+    fireEvent.click(within(section).getByRole('button', {name: 'Show the game’s door'}));
+    expect(state()).toEqual({meshes: {doorman: 'Body', reload_door: '@keep', reload_door_lod1: '@keep'}, pieces: {doorman: {'doorman_door:door_hinge': true}}, show: 'game_door', updates: 1});
+    expect(section.textContent).toContain('The game’s door shows at a reload and at a parry, whole and with its glowing outline.');
+    fireEvent.click(within(section).getByRole('button', {name: 'Leave the door out'}));
+    expect(state()).toEqual({meshes: {doorman: 'Body', reload_door: '@disable', reload_door_lod1: '@disable'}, pieces: null, show: 'left_out', updates: 2});
+  });
+
+  it('names your own object chosen on Objects, and its button swaps it for the game’s door (the same stored choice)', () => {
+    render(<DoorPage door={{show: 'own', source: 'C:/sign.glb'}}/>);
+    const section = screen.getByRole('region', {name: 'The little door at a reload'});
+    expect(section.textContent).toContain('Your own object takes the door’s place at a reload and at a parry (Extras, Objects). The glowing outline is left out.');
+    fireEvent.click(within(section).getByRole('button', {name: 'Show the game’s door'}));
+    expect(state()).toEqual({meshes: {doorman: 'Body', reload_door: '@keep', reload_door_lod1: '@keep'}, pieces: {doorman: {'doorman_door:door_hinge': true}}, show: 'game_door', updates: 1});
   });
 });

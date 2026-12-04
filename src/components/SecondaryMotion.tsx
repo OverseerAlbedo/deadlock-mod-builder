@@ -9,13 +9,24 @@ import { STOPPED_BEFORE_MOVING_PARTS, stoppedBeforeMovingParts, type PreviewActi
 import { changedCount, kindName, KIND_LABELS, listOf, PhysicsPresets, shownPresetMessage, TuningSliders, tunedCount, withTuning, type PresetMessage, type TuningKind } from './MotionTuning';
 import { m, mc, t, tc, tp, useT } from '../i18n';
 import { sentences } from '../build/words';
+import { partReasonSentence } from './partReasons';
 import { limitHold } from './travelLimits';
+import { api } from '../api';
+import { carrierOf, forParts, leftOutOf, withBone, type PartBones } from './partBones';
 /** Part types most models have, offered before an Analyze names this model's own. */
 const COMMON_KINDS:TuningKind[]=['hair','streamer','tail','ear','cloth','long_skirt','accessory'];
 /** A part kind as one word (Analyze's kinds and the part type choice), shown in lower case in English. */
-const PART_KIND_WORDS:string[]=[mc('part kind','hair'),mc('part kind','streamer'),mc('part kind','tail'),mc('part kind','ear'),mc('part kind','cloth'),mc('part kind','long skirt'),mc('part kind','accessory'),mc('part kind','breast'),mc('part kind','butt'),mc('part kind','charm'),mc('part kind','rigid')];
+const PART_KIND_WORDS:string[]=[mc('part kind','hair'),mc('part kind','streamer'),mc('part kind','tail'),mc('part kind','ear'),mc('part kind','cloth'),mc('part kind','long skirt'),mc('part kind','sheet'),mc('part kind','accessory'),mc('part kind','breast'),mc('part kind','butt'),mc('part kind','charm'),mc('part kind','rigid')];
 /** A part kind's shown word (the saved kind stays the identifier; an unknown kind shows as it is). */
 export const partKindWord=(kind:string)=>{const word=kind.replaceAll('_',' ');return PART_KIND_WORDS.includes(word)?tc('part kind',word):word;};
+/** A part's line under its type: the analysis's reason (in the interface language where it is known) and the
+ * app's own sentence after it, two sentences in either language. With no sentence of the app's the line stays
+ * "reason. " as it always was. */
+const reasonLine=(part:{reason:string;roll_locked:boolean;review_recommended:boolean})=>{
+  const own=part.roll_locked?t('Twist protection planned.'):part.review_recommended?t('Review this part.'):'';
+  const reason=partReasonSentence(part.reason);
+  return own?sentences(reason,own):`${reason} `;
+};
 // `sentences`: two whole sentences one after the other (a space in English, none between two Chinese ones).
 
 /** Part types that can be fine-tuned: from the last Analyze, the chosen part types, breast, butt and
@@ -94,7 +105,7 @@ export function BreastMotion({project,update,preparation,openPreparation,disable
     {breasts.length>0?<>
       <p className="hint">{on?t('On for {roots}. Applies at the next Analyze and Build; no conversion needed.',{roots:listOf(breasts)}):t('Off: {roots} follow the chest without bouncing.',{roots:listOf(breasts)})}</p>
       {on&&<SelectField label={t('Breast movement')} value={amount} values={[["automatic",t('Automatic bounce')],["soft",t('More movement')],["stiff",t('Stiffer')]]} onChange={value=>update({profiles:{...cfg.profiles,...Object.fromEntries(breasts.map(root=>[root,value as Movement]))}})} disabled={disabled}/>}
-    </>:<p className="hint">{wanted?t('The prepared model has no breast bones that can move yet. In Model preparation, inspect again (breast bones are added where the chest has breasts) and convert, then click Use prepared model.'):t('Turn on to give the breasts a soft bounce. Model preparation then keeps or adds breast bones when you convert.')}{wanted&&openPreparation&&<> <button type="button" className="tertiary" disabled={disabled} onClick={openPreparation}>{t('Open Model preparation')}</button></>}</p>}
+    </>:<p className="hint">{wanted?t('The prepared model has no breast bones that can move yet. On Prepare model, inspect again (breast bones are added where the chest has breasts), then click Prepare model again.'):t('Turn on to give the breasts a soft bounce. Prepare model then keeps or adds breast bones the next time you click Prepare model.')}{wanted&&openPreparation&&<> <button type="button" className="tertiary" disabled={disabled} onClick={openPreparation}>{t('Open Prepare model')}</button></>}</p>}
   </div>;
 }
 /** Moving-part groups that are butts: by name, by the preparation choice, or by the last Analyze. */
@@ -123,7 +134,7 @@ export function ButtMotion({project,update,preparation,openPreparation,disabled,
     {butts.length>0?<>
       <p className="hint">{on?t('On for {roots}: a small bounce, stiffer than breasts. Applies at the next Analyze and Build.',{roots:listOf(butts)}):t('Off: {roots} follow the hips without bouncing.',{roots:listOf(butts)})}</p>
       {on&&<SelectField label={t('Butt movement')} value={amount} values={[["automatic",t('Automatic small bounce')],["soft",t('More movement')],["stiff",t('Stiffer')]]} onChange={value=>update({profiles:{...cfg.profiles,...Object.fromEntries(butts.map(root=>[root,value as Movement]))}})} disabled={disabled}/>}
-    </>:<p className="hint">{t('The prepared model has no butt bones that can move yet. In Model preparation, turn on Keep butt bones, convert again, then click Use prepared model.')}{openPreparation&&<> <button type="button" className="tertiary" disabled={disabled} onClick={openPreparation}>{t('Open Model preparation')}</button></>}</p>}
+    </>:<p className="hint">{t('The prepared model has no butt bones that can move yet. On the Moving parts tab of Prepare model, turn on Keep butt bones (for butt motion), then click Prepare model again.')}{openPreparation&&<> <button type="button" className="tertiary" disabled={disabled} onClick={openPreparation}>{t('Open Prepare model')}</button></>}</p>}
   </div>;
 }
 /** Moving-part groups that are charms (gun charms, keychains, pendants): by name, by the preparation's part type for
@@ -194,7 +205,10 @@ function switchInfo(kind:TuningKind,project:Project,report:ProjectInspection|nul
 function partChips(project:Project,report:ProjectInspection|null){
   const switches=new Map<TuningKind,SwitchInfo>();
   for(const kind of ['breast','butt','charm','ear'] as TuningKind[]){const info=switchInfo(kind,project,report);if(info)switches.set(kind,info);}
-  return {kinds:Object.keys(KIND_LABELS) as TuningKind[],switches};
+  // Sheets only on a model that has them (the detection found one, or the type is chosen or tuned).
+  const cfg=project.customization.secondary_motion,analyzed=report&&'dmx' in report?report.secondary_motion?.parts??report.secondary_motion?.preview_nodes??[]:[];
+  const sheets=analyzed.some(part=>part.kind==='sheet')||Boolean(cfg?.tuning?.sheet)||Object.values(cfg?.part_kinds??{}).includes('sheet');
+  return {kinds:(Object.keys(KIND_LABELS) as TuningKind[]).filter(kind=>kind!=='sheet'||sheets),switches};
 }
 /** How many parts of each type the last Analyze recorded (rigid parts left out), or null when it
  * recorded none: the numbers on the chips. Read from that report also after a slider made it stale. */
@@ -241,7 +255,7 @@ function FineTune({project,update,disabled,report,preparation,openPreparation,ch
   const analyzed=report&&'dmx' in report?report:null;
   const hold=analyzed?.secondary_motion?.preview_nodes&&!info?.off?limitHold(analyzed.secondary_motion.preview_nodes,active,cfg.tuning?.[active],analyzed.motion_travel_before_body):null;
   const props={project,update,disabled,report};
-  const control:ReactNode=active==='breast'?<BreastMotion {...props} preparation={preparation} openPreparation={openPreparation}/>:active==='butt'?<ButtMotion {...props} preparation={preparation} openPreparation={openPreparation}/>:active==='charm'?<CharmMotion {...props}/>:active==='ear'?<EarMotion {...props}/>:null;
+  const control:ReactNode=active==='breast'?<BreastMotion {...props} preparation={preparation} openPreparation={openPreparation}/>:active==='butt'?<ButtMotion {...props} preparation={preparation} openPreparation={openPreparation}/>:active==='charm'?<CharmMotion {...props}/>:active==='ear'?<EarMotion {...props}/>:active==='sheet'?<p className="hint">{t('Cloth made of many bones side by side. Neighbouring bones are linked, so each sheet hangs from where it is fixed and swings as one piece.')}</p>:null;
   return <>
     <div className="tune-chips" role="tablist" aria-label={t('Part types to fine-tune')} onKeyDown={move}>
       {kinds.map(kind=>{const n=changed(kind),off=switches.get(kind)?.off,parts=counts?.get(kind)??0;
@@ -281,7 +295,7 @@ function motionState({project,report,fresh}:MotionProps){
   const presetHint=reference?t('Accepted back streamers: flexible along their length, with anti-twist, damping and travel limits. Hair, ears, white cloth and tail keep their accepted tuning. Analyze fits the preset to compatible TangTang conversions, including Preserve source proportions.'):tang?t('Uses the exact R2 setup: accepted hair and tail, stiffer top ears, more movement in the back strips. Analyze fits the preset to compatible TangTang conversions.'):t('Build creates and compiles motion for the physics groups kept during model preparation. Body joints are excluded. Hair, streamers, tails, ears, long skirts, cloth and optional breast motion receive separate defaults. Halos, hats and hairpins stay rigid. Hair, tail and streamer chains receive automatic twist protection.');
   return {cfg,roots,selected,tang,checked,waiting,nothingDetected,presetHint,fineTune:!tang&&roots.length>0,tuned:tunedCount(cfg),rep:fresh?report:null};
 }
-const emptyText=(nothingDetected:boolean)=>nothingDetected?t('No moving parts were found in your model’s rig. Automatic secondary motion moves the hair, cloth and tail bones a model already has; clothes weighted only to body bones cannot move.'):t('No prepared physics groups are saved. Use Model preparation → Keep existing physics bones, convert, then use the prepared model.');
+const emptyText=(nothingDetected:boolean)=>nothingDetected?t('No moving parts were found in your model’s rig. Automatic secondary motion moves the hair, cloth and tail bones a model already has; clothes weighted only to body bones cannot move.'):t('No prepared physics groups are saved. On the Moving parts tab of Prepare model, turn on Keep existing physics bones (rig only), then click Prepare model again.');
 const groupCount=(n:number)=>tp(n,{one:'{count} group',other:'{count} groups'});
 
 /** The top bar's status line in Automatic mode: what the last Analyze recorded, or what is missing. */
@@ -373,11 +387,43 @@ type Filter='all'|'changed'|'still';
  * parts are not simulated (ornaments typed Rigid by their name are easy to miss). */
 export const LONG_STILL_PART_JOINTS=3;
 /** The part type choices: the saved value and its shown name. */
-const PART_TYPE_CHOICES:[string,string][]=[["hair",m('Hair')],["streamer",m('Streamer / ribbon')],["tail",m('Tail')],["ear",m('Ear')],["cloth",m('Cloth')],["long_skirt",m('Long skirt')],["accessory",m('Accessory')],["breast",m('Breast (gentle spring)')],["butt",m('Butt (small bounce)')],["charm",m('Charm (light swing)')],["rigid",m('Rigid — follows its bone')]];
+/** Sheet is offered only on a part the detection found to be a sheet (or already typed Sheet): a sheet
+ * moves along the model's own joints, which only the detection plans. */
+export const sheetOffered=(analyzed:string|undefined,chosen:string|undefined)=>analyzed==='sheet'||chosen==='sheet';
+const PART_TYPE_CHOICES:[string,string][]=[["hair",m('Hair')],["streamer",m('Streamer / ribbon')],["tail",m('Tail')],["ear",m('Ear')],["cloth",m('Cloth')],["long_skirt",m('Long skirt')],["sheet",m('Sheet (cloth of many bones)')],["accessory",m('Accessory')],["breast",m('Breast (gentle spring)')],["butt",m('Butt (small bounce)')],["charm",m('Charm (light swing)')],["rigid",m('Rigid — follows its bone')]];
+/** "Bones ▾" under a moving part: opens the part's ticks (BoneTicks) and says how many of its bones are left out. Not
+ * shown for a part of one bone (nothing to leave out). */
+function BoneToggle({root,part,ready,open,toggle,cfg}:{root:string;part:PartBones|null;ready:boolean;open:boolean;toggle:()=>void;cfg:SecondaryMotionChoices}){
+  const t=useT();
+  if(!ready||(part&&part.bones.length<2))return null;
+  const out=part?leftOutOf(part,cfg.left_out_bones).size:0;
+  return <span className="moving-parts-bones-toggle">
+    <button type="button" aria-expanded={open} aria-controls={`bones-${groupKey(root)}`} onClick={toggle}>{t('Bones')} <span aria-hidden="true">{open?'▴':'▾'}</span></button>
+    {part&&out>0&&<>{' · '}<span className="moving-parts-bones-count">{tp(part.bones.length,{other:'{out} of {count} bones left out'},{out})}</span></>}
+  </span>;
+}
+/** An id-safe form of a part's root. */
+const groupKey=(root:string)=>Array.from(root).map(c=>/[A-Za-z0-9_-]/.test(c)?c:`-${c.codePointAt(0)!.toString(16)}`).join('');
+/** A moving part's bones, one tick each: an unticked bone is left out and moves with the bone above it (applies at the
+ * next Analyze and Build; the prepared model stays as it is). The first bone cannot be unticked: the part is. */
+function BoneTicks({root,part,cfg,update,disabled}:{root:string;part:PartBones|null;cfg:SecondaryMotionChoices;update:Update;disabled:boolean}){
+  const t=useT();
+  const out=part?leftOutOf(part,cfg.left_out_bones):new Set<string>();
+  return <div id={`bones-${groupKey(root)}`} className="moving-parts-bones" role="group" aria-label={t('Bones of {root}',{root})}>
+    {part?<>
+      <p className="hint">{t('Untick a bone to leave it out: it then moves with the bone above it, and the bones below it keep moving. Applies at the next Analyze and Build; no need to prepare the model again.')}</p>
+      <ul>{part.bones.map((bone,i)=>{const left=out.has(bone.name);return <li key={bone.name} className={left?'left-out':''}>
+        <label className="checkbox"><input type="checkbox" checked={!left} disabled={disabled||i===0} onChange={event=>update({left_out_bones:withBone({...cfg.left_out_bones,[root]:[...out]},root,bone.name,!event.target.checked)})}/><code>{bone.name}</code></label>
+        {i===0?<small>{t('first bone: untick the whole part above instead')}</small>:left?<small>{t('left out: moves with {bone}',{bone:carrierOf(part,bone.name,out)})}</small>:null}
+      </li>;})}</ul>
+    </>:<p className="hint">{t('The bones of this part could not be read from the prepared model. Prepare the model again to list them.')}</p>}
+  </div>;
+}
 /** The Moving parts tab: a part type and a movement for every kept moving part (with the include
  * tick), a filter and a search, automatic hair movement, the source springs and the notes.
  * `highlight`: a part type picked on the character (its first part is scrolled to and marked). */
-export function MovingParts({highlight,previewHint,...props}:MotionProps&{highlight?:{kind:string;at:number}|null;/** The line about the preview (PreviewHint), above the list. */previewHint?:ReactNode}){
+export function MovingParts({highlight,previewHint,loadBones=api.movingPartBones,lastReport=null,...props}:MotionProps&{highlight?:{kind:string;at:number}|null;/** The last model report while it is for this prepared model, also after a change made it stale: a part's detected
+ * type and its reason still show from it (a bone ticked out, a slider moved). */lastReport?:ProjectInspection|null;/** The line about the preview (PreviewHint), above the list. */previewHint?:ReactNode;/** Reads the bones of each kept part from the saved preparation (`api.movingPartBones`). */loadBones?:(project:Project)=>Promise<PartBones[]>}){
   const t=useT();
   const {project,update,disabled}=props;
   const {cfg,roots,selected,tang,checked,nothingDetected,fineTune}=motionState(props);
@@ -385,10 +431,23 @@ export function MovingParts({highlight,previewHint,...props}:MotionProps&{highli
   const [query,setQuery]=useState('');
   const [marked,setMarked]=useState<string|null>(null);
   const list=useRef<HTMLDivElement>(null);
+  // The bones of each kept part, read from the saved preparation (no Analyze needed): null while reading, 'failed' when unreadable.
+  const [partBones,setPartBones]=useState<PartBones[]|'failed'|null>(null);
+  const [opened,setOpened]=useState<string|null>(null);
+  const report_=project.preparation_report;
+  useEffect(()=>{
+    let current=true;setPartBones(null);
+    Promise.resolve().then(()=>loadBones(project)).then(parts=>{if(current)setPartBones(parts);},()=>{if(current)setPartBones('failed');});
+    return ()=>{current=false;};
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read again only for another prepared model
+  },[report_]);
+  const bonesOf=(root:string)=>Array.isArray(partBones)?partBones.find(part=>part.root===root)??null:null;
   const prepared=(project.preparation_options.physics_kinds??{}) as Record<string,unknown>;
-  const partOf=(root:string)=>checked?.parts?.find(p=>p.root===root);
+  // A part's detected type and reason: from the current Analyze, else from the last one of this prepared model.
+  const lastParts=checked?.parts??(lastReport&&'dmx' in lastReport?lastReport.secondary_motion?.parts:undefined);
+  const partOf=(root:string)=>lastParts?.find(p=>p.root===root);
   const kindOf=(root:string)=>cfg.part_kinds?.[root]??partOf(root)?.kind??(typeof prepared[root]==='string'?prepared[root] as string:null);
-  const changed=(root:string)=>!selected.includes(root)||cfg.part_kinds?.[root]!==undefined||(cfg.profiles?.[root]!==undefined&&cfg.profiles[root]!=='automatic');
+  const changed=(root:string)=>!selected.includes(root)||cfg.part_kinds?.[root]!==undefined||(cfg.profiles?.[root]!==undefined&&cfg.profiles[root]!=='automatic')||(cfg.left_out_bones?.[root]?.length??0)>0;
   const changedRoots=roots.filter(changed);
   // A part typed Rigid is not simulated at all: its bones follow the body (an unticked part is shown as excluded instead).
   const still=(root:string)=>selected.includes(root)&&kindOf(root)==='rigid';
@@ -428,11 +487,13 @@ export function MovingParts({highlight,previewHint,...props}:MotionProps&{highli
     <div className="moving-parts-list" ref={list}>
       <div className="moving-parts-row moving-parts-head" aria-hidden="true"><span>{t('Moving part')}</span><span>{t('Part type')}</span><span>{tc('moving parts','Movement')}</span></div>
       {shown.map(root=>{const part=partOf(root),group=groupOf(root),on=selected.includes(root);return <div key={root} data-root={root} className={`moving-parts-row ${marked===root?'marked':''} ${on?'':'excluded'} ${still(root)?'still':''}`}>
-        <div className="moving-parts-name"><label><input type="checkbox" checked={on} disabled={disabled||(selected.length===1&&on)} onChange={e=>{const next=e.target.checked?[...selected,root]:selected.filter(r=>r!==root);const profiles=Object.fromEntries(Object.entries(cfg.profiles??{}).filter(([r])=>next.includes(r)));const part_kinds=Object.fromEntries(Object.entries(cfg.part_kinds??{}).filter(([r])=>next.includes(r)));update({roots:next,profiles,part_kinds});}}/> {root}</label>
-          {group&&<small>{tp(group.bones.length,{one:'{count} bone · hangs from {anchor}',other:'{count} bones · hangs from {anchor}'},{anchor:group.anchor})}</small>}</div>
-        <div>{still(root)&&<span className="moving-parts-still">{t('Not simulated')}</span>}<SelectField label={t('Part type for {root}',{root})} value={cfg.part_kinds?.[root]??'automatic'} values={[["automatic",part?t('Automatic — {kind}',{kind:partKindWord(part.kind)}):t('Automatic')],...PART_TYPE_CHOICES.map(([value,text]):[string,string]=>[value,t(text)])]} onChange={value=>{const part_kinds={...cfg.part_kinds};if(value==='automatic')delete part_kinds[root];else part_kinds[root]=value as NonNullable<SecondaryMotionChoices['part_kinds']>[string];update({part_kinds});}} disabled={disabled||!on}/>
-          {part&&<p className="hint">{part.reason}. {part.roll_locked?t('Twist protection planned.'):part.review_recommended?t('Review this part.'):''}</p>}</div>
+        <div className="moving-parts-name"><label><input type="checkbox" checked={on} disabled={disabled||(selected.length===1&&on)} onChange={e=>{const next=e.target.checked?[...selected,root]:selected.filter(r=>r!==root);const profiles=Object.fromEntries(Object.entries(cfg.profiles??{}).filter(([r])=>next.includes(r)));const part_kinds=Object.fromEntries(Object.entries(cfg.part_kinds??{}).filter(([r])=>next.includes(r)));update({roots:next,profiles,part_kinds,left_out_bones:forParts(cfg.left_out_bones,next)});}}/> {root}</label>
+          {group&&<small>{tp(group.bones.length,{one:'{count} bone · hangs from {anchor}',other:'{count} bones · hangs from {anchor}'},{anchor:group.anchor})}</small>}
+          <BoneToggle root={root} part={bonesOf(root)} ready={partBones!==null} open={opened===root} toggle={()=>setOpened(opened===root?null:root)} cfg={cfg}/></div>
+        <div>{still(root)&&<span className="moving-parts-still">{t('Not simulated')}</span>}<SelectField label={t('Part type for {root}',{root})} value={cfg.part_kinds?.[root]??'automatic'} values={[["automatic",part?t('Automatic — {kind}',{kind:partKindWord(part.kind)}):t('Automatic')],...PART_TYPE_CHOICES.filter(([value])=>value!=='sheet'||sheetOffered(part?.kind,cfg.part_kinds?.[root])).map(([value,text]):[string,string]=>[value,t(text)])]} onChange={value=>{const part_kinds={...cfg.part_kinds};if(value==='automatic')delete part_kinds[root];else part_kinds[root]=value as NonNullable<SecondaryMotionChoices['part_kinds']>[string];update({part_kinds});}} disabled={disabled||!on}/>
+          {part&&<p className="hint">{reasonLine(part)}</p>}</div>
         <div><SelectField label={t('Movement for {root}',{root})} value={cfg.profiles?.[root]??'automatic'} values={[["automatic",t('Automatic for this part')],["balanced",t('Balanced')],["stiff",t('Stiffer')],["soft",t('More movement')]]} onChange={value=>update({profiles:{...cfg.profiles,[root]:value as 'automatic'|'balanced'|'stiff'|'soft'}})} disabled={disabled||!on}/></div>
+        {opened===root&&<BoneTicks root={root} part={bonesOf(root)} cfg={cfg} update={update} disabled={disabled||!on}/>}
       </div>;})}
       {!shown.length&&<p className="hint">{filter==='changed'&&!words?t('Every part has its automatic type and movement.'):filter==='still'&&!words?t('Every part is simulated.'):t('No part matches.')}</p>}
     </div>

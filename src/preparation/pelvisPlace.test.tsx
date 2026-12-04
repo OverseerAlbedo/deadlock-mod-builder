@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { fireEvent,render,screen,within } from '@testing-library/react';
+import { fireEvent,render,screen,waitFor,within } from '@testing-library/react';
 import { beforeEach,describe,expect,it,vi } from 'vitest';
 import { PreparationPage } from './PreparationPage';
-import { pelvisAway, pelvisSuggestion, PELVIS_AWAY_SHARE } from './pelvisPlace';
+import { pelvisAway, pelvisSuggestion, PELVIS_AWAY_SHARE, shortLegsHero, shortLegsSuggestion } from './pelvisPlace';
 import type { PreparationAnalysis, PreparationOptions, Vec3 } from './models';
 import type { Project } from '../models';
 import sourceFixture from '../../src-tauri/crates/deadlock-preparation/tests/fixtures/reference.json';
@@ -44,10 +44,48 @@ describe('A pelvis bone that sits behind the hips',()=>{
   });
 });
 
+/** Hero joints: torso 30 (pelvis to head), arms 20 each, both legs `leg` long (thigh and shin halves). */
+function hero(leg:number){
+  const bones:[string,Vec3][]=[['pelvis',[0,0,40]],['head',[0,0,70]],['upperarm_L',[0,10,60]],['forearm_L',[0,20,60]],['hand_L',[0,30,60]],
+    ['upperarm_R',[0,-10,60]],['forearm_R',[0,-20,60]],['hand_R',[0,-30,60]],
+    ['thigh_L',[0,5,40]],['shin_L',[0,5,40-leg/2]],['foot_L',[0,5,40-leg]],['thigh_R',[0,-5,40]],['shin_R',[0,-5,40-leg/2]],['foot_R',[0,-5,40-leg]]];
+  return {...fixture,target:bones.map(([name,position])=>({name,position}))} as unknown as PreparationAnalysis;
+}
+const heroRoles=Object.fromEntries(['pelvis','head','upperarm_L','forearm_L','hand_L','upperarm_R','forearm_R','hand_R','thigh_L','shin_L','foot_L','thigh_R','shin_R','foot_R'].map(r=>[r,r]));
+const ownArms:PreparationOptions={...preserve,target_roles:heroRoles,fit_own_arms:true};
+const riggedHero={model_input_mode:'rigged_humanoid',original_model:'models/heroes/test.vmdl',customization:{}} as unknown as Project;
+
+describe('A hero with short legs and the model’s own arms',()=>{
+  it('is measured as the fit measures it: both legs over the torso, below 1.45',()=>{
+    expect(shortLegsHero(hero(38.4).target,heroRoles)).toBe(true);
+    expect(shortLegsHero(hero(43.6).target,heroRoles)).toBe(false);
+    const{foot_R:_,...withoutFoot}=heroRoles;
+    expect(shortLegsHero(hero(38.4).target,withoutFoot)).toBe(false);
+  });
+  it('gets the Leg joints suggestion only with own arms, Leg joints and Feet never chosen',()=>{
+    expect(shortLegsSuggestion(hero(38.4),riggedHero,ownArms)).toBe(true);
+    // A hero with ordinary legs, the arms fitted to the hero, or a choice already made: nothing.
+    expect(shortLegsSuggestion(hero(60),riggedHero,ownArms)).toBe(false);
+    expect(shortLegsSuggestion(hero(38.4),riggedHero,{...ownArms,fit_own_arms:false})).toBe(false);
+    expect(shortLegsSuggestion(hero(38.4),riggedHero,{...ownArms,fit_own_arms:undefined})).toBe(false);
+    for(const choice of ['pelvis','hips','joints','scaled','scaled_joints'] as const)expect(shortLegsSuggestion(hero(38.4),riggedHero,{...ownArms,fit_leg_joints:choice})).toBe(false);
+    expect(shortLegsSuggestion(hero(38.4),riggedHero,{...ownArms,fit_floor:'ankles'})).toBe(false);
+    expect(shortLegsSuggestion(hero(38.4),riggedHero,{...ownArms,fit_mode:'match_target'})).toBe(false);
+    expect(shortLegsSuggestion(hero(38.4),{...riggedHero,model_input_mode:'unrigged_humanoid'} as Project,ownArms)).toBe(false);
+    expect(shortLegsSuggestion(null,riggedHero,ownArms)).toBe(false);
+  });
+  it('is not given for a hero whose arm is also extreme (the own arms are not made there)',()=>{
+    const longArm=hero(38.4);(longArm.target as unknown as {name:string;position:Vec3}[]).find(b=>b.name==='hand_L')!.position=[0,45,60];
+    expect(shortLegsSuggestion(longArm,riggedHero,ownArms)).toBe(false);
+  });
+});
+
 const initial={...projectFixture.cases[0].expected,original_model:fixture.target_model,preparation_source:fixture.source_original,preparation_options:{fit_mode:'preserve_proportions'},model_input_mode:'rigged_humanoid'} as unknown as Project;
-function Harness(){const[project,setProject]=useState(initial);return <PreparationPage project={project} update={setProject} busy={false} operate={async(_,task)=>task()}/>;}
+const ownArmsProject={...initial,preparation_options:{fit_mode:'preserve_proportions',fit_own_arms:true}} as Project;
+function Harness({start=initial}:{start?:Project}){const[project,setProject]=useState(start);return <PreparationPage project={project} update={setProject} busy={false} operate={async(_,task)=>task()}/>;}
 async function check(){if(!screen.queryByRole('button',{name:'Load and check only'}))fireEvent.click(screen.getByRole('button',{name:/Model file & orientation/}));fireEvent.click(screen.getByRole('button',{name:'Load and check only'}));await screen.findByRole('tablist',{name:'Preparation review sections'});}
 const SUGGESTION=/pelvis bone sits away from its hip joints/;
+const SHORT_LEGS=/hero’s legs are much shorter than your model’s/;
 beforeEach(()=>{vi.clearAllMocks();native.preparationSuggest.mockResolvedValue(fixture.suggestions);native.preparationReview.mockResolvedValue([]);
   native.validateAssetPath.mockImplementation(async(path:string)=>path);native.preparationWeaponPreview.mockReturnValue(new Promise(()=>undefined));});
 
@@ -66,6 +104,49 @@ describe('The check results on Prepare model',()=>{
     const joints=(within(screen.getByRole('radiogroup',{name:'Leg joints'})).getAllByRole('radio') as HTMLInputElement[]).find(radio=>radio.value==='joints')!;
     expect(joints).toBeChecked();
     expect(screen.queryByText(SUGGESTION)).toBeNull();
+  });
+  it('suggest "joints" for a hero with short legs when the model keeps its own arms, and choose it on request',async()=>{
+    // The fixture's hero has short legs (legs 1.04 of its torso); the model keeps its own arms.
+    native.preparationInspect.mockResolvedValue(pelvisBack(0.02));
+    render(<Harness start={ownArmsProject}/>);await check();
+    fireEvent.click(screen.getByRole('button',{name:'Check for problems'}));
+    const results=await screen.findByRole('region',{name:'Review results'});
+    expect(within(results).getByText('No problems found.')).toBeVisible();
+    expect(within(results).getByText(SHORT_LEGS)).toHaveTextContent('“Hip joints, and legs on the hero’s joints (no resizing)” keeps the knees on the hero’s joints and shortens the shins instead.');
+    expect(native.preparationConvert).not.toHaveBeenCalled();
+    fireEvent.click(within(results).getByRole('button',{name:/Choose it in Fit & review → Legs/}));
+    const joints=(within(screen.getByRole('radiogroup',{name:'Leg joints'})).getAllByRole('radio') as HTMLInputElement[]).find(radio=>radio.value==='joints')!;
+    expect(joints).toBeChecked();
+    // Feet on the floor stays unchosen, so its default with the legs on the joints applies: Shorten the shins.
+    fireEvent.click(within(screen.getByRole('tablist',{name:'Fit groups'})).getByRole('tab',{name:/Feet/}));
+    const shins=(within(screen.getByRole('radiogroup',{name:'Feet on the floor'})).getAllByRole('radio') as HTMLInputElement[]).find(radio=>radio.value==='shins')!;
+    expect(shins).toBeChecked();
+    expect(screen.queryByText(SHORT_LEGS)).toBeNull();
+  });
+  it('choosing the suggestion checks again: an item still to fix stays listed and the bar still asks for it',async()=>{
+    native.preparationInspect.mockResolvedValue(pelvisBack(0.02));
+    native.preparationReview.mockResolvedValue([{tab:'shape keys',message:'This source has 9 shape keys.'}]);
+    render(<Harness start={ownArmsProject}/>);await check();
+    fireEvent.click(screen.getByRole('button',{name:'Check for problems'}));
+    const results=await screen.findByRole('region',{name:'Review results'});
+    expect(within(results).getByText('This source has 9 shape keys.')).toBeVisible();
+    expect(screen.getByText('Something needs your choice')).toBeVisible();
+    const checks=native.preparationReview.mock.calls.length;
+    fireEvent.click(within(results).getByRole('button',{name:/Choose it in Fit & review → Legs/}));
+    await waitFor(()=>expect(native.preparationReview.mock.calls.length).toBe(checks+1));
+    expect((native.preparationReview.mock.calls.at(-1)![2] as PreparationOptions).fit_leg_joints).toBe('joints');
+    const again=await screen.findByRole('region',{name:'Review results'});
+    expect(within(again).getByText('This source has 9 shape keys.')).toBeVisible();
+    expect(screen.getByText('Something needs your choice')).toBeVisible();
+    expect(screen.queryByText('Ready to prepare')).toBeNull();
+    expect(screen.queryByText(SHORT_LEGS)).toBeNull();
+  });
+  it('say nothing about short legs when the arms are fitted to the hero',async()=>{
+    native.preparationInspect.mockResolvedValue(pelvisBack(0.02));
+    render(<Harness start={{...initial,preparation_options:{fit_mode:'preserve_proportions',fit_own_arms:false}} as Project}/>);await check();
+    fireEvent.click(screen.getByRole('button',{name:'Check for problems'}));
+    await screen.findByRole('region',{name:'Review results'});
+    expect(screen.queryByText(SHORT_LEGS)).toBeNull();
   });
   it('say nothing when the pelvis bone sits by the hips',async()=>{
     native.preparationInspect.mockResolvedValue(pelvisBack(0.02));

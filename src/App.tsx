@@ -5,18 +5,28 @@ import { ask } from '@tauri-apps/plugin-dialog';
 import { openFor, saveFor } from './dialogs';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { api, basename, errorHelp, errorText, isDesktop, type VpkSlots } from './api';
+import { api, basename, errorHelp, errorText, errorTranslations, isDesktop, type VpkSlots } from './api';
 import { BrandMark } from './components/BrandMark';
-import { applyTheme, themeById } from './theme/themes';
+import { applyTheme, isLightTheme, themeById } from './theme/themes';
+import { ViewLookProvider } from './theme/ViewBackdrop';
+import { viewBackdropOf, type ViewLook } from './theme/viewLook';
+import { ThemeBackdrop } from './theme/ThemeBackdrop';
+import { backdropChoices, backdropShown as backdropDrawn } from './theme/backdrop';
 import type { ThemePreset } from './models';
-import { defaultFit } from './models';
+import { defaultArms, defaultFit } from './models';
 import { saveBuildRecord } from './build/changes';
+import { nameList } from './build/words';
+import { shownSetupLine } from './setup/setupLines';
 import { runningText } from './operationText';
 import type { Capabilities, FieldCheck, HeroRecord, LogEntry, ModelSummary, Project, ProjectDocument, Settings, SetupStatus, TimingEvent, TimingReport } from './models';
+import { stepName } from './components/stepNames';
 import { ProjectOverview } from './components/ProjectOverview';
-import { ExtrasPage, PhysicsPage } from './components/CustomizationPages';
+import { ExtrasPage, openPhysicsTab, PhysicsPage } from './components/CustomizationPages';
 import { MotionPage } from './motion/MotionPage';
 import { SelectScreenPage } from './selectscreen/SelectScreenPage';
+import { HeroTagsNotificationBody, markOneFileSeen, notificationTitle, OneFileBody, oneFileDue, oneFileSeen, oneFileTitle, outOfLine, refreshHeroTags, useHeroTags } from './build/heroTagsCheck';
+import { ItemsFileNotificationBody, itemsNotificationTitle, itemsOutOfLine, refreshItemsFile, useItemsFile } from './build/itemsFileCheck';
+import { MapTexturesNotificationBody, mapsNotificationTitle, mapsOutOfLine, refreshMapTexturesFile, useMapTexturesFile } from './build/mapTexturesCheck';
 import { decodePreview, type PreviewScene } from './preview/packet';
 import { ToolDiagnostics } from './setup/ToolDiagnostics';
 import { ClothAuthoringPanel } from './cloth/ClothAuthoringPanel';
@@ -24,6 +34,9 @@ import { SetupPage } from './setup/SetupPage';
 import { SteamQrDialog } from './setup/SteamQrDialog';
 import { OnboardingPage } from './setup/OnboardingPage';
 import { PreparationPage } from './preparation/PreparationPage';
+import { useEarlierVersion } from './preparation/earlierVersion';
+import { EARLIER_VERSION } from './preparation/models';
+import { samePath } from './preparation/WeaponPanel';
 import { GUN_EXTENSIONS, isSourceModel, SOURCE_EXTENSIONS } from './preparation/sourceFormats';
 import { WeaponsSection } from './preparation/WeaponsSection';
 import { BuildPage } from './build/BuildPage';
@@ -39,11 +52,12 @@ import { LogView } from './components/LogView';
 import { Disclosure, ErrorNotice, NavIcon, PageTitle } from './components/Primitives';
 import { AboutBuild, SettingsPage } from './components/SettingsPage';
 import { StorageSection } from './components/StorageSection';
+import type { SettingsSectionId } from './components/settingsSections';
 import { CharacterPreview } from './components/CharacterPreview';
 import { textureStore } from './preview/textures';
 import { viewChoices } from './preview/viewChoices';
 import { Timings } from './components/Timings';
-import { addEvent, Badge, builtMessage, eventItems, shownDetails, shownTitle, MoveToCsdk13, Notifications, readIgnored, usesCsdk12, writeIgnored, type AppEvent, type ErrorRecord, type NewEvent, type NotificationItem, type StateNotification } from './components/Notifications';
+import { addEvent, Badge, builtMessage, eventItems, shownDetails, shownHelp, topTitle, MoveToCsdk13, Notifications, readIgnored, usesCsdk12, writeIgnored, type AppEvent, type ErrorRecord, type NewEvent, type NotificationItem, type StateNotification } from './components/Notifications';
 import { revealSection } from './components/workflowNavigation';
 import { HistoryButtons, HistoryContext, useProjectHistory, useUndoKeys } from './history/useProjectHistory';
 import { copyMessages, HeroCopyNotice, type CopyNotice } from './components/HeroCopyNotice';
@@ -67,6 +81,9 @@ function errorRecord(title: string, cause: unknown, ownDetails?: string): ErrorR
   const backend=typeof cause==='object'&&cause!==null&&'message' in cause&&typeof cause.message==='string';
   const message=backend?(cause as {message:string}).message:title;
   const record: ErrorRecord = {title:message, details:errorText(cause), help:errorHelp(cause)};
+  // The backend's title and help in the other interface languages (drawn in place of the English).
+  const translations=errorTranslations(cause);
+  if (translations) record.translations = translations;
   // Without a message of the backend's the title is the app's own label (and `ownDetails` its own
   // sentence): those are drawn translated; the backend's words are drawn as they came.
   if (!backend || ownDetails) record.own = {...(!backend ? {title:{text:title}} : {}), ...(ownDetails ? {details:{text:ownDetails}} : {})};
@@ -163,6 +180,12 @@ export function App() {
   const [savedSettings, setSavedSettings] = useState<Settings | null>(null);
   const savedRef=useRef(savedSettings);savedRef.current=savedSettings;
   const settingsDirty = settings !== null && (savedSettings === null || Object.keys(settings).some(key => settings[key as keyof Settings] !== savedSettings[key as keyof Settings]));
+  /** Whether saving `next` changes a tool or folder the project analysis read (the same path
+   * written with other slashes or letter case is no change, so the analysis stays). */
+  const toolsChanged = (next: Settings) => savedSettings === null || Object.keys(next).some(key => {
+    const a = next[key as keyof Settings], b = savedSettings[key as keyof Settings];
+    return typeof a === 'string' && typeof b === 'string' ? !samePath(a, b) : a !== b;
+  });
   const [setupStatus,setSetupStatus]=useState<SetupStatus|null>(null);
   /** What this build includes (null until the backend answers; every choice is shown meanwhile). */
   const [capabilities,setCapabilities]=useState<Capabilities|null>(null);
@@ -205,7 +228,7 @@ export function App() {
   const history = projectHistory.controls;
   useUndoKeys(history);
   /** The failure at the top of the page: one line, or the whole error (`full`) when asked for. */
-  const [error, setError] = useState<{record: ErrorRecord; logged: boolean; full: boolean} | null>(null);
+  const [error, setError] = useState<{record: ErrorRecord; logged: boolean; full: boolean; step?: string} | null>(null);
   // Notifications: this session's events (newest first) and the failure to open in the list.
   const [events, setEvents] = useState<AppEvent[]>([]);
   const eventId = useRef(0);
@@ -222,8 +245,17 @@ export function App() {
   const slotScan = useRef(0);
   // The look (Settings → Appearance): colors by data-theme on <html>, the sidebar mark, the window icon.
   const theme = settings?.theme || 'original';
+  /** The Settings section shown (layout A); the sidebar's About link selects Shortcuts and about. */
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general');
   const customThemes = settings?.custom_themes ?? [];
   useEffect(() => { applyTheme(theme, customThemes); }, [theme, customThemes]);
+  // The palette theme's gradient and pattern behind the pages (Settings → Appearance → Effect, Gradient).
+  const shownTheme = useMemo(() => themeById(theme, customThemes), [theme, customThemes]);
+  const backdrop = useMemo(() => backdropChoices(settings), [settings?.theme_effect, settings?.theme_effect_strength, settings?.theme_effect_motion, settings?.theme_gradient]);
+  const backdropShown = backdropDrawn(shownTheme, backdrop);
+  // The 3D views' backdrop: follows the theme until the user turns them dark or light (the button in each view's bar).
+  const chooseViewLook = useRef<(look: ViewLook) => void>(() => {});
+  const chooseView = useCallback((look: ViewLook) => chooseViewLook.current(look), []);
   async function chooseTheme(next: string) {
     if (!settings || next === theme) return;
     try {
@@ -259,8 +291,10 @@ export function App() {
   const showFailure = useCallback((title: string, cause: unknown, log: boolean, own = false) => {
     failedDuringRun.current = true;
     const record = errorRecord(title, cause, own && typeof cause === 'string' ? cause : undefined);
-    setError({record, logged: log, full: false});
-    if (log) setFocusEvent(pushEvent({kind: 'error', title: FAILURE_TITLES[title] ?? title, error: record}));
+    // The step its notification names, also in front of the message at the top (not for the busy guard).
+    const step = log ? FAILURE_TITLES[title] : undefined;
+    setError({record, logged: log, full: false, step});
+    if (log) setFocusEvent(pushEvent({kind: 'error', title: step ?? title, error: record, step}));
   }, [pushEvent]);
   const fail = useCallback((title: string, cause: unknown) => showFailure(title, cause, !isBusy(cause) && !isCancelled(cause)), [showFailure]);
   const notify = useCallback((message: string) => setToast(message), []);
@@ -293,6 +327,19 @@ export function App() {
   const [csdkFound, setCsdkFound] = useState<string | null>(null);
   const csdk12 = usesCsdk12(fieldChecks);
   useEffect(() => { if (!csdk12) { setClearedStates(current => { if (!current.has('csdk12')) return current; const next = new Set(current); next.delete('csdk12'); return next; }); setCsdkFound(null); } }, [csdk12]);
+  const heroTags = useHeroTags();
+  const tagsDue = outOfLine(heroTags.check);
+  // The first start that finds mods of an earlier version with hero tags: one notice, once on this PC.
+  const [oneFile, setOneFile] = useState<'unseen' | 'showing' | 'done'>(() => oneFileSeen() ? 'done' : 'unseen');
+  useEffect(() => { if (oneFile === 'unseen' && oneFileDue(heroTags.check)) { markOneFileSeen(); setOneFile('showing'); } }, [oneFile, heroTags.check]);
+  useEffect(() => { if (!tagsDue) setClearedStates(current => { if (!current.has('hero-tags')) return current; const next = new Set(current); next.delete('hero-tags'); return next; }); }, [tagsDue]);
+  // The app's items file out of date (only while it is switched on; checked at start and after installs).
+  const itemsFile = useItemsFile();
+  const itemsDue = itemsOutOfLine(itemsFile.check);
+  const mapsFile = useMapTexturesFile();
+  const mapsDue = mapsOutOfLine(mapsFile.check);
+  useEffect(() => { if (!itemsDue) setClearedStates(current => { if (!current.has('items-file')) return current; const next = new Set(current); next.delete('items-file'); return next; }); }, [itemsDue]);
+  useEffect(() => { if (!mapsDue) setClearedStates(current => { if (!current.has('map-textures-file')) return current; const next = new Set(current); next.delete('map-textures-file'); return next; }); }, [mapsDue]);
   useEffect(() => {
     alive.current = true;
     if (!desktop) return;
@@ -341,6 +388,10 @@ export function App() {
               setGuideStep(1); setPage('onboarding'); notify(t('Some tool paths need fixing. The setup guide shows which.'));
             }
           }
+          // Fire and forget: the shared hero tags file's check (reads only; the app never rewrites it by itself).
+          void refreshHeroTags();
+          void refreshItemsFile();
+          void refreshMapTexturesFile();
         }
       } catch (cause) { if (!disposed) fail(m('Could not initialize the workspace'), cause); }
     })();
@@ -528,10 +579,10 @@ export function App() {
       if(ownFile)setProjectDirty(false);else if(analyzed!==JSON.stringify(value.project))setProjectDirty(true);
       // The build checked exactly the analyzed inputs; what it records in the project is not a change to analyze again.
       // From a kept analysis (Build & install) the build's own analysis passed: record what it checked.
-      setInspection(prev=>prev&&prev.project===analyzed?{...prev,project:JSON.stringify(value.project)}:prev?{...prev,built:JSON.stringify(value.project)}:prev);if(ownFile)forgetAutosaves(value.project.id);setBuildResult(value.result);if(value.result.compiled||value.result.vpk)saveBuildRecord(value.project);notify(value.result.installed?t('Verified VPK installed.'):value.result.vpk?t('Verified VPK published.'):value.result.compiled?t('Compilation completed; no VPK was requested.'):t('Source preparation completed; no compilation was requested.'));
-      pushEvent({kind:'success',operation:'build',title:m('Build completed'),project:value.project.name||name,lines:[builtMessage(value.result)],paths:value.result.vpk?[{label:m('Output'),path:value.result.vpk}]:value.result.prepared?[{label:m('Files'),path:value.result.prepared}]:[],open:{label:m('Open Build & install'),page:'build'}});},true);}
-  async function installProject(selected:string|null,overwrite:boolean){if(!document)return;await run(m('Installation did not complete'),async()=>{const path=selected??await openFor('vpk',{title:t('Select VPK to validate and install'),multiple:false,filters:[{name:t('VPK archive'),extensions:['vpk']}]});if(typeof path!=='string')return;setInstalled(null);const value=await api.installProject(document.project,path,overwrite);setInstalled(value);notify(t('VPK validated and installed.'));
-    pushEvent({kind:'success',operation:'install',title:m('Mod installed'),project:document.project.name,lines:[{text:m('The VPK was validated and installed as {file}.'),values:{file:basename(value)}}],paths:[{label:m('Installed'),path:value}],open:{label:m('Open Build & install'),page:'build'}});},true);}
+      setInspection(prev=>prev&&prev.project===analyzed?{...prev,project:JSON.stringify(value.project)}:prev?{...prev,built:JSON.stringify(value.project)}:prev);if(ownFile)forgetAutosaves(value.project.id);setBuildResult(value.result);if(value.result.installed){void refreshHeroTags();void refreshItemsFile();void refreshMapTexturesFile();}if(value.result.compiled||value.result.vpk)saveBuildRecord(value.project);notify(value.result.installed?t('Verified VPK installed.'):value.result.vpk?t('Verified VPK published.'):value.result.compiled?t('Compilation completed; no VPK was requested.'):t('Source preparation completed; no compilation was requested.'));
+      pushEvent({kind:'success',operation:'build',title:m('Build completed'),project:value.project.name||name,lines:[builtMessage(value.result),...(value.tags?[value.tags]:[]),...(value.items?[value.items]:[]),...(value.maps?[value.maps]:[])],paths:value.result.vpk?[{label:m('Output'),path:value.result.vpk}]:value.result.prepared?[{label:m('Files'),path:value.result.prepared}]:[],open:{label:m('Open Build & install'),page:'build'}});},true);}
+  async function installProject(selected:string|null,overwrite:boolean){if(!document)return;await run(m('Installation did not complete'),async()=>{const path=selected??await openFor('vpk',{title:t('Select VPK to validate and install'),multiple:false,filters:[{name:t('VPK archive'),extensions:['vpk']}]});if(typeof path!=='string')return;setInstalled(null);const value=await api.installProject(document.project,path,overwrite);setInstalled(value.path);notify(t('VPK validated and installed.'));void refreshHeroTags();void refreshItemsFile();void refreshMapTexturesFile();
+    pushEvent({kind:'success',operation:'install',title:m('Mod installed'),project:document.project.name,lines:[{text:m('The VPK was validated and installed as {file}.'),values:{file:basename(value.path)}},...(value.tags?[value.tags]:[]),...(value.items?[value.items]:[]),...(value.maps?[value.maps]:[])],paths:[{label:m('Installed'),path:value.path}],open:{label:m('Open Build & install'),page:'build'}});},true);}
   /** The game's addons folder and the output folder, read again (Analyze, Build & install). */
   async function scanSlots(project=documentRef.current?.project){if(!project)return;const scan=++slotScan.current;try{const value=await api.vpkSlots(project);if(scan===slotScan.current)setSlots(value);}catch{if(scan===slotScan.current)setSlots(null);}}
   /** Analyze project; resolves to the new report, or null when it did not run or did not finish. */
@@ -564,18 +615,24 @@ export function App() {
     },true);
   }
   async function checkSetup(){if(settings)await run(m('Could not check tool paths'),async()=>{setSetupStatus(null);setSetupStatus(await api.setupStatus(settings));});}
-  async function verifySetup(){if(settings)await run(m('Could not save and check tools'),async()=>{setSetupStatus(null);await api.saveSettings(settings);setSavedSettings(settings);setInspection(null);setSetupStatus(await api.setupStatus(settings));notify(t('Settings saved and tool locations checked.'));});}
+  async function verifySetup(){if(settings)await run(m('Could not save and check tools'),async()=>{setSetupStatus(null);const changed=toolsChanged(settings);await api.saveSettings(settings);setSavedSettings(settings);if(changed)setInspection(null);setSetupStatus(await api.setupStatus(settings));notify(t('Settings saved and tool locations checked.'));});}
   /** Test my setup with the paths on screen (saved or not). */
   async function testSetup(){
     if(!settings)return undefined;
     const value=await run(m('Test my setup'),()=>api.testSetup(settings));
-    if(value?.passed)pushEvent({kind:'success',operation:'setup-test',title:m('Setup test passed'),lines:[m('Every check of Test my setup passed.')],open:{label:m('Open Settings'),page:'settings'}});
+    if(value?.passed)pushEvent({kind:'success',operation:'setup-test',title:m('Setup test passed'),lines:[m('Every check of Test my setup passed.'),...(value.notes??[])],open:{label:m('Open Settings'),page:'settings'}});
     else if(value){
       // The panel shows each failed step in place; the notification names them and keeps their details.
-      const failed=value.steps.filter(step=>!step.passed);
-      const names=failed.map(step=>step.name).join(', ');
-      const own={title:names?{text:m('Failed: {steps}.'),values:{steps:names}}:{text:m('Failed: a check.')}};
-      const record:ErrorRecord={own,title:`Failed: ${names||'a check'}.`,details:failed.map(step=>[`${step.name}: ${step.detail}`,step.error?errorText(step.error):''].filter(Boolean).join('\n')).join('\n\n'),help:failed.map(step=>errorHelp(step.error)).find(Boolean)??null};
+      // The step names come from the backend in English: the shown title lists them in the interface
+      // language with its list mark, the English title (Copy for support) with ", ". A passed test
+      // keeps the notes on optional tools that are not set (drawn in the interface language).
+      const failed=value.steps.filter(step=>!step.passed),steps=failed.map(step=>step.name);
+      const own={title:steps.length?{text:m('Failed: {steps}.'),values:{steps:nameList(steps.map(shownSetupLine))}}:{text:m('Failed: a check.')}};
+      const english=new Intl.ListFormat('en',{type:'unit',style:'short'}).format(steps);
+      const record:ErrorRecord={own,title:`Failed: ${english||'a check'}.`,details:failed.map(step=>[`${step.name}: ${step.detail}`,step.error?errorText(step.error):''].filter(Boolean).join('\n')).join('\n\n'),help:failed.map(step=>errorHelp(step.error)).find(Boolean)??null};
+      // The help's translations come from the same step (the title is the app's own).
+      const translations=errorTranslations(failed.find(step=>errorHelp(step.error))?.error);
+      if(translations)record.translations=translations;
       setFocusEvent(pushEvent({kind:'error',title:m('Setup test failed'),error:record}));
     }
     return value;
@@ -592,11 +649,13 @@ export function App() {
   const autoLoadPreview=autoPreviews?async()=>autoFailed.current.has(`${document?.project.id}:${document?.project.dmx}`)?true:loadPreview(undefined,true,true):undefined;
   const previewCurrent=!preview||previewModel===(document?.project.dmx??'');
   /** Saves one Appearance preference at once (not with the tool paths), as the theme is. Resolves to whether it was saved. */
-  async function savePreference(values:Pick<Settings,'default_fit_mode'|'auto_previews'|'language'>){
+  chooseViewLook.current=look=>{void savePreference({view_backdrop:look});};
+  async function savePreference(values:Pick<Settings,'default_fit_mode'|'default_arms'|'auto_previews'|'language'|'theme_effect'|'theme_effect_strength'|'theme_effect_motion'|'theme_gradient'|'view_backdrop'>){
     if(!savedRef.current||!settings)return false;
     // The saved settings plus this choice (never the unsaved tool paths); the ref keeps two quick changes.
     // Shown at once; set back when it could not be saved.
-    const before={default_fit_mode:savedRef.current.default_fit_mode,auto_previews:savedRef.current.auto_previews,language:savedRef.current.language};
+    const saved=savedRef.current;
+    const before={default_fit_mode:saved.default_fit_mode,default_arms:saved.default_arms,auto_previews:saved.auto_previews,language:saved.language,theme_effect:saved.theme_effect,theme_effect_strength:saved.theme_effect_strength,theme_effect_motion:saved.theme_effect_motion,theme_gradient:saved.theme_gradient,view_backdrop:saved.view_backdrop};
     const back=Object.fromEntries(Object.keys(values).map(key=>[key,before[key as keyof typeof before]]));
     const next={...savedRef.current,...values};savedRef.current=next;
     setSettings(current=>current?{...current,...values}:current);
@@ -610,7 +669,7 @@ export function App() {
       return false;
     }
   }
-  // The interface language (Settings → Appearance → Language, the guide's first card, the offer):
+  // The interface language (Settings → General → Language, the guide's first card, the offer):
   // applied at once and saved like the other Appearance preferences; set back when it could not be saved.
   useLanguage();
   // The game's own hero and item names in the interface language (shown only; asked when the
@@ -637,7 +696,8 @@ export function App() {
     if(decision.offer&&!offerSeen()){markOfferSeen();setLanguageOffer(true);}
   },[savedSettings]);
   /** A change of the project. A hand edit is a step of the undo history; a change an operation
-   * makes (while `run` is active: preparing, Analyze, a loaded outfit, the hero …) is a fence. */
+   * makes (while `run` is active: preparing, Analyze, a loaded outfit …) is a fence. Choosing another
+   * hero is applied after its operation, as a step (`selectHero`). */
   function updateProject(project:Project){const current=documentRef.current;if(!current)return;if(current.project!==document?.project){notify(t('Project changed while the selection was being checked. Please select it again.'));return;}const next={...current,project};documentRef.current=next;setDocument(next);setProjectDirty(true);if(active.current)history.fence();else projectHistory.record(current.project,project);}
   // Make a copy for another hero: what it carried (shown above Prepare model), and the source
   // to check once the copy's Prepare model page has mounted (it is keyed by the project id).
@@ -661,7 +721,10 @@ export function App() {
     if(project.preparation_source)setPendingSource({id:project.id,path:project.preparation_source});
     notify(t('Copy made for {hero}. Save it as a new project.', {hero: shownHero(project.hero_name)}));
   });}
-  async function selectHero(hero:HeroRecord){if(!document)return;await run(m('Could not select the character'),async()=>{const project=await api.selectHero(document.project,hero.path);updateProject(project);setSummary(null);setPreview(null);notify(t('Character selected'));});}
+  /** Another hero for this project. Choosing it writes no file, so it is a step of the undo
+   * history (applied after the operation, not as a fence): Undo brings the old hero back with
+   * its prepared model. */
+  async function selectHero(hero:HeroRecord){if(!document)return;const project=await run(m('Could not select the character'),()=>api.selectHero(document.project,hero.path));if(!project)return;updateProject(project);projectHistory.history.seal();setSummary(null);setPreview(null);notify(t('Character selected'));}
   async function openReport() {
     await run(m('Could not open the timing report'), async () => {
       const path = await openFor('timing-report',{title:t('Open step timing report'),multiple:false,filters:[{name:t('Timing report'),extensions:['json']}]});
@@ -670,7 +733,7 @@ export function App() {
   }
   async function copyLog() { await run(m('Could not copy the log'), async () => { await navigator.clipboard.writeText(await api.logText()); notify(t('Session log copied')); }); }
   async function saveLog() { await run(m('Could not save the log'), async () => { const path = await saveFor('log',{title:t('Save complete log'),defaultPath:'deadlock-build.log'}); if (path) { await api.saveLog(path); notify(t('Full log saved')); } }); }
-  async function persistSettings() { if (settings) await run(m('Could not save settings'), async () => { await api.saveSettings(settings); setSavedSettings(settings); setInspection(null); notify(t('Settings saved')); }); }
+  async function persistSettings() { if (settings) await run(m('Could not save settings'), async () => { const changed = toolsChanged(settings); await api.saveSettings(settings); setSavedSettings(settings); if (changed) setInspection(null); notify(t('Settings saved')); }); }
   async function cancel() { try { await api.cancel(); notify(t('Cancellation requested')); } catch (cause) { fail(m('Could not cancel the operation'), cause); } }
   const backendBusy=backendRunning;
   const running=Boolean(busy)||backendBusy;
@@ -693,27 +756,43 @@ export function App() {
     const timer=window.setTimeout(()=>setFinished(null),2500);
     return()=>window.clearTimeout(timer);
   },[running,report?.status]);
-  const runningStep=backendBusy?[...(report?.steps??[])].reverse().find(step=>step.status==='running')?.name:undefined;
-  function navigate(page:Page, section?:string){setPage(page);if(section)requestAnimationFrame(()=>revealSection(section));}
+  const runningName=backendBusy?[...(report?.steps??[])].reverse().find(step=>step.status==='running')?.name:undefined;
+  // Shown in the interface language; the timing record keeps the name as it came.
+  const runningStep=runningName===undefined?undefined:stepName(runningName);
+  /** Opens a page from a message, a notification or an error's fix: Settings opens at Folders and tools, where every path is. */
+  function showPage(page:Page){if(page==='settings')setSettingsSection('tools');setPage(page);}
+  function navigate(page:Page, section?:string){showPage(page);if(section)requestAnimationFrame(()=>revealSection(section));}
   const unavailable = Boolean(busy) || backendBusy || !desktop;
+  // A model prepared with an earlier version of the app: the card on Prepare model and a dot on its step.
+  const earlier = useEarlierVersion(document?.project);
   const done = stepsDone(document?.project, Boolean(buildResult?.vpk || installed), Boolean(document && mappingReport && !nodesNeedingChoice(mappingReport, document.project.meshes).length));
-  const goPage = (target: string) => setPage(target as Page);
+  // A help button opens a page, or a tab of it (`physics:parts`: Physics & preview → Moving parts).
+  const goPage = (target: string) => { const [page, tab] = target.split(':'); showPage(page as Page); if (tab && page === 'physics') openPhysicsTab(tab); };
   const clearState = (kind: StateNotification) => setClearedStates(current => new Set(current).add(kind));
   const stateItems: NotificationItem[] = settings && csdk12 && !clearedStates.has('csdk12') && !ignoredStates.includes('csdk12') ? [{id:'csdk12', kind:'warning', title:t('Reduced CSDK 12 in use'), dismiss:()=>clearState('csdk12'),
     body:<MoveToCsdk13 settings={settings} busy={unavailable} update={value=>{setSettings(value);setSetupStatus(null);}} go={goPage} notify={notify} fail={fail} found={csdkFound} setFound={setCsdkFound} ignore={()=>setIgnored([...ignoredStates.filter(kind=>kind!=='csdk12'),'csdk12'])}/>}] : [];
-  const showDetails = (event: AppEvent) => { if (!event.error) return; setError({record: event.error, logged: true, full: true}); window.document.querySelector('.workspace')?.scrollTo?.({top: 0}); };
+  // The shared hero tags file out of date (checked at start and after operations; never rewritten by itself).
+  if (tagsDue && heroTags.check && !clearedStates.has('hero-tags')) stateItems.push({id:'hero-tags', kind:'warning', title:notificationTitle(heroTags.check), dismiss:()=>clearState('hero-tags'),
+    body:<HeroTagsNotificationBody busy={unavailable} go={target=>navigate(target as Page,'installed-mods')}/>});
+  if (itemsDue && itemsFile.check && !clearedStates.has('items-file')) stateItems.push({id:'items-file', kind:'warning', title:itemsNotificationTitle(itemsFile.check), dismiss:()=>clearState('items-file'),
+    body:<ItemsFileNotificationBody busy={unavailable} go={target=>navigate(target as Page,'installed-mods')}/>});
+  if (mapsDue && mapsFile.check && !clearedStates.has('map-textures-file')) stateItems.push({id:'map-textures-file', kind:'warning', title:mapsNotificationTitle(mapsFile.check), dismiss:()=>clearState('map-textures-file'),
+    body:<MapTexturesNotificationBody busy={unavailable} go={target=>navigate(target as Page,'installed-mods')}/>});
+  if (oneFile === 'showing' && !clearedStates.has('hero-tags-one-file')) stateItems.push({id:'hero-tags-one-file', kind:'info', title:oneFileTitle(), dismiss:()=>clearState('hero-tags-one-file'),
+    body:<OneFileBody busy={unavailable} go={target=>navigate(target as Page,'installed-mods')}/>});
+  const showDetails = (event: AppEvent) => { if (!event.error) return; setError({record: event.error, logged: true, full: true, step: event.step}); window.document.querySelector('.workspace')?.scrollTo?.({top: 0}); };
   const notifications = [...stateItems, ...eventItems(events, {go: goPage, showDetails, dismiss: id => setEvents(current => current.filter(event => event.id !== id))})];
   const clearNotifications = () => { setEvents([]); setClearedStates(current => { const next = new Set(current); for (const item of stateItems) next.add(item.id as StateNotification); return next; }); };
-  return <HistoryContext.Provider value={history}><div className="app-shell">
-    <aside className="sidebar"><div className="brand"><span className="brand-mark" aria-hidden="true"><BrandMark theme={theme}/></span><div>Deadlock<span>Mod Builder</span></div></div><nav aria-label={t('Main navigation')}>{NAV_GROUPS.map(group=>({group,items:navigation.filter(item=>group.pages.includes(item.id)&&(expert||!EXPERT_PAGES.includes(item.id))&&(item.id!=='onboarding'||!guideDone))})).filter(({items})=>items.length>0).map(({group,items})=><div className="nav-group" key={group.label}><div className="nav-group-label">{t(group.label)}</div>{items.map(item=>{const current=page===item.id||(page==='setup'&&item.id==='settings')||(page==='onboarding'&&item.id==='settings'&&guideDone);const finished=done.has(item.id);return <button key={item.id} className={`nav-item ${item.step?'nav-step':''} ${finished?'nav-done':''} ${current?'selected':''}`} aria-current={current?'page':undefined} onClick={()=>setPage(item.id)}>{item.step?<span className="nav-step-number" aria-hidden="true">{finished?'✓':item.step}</span>:<NavIcon type={item.icon}/>}{t(item.label)}</button>;})}</div>)}</nav><Notifications items={notifications} clear={clearNotifications} focus={focusEvent}/><div className="sidebar-bottom"><span className="version">{APP_VERSION}</span><button className="tertiary about-link" onClick={()=>{setPage('settings');requestAnimationFrame(()=>{const details=window.document.getElementById('app-about');if(details instanceof HTMLDetailsElement)details.open=true;details?.scrollIntoView?.({block:'start'});});}}>{t('About this build')}</button></div></aside>
+  return <HistoryContext.Provider value={history}><ViewLookProvider theme={shownTheme} choice={viewBackdropOf(settings?.view_backdrop)} choose={settings?chooseView:undefined}><ThemeBackdrop theme={shownTheme} choices={backdrop} busy={Boolean(busy)||backendRunning}/><div className={`app-shell${backdropShown?' backdrop-on':''}`}>
+    <aside className="sidebar"><div className="brand"><span className="brand-mark" aria-hidden="true"><BrandMark theme={shownTheme.icon} light={isLightTheme(shownTheme)}/></span><div>Deadlock<span>Mod Builder</span></div></div><nav aria-label={t('Main navigation')}>{NAV_GROUPS.map(group=>({group,items:navigation.filter(item=>group.pages.includes(item.id)&&(expert||!EXPERT_PAGES.includes(item.id))&&(item.id!=='onboarding'||!guideDone))})).filter(({items})=>items.length>0).map(({group,items})=><div className="nav-group" key={group.label}><div className="nav-group-label">{t(group.label)}</div>{items.map(item=>{const current=page===item.id||(page==='setup'&&item.id==='settings')||(page==='onboarding'&&item.id==='settings'&&guideDone);const finished=done.has(item.id);return <button key={item.id} className={`nav-item ${item.step?'nav-step':''} ${finished?'nav-done':''} ${current?'selected':''}`} aria-current={current?'page':undefined} onClick={()=>setPage(item.id)}>{item.step?<span className="nav-step-number" aria-hidden="true">{finished?'✓':item.step}</span>:<NavIcon type={item.icon}/>}{t(item.label)}{item.id==='prepare'&&earlier.mark&&<span className="nav-dot" role="img" title={t(EARLIER_VERSION.dot)} aria-label={t(EARLIER_VERSION.dot)}/>}</button>;})}</div>)}</nav><Notifications items={notifications} clear={clearNotifications} focus={focusEvent}/><div className="sidebar-bottom"><span className="version">{APP_VERSION}</span><button className="tertiary about-link" onClick={()=>{setSettingsSection('about');setPage('settings');requestAnimationFrame(()=>{const details=window.document.getElementById('app-about');if(details instanceof HTMLDetailsElement)details.open=true;details?.scrollIntoView?.({block:'start'});});}}>{t('About this build')}</button></div></aside>
     <div className="workspace-shell"><header className="topbar"><div className="project-identity"><span>{document?.project.name ?? t('Project workspace')}</span>{projectDirty && <span className="dirty-indicator" aria-label={t('Unsaved project changes')}>●</span>}{document && <HistoryButtons controls={history}/>}<span className="muted">/ {page==='setup'?t('Model tool setup'):page==='onboarding'?t('New-user setup'):t(navigation.find(item => item.id === page)?.label ?? '')}</span></div><div className="row project-controls"><div className="segmented topbar-mode" role="radiogroup" aria-label={t('Interface mode')}>{([[false,m('Simple')],[true,m('Expert')]] as const).map(([value,label])=><button key={label} type="button" role="radio" aria-checked={expert===value} title={value?t('Every page, table and tool'):t('The six steps with recommended settings')} onClick={()=>setExpert(value)}>{t(label)}</button>)}</div><button className="topbar-button" disabled={unavailable} onClick={() => void newProject()}>{t('New')}</button><button className="topbar-button" disabled={unavailable} onClick={() => void openProject()}>{t('Open…')}</button><button className="topbar-button" disabled={unavailable || !document} onClick={() => void saveProject()}>{t('Save')}</button><button className="topbar-button" disabled={unavailable || !document} onClick={() => void saveProject(true)}>{t('Save as…')}</button></div></header>
       <main className={`workspace page-${page} ${['project','appearance','mapping','physics','motion','select','build','timings','logs','settings'].includes(page)?'studio-workspace':''}`}>
         {languageOffer && <LanguageOffer choose={next=>void chooseLanguage(next)} disabled={unavailable}/>}
         {!desktop && <div className="capability-notice"><strong>{t('Desktop connection required')}</strong><p>{t('This browser cannot access the Rust backend. Run the Tauri desktop application to open projects and analyze models.')}</p></div>}
         {settingsDirty && !['settings','onboarding','setup'].includes(page) && <div className="capability-notice"><strong>{t('Tool settings have unsaved changes')}</strong><p>{t('Save settings to use the tool paths you selected.')}</p><button disabled={unavailable} onClick={()=>void persistSettings()}>{t('Save settings')}</button></div>}
         {error && (error.full
-          ? <ErrorNotice {...error.record} shownTitle={shownTitle(error.record)} shownDetails={shownDetails(error.record)} dismiss={() => setError(null)} go={target => { setError(null); setPage(target as Page); }} />
-          : <div className="error-line" role="alert"><Badge kind="error"/><strong>{shownTitle(error.record)}</strong>{error.logged && <span className="error-line-hint">{t('Details in Notifications.')}</span>}<button className="tertiary" onClick={() => setError({...error, full: true})}>{t('Show details')}</button><button className="tertiary error-line-close" aria-label={t('Close')} title={t('Close')} onClick={() => setError(null)}>×</button></div>)}
+          ? <ErrorNotice {...error.record} shownTitle={topTitle(error.record, error.step)} shownDetails={shownDetails(error.record)} shownHelp={shownHelp(error.record.help, error.record.translations)} dismiss={() => setError(null)} go={target => { setError(null); showPage(target as Page); }} />
+          : <div className="error-line" role="alert"><Badge kind="error"/><strong>{topTitle(error.record, error.step)}</strong>{error.logged && <span className="error-line-hint">{t('Details in Notifications.')}</span>}<button className="tertiary" onClick={() => setError({...error, full: true})}>{t('Show details')}</button><button className="tertiary error-line-close" aria-label={t('Close')} title={t('Close')} onClick={() => setError(null)}>×</button></div>)}
         {copyNotice && document?.project.original_model===copyNotice.model && (page==='prepare'||page==='project') && <HeroCopyNotice notice={copyNotice} dismiss={()=>setCopyNotice(null)}/>}
         {page === 'project' && (document ? <ProjectOverview document={document} report={inspection?.report??null} fresh={fresh} disabled={unavailable} update={updateProject} selectHero={hero=>void selectHero(hero)} copyForHero={hero=>void copyForHero(hero)} fail={fail} go={navigate} loadOutfit={()=>void loadOutfit()} saveOutfit={()=>void saveOutfit()} chooseModel={()=>void chooseModel()} prepareAgain={prepareAgain}/> : <><PageTitle title={t('Character & model')} subtitle={t('Choose the hero your mod replaces and the model you want to use.')}/><div className="empty-state"><h2>{desktop?t('Loading workspace…'):t('Open the desktop application')}</h2><p>{t('Project data comes from the Rust backend. No sample project is loaded.')}</p></div></>)}
         {page === 'appearance' && <Appearance expert={expert} next={()=>navigate('physics')} openColors={()=>{setPage('extras');requestAnimationFrame(()=>window.document.getElementById('extras-tab-colors')?.click());}} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} weapons={document?<WeaponsSection project={document.project} update={updateProject} busy={unavailable} operate={run} refreshPreview={()=>void loadPreview(undefined,true)} openPreparation={prepareAgain} separate={{projectPath:document.path,saveProject:saveDuringOperation}}/>:undefined} report={inspection?.report??null} fresh={inspection?.project===JSON.stringify(document?.project)} openPreparation={()=>setPage('prepare')} document={document} summary={summary} choose={() => void chooseModel()} analyze={path => void analyze(path)} busy={unavailable} drag={drag ? t('Release to analyze {file}', {file: drag}) : null} update={updateProject} fail={fail} preview={preview} loadPreview={()=>void loadPreview()} importPackage={()=>void importSourcePackage()} analyzeMaterials={()=>void analyzeMaterials()} />}
@@ -721,15 +800,15 @@ export function App() {
         {document&&<div hidden={page!=='physics'}><PhysicsPage expert={expert} tangtangPresets={capabilities?.tangtang_presets??true} vindictaReference={capabilities?.vindicta_reference??true} preview={page==='physics'?<CharacterPreview project={document.project} preview={preview} load={()=>loadPreview(undefined,true)} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} busy={unavailable} report={inspection?.report??null} fail={fail} analyze={()=>inspectProject()} analyzing={busy==='Project analysis did not complete'} mapping={mappingState} openMapping={()=>navigate('mapping','mesh-mapping')}/>:null} openPreparation={()=>setPage('prepare')} openMapping={()=>navigate('mapping','mesh-mapping')} lastReport={mappingReport} next={()=>navigate('build')} report={inspection?.report??null} fresh={fresh} key={document.project.id} project={document.project} update={updateProject} disabled={unavailable} fail={fail} summary={summary}><ClothAuthoringPanel project={document.project} update={updateProject} busy={unavailable} operate={run} onPreview={path=>{void loadPreview(path);}}/></PhysicsPage></div>}
         {page==='motion'&&document&&<MotionPage canDiscover={Boolean(settings?.pak)&&!settingsDirty} expert={expert} operate={run} openPreparation={()=>setPage('prepare')} openSelectScreen={()=>setPage('select')} preview={preview} load={()=>void loadPreview(undefined,true)} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} next={()=>navigate('build')} key={document.project.id} project={document.project} update={updateProject} disabled={unavailable} fail={fail}/>}
         {page==='select'&&document&&<SelectScreenPage canDiscover={Boolean(settings?.pak)&&!settingsDirty} expert={expert} operate={run} openPreparation={()=>setPage('prepare')} catalog={catalog} discover={()=>discoverComponents(true)} discovering={busy==='Character asset discovery did not complete'} preview={preview} load={()=>void loadPreview(undefined,true)} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} next={()=>navigate('build')} key={`${document.project.id}:${document.project.original_model}`} project={document.project} update={updateProject} disabled={unavailable} fail={fail}/>}
-        {page==='extras'&&document&&<ExtrasPage catalog={catalog} discover={()=>discoverComponents(true)} discovering={busy==='Character asset discovery did not complete'} canDiscover={Boolean(settings?.pak)&&!settingsDirty} openSetup={()=>setPage('settings')} openPreparation={()=>setPage('prepare')} openSelectScreen={()=>setPage('select')} reviewBuild={()=>navigate('build')} operate={run} autoPreviews={autoPreviews} key={`${document.project.id}:${document.project.original_model}`} project={document.project} update={updateProject} disabled={unavailable} fail={fail}/>}
-        {document&&<div hidden={page!=='prepare'}><PreparationPage expert={expert} defaultFit={defaultFit(savedSettings)} active={page==='prepare'} autoPreviews={autoPreviews} key={document.project.id} project={document.project} update={updateProject} busy={unavailable} operate={run} projectPath={document.path} saveProject={saveDuringOperation} next={()=>{pushEvent({kind:'success',operation:'prepare',title:m('Model prepared'),project:documentRef.current?.project.name,lines:[m('The model was prepared. Check the gun fit and the materials on Appearance & weapons.')],open:{label:m('Open Appearance & weapons'),page:'appearance'}});setPage('appearance');}}/></div>}
+        {page==='extras'&&document&&<ExtrasPage expert={expert} catalog={catalog} discover={()=>discoverComponents(true)} discovering={busy==='Character asset discovery did not complete'} canDiscover={Boolean(settings?.pak)&&!settingsDirty} openSetup={()=>showPage('settings')} openPreparation={()=>setPage('prepare')} openSelectScreen={()=>setPage('select')} reviewBuild={()=>navigate('build')} operate={run} autoPreviews={autoPreviews} key={`${document.project.id}:${document.project.original_model}`} project={document.project} update={updateProject} disabled={unavailable} fail={fail}/>}
+        {document&&<div hidden={page!=='prepare'}><PreparationPage earlier={earlier.mark} keepEarlier={earlier.keep} expert={expert} defaultFit={defaultFit(savedSettings)} defaultArms={defaultArms(savedSettings)} active={page==='prepare'} autoPreviews={autoPreviews} key={`${document.project.id}:${document.project.original_model}`} project={document.project} update={updateProject} busy={unavailable} operate={run} projectPath={document.path} saveProject={saveDuringOperation} next={()=>{pushEvent({kind:'success',operation:'prepare',title:m('Model prepared'),project:documentRef.current?.project.name,lines:[m('The model was prepared. Check the gun fit and the materials on Appearance & weapons.')],open:{label:m('Open Appearance & weapons'),page:'appearance'}});setPage('appearance');}}/></div>}
         {page==='build'&&document&&<BuildPage expert={expert} analyzing={busy==='Project analysis did not complete'} go={navigate} project={document.project} update={updateProject} report={inspection?.report??null} fresh={fresh} previous={previousAnalysis} slots={slots} scanSlots={()=>void scanSlots()} prepared={prepared} original={originalValidation} busy={unavailable} inspect={()=>void inspectProject()} prepare={offline=>void prepareProject(offline)} validateOriginal={compile=>void validateOriginal(compile)} build={(output,install)=>void buildProject(output,install)} result={buildResult} install={(path,overwrite)=>void installProject(path,overwrite)} installed={installed} chooseFreeSlot={()=>void chooseFreeSlot()} openOutput={()=>void run(m('Output folder could not be opened'),async()=>{await api.openOutput(document.project);})} openProjectFile={path=>void openProject(path)}/>}
         {page === 'timings' && <Timings report={report} openReport={() => void openReport()} busy={unavailable} />}
         {page === 'logs' && <><LogView entries={logs} copy={() => void copyLog()} save={() => void saveLog()} busy={unavailable} /><ToolLogs busy={!desktop} fail={fail}/></>}
-        {page === 'settings' && <><SettingsPage fields={fieldChecks} savePreference={values=>void savePreference(values)} chooseLanguage={next=>void chooseLanguage(next)} ignoredNotifications={ignoredStates.length} showIgnoredNotifications={()=>setIgnored([])} expert={expert} theme={theme} chooseTheme={next=>void chooseTheme(next)} customThemes={customThemes} saveCustomThemes={presets=>void saveCustomThemes(presets)} guideShown={!guideDone} setGuideShown={shown=>setGuideDone(!shown)} go={page=>setPage(page as Page)} testSetup={testSetup} onboarding={()=>{setGuideDone(false);setPage('onboarding');}} modelSetup={()=>setPage('setup')} settings={settings} update={value => {setSettings(value);setSetupStatus(null);}} persist={() => void persistSettings()} busy={unavailable} dirty={settingsDirty} fail={fail} detect={extra=>void detectSettings(extra)} status={setupStatus} check={()=>void checkSetup()} />{settings&&desktop&&<StorageSection settings={settings} update={value=>setSettings(value)} project={document?.project??null} busy={unavailable} dirty={settingsDirty} operate={run}/>}{settings&&expert&&<Disclosure title={t('Tool diagnostics')} hint={t('Compiler candidates, configuration audits and Blender validation')}><ToolDiagnostics settings={settings} blenderSaved={path=>{setSettings(current=>current?{...current,blender:path}:current);setSavedSettings(current=>current?{...current,blender:path}:current);setSetupStatus(null);setInspection(null);}} disabled={unavailable} operate={run}/></Disclosure>}<AboutBuild version={APP_VERSION}/></>}
+        {page === 'settings' && <><SettingsPage fields={fieldChecks} savePreference={values=>void savePreference(values)} chooseLanguage={next=>void chooseLanguage(next)} ignoredNotifications={ignoredStates.length} showIgnoredNotifications={()=>setIgnored([])} expert={expert} theme={theme} chooseTheme={next=>void chooseTheme(next)} customThemes={customThemes} saveCustomThemes={presets=>void saveCustomThemes(presets)} guideShown={!guideDone} setGuideShown={shown=>setGuideDone(!shown)} go={page=>showPage(page as Page)} testSetup={testSetup} onboarding={()=>{setGuideDone(false);setPage('onboarding');}} modelSetup={()=>setPage('setup')} settings={settings} update={value => {setSettings(value);setSetupStatus(null);}} persist={() => void persistSettings()} busy={unavailable} dirty={settingsDirty} fail={fail} detect={extra=>void detectSettings(extra)} status={setupStatus} check={()=>void checkSetup()} section={settingsSection} chooseSection={setSettingsSection} version={APP_VERSION} storage={settings&&desktop&&<StorageSection settings={settings} update={value=>setSettings(value)} project={document?.project??null} busy={unavailable} dirty={settingsDirty} operate={run}/>} diagnostics={settings&&expert&&<Disclosure title={t('Tool diagnostics')} hint={t('Compiler candidates, configuration audits and Blender validation')}><ToolDiagnostics settings={settings} blenderSaved={path=>{setSettings(current=>current?{...current,blender:path}:current);setSavedSettings(current=>current?{...current,blender:path}:current);setSetupStatus(null);setInspection(null);}} disabled={unavailable} operate={run}/></Disclosure>} about={<AboutBuild version={APP_VERSION}/>}/></>}
         {settings&&document&&<div hidden={page!=='onboarding'}><OnboardingPage fields={fieldChecks} chooseLanguage={next=>void chooseLanguage(next)} expert={expert} startStep={guideStep} active={page==='onboarding'} project={document.project} settings={settings} busy={unavailable} dirty={settingsDirty} status={setupStatus} updateSettings={value=>{setSettings(value);setSetupStatus(null);}} saveSettings={()=>void persistSettings()} testSetup={testSetup} verify={()=>void verifySetup()} detect={extra=>void detectSettings(extra)} check={()=>void checkSetup()} fail={fail} go={setPage} openProject={()=>void openProject()} chooseModel={()=>void chooseModel()} analyze={()=>{setPage('mapping');void inspectProject();}} finish={()=>{setGuideDone(true);setPage('project');}}/></div>}
-        {settings&&document&&<div hidden={page!=='setup'}><button className="tertiary" disabled={unavailable} onClick={()=>setPage('settings')}>{t('← Back to settings')}</button><SetupPage settings={settings} project={document.project} updateSettings={value=>{setSettings(value);setSetupStatus(null);}} saveSettings={async next=>{await api.saveSettings(next);setSettings(next);setSavedSettings(next);setSetupStatus(null);setInspection(null);}} busy={unavailable} operate={run}/></div>}
+        {settings&&document&&<div hidden={page!=='setup'}><button className="tertiary" disabled={unavailable} onClick={()=>setPage('settings')}>{t('← Back to settings')}</button><SetupPage settings={settings} project={document.project} updateSettings={value=>{setSettings(value);setSetupStatus(null);}} saveSettings={async next=>{const changed=toolsChanged(next);await api.saveSettings(next);setSettings(next);setSavedSettings(next);setSetupStatus(null);if(changed)setInspection(null);}} busy={unavailable} operate={run}/></div>}
       </main><footer className={`statusbar ${busy||backendBusy||finished?'statusbar-working':'statusbar-idle'}`}>{busy||backendBusy||finished?<div className={`statusbar-progress ${progress===null&&!finished?'indeterminate':''} ${finished??''}`} role="progressbar" aria-label={t('Progress')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={finished?100:progress===null?undefined:Math.round(progress*100)}><div className="statusbar-progress-fill" style={finished?{width:'100%'}:progress===null?undefined:{width:`${Math.max(2,progress*100)}%`}}/></div>:null}<span className="statusbar-text" aria-live="polite">{finished?(finished==='succeeded'?t('Done'):t('Stopped with an error')):busy||backendBusy?`${progress===null?'':`${Math.round(progress*100)}% · `}${runningStep??t(runningText(busy))}${remaining?` · ${timeLeftText(remaining)}`:''}`:desktop?t('Ready'):t('Desktop backend unavailable')}</span><div className="row">{settingsDirty && <span className="muted">{t('Settings unsaved')}</span>}{((busy&&cancellable)||(!busy&&backendBusy)) && <button onClick={() => void cancel()}>{t('Cancel')}</button>}</div></footer>
     </div>{toast && <div className="toast" role="status">{toast}</div>}<SteamQrDialog/>
-  </div></HistoryContext.Provider>;
+  </div></ViewLookProvider></HistoryContext.Provider>;
 }

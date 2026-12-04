@@ -1,0 +1,30 @@
+/* The size of a built or installed mod (ModSize.tsx). The five group colours are
+   tinted shades of the theme's hue, so they follow every theme and its side. */
+.mod-size { min-width: 0; }
+.mod-size-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.mod-size-line b { font-size: 15px; font-weight: 600; }
+.mod-size-bar { display: flex; height: 10px; max-width: 560px; margin: 8px 0 6px; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 999px; background: var(--surface); }
+.mod-size-bar.thin { height: 5px; max-width: 150px; margin: 5px 0 0; }
+.mod-size-bar > span { display: block; height: 100%; }
+.mod-size-part.textures { background: var(--accent); }
+.mod-size-part.model { background: hsl(calc(var(--hue) + 120) 45% calc(var(--shade-flip) + var(--shade-sign) * 62%)); }
+.mod-size-part.sounds { background: hsl(calc(var(--hue) + 200) 45% calc(var(--shade-flip) + var(--shade-sign) * 66%)); }
+.mod-size-part.animations { background: hsl(calc(var(--hue) + 280) 40% calc(var(--shade-flip) + var(--shade-sign) * 60%)); }
+.mod-size-part.other { background: hsl(0 0% calc(var(--shade-flip) + var(--shade-sign) * 45%)); }
+.mod-size-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--secondary); }
+.mod-size-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.mod-size-legend li.none { color: var(--muted); }
+.mod-size-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; }
+.mod-size-legend li.none i { opacity: .25; }
+.mod-size-hint { display: grid; gap: 6px; justify-items: start; max-width: 760px; margin-top: 12px; padding: 10px 12px; border: 1px solid rgba(var(--warn-rgb), .5); border-radius: 9px; background: rgba(var(--warn-rgb), .08); font-size: 13px; }
+.mod-size-hint p { margin: 0; color: var(--secondary); }
+.mod-size-hint .row { margin-top: 2px; }
+.mod-size-largest { width: 100%; margin-top: 4px; border-collapse: collapse; font-size: 12.5px; }
+.mod-size-largest th { padding: 5px 8px; border-bottom: 1px solid var(--border-subtle); color: var(--muted); font-weight: 500; text-align: left; }
+.mod-size-largest td { padding: 6px 8px; border-bottom: 1px solid var(--border-subtle); color: var(--secondary); overflow-wrap: anywhere; }
+.mod-size-largest .num { text-align: right; white-space: nowrap; }
+.mod-size-largest td.num { color: var(--text); }
+.mod-size-largest tr.larger td.px { color: var(--warn-text); }
+.mod-size-warn { color: var(--warn-text) !important; }
+/* "4096 × 4096 px" is one value: never "px" alone on the next line. */
+.mod-size-largest td.px { white-space: nowrap; overflow-wrap: normal; }

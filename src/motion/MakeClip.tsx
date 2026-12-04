@@ -1,5 +1,6 @@
 // i18n-area: motion
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { shownClipName } from './clipNameTexts';
 import { api } from '../api';
 import { openFor } from '../dialogs';
 import { m, mc, tc, tp, useT } from '../i18n';
@@ -7,15 +8,19 @@ import type { Project, ResourceReplacement } from '../models';
 import type { AnimationEntry } from '../components/AssetCatalog';
 import { useHistory } from '../history/useProjectHistory';
 import { StudioOptionCards } from '../studio/StudioChoices';
-import { fileNameParts } from './ClipCard';
-import { ANIMATION_FILE_SUFFIXES, NOT_MADE, ONLY_ANIMATION_FILES, type ActionInfo, type ActionList, type ClipBones, type ClipMode, type MadeClipCheck, type MadeReport } from './makeTypes';
+import { FileName } from '../components/Paths';
+import { ANIMATION_FILE_SUFFIXES, NOT_MADE, ONLY_ANIMATION_FILES, SOURCE_MISSING,type ActionInfo, type ActionList, type ClipBones, type ClipMode, type MadeClipCheck, type MadeReport } from './makeTypes';
 import {
   DEFAULT_LOOP_BLEND, MIN_LOOP_BLEND, TRACE_INCHES, actionLabel, gapWords, isAnimationFile, isMessage, latestPartStart, loopBlend, madeOf, madeRow,
   makesLines, messageOf, partStart, speedWords, withMade, type MadeChange,
 } from './madeRows';
 import { NewestQueue, isDropped } from './madeQueue';
-import { MAX_LOOP_BLEND, MADE_SUPERSEDED } from './makeTypes';
+import { MAX_HEIGHT_OFFSET, MAX_LOOP_BLEND, MADE_SUPERSEDED } from './makeTypes';
 import { sentences } from '../build/words';
+import { MenuStrip, MomentField } from './MenuStrip';
+import { shownHero } from '../i18n/gameNames';
+import { WAYS } from './TakeClip';
+import { leadCut, showMotionReason } from './reasonTexts';
 
 /** The app's operation runner (busy state, Cancel, the one error line). */
 export type Operate = <T>(label: string, operation: () => Promise<T>, canCancel?: boolean, refreshTimings?: boolean, keepError?: boolean) => Promise<T | undefined>;
@@ -55,7 +60,7 @@ type CheckState = { key: string; check: MadeClipCheck | null; error: string | nu
  * animation writes the row (one step) and THEN makes the clip (an operation); every other option
  * writes the row and asks the engine for the report again (no Blender). Nothing is written when
  * this panel opens or a file is chosen. */
-export function MakeClip({ project, entry, row, disabled, revision, write, remove, operate, made, useCompiled, openPreparation }: {
+export function MakeClip({ project, entry, row, disabled, revision, write, remove, operate, made, useCompiled, openPreparation, scrub }: {
   project: Project; entry: AnimationEntry; row: ResourceReplacement | null; disabled: boolean;
   /** Bumped after every make, so the report and the player ask again although the row is the same. */
   revision: number;
@@ -65,6 +70,8 @@ export function MakeClip({ project, entry, row, disabled, revision, write, remov
   /** Called after a make settled (the page bumps the revision). */
   made: () => void;
   useCompiled: () => void; openPreparation?: () => void;
+  /** Stops the player at a second of the replacement (the strip of a way). */
+  scrub?: (seconds: number) => void;
 }) {
   const t = useT();
   const target = entry.target;
@@ -121,6 +128,11 @@ export function MakeClip({ project, entry, row, disabled, revision, write, remov
   }, [reportKey]);
   const shown = report.report;
   const current = report.key === reportKey ? report : null;
+  // Only the bones the animation moves, and it does not move the hips: the held-pose move
+  // (`clip_author`, about the pelvis) moves nothing, so the height rows do nothing.
+  const hipsStill = saved?.bones === 'keyed' && !!shown && !shown.follow.includes('pelvis');
+  // Greyed whenever so; a saved height is kept and is live again with Every matched bone.
+  const heightLocked = hipsStill;
 
   /** Make the clip in Blender from `next` (already written), as an operation. */
   async function makeFrom(projectNow: Project, next: ResourceReplacement) {
@@ -187,7 +199,7 @@ export function MakeClip({ project, entry, row, disabled, revision, write, remov
     {saved && <SavedRemove disabled={disabled} remove={remove}/>}
   </div>;
   if (fitError) return <div className="made-panel">
-    <div className="made-plain" role="note">{fitError}</div>
+    <div className="made-plain" role="note">{showMotionReason(fitError)}</div>
     {openPreparation && <div className="made-actions"><button type="button" onClick={openPreparation}>{t('Open Prepare model')} <span aria-hidden="true">→</span></button></div>}
     {saved && <SavedRemove disabled={disabled} remove={remove}/>}
   </div>;
@@ -200,18 +212,21 @@ export function MakeClip({ project, entry, row, disabled, revision, write, remov
   const latest = latestPartStart(actionSeconds, clipSeconds);
   const start = saved?.part_start_seconds ?? 0;
   const blend = saved?.loop_blend_seconds;
+  const heroName = shownHero(project.hero_name) || t('The hero');
+  // The ways the engine offers for this clip's places (none while the app's switch is off).
+  const offeredWays = checked.check?.ways ?? [];
   const blendMax = Math.max(MIN_LOOP_BLEND, Math.min(MAX_LOOP_BLEND, clipSeconds));
   const dragProps = { onPointerDown: () => drag(true), onPointerUp: () => drag(false), onPointerCancel: () => drag(false), onBlur: () => drag(false) };
 
   return <div className="made-panel">
     {intro}
-    {row && !saved && <p className="hint">{row.taken ? t('Your clip taken from another hero stays in use until you choose an animation here.') : t('Your compiled clip file stays in use until you choose an animation here.')}</p>}
+    {row && !saved && <p className="hint">{row.taken ? t('Your clip taken from a game animation stays in use until you choose an animation here.') : t('Your compiled clip file stays in use until you choose an animation here.')}</p>}
     <div className="made-kv">
       <span className="made-key">{t('Animation file')}</span>
       <div className="made-value">
-        <div className="made-file" role="group" aria-label={t('Animation file for {name}', { name: entry.name })}>
+        <div className="made-file" role="group" aria-label={t('Animation file for {name}', { name: shownClipName(entry.name) })}>
           {file
-            ? <span className="clip-file-name mono" title={file}>{(([a, b]) => <><span className="clip-file-start">{a}</span><span className="clip-file-end">{b}</span></>)(fileNameParts(file))}</span>
+            ? <span className="made-file-name mono" title={file}><FileName name={file.split(/[\\/]/).pop() ?? file}/></span>
             : <span className="hint">{t('No file chosen yet.')}</span>}
           <span className="clip-file-actions">
             <button type="button" disabled={busy} onClick={() => void browse()}>{file ? t('Change file…') : t('Choose file…')}</button>
@@ -224,7 +239,7 @@ export function MakeClip({ project, entry, row, disabled, revision, write, remov
         {fileError && <p className="made-line attention" role="status">{fileError}</p>}
         {listing && <p className="hint" role="status">{t('Reading the animations in the file with Blender…')}</p>}
         {list && !listing && (list.skeleton_error
-          ? <p className="made-line attention" role="status">{list.skeleton_error}</p>
+          ? <p className="made-line attention" role="status">{showMotionReason(list.skeleton_error)}</p>
           : <p className="made-line ok"><span aria-hidden="true">✓ </span>{tp(list.bones, { one: 'The same skeleton as your prepared character ({count} bones).', other: 'The same skeleton as your prepared character ({count} bones).' })}</p>)}
       </div>
       {file && !list?.skeleton_error && <>
@@ -249,9 +264,26 @@ export function MakeClip({ project, entry, row, disabled, revision, write, remov
       <span>{t(MAKE_AGAIN)}</span>
       <button type="button" disabled={busy} onClick={() => { if (madeRowNow) void makeFrom(projectRef.current, madeRowNow); }}>{t('Make it again')}</button>
     </div>}
-    {saved && !pending && current?.error && <p className="made-line attention" role="status">{current.error}</p>}
+    {saved && !pending && !making && current?.error === SOURCE_MISSING && <div className="made-line attention made-again" role="status">
+      <span>{t('Your animation file was not found: {file}', { file })}</span>
+      <button type="button" disabled={busy} onClick={() => { if (madeRowNow) void makeFrom(projectRef.current, madeRowNow); }}>{t('Make it again')}</button>
+    </div>}
+    {saved && !pending && current?.error && current.error !== SOURCE_MISSING && <p className="made-line attention" role="status">{current.error}</p>}
     {saved && !pending && <>
       <div className="made-kv">
+        {(offeredWays.length > 0 || saved.way) && <>
+        <span className="made-key">{t('How it plays')}</span>
+        <div className="made-value">
+          <span className="studio-view-group made-seg" role="group" aria-label={t('How it plays')}>
+            <button type="button" aria-pressed={!saved.way} disabled={disabled} onClick={() => option({ way: null })}>{t('As the game plays it')}</button>
+            {WAYS.filter(([way]) => offeredWays.includes(way)).map(([way, label]) => <button key={way} type="button" aria-pressed={saved.way === way} disabled={disabled}
+              onClick={() => saved.way !== way && option({ way })}>{t(label)}</button>)}
+          </span>
+          {saved.way && actionSeconds > 0 && <MenuStrip length={actionSeconds} game={entry.duration} held={saved.way === 'hold' ? saved.hold_seconds ?? 0 : null} hero={heroName} places={checked.check?.places ?? []} scrub={scrub}/>}
+          {saved.way === 'hold' && <MomentField key={String(saved.hold_seconds ?? 0)} value={saved.hold_seconds ?? 0} length={actionSeconds > 0 ? actionSeconds : null} disabled={disabled} commit={value => option({ hold_seconds: value })}/>}
+        </div>
+        </>}
+        {!saved.way && <>
         <span className="made-key">{t('Part that plays')}</span>
         <div className="made-value">
           <span className="studio-view-group made-seg" role="group" aria-label={t('Part that plays')}>
@@ -262,6 +294,7 @@ export function MakeClip({ project, entry, row, disabled, revision, write, remov
             change={value => option({ part_start_seconds: partStart(value, actionSeconds, clipSeconds) })} drag={dragProps}/>}
           {shown && <p className="hint">{speedWords(shown, stretched)}</p>}
         </div>
+        </>}
         <span className="made-key">{t('Stay in place')}</span>
         <div className="made-value">
           <Switch label={t('Stay in place')} checked={saved.in_place !== false} disabled={disabled} change={on => option({ in_place: on })}/>
@@ -269,6 +302,7 @@ export function MakeClip({ project, entry, row, disabled, revision, write, remov
             ? sentences(t('Travel across the floor is removed: the game moves the hero itself. Crouching and hopping stay.'), shown && typeof shown.drift_removed_inches === 'number' && shown.drift_removed_inches > TRACE_INCHES ? t('{amount} in of travel was removed.', { amount: shown.drift_removed_inches.toFixed(1) }) : '')
             : t('Your animation’s travel across the floor stays in the clip.')}</p>
         </div>
+        {(!saved.way || saved.way === 'loop') && <>
         <span className="made-key">{tc('player', 'Loop')}</span>
         <div className="made-value">
           <Switch label={tc('player', 'Loop')} checked={blend !== undefined} disabled={disabled} change={on => option({ loop_blend_seconds: on ? loopBlend(DEFAULT_LOOP_BLEND, clipSeconds) : null })}/>
@@ -280,6 +314,20 @@ export function MakeClip({ project, entry, row, disabled, revision, write, remov
           </label>}
           <p className="hint">{sentences(blend !== undefined ? t('The last {seconds} s blends into the start, so the loop has no jump.', { seconds: blend.toFixed(2) }) : t('Off: the clip plays as your animation ends.'), shown ? gapWords(shown) : '')}</p>
         </div>
+        </>}
+        {(checked.check?.pose_height || saved.pose_height !== undefined || saved.height_offset_inches !== undefined) && <>
+        <span className="made-key">{t('Height of your pose')}</span>
+        <div className="made-value">
+          <span className="studio-view-group made-seg" role="group" aria-label={t('Height of your pose')}>
+            <button type="button" aria-pressed={saved.pose_height !== 'feet'} disabled={disabled || heightLocked} onClick={() => option({ pose_height: 'head' })}>{t('Head where {hero}’s is', { hero: heroName })}</button>
+            <button type="button" aria-pressed={saved.pose_height === 'feet'} disabled={disabled || heightLocked} onClick={() => option({ pose_height: 'feet' })}>{t('Feet where {hero}’s are', { hero: heroName })}</button>
+          </span>
+          <OffsetField key={String(saved.height_offset_inches ?? 0)} value={saved.height_offset_inches ?? 0} disabled={disabled || heightLocked} commit={value => option({ height_offset_inches: value })}/>
+          <p className="hint">{hipsStill
+            ? t('Only the bones your animation moves follow it, and it does not move the hips: the body stays where {hero}’s is, so the height changes nothing.', { hero: heroName })
+            : t('{hero}’s menu scene may have the hero stand on something. If your pose floats or sinks, choose what stands where {hero}’s does, or move it higher or lower.', { hero: heroName })}</p>
+        </div>
+        </>}
       </div>
       <h4>{t('How your pose is carried over')}</h4>
       <StudioOptionCards label={t('How your pose is carried over')} name={`made-mode-${target}`} options={shownOptions(MODES)} value={saved.mode ?? 'as_it_looks'} onChange={mode => option({ mode })} disabled={busy}/>
@@ -287,7 +335,7 @@ export function MakeClip({ project, entry, row, disabled, revision, write, remov
       <StudioOptionCards label={t('Which bones follow your animation')} name={`made-bones-${target}`} options={shownOptions(BONES)} value={saved.bones ?? 'all'} onChange={bones => option({ bones })} disabled={disabled}/>
       <h4>{t('What the app makes')}</h4>
       {shown ? <ul className="made-makes" aria-label={t('What the app makes')}>
-        {makesLines(shown).map(line => <li key={line.id} className={line.mark}>
+        {makesLines(shown, heroName).map(line => <li key={line.id} className={line.mark}>
           <span className="made-mark" aria-hidden="true">{line.mark === 'note' ? '·' : '✓'}</span>
           <span className="made-text">{line.text}</span>
           {line.side ? <span className="made-side">{line.side}</span> : <span/>}
@@ -297,10 +345,10 @@ export function MakeClip({ project, entry, row, disabled, revision, write, remov
   </div>;
 }
 
-/** The first sentence in bold, the rest plain. */
+/** The reason in the language shown, its first sentence in bold, the rest plain. */
 function Lead({ text }: { text: string }): ReactNode {
-  const cut = text.indexOf('. ');
-  return cut < 0 ? text : <><strong>{text.slice(0, cut + 1)}</strong> {text.slice(cut + 2)}</>;
+  const shown = showMotionReason(text), parts = leadCut(shown);
+  return !parts ? shown : <><strong>{parts[0]}</strong>{parts[0].endsWith('。') ? '' : ' '}{parts[1]}</>;
 }
 function SavedRemove({ disabled, remove }: { disabled: boolean; remove: () => void }) {
   const t = useT();
@@ -327,4 +375,18 @@ function Strip({ start, latest, actionSeconds, clipSeconds, disabled, change, dr
       onChange={event => change(Number(event.target.value))} {...drag}/>
     <p className="hint mono">{latest <= 0 ? t('Starts at {start} s of {total} s (your animation is not longer than the clip)', { start: start.toFixed(2), total: actionSeconds.toFixed(2) }) : t('Starts at {start} s of {total} s', { start: start.toFixed(2), total: actionSeconds.toFixed(2) })}</p>
   </div>;
+}
+
+/** How much higher (or lower) a held menu pose stands, in inches: the slider moves freely and is
+ * written once, when it is let go. */
+function OffsetField({ value, disabled, commit }: { value: number; disabled: boolean; commit: (value: number) => void }) {
+  const t = useT();
+  const [draft, setDraft] = useState(value);
+  const done = () => { if (Math.abs(draft - value) >= 0.05) commit(draft); };
+  return <label className="made-range">
+    <span>{t('Higher or lower')}</span>
+    <input type="range" aria-label={t('Higher or lower (inches)')} min={-MAX_HEIGHT_OFFSET} max={MAX_HEIGHT_OFFSET} step={0.5} value={draft} disabled={disabled}
+      onChange={event => setDraft(Number(event.target.value))} onPointerUp={done} onKeyUp={done} onBlur={done}/>
+    <span className="mono made-range-value">{t('{value} in', { value: draft.toFixed(1) })}</span>
+  </label>;
 }

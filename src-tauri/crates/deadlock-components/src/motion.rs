@@ -71,6 +71,10 @@ pub struct AnimationEntry {
     /// of. Absent for every other row, so their receipts stay byte for byte.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taken: Option<crate::hero_clips::TakenEntry>,
+    /// A hero clip with the face movement of Face in the game (`source` is
+    /// the way it was made): what was added. Absent for every other row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<crate::face_clips::FaceEntry>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AnimationReceipt {
@@ -849,6 +853,149 @@ pub struct ClipDetails {
     /// page lists it, the Motion page does not. Absent for every other clip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub menu_screen: Option<MenuScreen>,
+    /// Where a player sees this menu clip play (`menu_places`), from the
+    /// menu graph's states, never from the file's name. Empty (and absent)
+    /// for every clip that is not a menu clip, and for a menu clip whose
+    /// states are no place a player sees.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub menu_places: Vec<MenuPlace>,
+}
+
+/// A place a player sees a menu clip play, by the state of the menu graph
+/// that plays it. The graph's other states (main menu, matchmaking, the
+/// match's intro) are no place: changed clips there show nothing, or were
+/// never tried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MenuPlace {
+    /// The hero under the mouse on the hero selection screen (`hero_select`).
+    Hover,
+    /// The moment the hero is picked on that screen (`hero_info`).
+    Click,
+    /// The hero in the shop during a match (`shop`).
+    Shop,
+}
+
+/// Every clip a menu graph's DATA plays on a place (`MenuPlace`), compiled
+/// and casefolded, with its places. Read from the graph's state machines: a
+/// state's condition IDs (its entry condition and every transition into it,
+/// ID comparisons) give its place; the clip is the clip node under the state
+/// (through single-child nodes such as follow-bone nodes), its file the
+/// graph's resource at the node's data slot. Anything the reader does not
+/// understand gives no place, never an error.
+pub fn menu_places(graph_data: &Value) -> BTreeMap<String, BTreeSet<MenuPlace>> {
+    let mut out: BTreeMap<String, BTreeSet<MenuPlace>> = BTreeMap::new();
+    let int = |v: &Value, key: &str| v.get(key).and_then(|x| x.integer().ok());
+    let class = |v: &Value| v.get("_class").and_then(|c| c.string().ok()).unwrap_or("").to_string();
+    let (Some(nodes), Some(resources)) = (graph_data.get("m_nodes").and_then(|n| n.array().ok()), graph_data.get("m_resources").and_then(|r| r.array().ok())) else {
+        return out;
+    };
+    let by_index: BTreeMap<i128, &Value> = nodes.iter().filter_map(|n| int(n, "m_nNodeIdx").map(|i| (i, n))).collect();
+    let place_of = |id: &str| match id {
+        "hero_select" => Some(MenuPlace::Hover),
+        "hero_info" => Some(MenuPlace::Click),
+        "shop" => Some(MenuPlace::Shop),
+        _ => None,
+    };
+    // The places a condition node gives: an ID comparison that matches.
+    let condition_places = |index: i128| -> BTreeSet<MenuPlace> {
+        let Some(node) = by_index.get(&index) else { return BTreeSet::new() };
+        let matches = node.get("m_comparison").and_then(|c| c.string().ok()).is_none_or(|c| c == "Matches");
+        if !class(node).starts_with("CNmIDComparisonNode") || !matches {
+            return BTreeSet::new();
+        }
+        node.get("m_comparisionIDs").and_then(|ids| ids.array().ok()).into_iter().flatten().filter_map(|id| id.string().ok()).filter_map(place_of).collect()
+    };
+    // The clip file under a state node, through single-child nodes.
+    let clip_under = |state: i128| -> Option<String> {
+        let mut at = by_index.get(&state)?.get("m_nChildNodeIdx").and_then(|c| c.integer().ok())?;
+        for _ in 0..16 {
+            let node = by_index.get(&at)?;
+            if class(node).starts_with("CNmClipNode") {
+                let slot = usize::try_from(int(node, "m_nDataSlotIdx")?).ok()?;
+                let path = resources.get(slot)?.string().ok()?;
+                return compiled(path).ok().map(|p| casefold(&p));
+            }
+            at = int(node, "m_nChildNodeIdx")?;
+        }
+        None
+    };
+    for machine in nodes.iter().filter(|n| class(n).starts_with("CNmStateMachineNode")) {
+        let Some(states) = machine.get("m_stateDefinitions").and_then(|s| s.array().ok()) else { continue };
+        for (k, state) in states.iter().enumerate() {
+            let mut places = int(state, "m_nEntryConditionNodeIdx").map(condition_places).unwrap_or_default();
+            for other in states {
+                for transition in other.get("m_transitionDefinitions").and_then(|t| t.array().ok()).into_iter().flatten() {
+                    if int(transition, "m_nTargetStateIdx") == Some(k as i128) {
+                        places.extend(int(transition, "m_nConditionNodeIdx").map(condition_places).unwrap_or_default());
+                    }
+                }
+            }
+            if places.is_empty() {
+                continue;
+            }
+            if let Some(clip) = int(state, "m_nStateNodeIdx").and_then(clip_under) {
+                out.entry(clip).or_default().extend(places);
+            }
+        }
+    }
+    out
+}
+
+/// Where the hero selection screen's camera stands in the hero's own space
+/// (inches; x forward, y left, z up from the hero's origin), read from the
+/// DATA of a selection map's entity lump: the first `point_camera`, against
+/// the first `prop_dynamic` whose model is a hero's, when that model is
+/// `model` (case-blind, with or without `_c`). The prop's yaw is undone; its
+/// small tilts are not. None for another hero's map, a map without a camera
+/// or a lump the reader does not understand.
+pub fn selection_camera(ents_data: &Value, model: &str) -> Option<[f64; 3]> {
+    let wanted = casefold(model.trim_end_matches("_c"));
+    let (mut prop, mut camera) = (None, None);
+    for entity in ents_data.get("m_entityKeyValues")?.array().ok()? {
+        let Some(values) = entity.get("keyValues3Data").and_then(|k| k.get("values")) else { continue };
+        let text = |key: &str| values.get(key).and_then(|v| v.string().ok()).unwrap_or("");
+        // Kept as text ("x y z") or as an array of numbers.
+        let three = |key: &str| -> Option<[f64; 3]> {
+            let parts: Vec<f64> = match values.get(key)?.array() {
+                Ok(items) => items.iter().map(|x| x.number().ok()).collect::<Option<_>>()?,
+                Err(_) => text(key).split_whitespace().map(|t| t.parse().ok()).collect::<Option<_>>()?,
+            };
+            parts.try_into().ok()
+        };
+        match text("classname") {
+            "prop_dynamic" if prop.is_none() && casefold(text("model")).starts_with("models/heroes") => prop = Some((casefold(text("model").trim_end_matches("_c")), three("origin")?, three("angles")?)),
+            "point_camera" if camera.is_none() => camera = Some(three("origin")?),
+            _ => {}
+        }
+    }
+    let ((found, origin, angles), camera) = (prop?, camera?);
+    if found != wanted {
+        return None;
+    }
+    let (dx, dy) = (camera[0] - origin[0], camera[1] - origin[1]);
+    let (sin, cos) = (-angles[1]).to_radians().sin_cos();
+    Some([cos * dx - sin * dy, sin * dx + cos * dy, camera[2] - origin[2]])
+}
+
+/// The hero selection camera of `model` (`selection_camera`), from the
+/// selection maps the game keeps beside its archive
+/// (`maps/ui/hero_prefabs/<name>.vpk`), whatever the map's name. None when
+/// no map there shows this hero; a map that cannot be read is passed over.
+pub fn selection_camera_of(archive: &Vpk, model: &str) -> Option<[f64; 3]> {
+    let folder = archive.path.parent()?.join("maps").join("ui").join("hero_prefabs");
+    let mut maps: Vec<PathBuf> = std::fs::read_dir(folder).ok()?.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("vpk"))).collect();
+    maps.sort();
+    maps.iter().find_map(|path| {
+        let map = Vpk::open(path).ok()?;
+        map.entries.keys().filter(|k| casefold(k).ends_with("/entities/default_ents.vents_c")).find_map(|key| {
+            let raw = map.read(key).ok()?;
+            let layout = resource_blocks(&raw).ok()?;
+            let data = layout.blocks.iter().find(|b| b.name == "DATA")?;
+            let root = binary::decode(raw.get(data.offset..data.offset + data.size)?).ok()?.root;
+            selection_camera(&root, model)
+        })
+    })
 }
 
 /// How the game plays a menu-screen clip.
@@ -885,6 +1032,92 @@ pub fn menu_only(reach: &[(bool, BTreeSet<String>)]) -> BTreeSet<String> {
     let other: BTreeSet<&String> = reach.iter().filter(|(menu, _)| !menu).flat_map(|(_, clips)| clips).collect();
     reach.iter().filter(|(menu, _)| *menu).flat_map(|(_, clips)| clips).filter(|c| !other.contains(c)).cloned().collect()
 }
+/// The skeletons a model names (casefolded, without `_c`) and its graphs; `None` when it cannot be read.
+fn skeletons_and_graphs(archive: &Vpk, model: &str) -> Option<(BTreeSet<String>, Vec<String>)> {
+    let refs = resource_references(&read(archive, model).ok()?).ok()?;
+    let skeletons = refs
+        .iter()
+        .filter(|s| s.ends_with(".vnmskel") || s.ends_with(".vnmskel_c"))
+        .map(|s| casefold(s.trim_end_matches("_c")))
+        .collect();
+    let graphs = refs.into_iter().filter(|s| s.ends_with(".vnmgraph") || s.ends_with(".vnmgraph_c")).collect();
+    Some((skeletons, graphs))
+}
+/// Every clip the graphs (and the graphs they name) name, casefolded; a graph that cannot be read is passed over.
+fn graph_clips(archive: &Vpk, graphs: Vec<String>, cancel: &CancellationToken) -> BTreeSet<String> {
+    let mut clips = BTreeSet::new();
+    let mut pending = graphs;
+    let mut seen = BTreeSet::new();
+    while let Some(current) = pending.pop() {
+        if cancel.check().is_err() || seen.len() > 20000 {
+            break;
+        }
+        let Ok(current) = compiled(&current) else { continue };
+        if !seen.insert(casefold(&current)) {
+            continue;
+        }
+        let Some(refs) = read(archive, &current).ok().and_then(|raw| resource_references(&raw).ok()) else { continue };
+        for reference in refs {
+            if reference.ends_with(".vnmclip") || reference.ends_with(".vnmclip_c") {
+                if let Ok(clip) = compiled(&reference) {
+                    clips.insert(casefold(&clip));
+                }
+            } else if reference.ends_with(".vnmgraph") || reference.ends_with(".vnmgraph_c") {
+                pending.push(reference);
+            }
+        }
+    }
+    clips
+}
+/// Which of `wanted` (casefolded clip paths) each other hero plays: a hero whose skeletons
+/// share none with `own` cannot play them and is passed over. Per clip, the heroes in order.
+pub fn users_of<'a>(
+    own: &BTreeSet<String>,
+    wanted: &BTreeSet<String>,
+    others: impl IntoIterator<Item = (&'a str, BTreeSet<String>, BTreeSet<String>)>,
+) -> BTreeMap<String, Vec<String>> {
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (hero, skeletons, clips) in others {
+        if skeletons.is_disjoint(own) {
+            continue;
+        }
+        for clip in clips.intersection(wanted) {
+            let users = out.entry(clip.clone()).or_default();
+            if !users.iter().any(|u| u == hero) {
+                users.push(hero.to_owned());
+            }
+        }
+    }
+    out
+}
+/// The other heroes whose own animation graphs play the hero's clips, read from the game:
+/// the game uses one clip file for all of them, so a replacement shows on them too. Per
+/// casefolded clip target, the heroes' roster names. Only heroes that share a skeleton with
+/// `model` are followed; the hero's own extra models are not other heroes. Never an error:
+/// what cannot be read names no one.
+pub fn clip_users(archive: &Vpk, model: &str, clips: &[CatalogClip], cancel: &CancellationToken) -> BTreeMap<String, Vec<String>> {
+    let (Ok(original), Ok(roster)) = (compiled(model), crate::heroes::roster()) else { return BTreeMap::new() };
+    let Some((own, _)) = skeletons_and_graphs(archive, &original) else { return BTreeMap::new() };
+    let wanted: BTreeSet<String> = clips.iter().map(|c| casefold(&c.row.target)).collect();
+    let same = |path: &str| compiled(path).is_ok_and(|p| casefold(&p) == casefold(&original));
+    let mut others = vec![];
+    for hero in &roster {
+        if cancel.check().is_err() {
+            break;
+        }
+        if same(&hero.path) || hero.extras.iter().any(|m| same(&m.path)) {
+            continue;
+        }
+        let Ok(path) = compiled(&hero.path) else { continue };
+        let Some((skeletons, graphs)) = skeletons_and_graphs(archive, &path) else { continue };
+        if skeletons.is_disjoint(&own) {
+            continue;
+        }
+        others.push((hero.name.as_str(), skeletons, graph_clips(archive, graphs, cancel)));
+    }
+    users_of(&own, &wanted, others)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CatalogClip {
     #[serde(flatten)]
@@ -965,6 +1198,7 @@ pub fn catalog(
         .filter(|s| s.ends_with(".vnmgraph") || s.ends_with(".vnmgraph_c"))
         .collect();
     let mut reach = Vec::with_capacity(tops.len());
+    let mut places: BTreeMap<String, BTreeSet<MenuPlace>> = BTreeMap::new();
     let mut visited = 0usize;
     for top in tops {
         let top = compiled(&top)?;
@@ -987,7 +1221,16 @@ pub fn catalog(
             if !archive.entries.contains_key(&casefold(&current)) {
                 continue;
             }
-            for reference in resource_references(&read(archive, &current)?).map_err(fail)? {
+            let raw = read(archive, &current)?;
+            if menu {
+                // Where the menu graph's states play its clips (never an error).
+                if let Some(data) = deadlock_resource::container::read_blocks(&raw, "DATA").ok().and_then(|blocks| blocks.into_iter().next()) {
+                    for (clip, at) in menu_places(&data.root) {
+                        places.entry(clip).or_default().extend(at);
+                    }
+                }
+            }
+            for reference in resource_references(&raw).map_err(fail)? {
                 if reference.ends_with(".vnmclip") || reference.ends_with(".vnmclip_c") {
                     let clip = compiled(&reference)?;
                     clips.insert(casefold(&clip));
@@ -1032,6 +1275,7 @@ pub fn catalog(
                             menu_screen: menu_clips.contains(&casefold(&target)).then(|| {
                                 if crate::hero_clips::is_held_menu_clip(&target) { MenuScreen::Held } else { MenuScreen::Moving }
                             }),
+                            menu_places: if menu_clips.contains(&casefold(&target)) { places.get(&casefold(&target)).map(|at| at.iter().copied().collect()).unwrap_or_default() } else { vec![] },
                         },
                         row: AnimationRow {
                             target: entry.path.clone(),
@@ -1151,14 +1395,15 @@ pub fn stage_with(
                 status: "verified".into(),
                 made: None,
                 taken: Some(authored.entry),
+                face: None,
             };
             prepared.push((entry, authored.bytes, None));
             continue;
         }
-        if let Some(clip) = &item.made {
+        if item.made.is_some() {
             // Made from an animation: authored from its packet, no Blender.
             let inputs = made.ok_or_else(|| fail(deadlock_preparation::clip_making::NOT_MADE))?;
-            let authored = crate::made_clips::author_row(archive, &target, item, inputs, cancel)?;
+            let authored = crate::made_clips::author_row(archive, model, &target, item, inputs, cancel)?;
             let entry = AnimationEntry {
                 target: target.clone(),
                 source: PathBuf::from(&authored.stamp.source),
@@ -1166,8 +1411,9 @@ pub fn stage_with(
                 original_sha256: sha(&authored.original),
                 output_sha256: Some(sha(&authored.bytes)),
                 status: "verified".into(),
-                made: Some(crate::made_clips::entry(clip, &authored, deadlock_preparation::clip_making::SWITCHES)),
+                made: Some(crate::made_clips::entry(&authored, deadlock_preparation::clip_making::SWITCHES)),
                 taken: None,
+                face: None,
             };
             prepared.push((entry, authored.bytes, None));
             continue;
@@ -1184,6 +1430,7 @@ pub fn stage_with(
             status: "awaiting_native_compile".into(),
             made: None,
             taken: None,
+            face: None,
         };
         let ext = source
             .extension()
@@ -1256,7 +1503,15 @@ pub fn verify_compiled(
         if item.status == "verified" && item.output_sha256.as_ref() != Some(&sha(&raw)) {
             return Err(fail("Staged animation changed after verification."));
         }
-        results.push(validate_clip(&original, &raw, cancel)?);
+        // A taken animation played at its own length on a menu screen is
+        // checked against the game's clip made as long as that animation; so
+        // is a made one (the length its receipt entry records).
+        let compared = match (&item.taken, &item.made) {
+            (Some(kept), _) => crate::hero_clips::compared_clip(archive, kept, &original)?,
+            (None, Some(kept)) => crate::made_clips::compared_clip(kept, &original)?,
+            (None, None) => original,
+        };
+        results.push(validate_clip(&compared, &raw, cancel)?);
     }
     Ok(results)
 }

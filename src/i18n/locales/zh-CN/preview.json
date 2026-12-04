@@ -99,5 +99,6 @@
     "other": "{count} 个三角形"
   },
   "Clear selection": "清除选择",
-  "Inspect a mesh and preview details": "检查网格与预览详情"
+  "Inspect a mesh and preview details": "检查网格与预览详情",
+  "Your model’s own arms are shown at rest here: how they follow the hero’s hands could not be read. Prepare the model again to see them move.": "你的模型自带的手臂在这里以静止姿势显示：无法读取它们如何跟随英雄的双手。重新准备模型即可看到它们动起来。"
 }

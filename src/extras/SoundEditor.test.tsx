@@ -210,7 +210,7 @@ describe("Extras → Sounds editor", () => {
   });
 
   it("offers the part in the frame when the old timing refuses a longer file", async () => {
-    respond = (row) => hasEdit(row) ? answer(row) : answer(row, { result: null, refusal: "Your sound is 10.00s; the original is 2.00s. Enable Trim longer audio to use the first 2.00s, or choose a shorter clip." });
+    respond = (row) => hasEdit(row) ? answer(row) : answer(row, { result: null, refusal: "Your sound is 10.00s; the game's sound is 2.00s. On Extras → Sounds, click Choose the part that plays to pick which 2.00s of it plays, or choose a shorter file." });
     const editor = await openEditor([fileRow()]);
     // The editor's own sentence: it never names a control the editor does not have.
     expect(editor.getByText(/Your file \(10.00 s\) is longer than the game’s sound \(2.00 s\), so nothing plays yet/)).toBeVisible();
@@ -263,7 +263,7 @@ describe("Extras → Sounds editor", () => {
 
   it("leads a file too long for a replacement without an edit to the editor", async () => {
     for (const message of [
-      "Your sound is 360.00s; the original is 1.50s. Enable Trim longer audio to use the first 1.50s, or choose a shorter clip.",
+      "Your sound is 360.00s; the game's sound is 1.50s. On Extras → Sounds, click Choose the part that plays to pick which 1.50s of it plays, or choose a shorter file.",
       "This clip exceeds the 16-million-sample editing limit. Choose a shorter clip.",
       "Replacement files must be smaller than 128 MiB",
     ]) {

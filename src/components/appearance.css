@@ -48,8 +48,8 @@
 .material-status.ok { border-color: var(--ok-border); background: var(--ok-faint); color: var(--ok-text); }
 .material-status.attention { border-color: rgba(var(--warn-rgb), .5); background: rgba(var(--warn-rgb), .1); color: var(--warn-text); }
 .material-thumb { flex: none; display: inline-block; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-secondary); object-fit: cover; }
-.material-thumb.no-image { background-image: repeating-linear-gradient(45deg, transparent 0 4px, hsl(calc(var(--hue) + 10) 10% 40% / .35) 4px 6px) !important; }
-.material-thumb.has-image { background: linear-gradient(135deg, hsl(calc(var(--hue) + 10) 12% 32%), hsl(calc(var(--hue) + 10) 12% 20%)); position: relative; }
+.material-thumb.no-image { background-image: repeating-linear-gradient(45deg, transparent 0 4px, hsl(calc(var(--hue) + 10) 10% calc(var(--shade-flip) + var(--shade-sign) * 40%) / .35) 4px 6px) !important; }
+.material-thumb.has-image { background: linear-gradient(135deg, hsl(calc(var(--hue) + 10) 12% calc(var(--shade-flip) + var(--shade-sign) * 32%)), hsl(calc(var(--hue) + 10) 12% calc(var(--shade-flip) + var(--shade-sign) * 20%))); position: relative; }
 .material-thumb.has-image::after { content: ''; position: absolute; inset: 30% 25%; border: 1.5px solid var(--secondary); border-radius: 2px; opacity: .7; }
 .material-thumb.small { width: 18px; height: 18px; }
 .material-list-options { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--border-subtle); }

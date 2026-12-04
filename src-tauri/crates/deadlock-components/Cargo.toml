@@ -8,6 +8,15 @@ license = "AGPL-3.0-or-later"
 # and the other `open_for_test` functions). Never enabled by the app's own build.
 object-test-switches = ["deadlock-project/color-test-switches"]
 name-picture-test-switches = []
+# Lets tests and local test packages open taken-clip switches the app keeps off
+# (`hero_clips::open_for_test`). Never enabled by the app's own build.
+taken-clip-test-switches = []
+# Lets tests and local test packages switch the items file off or on
+# (`items_file::open_for_test`). Never enabled by the app's own build.
+items-file-test-switches = []
+# Lets tests and local test packages switch map textures on or off
+# (`map_pictures::open_for_test`). Never enabled by the app's own build.
+map-textures-test-switches = []
 [dependencies]
 deadlock-core = { path = "../deadlock-core" }
 deadlock-project = { path = "../deadlock-project" }
@@ -23,6 +32,8 @@ serde_json = "1"
 sha2 = "0.10"
 regex = "1"
 roxmltree = "0.21"
+# Traces a PNG name picture into plain vector shapes (`name_trace`).
+vtracer = "=1.0.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 jpeg-decoder = { version = "0.3", default-features = false }
 moxcms = "0.8.1"

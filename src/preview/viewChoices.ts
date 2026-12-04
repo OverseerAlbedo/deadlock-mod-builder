@@ -15,6 +15,8 @@ export interface ViewChoice {
   /** The last motion packet and the preview scene it was shown with. */
   packet: MotionPacket | null;
   scene: PreviewScene | null;
+  /** The labels' tick, one for Still and Movement; absent = shown. */
+  labels?: boolean;
 }
 
 interface Entry extends ViewChoice { model: string }

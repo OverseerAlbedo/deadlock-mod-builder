@@ -402,7 +402,7 @@ fn a_texture_too_long_in_its_folder_is_staged_beside_the_model_under_its_own_nam
     deadlock_preparation::provenance::verify_files(source, source, &proof).unwrap();
     fs::write(fbx.parent().unwrap().join(FBM).join(TEXTURE), b"changed").unwrap();
     let error = deadlock_preparation::provenance::verify_files(source, source, &proof).unwrap_err().to_string();
-    assert!(error.contains("Changed or missing source input") && error.contains(TEXTURE), "{error}");
+    assert!(error.contains(deadlock_preparation::provenance::SOURCE_FILE_CHANGED) && error.contains(TEXTURE), "{error}");
 }
 
 #[cfg(windows)]
@@ -659,7 +659,7 @@ fn an_image_saved_under_another_extension_stands_in_for_it() {
     verify(&fbx, &local).unwrap();
     fs::write(folder.join("tex/Face.png"), b"changed").unwrap();
     let error = verify(&fbx, &local).unwrap_err().to_string();
-    assert!(error.contains("Changed or missing source input") && error.contains("Face.png"), "{error}");
+    assert!(error.contains(deadlock_preparation::provenance::SOURCE_FILE_CHANGED) && error.contains("Face.png"), "{error}");
     fs::write(folder.join("tex/Face.png"), b"face png").unwrap();
     // Prepare again imports the staged copy: the stand-ins stay stand-ins at
     // the same place (never JPEG bytes under the .tga name).

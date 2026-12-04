@@ -201,7 +201,7 @@ impl Application {
         let compiled = original.compiled_snapshot.clone().ok_or_else(|| {
             AppError::validation(
                 "Select the original compiled hero",
-                "Choose the current game VPK in Setup or the offline original compiled model.",
+                "Choose the current game VPK in Settings or the offline original compiled model.",
             )
         })?;
         let raw = original.compiled_bytes(cancel)?;
@@ -297,6 +297,12 @@ impl Application {
         service::weapon_preview(project, analysis, options)
             .map_err(|e| AppError::validation("The gun fit could not be computed", e))
     }
+    /// A project prepared with the earlier Feet on the floor way (Rust `leg_way::earlier`): for the mark
+    /// "prepared with the earlier leg way" on a page.
+    pub fn preparation_earlier_leg_way(&self, project: &Project) -> Result<Option<deadlock_preparation::leg_way::EarlierLegWay>> {
+        deadlock_preparation::leg_way::earlier(project)
+            .map_err(|e| AppError::validation("The prepared model's leg way could not be checked", e))
+    }
     pub fn preparation_review(
         &self,
         project: &Project,
@@ -325,12 +331,17 @@ impl Application {
             let(compiled,skeleton,_)=self.preparation_original(&settings,&project,clock,cancel,&runner)?;
             self.step(clock,"Verify reviewed target against current game",||{cancel.check()?;if skeleton!=analysis.target_skeleton{return Err(AppError::validation("Target skeleton changed","Import and analyze the original replacement again before preparing."));}Ok(())})?;
             // Keep the model's own arms: the hero's arms in its own animations, read once here.
-            let poses=if !correction&&project.model_input_mode!=deadlock_project::ModelInputMode::Weapon&&deadlock_preparation::fitting::own_arms(&options).unwrap_or(false){
-                Some(self.step(clock,"Read the hero's arm movement",||{
+            // Not read: the conversion fits the arms to the hero and says why.
+            let own_arms=!correction&&deadlock_preparation::service::own_arms_use(&project,&analysis,&options,correction).ok()==Some(deadlock_preparation::own_arms::Use::On);
+            let poses=if own_arms{
+                match self.step(clock,"Read the hero's arm movement",||{
                     cancel.check()?;
                     let archive=deadlock_vpk::Vpk::open(&settings.pak).map_err(|_|AppError::validation("The hero's animations could not be read",deadlock_preparation::own_arms::NO_POSES))?;
-                    deadlock_pipeline::own_arms_poses::sample(&archive,&project.original_model,&skeleton,cancel).map_err(|e|AppError::validation("The hero's animations could not be read",e))
-                })?)
+                    deadlock_pipeline::own_arms_poses::sample(&archive,&project.original_model,&skeleton,&deadlock_preparation::own_arms::hero_roles(&analysis.target,&options),cancel).map_err(|e|AppError::validation("The hero's animations could not be read",e))
+                }){
+                    Ok(poses)=>Some(poses),
+                    Err(error)=>{cancel.check()?;self.append_log("warning",&format!("The hero's animations could not be read for the model's own arms, so its arms are fitted to the hero: {error}"))?;None}
+                }
             }else{None};
             let service=self.preparation_service(&settings,&project,clock,runner)?.with_cancel(cancel.clone()).with_arm_poses(poses);
             let result=service.prepare(&project,&analysis,options,correction,&compiled).map_err(|e|failure(e,cancel))?;
@@ -360,6 +371,16 @@ impl Application {
             self.append_log("info","Prepared source, material choices and skeleton reference accepted. Run Analyze to review build mappings.")?;
             Ok(accepted)
         }).map(|(value,_)|value)
+    }
+    /// The bones of each kept moving part, for the ticks of the Moving parts
+    /// tab (`service::kept_part_bones`). It only reads the saved preparation,
+    /// so it takes no lease; a preparation it cannot read lists nothing (the
+    /// tab then says so) and the reason goes to the log.
+    pub fn moving_part_bones(&self, project: &Project) -> Vec<service::PartBones> {
+        service::kept_part_bones(project).unwrap_or_else(|error| {
+            let _ = self.append_log("warning", &format!("The bones of the moving parts could not be read from the prepared model: {error}"));
+            vec![]
+        })
     }
     pub fn preparation_resume(&self, project: Project) -> Result<ResumedPreparation> {
         self.operation("Resume preparation review", |clock, cancel| {
@@ -473,6 +494,14 @@ pub mod commands {
         background(move || app.preparation_weapon_preview(&project, &analysis, &options)).await
     }
     #[tauri::command]
+    pub async fn preparation_earlier_leg_way(
+        state: AppState<'_>,
+        project: Project,
+    ) -> Result<Option<deadlock_preparation::leg_way::EarlierLegWay>> {
+        let app = state.inner().clone();
+        background(move || app.preparation_earlier_leg_way(&project)).await
+    }
+    #[tauri::command]
     pub async fn preparation_review(
         state: AppState<'_>,
         project: Project,
@@ -505,6 +534,11 @@ pub mod commands {
     ) -> Result<Project> {
         let app = state.inner().clone();
         background(move || app.preparation_accept(project, result)).await
+    }
+    #[tauri::command]
+    pub async fn moving_part_bones(state: AppState<'_>, project: Project) -> Result<Vec<service::PartBones>> {
+        let app = state.inner().clone();
+        background(move || Ok(app.moving_part_bones(&project))).await
     }
     #[tauri::command]
     pub async fn preparation_resume(

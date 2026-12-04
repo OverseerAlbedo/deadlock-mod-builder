@@ -6,8 +6,8 @@
   --sound-tag-hero: var(--accent);
   --sound-tag-ability: hsl(193 68% 60%);
   --sound-tag-weapon: hsl(28 84% 63%);
-  --checker-a: hsl(calc(var(--hue) + 0) 8% 22%);
-  --checker-b: hsl(calc(var(--hue) + 0) 8% 13%);
+  --checker-a: hsl(calc(var(--hue) + 0) 8% calc(var(--shade-flip) + var(--shade-sign) * 22%));
+  --checker-b: hsl(calc(var(--hue) + 0) 8% calc(var(--shade-flip) + var(--shade-sign) * 13%));
 }
 .effects-studio .colors-head h2 { margin-right: 4px; }
 
@@ -132,6 +132,12 @@
 .effects-warning { color: var(--warn-text); }
 .effects-error-line { margin: 0; font-size: 12.5px; color: var(--problem-text); overflow-wrap: anywhere; }
 .color-list-empty .effects-error-line strong { color: var(--problem-text); }
+/* The help under the title, laid out as the error notice's (cause, What to do, numbered steps). */
+.effects-error { display: grid; gap: 6px; }
+.effects-error-help { display: grid; gap: 4px; font-size: 12.5px; color: var(--secondary); overflow-wrap: anywhere; }
+.color-list-empty .effects-error-help p { margin: 0; }
+.color-list-empty .effects-error-title { margin-top: 2px; font-weight: 700; color: var(--text); }
+.effects-error-help ol { margin: 0; padding-left: 20px; display: grid; gap: 2px; line-height: 1.5; }
 .effects-conflict-line { margin: 0; display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; color: var(--warn-text); }
 .effects-conflict-line svg { flex: none; margin-top: 2px; }
 .effects-actions { margin: 2px 0 0; padding: 12px 0 0; border-top: 1px solid var(--border-subtle); }
@@ -222,3 +228,14 @@
   .effects-part-panel .effects-reach, .effects-player-gap { padding-left: 0; }
 }
 .effects-part-tint .effects-player-gap, .effects-part-tint .effects-reach { padding-left: 0; }
+/* A narrow effect list (1280 px window): the "Also used" and "Changed" pills move under the name instead of
+   squeezing it to a few letters (the part of the name that tells two effects apart is at its end). */
+@container color-list (max-width: 360px) {
+  .color-row.effects-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 11px; row-gap: 2px; }
+  .effects-row .effects-row-swatch { grid-row: 1 / span 3; align-self: center; }
+  .effects-row .color-row-text, .effects-row .color-pill { grid-column: 2; }
+  .effects-row .color-pill { justify-self: start; }
+  .effects-row .reach-badge { grid-column: 2; justify-self: start; }
+  /* and the name wraps instead of ending in …: in the Edit colors column (124 px) the cut part was the telling one. */
+  .effects-row .color-row-text strong { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+}

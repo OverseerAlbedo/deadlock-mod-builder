@@ -18,7 +18,6 @@
   "Tier {tier}": "{tier} 级",
   "{tier} · Street Brawl": "{tier} · 街头乱斗",
   "{tier} · {price} souls": "{tier} · {price} 魂魄",
-  "Shown for every hero while the mod is installed.": "安装模组期间，所有英雄都会显示。",
   "The shop sorts items by name, so a renamed item moves.": "商店按名称排序物品，因此重命名的物品会移动位置。",
   "After a game update that adds items, build the mod again: until then the new items show without a name.": "游戏更新加入新物品后，请重新构建模组：在此之前，新物品会显示为没有名称。",
   "Use the game's name": "使用游戏中的名称",
@@ -47,7 +46,6 @@
   "{name}, switched off in the game, {state}": "{name}，已在游戏中关闭，{state}",
   "{name}, switched off in the game": "{name}，已在游戏中关闭",
   "{name}, {state}": "{name}，{state}",
-  "Item icons are the same for every hero, so this change shows for all heroes while the mod is installed.": "物品图标对所有英雄都相同，因此安装模组期间，此更改会显示在所有英雄上。",
   "This picture has no item name in the shop, so only its picture can be replaced.": "这张图片在商店中没有物品名称，因此只能替换图片。",
   "{name}, renamed from {game}": "{name}，由 {game} 重命名",
   "{name} · renamed · in the game: {game}": "{name} · 已重命名 · 游戏中：{game}",
@@ -85,8 +83,6 @@
   "Choose an item without a replacement to give it your saved picture.": "选择一个尚未替换的物品，把你已保存的图片用在它上面。",
   "Cancel destination change": "取消更改目标",
   "Connect your game to get started": "连接游戏以开始使用",
-  "Choose the original game VPK in Setup, then return here to see the game’s items.": "请在“设置”中选择原版游戏 VPK，然后回到这里查看游戏的物品。",
-  "Open Setup": "打开设置",
   "Reading the game’s items": "正在读取游戏的物品",
   "Item names, tiers and prices come from your game’s own files.": "物品名称、等级和价格都来自你游戏自身的文件。",
   "The game’s items could not be read": "无法读取游戏的物品",
@@ -103,7 +99,7 @@
   },
   "Remove the name {name}": "移除名称 {name}",
   "Replacement editor": "替换编辑器",
-  "Item icon · the same for every hero": "物品图标 · 对所有英雄都相同",
+  "Item icon": "物品图标",
   "Was {category} · tier {tier}": "原为{category} · {tier} 级",
   "<strong>Not in the game now.</strong> {reason} Your icon is still built, ready in case the item comes back.": "<strong>目前不在游戏中。</strong>{reason}你的图标仍会被构建，以备该物品回归。",
   "Also named by": "也被以下物品引用：",
@@ -113,5 +109,32 @@
   "PNG or JPG · square works best": "PNG 或 JPG · 方形效果最佳",
   "The same icon for every hero": "所有英雄使用同一个图标",
   "Pause or remove changes at any time": "随时暂停或移除更改",
-  "Street Brawl": "街头乱斗"
+  "Street Brawl": "街头乱斗",
+  "Choose the original game VPK in Settings, then return here to see the game’s items.": "请在“设置”中选择 Deadlock 游戏资源包，然后回到这里查看游戏的物品。",
+  "Open Settings": "打开“设置”",
+  "Changes here are for every hero": "这里的更改对所有英雄生效",
+  "Item pictures and item names are the same for every hero. What you change here shows on every hero, in every match, while it is applied.": "物品图片和物品名称对所有英雄都相同。应用期间，你在这里的更改会显示在所有英雄身上、每一场对局中。",
+  "They are never put into this project’s mod file. The app writes them, with the item changes of all your projects, into one items file of its own in the game’s addons folder.": "它们绝不会放进此项目的模组文件。本应用会把它们与你所有项目的物品更改一起，写入游戏 addons 文件夹中它自己的一个物品文件。",
+  "A mod file you give to someone else does not carry them. To give them away, make an item pack on Installed mods.": "你发给别人的模组文件不包含它们。要把它们发给别人，请在“已安装的模组”中制作物品包。",
+  "To undo one change, remove it here and apply the item changes, or use “Back to the game’s own” on Installed mods; “Reset all to default…” there undoes them all.": "要撤销某项更改，请在这里移除它并应用物品更改，或在“已安装的模组”中使用“恢复为游戏原版”；那里的“全部重置为默认…”会撤销全部更改。",
+  "Turn on item changes": "启用物品更改",
+  "This project already has item changes, so it counts as accepted: they stay and can be changed, and its next install applies them. Other projects show the notice until it is accepted on this PC.": "此项目已有物品更改，因此视为已接受：它们会保留，也可以修改，下次安装时会应用它们。其他项目会显示此提示，直到在这台电脑上接受。",
+  "This project’s mod {file} was built by an earlier version with its item changes inside: they keep working, and its next build and install moves them into the items file.": "此项目的模组 {file} 由早期版本构建，物品更改在模组内：它们仍然有效，下次构建并安装时会把它们移入物品文件。",
+  "Apply item changes": "应用物品更改",
+  "Applying…": "正在应用…",
+  "#|{count} changes not applied yet": {
+    "other": "{count} 项更改尚未应用"
+  },
+  "Every item change of this project is applied.": "此项目的所有物品更改都已应用。",
+  "This project changes no item.": "此项目没有更改任何物品。",
+  "Writes the app’s items file again from the item changes of all your projects. No hero mod is built again.": "根据你所有项目的物品更改重新写入本应用的物品文件。不会重新构建任何英雄模组。",
+  "#|Taken back on Installed mods: {items}. They stay out until you apply them again.": {
+    "other": "已在“已安装的模组”中撤回：{items}。在你重新应用之前，它们不会放回。"
+  },
+  "#|Apply them again": {
+    "other": "再次应用"
+  },
+  "the app’s items file {file}": "本应用的物品文件 {file}",
+  "the app’s items file": "本应用的物品文件",
+  "After a game update that adds items, apply the item changes again: until then the new items show without a name.": "游戏更新加入新物品后，请再次应用物品更改：在此之前，新物品会显示为没有名称。"
 }

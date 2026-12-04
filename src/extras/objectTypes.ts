@@ -131,9 +131,7 @@ export interface ObjectClip {
  * `lines`: what the player shows differently from the game, shown as they are. */
 export interface ObjectMotionHeader { bones: string[]; clips: ObjectClip[]; clip?: string; fps: number; frames: number; note?: string; lines?: string[] }
 export const OBJECT_MOTION_MIME = "application/x-dmb-object-motion";
-export const OBJECT_MOTION_NOT_READ = "The game animates this object in a way the app cannot show here; it shows your model at rest.";
-/** The player's line for an object whose animation the build keeps as the game's own (shown instead of the note above). */
-export const OBJECT_MOTION_KEPT = "Your build keeps the game's own animation of this object unchanged. It cannot be played here, so your model is shown at rest.";
+export const OBJECT_MOTION_NOT_READ = "The game animates this object in a way the app cannot show here, so the object is shown at rest.";
 /** One listed ability object of the hero. */
 export interface ObjectRow {
   /** The game model (casefolded `.vmdl`), the saved row's `target`. */
@@ -176,6 +174,8 @@ export interface ObjectCatalog {
   counts: { listed: number; offered: number; shared_shapes: number };
   /** Listed targets that are scenery models (Rust `is_scenery`, decided there); absent when none. */
   scenery?: string[];
+  /** The hero's reload prop may take your own object (Rust `reload_doors`, the swap switched on); absent otherwise. */
+  reload_door?: boolean;
 }
 /** The page's line for a scenery model (`ObjectCatalog.scenery`). */
 export const SCENERY_NOTE = "This model is part of the game's scenery. If the map uses it too, your object shows there as well.";
@@ -255,7 +255,7 @@ export interface ObjectCollisionFit {
 export const OBJECT_FIT_MIME = "application/x-dmb-object-fit";
 
 // Messages the page compares (Rust constants; a test keeps them equal).
-export const OBJECTS_NO_GAME = "Choose the current Deadlock pak01_dir.vpk in Setup to see the hero's ability objects";
+export const OBJECTS_NO_GAME = "Choose the current Deadlock pak01_dir.vpk in Settings to see the hero's ability objects";
 export const OBJECTS_NO_BLENDER = "Ability objects are prepared with Blender. Choose blender.exe in Settings";
 export const OBJECT_NOT_OFFERED = "This ability object cannot be replaced (the game changed it, or it is not one of this hero's objects)";
 export const OBJECT_NOT_PREPARED = "This ability object's file is not prepared, or changed since it was prepared. Prepare it again in Extras → Objects";

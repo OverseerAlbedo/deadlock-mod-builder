@@ -9,7 +9,7 @@ import { PrepIcon } from '../preparation/PreparationChrome';
 import { setupReadiness } from './setupReadiness';
 import { m, useT, type Language } from '../i18n';
 import { T } from '../i18n/T';
-import { sentences } from '../build/words';
+import { nameList, sentences } from '../build/words';
 import { LanguageCard } from '../i18n/LanguagePicker';
 import '../preparation/preparation.css';
 
@@ -82,7 +82,7 @@ export function OnboardingPage(props: Props) {
     {step === 0 && props.chooseLanguage && <LanguageCard choose={props.chooseLanguage} disabled={busy}/>}
     {step === 0 && <Section title={t('Start with your project')} className="prep-card">
       <p className="prep-section-intro">{t('Already have a mod project? Open it to keep your model, materials, mappings and movement choices. Otherwise continue with the project you have open: this guide never resets it or your tool paths.')}</p>
-      <dl className="summary-list"><dt>{t('Current project')}</dt><dd>{project.name}</dd><dt>{t('Replacement model')}</dt><dd>{project.dmx ? basename(project.dmx) : project.preparation_source ? basename(project.preparation_source) : t('Not selected')}</dd></dl>
+      <dl className="summary-list"><dt>{t('Current project')}</dt><dd>{project.name}</dd><dt>{t('Replacement model')}</dt><dd>{project.preparation_source ? basename(project.preparation_source) : project.dmx ? basename(project.dmx) : t('Not selected')}</dd></dl>
       <div className="row"><button className="prep-primary" disabled={busy} onClick={() => setStep(1)}>{t('Set up programs')}<PrepIcon name="arrow" size={18}/></button><button className="prep-secondary" disabled={busy} onClick={props.openProject}>{t('Open existing project…')}</button></div>
       <p className="hint">{t('This guide stays in the sidebar under Getting started until you press Done on its last step; Settings → Open new-user setup brings it back.')}</p>
     </Section>}
@@ -101,7 +101,7 @@ export function OnboardingPage(props: Props) {
       </Section>
       <div className="prep-card setup-embedded-settings"><SettingsPage embedded expert={props.expert ?? true} verify={props.verify} testSetup={props.testSetup} go={page => go(page as Parameters<typeof go>[0])} modelSetup={() => go('setup')} settings={settings} update={props.updateSettings} persist={props.saveSettings} busy={busy} dirty={props.dirty} fail={props.fail} detect={props.detect} status={props.status} check={props.check} fields={props.fields} /></div>
       <section className={`prep-card setup-next ${readiness.ready ? 'setup-ready' : ''}`} aria-label={t('Finish app setup')}>
-        <div role="status" className="setup-next-status"><span className="prep-status-icon"><PrepIcon name={readiness.ready ? 'check' : 'review'} size={22}/></span><div><h2>{t(readiness.title)}</h2><p>{sentences(t(readiness.sentence), readiness.blenderNote ? t(readiness.blenderNote) : '')}</p>{props.status && readiness.missing.length > 0 && <p className="hint">{t('Still needed: {items}.', {items: readiness.missing.join(', ')})}</p>}</div></div>
+        <div role="status" className="setup-next-status"><span className="prep-status-icon"><PrepIcon name={readiness.ready ? 'check' : 'review'} size={22}/></span><div><h2>{t(readiness.title)}</h2><p>{sentences(t(readiness.sentence), readiness.blenderNote ? t(readiness.blenderNote) : '')}</p>{props.status && readiness.missing.length > 0 && <p className="hint">{t('Still needed: {items}.', {items: nameList(readiness.missing)})}</p>}</div></div>
         <div className="row"><button className="prep-primary" disabled={busy || props.dirty} onClick={() => setStep(2)}>{t('Continue to first project')}<PrepIcon name="arrow" size={18}/></button><button className="prep-secondary" disabled={busy || props.dirty} onClick={() => go('project')}>{t('Done for now')}</button></div>
         <p className="hint">{t('Done for now returns to step 1 of the mod flow and keeps your current project.')}</p>
       </section>

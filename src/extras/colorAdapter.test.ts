@@ -143,7 +143,7 @@ describe("Colors adapter: replacement model", () => {
     const adapter = replacementColorAdapter(replacement(rows));
     expect(adapter.full).toBe(true);
     expect(adapter.edit(coat, { hue: 10 })).toBeNull();
-    expect(adapter.materials.find((m) => m.id === coat)?.blocked).toMatch(/at most 256 rows/);
+    expect(adapter.materials.find((m) => m.id === coat)?.blocked).toMatch(/at most 256 rows\. Remove one on Appearance & weapons → Materials before adding another\./);
     const missing = adapter.materials.find((m) => m.id === "materials/x/m0.vmat")!;
     expect(missing).toMatchObject({ missing: true, group: "Saved, not in the model", capabilities: { tint: false } });
     expect(adapter.remove(missing.id).customization.appearance?.materials).toHaveLength(APPEARANCE_LIMIT - 1);

@@ -31,7 +31,10 @@ import { cssColor, rememberColor } from "./colorMath";
 import { useHistory } from "../history/useProjectHistory";
 import { m, tc, tp, useLanguage, useT } from "../i18n";
 import { T } from "../i18n/T";
+import { STEP_NAMES } from "../preparation/pageNames";
+import { nameList } from "../build/words";
 import "./colors.css";
+import { ViewLookButton } from "../theme/ViewBackdrop";
 // i18n-area: colors
 
 export { heroColorItems, type HeroColorItem } from "./colorAdapter";
@@ -400,10 +403,10 @@ export function HeroColors({
     <div className="color-list-empty">
       <ExtraIcon name="palette" size={28} />
       <strong>{canDiscover ? t("Load your character's assets") : t("Connect your game to get started")}</strong>
-      <p>{canDiscover ? t("The hero's materials come from your game files.") : t("Choose the original game VPK in Setup, then return here.")}</p>
+      <p>{canDiscover ? t("The hero's materials come from your game files.") : t("Choose the original game VPK in Settings, then return here.")}</p>
       {canDiscover ? (
         <button className="extra-primary" onClick={reload} disabled={disabled}>{t("Load character assets")}<ExtraIcon name="arrow" size={16} /></button>
-      ) : openSetup && <button className="extra-primary" onClick={openSetup}>{t("Open Setup")}<ExtraIcon name="arrow" size={16} /></button>}
+      ) : openSetup && <button className="extra-primary" onClick={openSetup}>{t("Open Settings")}<ExtraIcon name="arrow" size={16} /></button>}
     </div>
   ) : undefined;
 
@@ -602,6 +605,7 @@ export function HeroColors({
                 {t("Show hidden parts ({count})", { count: hiddenMeshes.length })}
               </label>
             )}
+            {character && <ViewLookButton/>}
             {character && <button type="button" className="extra-secondary small" onClick={() => setResetView((v) => v + 1)}>{t("Reset view")}</button>}
           </div>
           {tab === "character" && showHidden && hiddenReasons.length > 0 && (
@@ -613,7 +617,7 @@ export function HeroColors({
             <p className="hint color-view-notice" role="status">{weaponShownNote(weaponShown.length)}</p>
           )}
           {character && notOnModel.length > 0 && (
-            <p className="hint color-view-notice">{t("Not on the model in 3D (they still change in game): {materials}. Use the Texture tab for them.", { materials: notOnModel.join(", ") })}</p>
+            <p className="hint color-view-notice">{t("Not on the model in 3D (they still change in game): {materials}. Use the Texture tab for them.", { materials: nameList(notOnModel) })}</p>
           )}
           {tab === "texture" && scene.status === "failed" && (
             <p className="hint color-view-notice" role="status">
@@ -679,11 +683,11 @@ export function HeroColors({
                   <>
                     <li><ExtraIcon name="check" size={16} />{t("The game's textures and model stay unchanged")}</li>
                     <li><ExtraIcon name="check" size={16} />{t("Only the changed materials go into the mod")}</li>
-                    <li><ExtraIcon name="check" size={16} />{t("Shared materials are marked before you change them")}</li>
+                    <li><ExtraIcon name="check" size={16} />{t("Materials other game models use are marked Also used before you change them")}</li>
                   </>
                 ) : (
                   <>
-                    <li><ExtraIcon name="check" size={16} />{t("The same changes as Appearance → Surface changes")}</li>
+                    <li><ExtraIcon name="check" size={16} />{t("The same changes as {page} → Materials → Changes on top", { page: t(STEP_NAMES.appearance) })}</li>
                     <li><ExtraIcon name="check" size={16} />{t("Your image files stay unchanged; the build recolors copies")}</li>
                     <li><ExtraIcon name="check" size={16} />{t("The preview uses the build's own color math")}</li>
                   </>

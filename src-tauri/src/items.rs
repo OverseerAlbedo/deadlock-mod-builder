@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// Messages of the Items commands (matched by `troubleshooting.rs`).
 pub const ITEMS_NOT_LOADED: &str = "The item list is not loaded. Open Extras → Items again";
 pub const ITEMS_GAME_CHANGED: &str = "The game files changed since the items were loaded. Click Reload assets in Extras → Items";
-pub const ITEMS_NO_GAME: &str = "Choose the current Deadlock pak01_dir.vpk in Setup to see the game's items";
+pub const ITEMS_NO_GAME: &str = "Choose the current Deadlock pak01_dir.vpk in Settings to see the game's items";
 
 /// The Items page's view of renamed items (`item_names_state`).
 #[derive(Debug, Clone, serde::Serialize)]
@@ -113,7 +113,8 @@ impl Application {
             *cache().lock().unwrap_or_else(|e| e.into_inner()) = Some(ItemCache {
                 pak: settings.pak.clone(),
                 stamp: current,
-                archive: Arc::new(archive),
+                // Kept between calls, so released (the kept archive must not hold the game's file).
+                archive: Arc::new(archive.released()),
                 catalog: Arc::new(catalog.clone()),
                 pictures,
             });
@@ -149,11 +150,11 @@ impl Application {
         Ok(ItemNamesState { game: (*game).clone(), rows, unknown })
     }
 
-    /// Hero and item names as the game writes them in an interface language
+    /// Hero, item and ability names and hero tags as the game writes them in an interface language
     /// (`shown_names`), for display only. Read-only and lease-free, and never an
     /// error: without a game archive, names files or a game language for `id`
     /// the maps are empty. Kept per archive and language while the archive and
-    /// the four names files keep their size and modified time.
+    /// the six names files keep their size and modified time.
     pub fn game_names(&self, id: &str) -> Result<ShownNames> {
         let empty = || ShownNames { language: id.to_owned(), ..Default::default() };
         let Some(language) = shown_names::game_language(id) else { return Ok(empty()) };

@@ -5,6 +5,7 @@
 import type { Customization, Project } from "../models";
 import { m, mc, t, tc, tp } from "../i18n";
 import { changeCustomization } from "../components/customization";
+import { nameList } from "../build/words";
 import type {
   AmbientPart,
   EffectEdit,
@@ -23,6 +24,7 @@ import type {
   Rgb,
 } from "./effectTypes";
 import { LIGHT_MAX, LIGHT_MIN } from "./effectTypes";
+import { showEffectGroup, shownTreeName } from "./effectTexts";
 
 /** Limits the backend accepts (effectTypes `EffectEditRow`). */
 export const MAX_ROWS = 256;
@@ -264,7 +266,9 @@ export interface TreeFilter {
   tags: EffectTag[];
   changedOnly: boolean;
 }
-const searchText = (tree: EffectTree) => fold(`${tree.label} ${tree.name} ${tree.group_name} ${tree.target}`);
+/** What the search looks through: the English names and, in another interface language, the names as shown. */
+const searchText = (tree: EffectTree) =>
+  fold(`${tree.label} ${tree.name} ${tree.group_name} ${tree.target} ${shownTreeName(tree)} ${showEffectGroup({ key: tree.group, name: tree.group_name })}`);
 export function matches(tree: EffectTree, filter: TreeFilter, rows: EffectEditRow[]) {
   const words = fold(filter.query).split(/\s+/).filter(Boolean);
   const text = searchText(tree);
@@ -341,7 +345,7 @@ export function treeSwatches(tree: EffectTree, count = 3): EffectSwatch[] {
 }
 /** The parts of a tree (for "also part of"), by path. */
 export function treeNames(data: EffectTrees | null) {
-  return new Map((data?.trees ?? []).map((tree) => [fold(tree.target), tree.name || tree.label]));
+  return new Map((data?.trees ?? []).map((tree) => [fold(tree.target), shownTreeName(tree)]));
 }
 /** Other effects of this hero that hold this part (`in_trees` without the tree itself). */
 export function alsoPartOf(names: Map<string, string>, tree: EffectTree, inTrees: string[]) {
@@ -502,6 +506,9 @@ export interface AmbientEffect {
   parts: EffectPart[];
   places: string[];
 }
+/** The note's effects in its sentence, each with the places it hangs from: "Glow (at Hat, Cape)". */
+export const ambientList = (effects: AmbientEffect[]) =>
+  joinAnd(effects.map((e) => t("{effect} (at {places})", { effect: e.tree.label, places: nameList(e.places) })));
 /** The effects of `found` (Rust `ambient_effects`) the page can hide, with each part that
  * the switch offers to hide, belongs to the hero and is not left out of the saved edit;
  * `hidden` when every one of them is hidden by a saved row that is in use (`active`: extras on;

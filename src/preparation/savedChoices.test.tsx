@@ -198,6 +198,21 @@ describe('Prepare model page after a role correction',()=>{
     expect(native.preparationSuggest).toHaveBeenCalledOnce();
     expect(native.preparationReview).toHaveBeenCalledTimes(2);
   });
+  it('offers Refresh the matches for twins of the arm bones that follow another joint',async()=>{
+    const message='These bones carry the skin of the arms but follow another joint, so the arms would stay behind while the hands go with the hero\'s: sleeve_upper_L → clavicle_L, sleeve_lower_L → clavicle_L. Each starts at an arm joint beside the arm bone. On the Joint matches tab, press Refresh suggestions using my roles so they follow the arms.';
+    native.preparationReview.mockResolvedValueOnce([{tab:'mapping',kind:'arm_twins',bones:['sleeve_upper_L','sleeve_lower_L'],message}]).mockResolvedValue([]);
+    render(<Harness/>);await check();
+    fireEvent.click(screen.getByRole('button',{name:'Prepare model'}));await screen.findByText('1 thing to fix before preparing');
+    expect(native.preparationConvert).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('tab',{name:/Joint matches/}));
+    expect(screen.getByText('2 bones carry the skin of the arms but follow another joint, such as the shoulder. Refresh suggestions so they follow the arms.')).toBeVisible();
+    const results=screen.getByRole('region',{name:'Review results'});
+    expect(within(results).getByText(message)).toBeVisible();
+    fireEvent.click(within(results).getByRole('button',{name:'Refresh the matches'}));
+    await screen.findByText('No problems found.');
+    expect(native.preparationSuggest).toHaveBeenCalledOnce();
+    expect(native.preparationReview).toHaveBeenCalledTimes(2);
+  });
   it('offers Use the detected groups for saved groups that are not detected, in the results and on Moving parts',async()=>{
     const message='Some saved moving parts are no longer found in your model. On the Moving parts tab, press Use the detected groups (or Load and check only if you changed the model file).';
     native.preparationReview.mockResolvedValueOnce([{tab:'physics bones',kind:'stale_physics_groups',message}]).mockResolvedValue([]);

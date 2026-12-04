@@ -11,7 +11,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Project } from "../models";
 import { api, basename } from "../api";
-import { m, mc, t, tc, tp, useLanguage, useT } from "../i18n";
+import { m, t, tc, tp, useLanguage, useT } from "../i18n";
 import { T } from "../i18n/T";
 import { shownHero, useGameNames } from "../i18n/gameNames";
 import { openFor } from "../dialogs";
@@ -19,6 +19,9 @@ import { useHistory } from "../history/useProjectHistory";
 import { useAutoLoad } from "../preview/autoLoad";
 import { StudioTopBar, StudioView } from "../studio/Studio";
 import { ExtraIcon } from "./Icons";
+import { ReloadDoorCard } from "./ReloadDoorCard";
+import { ReachBadge } from "../components/ReachBadge";
+import { rowBadge } from "../components/reach";
 import { previewError } from "./media";
 import {
   FitQueue,
@@ -73,6 +76,7 @@ const ObjectScene = lazy(() => import("./ObjectScene"));
 import type { ObjectMotion } from "./ObjectScene";
 import { MovingPanel, ObjectPlayer, STILL_LINE, type PlayerPlays } from "./ObjectMoving";
 import type { ObjectClip, ObjectFollow } from "./objectTypes";
+import { showKeptItem } from "./objectKindTexts";
 const fold = (value: string) => value.toLowerCase();
 /** What the view moves: your fitted model, or the game's object (no file chosen; or a file not
  * prepared yet, or your model at rest). */
@@ -170,7 +174,7 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
   const [pickError, setPickError] = useState("");
   const language = useLanguage();
   const t = useT();
-  useGameNames();
+  const gameNames = useGameNames();
   const projectRef = useRef(project);
   projectRef.current = project;
   const updateRef = useRef(update);
@@ -228,7 +232,7 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
 
   // The group titles are in the language shown: built again when it changes.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the language is read inside
-  const groups = useMemo(() => objectGroups(catalog, saved, hero, replacedOnly), [catalog, saved, hero, replacedOnly, language]);
+  const groups = useMemo(() => objectGroups(catalog, saved, hero, replacedOnly), [catalog, saved, hero, replacedOnly, language, gameNames]); // eslint-disable-line react-hooks/exhaustive-deps
   const everything = useMemo(() => objectGroups(catalog, saved, hero, false).flatMap((g) => g.items), [catalog, saved, hero]);
   const item = everything.find((i) => i.key === selected) ?? null;
   const scenery = Boolean(item && catalog?.scenery?.some((target) => fold(target) === fold(item.target)));
@@ -493,6 +497,7 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
               {catalog.counts.shared_shapes > 0 && t(" Plain shapes that many heroes share are never listed: changing one would change most of the game.")}
             </p>
           )}
+          {catalog?.reload_door && <ReloadDoorCard project={project} update={write} busy={busy} run={run} fail={fail} />}
         </section>
         <ObjectView
           item={item}
@@ -585,11 +590,14 @@ function ObjectList({ groups, selected, select, active, empty }: { groups: Retur
                       </small>
                       {off && entry?.reason && <small className="objects-reason">{entry.reason}</small>}
                     </span>
-                    {off ? (
-                      <span className="objects-badge quiet">{t("Not offered yet")}</span>
-                    ) : status ? (
-                      <span className={`objects-badge ${status === "Paused" ? "quiet" : ""}`}>{statusText(status)}</span>
-                    ) : null}
+                    <span className="objects-marks">
+                      {entry && entry.also_used_by.length > 0 && OBJECT_BADGE && <ReachBadge kind={OBJECT_BADGE} />}
+                      {off ? (
+                        <span className="objects-badge quiet">{t("Not offered yet")}</span>
+                      ) : status ? (
+                        <span className={`objects-badge ${status === "Paused" ? "quiet" : ""}`}>{statusText(status)}</span>
+                      ) : null}
+                    </span>
                   </button>
                 </div>
               );
@@ -706,11 +714,12 @@ function ObjectView({ item, mode, setMode, collisionShown, setCollisionShown, re
 
 /** What stays the game's for objects of the first kind. */
 export const FIRST_KIND_KEPT: string[] = [m("When it appears, how it moves and what it hits"), m("Its trail and the effects around it")];
-/** A kept item as shown: the page's own two in the language shown, the engine's as they come. */
-const keptText = (text: string) => ((FIRST_KIND_KEPT as readonly string[]).includes(text) ? t(text) : text);
-/** "two", "three" … as words in English (the language shown), a number past ten. */
-const NUMBER_WORDS = [mc("number word", "zero"), mc("number word", "one"), mc("number word", "two"), mc("number word", "three"), mc("number word", "four"), mc("number word", "five"), mc("number word", "six"), mc("number word", "seven"), mc("number word", "eight"), mc("number word", "nine"), mc("number word", "ten")];
-const countWord = (n: number) => (NUMBER_WORDS[n] ? tc("number word", NUMBER_WORDS[n]) : String(n));
+/** A kept item as shown: the page's own two, and the engine's it knows, in the language shown. */
+const keptText = (text: string) => ((FIRST_KIND_KEPT as readonly string[]).includes(text) ? t(text) : showKeptItem(text));
+/** The badge of an object the game's data names for other live heroes (reach table, `ability_objects`). */
+const OBJECT_BADGE = rowBadge("ability_objects", "proven");
+/** The card's line under the badge. */
+const ALSO_USED_BY = m("Also used by: {names}.");
 /** What stays the game's: the engine's list for a kind a switch opened (an object an effect draws
  * also keeps how it moves), the first kind's two items otherwise. */
 export function keptItems(entry: ObjectRow, withFrame = false): string[] {
@@ -775,7 +784,7 @@ function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, 
         <div>
           <h2>{name}</h2>
           <p className="mono">{item.target}</p>
-          {offered && entry?.kind && <p className="objects-note objects-kind">{entry.kind.label}.</p>}
+          {offered && entry?.kind && <p className="objects-note objects-kind">{t("{kind}.", { kind: kindText(entry) })}</p>}
           {entry?.found_by && <p className="objects-note objects-found-by">{entry.found_by}</p>}
         </div>
         {!offered && entry ? <span className="objects-badge quiet">{t("Not offered yet")}</span> : status && <span className={`objects-badge ${status === "Paused" ? "quiet" : ""}`}>{statusText(status)}</span>}
@@ -917,10 +926,9 @@ function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, 
             <p className="objects-note objects-look-note" role="note">{entry!.game_look.line}</p>
           )}
           {entry!.also_used_by.length > 0 && (
-            <p className="objects-plain" role="note">
-              {entry!.also_used_by.length === 1
-                ? <T text="<strong>Also used by: {names}.</strong> That hero shows your object too, because the game uses one file for both." values={{ names: listText(entry!.also_used_by) }} />
-                : <T text="<strong>Also used by: {names}.</strong> Those heroes show your object too, because the game uses one file for all {total}." values={{ names: listText(entry!.also_used_by), total: countWord(entry!.also_used_by.length + 1) }} />}
+            <p className="objects-plain objects-also-used" role="note">
+              {OBJECT_BADGE && <ReachBadge kind={OBJECT_BADGE} />}
+              <strong>{t(ALSO_USED_BY, { names: listText(entry!.also_used_by) })}</strong>
             </p>
           )}
           {scenery && <p className="objects-plain" role="note">{SCENERY_NOTE}</p>}

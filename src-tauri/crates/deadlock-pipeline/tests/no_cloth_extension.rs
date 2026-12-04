@@ -267,7 +267,7 @@ fn automatic_motion_cannot_use_whole_source_authority_when_only_body_meshes_are_
     f.project.meshes.insert("body".into(), MeshMapping::One("Tangtang_mesh".into()));
     f.project.preparation_options.values.insert("physics_roots".into(), serde_json::json!(["missing_group"]));
     let error = f.inspection_error();
-    assert!(error.contains("convert again") && error.contains("Use prepared model"), "{error}");
+    assert!(error.contains("has no moving-part bones for missing_group") && error.contains("click Prepare model again"), "{error}");
 }
 
 #[test]

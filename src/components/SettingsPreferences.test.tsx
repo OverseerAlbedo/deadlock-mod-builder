@@ -1,14 +1,14 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../models';
-import { defaultFit } from '../models';
+import { defaultArms, defaultFit } from '../models';
 vi.mock('@tauri-apps/plugin-dialog', () => ({open: vi.fn()}));
 vi.mock('@tauri-apps/plugin-opener', () => ({openUrl: vi.fn()}));
 import { SettingsPage } from './SettingsPage';
 
-// Settings → Appearance: Default fit for new models and Load 3D previews automatically.
+// Settings → General: Default fit for new models and Load 3D previews automatically.
 const saved: Settings = {steam:'',deadlock:'',pak:'',csdk:'',resourcecompiler:'',cswin:'',cswin_resourcecompiler:'',model_backend:'auto',model_game:'',model_format:'auto',optional_cs2:'',source2viewer:'',vpk_tool:'',vpk_backend:'builtin',ag2_adapter:'',workspace:'',last_project:'',blender:''};
-const props = {update: vi.fn(), persist: vi.fn(), busy: false, dirty: false, fail: vi.fn(), detect: vi.fn(), status: null, check: vi.fn(), fields: [], chooseTheme: vi.fn()};
+const props = {update: vi.fn(), persist: vi.fn(), busy: false, dirty: false, fail: vi.fn(), detect: vi.fn(), status: null, check: vi.fn(), fields: [], chooseTheme: vi.fn(), sectioned: true};
 
 describe('Appearance preferences in Settings', () => {
   it('shows Preserve source proportions and automatic previews off for settings without the fields', () => {
@@ -34,5 +34,19 @@ describe('Appearance preferences in Settings', () => {
     render(<SettingsPage {...props} busy settings={saved} savePreference={vi.fn()}/>);
     expect(screen.getByLabelText('Default fit for new models')).toBeDisabled();
     expect(screen.getByLabelText('Load 3D previews automatically')).toBeDisabled();
+  });
+  it('offers Arms for new models beside the default fit: your model’s own arms unless arms fitted to the hero is saved', () => {
+    const savePreference = vi.fn();
+    const {unmount} = render(<SettingsPage {...props} settings={saved} savePreference={savePreference}/>);
+    const arms = screen.getByLabelText('Arms for new models');
+    expect(arms).toHaveValue('own');
+    expect(screen.getByRole('option', {name: 'Your model’s own arms'})).toBeInTheDocument();
+    fireEvent.change(arms, {target: {value: 'fitted'}});
+    expect(savePreference).toHaveBeenLastCalledWith({default_arms: 'fitted'});
+    unmount();
+    render(<SettingsPage {...props} busy settings={{...saved, default_arms: 'fitted'}} savePreference={savePreference}/>);
+    expect(screen.getByLabelText('Arms for new models')).toHaveValue('fitted');
+    expect(screen.getByLabelText('Arms for new models')).toBeDisabled();
+    expect([defaultArms(saved), defaultArms({default_arms: 'fitted'}), defaultArms({default_arms: 'other'}), defaultArms(null)]).toEqual(['own', 'fitted', 'own', 'own']);
   });
 });

@@ -91,22 +91,39 @@ export interface Settings {
   custom_themes?: ThemePreset[];
   /** Model fitting a model checked for the first time in a project gets (absent: Preserve source proportions). Saved at once. */
   default_fit_mode?: string;
+  /** Arms a model checked for the first time in a project gets: "own" (the model's own arms; also when absent) or "fitted" (arms fitted to the hero). Saved at once. */
+  default_arms?: string;
   /** Load the 3D previews by themselves when their page is shown (absent: off). Saved at once. */
   auto_previews?: boolean;
+  /** Settings → Appearance → Effect: a palette theme's pattern behind the pages (absent: on). Saved at once. */
+  theme_effect?: boolean;
+  /** The pattern's strength: "quiet", "medium" or "clear" (absent: quiet). Saved at once. */
+  theme_effect_strength?: string;
+  /** Let the pattern move slowly (absent: on; Windows' reduced motion keeps it still anyway). Saved at once. */
+  theme_effect_motion?: boolean;
+  /** Settings → Appearance → Gradient behind the page (absent: on). Saved at once. */
+  theme_gradient?: boolean;
+  /** The backdrop of the 3D views: "" follows the theme (dark in a dark theme, light in a light one), "dark" or "light" always. Saved at once. */
+  view_backdrop?: string;
   /** The interface language ("en", "zh-CN"); absent or empty: not chosen yet (the first start follows Windows). Saved at once. */
   language?: string;
 }
 export type DefaultFit = 'preserve_proportions' | 'match_target';
 /** Settings → Appearance → Default fit for new models, read like Rust `Settings::default_fit`. */
 export const defaultFit = (settings: Pick<Settings, 'default_fit_mode'> | null | undefined): DefaultFit => settings?.default_fit_mode === 'match_target' ? 'match_target' : 'preserve_proportions';
+export type DefaultArms = 'own' | 'fitted';
+/** Settings → Appearance → Arms for new models, read like Rust `Settings::default_arms`. */
+export const defaultArms = (settings: Pick<Settings, 'default_arms'> | null | undefined): DefaultArms => settings?.default_arms === 'fitted' ? 'fitted' : 'own';
 export interface ThemePreset { id: string; name: string; icon?: string; base?: Record<string, string> | null; tokens: Record<string, string> }
 export type StorageKind = 'preparation' | 'originals' | 'backups' | 'output' | 'build_data' | 'compiler' | 'temporary' | 'records';
 export interface StorageUsage { kind: StorageKind; bytes: number; reclaimable: number }
 export interface StorageProject { id: string; name: string; hero: string; project_file: string | null; open: boolean; locked: boolean; workspace: string | null; modified: number | null; bytes: number; reclaimable: number; usage: StorageUsage[] }
 export interface StorageShared { key: string; model: string; bytes: number; used_by: string[] }
 export interface StorageReport { workspace: string; bytes: number; reclaimable: number; projects: StorageProject[]; shared: StorageShared[]; other_bytes: number }
-export interface StorageClearRequest { project?: string; kinds?: StorageKind[]; remove_project?: boolean; unused_shared?: boolean }
-export interface StorageClearResult { removed_bytes: number; removed: string[]; skipped: string[] }
+/** `projects`: remove these projects whole in one operation, each as `remove_project` removes one. */
+export interface StorageClearRequest { project?: string; kinds?: StorageKind[]; remove_project?: boolean; projects?: string[]; unused_shared?: boolean }
+/** `projects_removed` / `projects_kept`: of the request's `projects`; `cancelled`: a cancel stopped between projects. */
+export interface StorageClearResult { removed_bytes: number; removed: string[]; skipped: string[]; projects_removed?: string[]; projects_kept?: string[]; cancelled?: boolean }
 export type OperationStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'skipped' | 'cached';
 export type StepStatus = OperationStatus;
 /** One Settings path field: right, wrong (with a one-click fix) or optional. */
@@ -119,7 +136,8 @@ export interface Autosave { file: string; id: string; name: string; path: string
 export interface SessionRecovery { unclean: boolean; autosaves: Autosave[] }
 /** Test my setup: every path, one material compile and the model compiler probe. */
 export interface SetupTestStep { name: string; passed: boolean; detail: string; error?: unknown }
-export interface SetupTest { passed: boolean; steps: SetupTestStep[] }
+/** `notes`: optional tools that are not set, and what cannot be done until they are (the test may still pass). */
+export interface SetupTest { passed: boolean; steps: SetupTestStep[]; notes?: string[] }
 /** What this copy of the app was built with (backend get_capabilities). */
 export interface Capabilities { tangtang_presets: boolean; vindicta_reference: boolean }
 /** Installed mods after a game update (backend mod_update.rs): a VPK in the game's addons folder and its hero models. */
@@ -133,6 +151,19 @@ export interface VpkContents {
   ability_objects: { path: string; heroes: string[]; every_hero: boolean; known: boolean }[];
   samples: Partial<Record<VpkKind, string[]>>;
 }
+/** How large a built or installed mod is and what takes the space (backend mod_size.rs `ModSize`; sizes in bytes). */
+export type ModSizeGroup = 'textures' | 'model' | 'sounds' | 'animations' | 'other';
+export interface ModSize {
+  total: number; groups: Record<ModSizeGroup, number>;
+  /** How many model textures it holds (Panorama pictures are not counted). */
+  textures: number;
+  /** The largest files, largest first; `pixels` = width and height of a compiled texture whose header was read. */
+  largest: { path: string; kind: VpkKind; bytes: number; pixels?: [number, number] }[];
+  /** The hero the textures were compared with, and the longer side of its largest texture in the game (absent when not read). */
+  hero?: string; hero_side?: number;
+  /** Present only when textures larger than the hero's own take at least a quarter of the mod (backend `texture_hint`). */
+  hint?: { count: number; bytes: number; hero_side: number; saving: number };
+}
 /** Game files another scanned VPK also holds with other contents (which one the game uses is not decided). */
 export interface VpkSharedFiles { file: string; path: string; count: number; paths: string[] }
 /** The project of this app that made the file, only when certain (install record or output-folder match). */
@@ -142,11 +173,138 @@ export interface InstalledMod {
   /** Content identity of the VPK's directory; empty when unreadable. Labels are kept against it. */
   identity?: string; unreadable?: string | null; contents?: VpkContents; shared?: VpkSharedFiles[];
   label?: string | null; made?: VpkMadeHere | null;
+  /** The app's own shared hero tags file (backend `shared_package::is_own`). */
+  own_package?: boolean;
+  /** The app's own items file (backend `items_package::is_own`). */
+  items_file?: boolean;
+  /** The app's own map textures file (backend `map_package::is_own`). */
+  map_file?: boolean;
+  /** How large it is and what takes the space; absent when it could not be read. */
+  size?: ModSize;
 }
+/** A mod named in a reason of the hero tags check: its name and heroes. */
+export interface TagsNamedMod { source: string; heroes: string[] }
+/** Why the shared hero tags file is out of line (backend `shared_tags::Reason`). */
+export type TagsReason =
+  | { kind: 'game_updated' }
+  | { kind: 'mod_removed'; mods: TagsNamedMod[] }
+  | { kind: 'missing_or_changed' }
+  | { kind: 'install_stopped'; mods: TagsNamedMod[] }
+  /** The file still holds words or colors of mods Reset all to default took back (its write did not finish). */
+  | { kind: 'taken_back'; mods: TagsNamedMod[] };
+/** The check of the app's shared hero tags file (backend `shared_tags::check`). */
+export interface TagsCheck {
+  state: 'none' | 'in_line' | 'out_of_line' | 'switched_off' | 'unknown';
+  reasons: TagsReason[];
+  file: string | null;
+  /** Per hero and mod, what the app's file holds from it: tag words, tag and icon colors, the name area (Rust `shared_tags::Held`). */
+  holds: { model: string; hero: string; source: string; words?: boolean; colors?: boolean; area?: boolean }[];
+  hidden: string[];
+  doubt: string | null;
+  /** Loaded mods built by an earlier version of the app, which carry the hero text themselves
+   * (their tag words are read back from it); `shows`: their words show in the game now. */
+  older?: TagsOlderMod[];
+  /** The one of `older` in front of the app's file with no number below it: only a new build of it
+   * lets the file go in front (Rebuild cannot help). */
+  build_again?: TagsOlderMod | null;
+  /** A free number lies in front of every loaded file with the hero text, so the file can be written there. */
+  room?: boolean;
+  /** How many loaded mods of the app have tag words or colors in force (what Reset all to default takes back). */
+  in_force?: number;
+  /** The loaded mods whose tags and colors Reset all to default took back (they come back when installed again). */
+  taken_back?: TagsTakenMod[];
+}
+/** Backend `shared_tags::TakenMod`: a taken-back mod and the project it was built from. */
+export interface TagsTakenMod extends TagsNamedMod { project_id: string }
+/** Backend `shared_tags::ResetDone`: how many mods were taken back now, and the line. */
+export interface TagsResetDone { marked: number; line: string | null }
+/** Backend `shared_tags::OlderMod`. */
+export interface TagsOlderMod extends TagsNamedMod { file: string; shows: boolean }
+/** The app's items file (backend `items_file`). A project named in a reason or a row. */
+export interface ItemsNamedProject { project: string; name: string }
+export type ItemsReason =
+  | { kind: 'game_updated' }
+  | { kind: 'mod_removed'; mods: ItemsNamedProject[] }
+  | { kind: 'missing_or_changed' }
+  | { kind: 'install_stopped'; mods: ItemsNamedProject[] };
+/** One change of the list: the same change from several projects is one row naming them all. */
+export interface ItemsListRow {
+  kind: 'picture' | 'name';
+  /** The picture's path or the item's token. */
+  key: string;
+  /** The written picture's SHA-256, or the new name. */
+  value: string;
+  projects: { project: string; name: string; found: boolean }[];
+  shows: boolean;
+  shown_by?: string | null;
+}
+export interface ItemsCounts { pictures: number; names: number; projects: number }
+/** A loaded file that holds the same files as the items file (`older`: a mod of this app, its project). */
+export interface ItemsHolder { file: string; older?: string | null; pictures: boolean; names: boolean }
+export interface ItemsCheck {
+  state: 'none' | 'in_line' | 'out_of_line' | 'switched_off' | 'unknown';
+  reasons: ItemsReason[];
+  file: string | null;
+  holders: ItemsHolder[];
+  doubt: string | null;
+  room: boolean;
+  rows: ItemsListRow[];
+  counts: ItemsCounts;
+}
+/** A project's item rows against what is applied on this PC. */
+export interface ItemsProjectState { applied: string[]; taken_back: string[]; not_applied: number; older_build?: string | null }
+/** A project's map picture (Rust `deadlock_project::map_textures::MapTextureRow`). */
+export interface MapTextureRow { picture: string; source?: string | null; fit?: MapFit; enabled?: boolean }
+/** How the user's picture fills its frame (Rust `map_pictures::Fit`). */
+export type MapFit = 'fill' | 'fit' | 'stretch';
+/** The app's list of map pictures (Rust `map_pictures::Catalog`) with each sheet's state and the game's size. */
+export interface MapPicturePlace { where_en: string; where_zh: string; count: number }
+export interface MapPicture { id: string; label_en: string; label_zh: string; rect: [number, number, number, number]; turn?: number; mirror?: boolean; places: MapPicturePlace[]; notes: string[] }
+export interface MapCompanion { input: string; texture: string; note_en: string; note_zh: string }
+export interface MapSheet { texture: string; material: string; group: 'hideout' | 'match_map'; width: number; height: number; crc32: string; companions: MapCompanion[]; pictures: MapPicture[] }
+export type MapSheetState = { state: 'ready' } | { state: 'locked'; reason: string };
+export interface MapPictureList { version: number; sheets: MapSheet[]; states: Record<string, MapSheetState>; sizes: Record<string, number> }
+/** The app's map textures file (backend `map_textures_file`). */
+export type MapReason =
+  | { kind: 'game_updated'; sheets: string[] }
+  | { kind: 'mod_removed'; mods: ItemsNamedProject[] }
+  | { kind: 'missing_or_changed' }
+  | { kind: 'install_stopped'; mods: ItemsNamedProject[] };
+/** One row of the list: one picture with one content and fit, naming every project that applied it. */
+export interface MapListRow {
+  picture: string; sha256: string; fit: MapFit; texture: string;
+  projects: { project: string; name: string; found: boolean }[];
+  shows: boolean; shown_by?: string | null;
+  /** Why it cannot show (a sheet the game changed, a picture not in this version). */
+  locked?: string | null;
+}
+export interface MapCounts { pictures: number; projects: number }
+export interface MapSheetLine { texture: string; bytes: number; game_bytes: number; compressed: boolean; note?: string | null }
+export interface MapCheck {
+  state: 'none' | 'in_line' | 'out_of_line' | 'switched_off' | 'unknown';
+  reasons: MapReason[];
+  file: string | null;
+  size: number;
+  holders: { file: string }[];
+  doubt: string | null;
+  room: boolean;
+  rows: MapListRow[];
+  counts: MapCounts;
+  sheets: MapSheetLine[];
+}
+export interface MapProjectState { applied: string[]; taken_back: string[]; not_applied: number }
+export interface MapPack { path: string; size: number; sha256: string; entries: string[] }
+/** Backend `items_package::PackKind`. */
+export type ItemPackKind = 'pictures_and_names' | 'pictures_only';
 export interface ModUpdateReport { path: string; file: string; updated: string[]; converted: string[]; backup: string }
 export interface SetupStatus { files_found: Record<string,boolean>; model_status: string; model_files_found?: boolean; fields?: FieldCheck[] }
 /** What went wrong and what to do (backend troubleshooting.rs). */
 export interface ErrorHelp { cause: string; steps: string[]; action?: { label: string; page: string } | null }
+/** An error's title and help in another interface language (backend troubleshooting.rs `Shown`);
+ * a title the backend has no translation for is absent. */
+export interface ErrorTranslation { message?: string; help?: ErrorHelp | null }
+/** By interface language id ('zh-CN'), as the backend sends them beside the English. */
+export type ErrorTranslations = Partial<Record<string, ErrorTranslation>>;
 export interface TimingStep {
   id: string;
   parent_id: string | null;
@@ -234,7 +392,7 @@ export interface ResourceReplacement {
   taken?: import('./motion/takenTypes').TakenClip;
   [key: string]: JsonValue | undefined;
 }
-export interface SecondaryMotionChoices { enabled?: boolean; preset?: 'automatic'|'tangtang_r2'|'tangtang_reference'; roots?: string[]; profiles?: Record<string,'automatic'|'balanced'|'stiff'|'soft'>; part_kinds?:Record<string,'hair'|'streamer'|'tail'|'ear'|'cloth'|'long_skirt'|'accessory'|'breast'|'butt'|'charm'|'rigid'>; /** Fine-tuning per part type (hair, tail …): stiffness, damping, gravity, swing from -1 to 1, 0 = automatic. */tuning?:Record<string,Record<string,number>>;/** Start each moving part from the source rig's own MMD/VRM spring settings (preparation_options.physics_springs). */use_source_springs?:boolean; [key:string]: JsonValue|undefined }
+export interface SecondaryMotionChoices { enabled?: boolean; preset?: 'automatic'|'tangtang_r2'|'tangtang_reference'; roots?: string[]; profiles?: Record<string,'automatic'|'balanced'|'stiff'|'soft'>; part_kinds?:Record<string,'hair'|'streamer'|'tail'|'ear'|'cloth'|'long_skirt'|'sheet'|'accessory'|'breast'|'butt'|'charm'|'rigid'>; /** Fine-tuning per part type (hair, tail …): stiffness, damping, gravity, swing from -1 to 1, 0 = automatic. */tuning?:Record<string,Record<string,number>>;/** Start each moving part from the source rig's own MMD/VRM spring settings (preparation_options.physics_springs). */use_source_springs?:boolean;/** Bones left out of a part, by its root (named as in the model): each moves with the bone above it. Absent when none is left out. */left_out_bones?:Record<string,string[]>; [key:string]: JsonValue|undefined }
 export type MotionTuning = Partial<Record<'stiffness'|'damping'|'gravity'|'swing', number>>;
 /** A named set of fine-tuning values saved on this PC. */
 export interface PhysicsPreset { name: string; tuning: Record<string, Record<string, number>> }
@@ -302,5 +460,15 @@ export interface Customization {
   hero_tags?: import('./extras/heroTags').HeroTagRow[];
   /** The hero's name picture on the select screen (absent unless set; emptied when the hero changes). */
   name_pictures?: import('./extras/namePicture').NamePictureRow[];
+  /** The colors of the hero's tags and ability icons on the select screen (absent unless set; emptied when the hero changes). */
+  hero_colors?: HeroTagColors;
+  /** The hero's name area on the select screen made larger or moved (absent unless set; emptied when the hero changes). */
+  name_area?: import('./selectscreen/heroNameArea').NameAreaValues;
+  /** The hero's reload prop: ONE choice (Rust `deadlock_project::reload_door`); absent = left out. */
+  reload_door?: import('./build/reloadDoor').ReloadDoorChoice;
+  /** Extras → Map textures: pictures of the map itself (absent unless set; kept when the hero changes). */
+  map_textures?: MapTextureRow[];
   [key: string]: unknown;
 }
+/** Backend `deadlock-project hero_colors::HeroColors`: each `#rrggbb` (saved in lower case), absent = the game's color. */
+export interface HeroTagColors { tag_background?: string; tag_words?: string; ability_icons?: string }

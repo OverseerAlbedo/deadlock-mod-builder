@@ -1,4 +1,4 @@
-/** Hero and item names as the game itself writes them in the interface language.
+/** Hero, item and ability names and hero tags as the game itself writes them in the interface language.
  *
  * The names come from the read-only `game_names` command (`api.gameNames`), which reads the
  * game's own names files. They are only ever SHOWN: everything saved, sent to the backend,
@@ -12,7 +12,10 @@
  *   without asking. A failed call leaves the maps empty; the newest request wins.
  * - `useGameNames()`: in a component that draws names; re-renders it when names arrive or the
  *   language changes.
- * - `shownHero(english)`, `shownHeroLabel(label)`, `shownItem(token, english)`: the name to draw. */
+ * - `shownHero(english)`, `shownHeroLabel(label)`, `shownItem(token, english)`, `shownAbility(record, english)`,
+ *   `shownHeroTag(key, english)`: the name to draw.
+ * - `heroMatches(english, query)`, `itemSearchWords(token)`: the searches, which also match the
+ *   game's own search words (pinyin, nicknames); those are never shown, saved or sent. */
 import { useEffect, useSyncExternalStore } from 'react';
 import { api } from '../api';
 import { getLanguage, useLanguage } from './index';
@@ -24,11 +27,22 @@ export type GameNames = {
   heroes: Record<string, string>;
   /** Lower-case item token → the game's item name in that language. */
   items: Record<string, string>;
+  /** The app's English hero name (keyed as `heroes`) → the game's own search words for that hero
+   * in that language (pinyin, nicknames), as its file has them. Matched by the searches only. */
+  hero_search?: Record<string, string>;
+  /** Lower-case item token (keyed as `items`) → the game's own search words for that item. */
+  item_search?: Record<string, string>;
+  /** Lower-case ability record (the token of its name in the game's hero text) → the ability's name in
+   * that language. A few other records named there (a weapon, a summon) are in it too. */
+  abilities?: Record<string, string>;
+  /** Lower-case hero tag text key (`citadel_<hero>_herotag_<n>`) → the tag in that language, exactly as the
+   * game writes it (its Chinese tags keep the spaces the game puts between their characters). */
+  hero_tags?: Record<string, string>;
   /** Names the game's files did not have (reports and tests only). */
   missing: string[];
 };
 
-const EMPTY: GameNames = { language: 'en', heroes: {}, items: {}, missing: [] };
+const EMPTY: GameNames = { language: 'en', heroes: {}, items: {}, hero_search: {}, item_search: {}, abilities: {}, hero_tags: {}, missing: [] };
 let names: GameNames = EMPTY;
 let ticket = 0;
 const listeners = new Set<() => void>();
@@ -63,6 +77,33 @@ export function shownItem(token: string | null | undefined, english: string): st
   if (!token) return english;
   return own(currentGameNames().items, token.toLowerCase()) ?? english;
 }
+/** The name of the ability (or other record) `record` as the game shows it in the interface language,
+ * else `english` (the name the page was given). */
+export function shownAbility(record: string | null | undefined, english: string): string {
+  if (!record) return english;
+  return own(currentGameNames().abilities ?? {}, record.toLowerCase()) ?? english;
+}
+/** A hero tag (text key `key`, the game's English `english`) as the game shows it in the interface
+ * language, spacing as the game writes it, else `english`. */
+export function shownHeroTag(key: string | null | undefined, english: string): string {
+  if (!key) return english;
+  return own(currentGameNames().hero_tags ?? {}, key.toLowerCase()) ?? english;
+}
+
+/** Whether a hero matches a search: the query (outer spaces trimmed, case ignored) is part of the
+ * hero's English roster name, its name as shown, or the game's search words for it. An empty
+ * query matches. The one test every hero list's search uses; in English it is the English name. */
+export function heroMatches(english: string, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  const words = own(currentGameNames().hero_search ?? {}, english) ?? '';
+  return [english, shownHero(english), words].some(text => text.toLowerCase().includes(q));
+}
+/** The game's search words for an item in the interface language (matched, never shown), else ''. */
+export function itemSearchWords(token: string | null | undefined): string {
+  if (!token) return '';
+  return own(currentGameNames().item_search ?? {}, token.toLowerCase()) ?? '';
+}
 
 /** Re-renders the component when names arrive or the language changes; returns the names in use. */
 export function useGameNames(): GameNames {
@@ -83,10 +124,15 @@ export async function loadGameNames(language: string): Promise<void> {
     answer = null;
   }
   if (mine !== ticket) return;
+  const map = (value: unknown) => (value && typeof value === 'object' ? value as Record<string, string> : {});
   publish({
     language,
-    heroes: answer && typeof answer.heroes === 'object' && answer.heroes ? answer.heroes : {},
-    items: answer && typeof answer.items === 'object' && answer.items ? answer.items : {},
+    heroes: map(answer?.heroes),
+    items: map(answer?.items),
+    hero_search: map(answer?.hero_search),
+    item_search: map(answer?.item_search),
+    abilities: map(answer?.abilities),
+    hero_tags: map(answer?.hero_tags),
     missing: answer && Array.isArray(answer.missing) ? answer.missing : [],
   });
 }

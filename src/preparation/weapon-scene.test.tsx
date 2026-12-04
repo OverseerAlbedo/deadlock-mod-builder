@@ -110,7 +110,7 @@ describe('Weapon tab',()=>{
     expect(screen.queryByRole('button',{name:'Left-hand gun'})).not.toBeInTheDocument();
   });
   it('makes a separate gun model from your gun with one click and links it into the mod',async()=>{
-    const analysis=withGun({...heroGun,meshes:[],primary:[],source:'skeleton',notes:['This hero model has no gun mesh of its own; its gun is a separate model.']});
+    const analysis=withGun({...heroGun,meshes:[],primary:[],source:'skeleton',notes:['This hero model has no gun mesh of its own.']});
     const child={...project,id:'child',original_model:'models/weapons/test/test_gun.vmdl',model_input_mode:'weapon'} as unknown as Project;
     native.discoverWeaponModels.mockResolvedValue([{path:'models/weapons/test/test_gun.vmdl_c',target:'models/weapons/test/test_gun.vmdl',label:'Weapon model: test_gun.vmdl',hero:'Test',supported:true,requires_model_project:true}]);
     native.newProject.mockResolvedValue({project:child,path:null});native.selectHero.mockResolvedValue(child);
@@ -122,7 +122,7 @@ describe('Weapon tab',()=>{
     native.preparationWeaponPreview.mockResolvedValue({fitted:[[0,0,0]],reference:[[0,0,0]],fit:fitOf(1,2)});
     const updateProject=vi.fn();
     render(<Harness analysis={analysis} start={{weapon:weaponDefaults(analysis,undefined)}} separate={{projectPath:'C:\\mods\\Mine.dmb.json',updateProject}}/>);
-    expect(screen.getByText(/gun is a separate model\. The app can make it from your gun/)).toBeVisible();
+    expect(screen.getByText(/model has no gun mesh of its own\. If .*'s gun is a separate model, the app can make it from your gun/)).toBeVisible();
     const use=await screen.findByRole('button',{name:/Use my gun instead of/});
     await vi.waitFor(()=>expect(use).toBeEnabled());
     fireEvent.click(use);
@@ -137,6 +137,21 @@ describe('Weapon tab',()=>{
     // Your gun leaves the character's body: the gun model carries it now.
     expect((linked.preparation_options as PreparationOptions).weapon).toMatchObject({action:'remove',objects:['Pistol']});
     expect(await screen.findByText('gun viewport')).toBeVisible();
+  });
+  it('gives a true reason when the hero has no gun mesh, or a weapon inside its body mesh',()=>{
+    const none=withGun({...heroGun,meshes:[],primary:[],source:'skeleton',notes:['This hero model has no gun mesh of its own.']});
+    const {unmount}=render(<Harness analysis={none} start={{weapon:weaponDefaults(none,undefined)}}/>);
+    expect(screen.getByText(/^Not available: .*'s model has no gun mesh of its own\.$/)).toBeVisible();
+    expect(screen.queryByText(/gun is a separate model\./)).not.toBeInTheDocument();
+    unmount();
+    const body=withGun({...heroGun,meshes:[],primary:[],source:'skeleton',gun_in_body:true,notes:[]});
+    render(<Harness analysis={body} start={{weapon:weaponDefaults(body,undefined)}} separate={{projectPath:'C:\\mods\\Mine.dmb.json',updateProject:vi.fn()}}/>);
+    expect(screen.getByText(/gun is part of .*'s body mesh, so there is no separate gun to fit yours to\. The build keeps that gun beside your model/)).toBeVisible();
+    expect(screen.getByText(/^Not available: .*'s gun is part of .*'s body mesh\.$/)).toBeVisible();
+    expect(screen.getByLabelText(/Use my gun instead of/)).toBeDisabled();
+    // A choice that is not available is not also recommended.
+    expect(screen.getByLabelText(/Use my gun instead of/).closest('label')).not.toHaveTextContent('recommended');
+    expect(native.discoverWeaponModels).not.toHaveBeenCalled();
   });
   it('offers to stop building a separate weapon model when the hero gun is part of the hero model',()=>{
     const analysis=withGun(heroGun),updateProject=vi.fn();

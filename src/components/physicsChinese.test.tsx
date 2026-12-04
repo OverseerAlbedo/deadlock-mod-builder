@@ -96,6 +96,6 @@ describe('Physics & preview in Chinese', () => {
     expect(screen.getByLabelText('Part type for tail_1')).toBeInTheDocument();
     await act(() => setLanguage('zh-CN'));
     expect(screen.getByRole('tab', {name: /^活动部件/})).toHaveAttribute('aria-selected', 'true');
-    expect(within(screen.getByLabelText('tail_1 的部件类型')).getByRole('option', {name: '自动——尾巴'})).toBeInTheDocument();
+    expect(within(screen.getByLabelText('tail_1 的部件类型')).getByRole('option', {name: '自动·尾巴'})).toBeInTheDocument();
   });
 });

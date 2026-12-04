@@ -1,7 +1,7 @@
 // i18n-area: settings
-/** The three places the language is chosen: the row at the top of Settings →
- * Appearance, the first card of New-user setup, and the one-time offer to an
- * existing user whose Windows is in Chinese. Each changes the language at once
+/** The three places the language is chosen: the row in Settings → General, the
+ * first card of New-user setup, and the one-time offer to an existing user whose
+ * Windows is in Chinese. Each changes the language at once
  * through `choose`, which App.tsx gives (it applies the language and saves it). */
 import { LANGUAGES, getLanguage, useLanguage, useT, windowsLanguage, type Language } from './index';
 import './picker.css';
@@ -25,11 +25,11 @@ function StaysEnglish() {
   return <>
     {/* Only in another language than English, where it says something. */}
     {language !== 'en' && <p className="hint lang-hint">{t("Hero and item names follow the game's own names in the chosen language.")}</p>}
-    <p className="hint lang-hint">{t('Error messages and their help, the build log and names the app makes itself stay in English in this version. File, bone and material names are never translated.')}</p>
+    <p className="hint lang-hint">{t('The first line of an error message, the build log, Technical details, Copy for support, game names in the Sounds group headings and in a few notes (where else an effect is used, for example), names the app makes itself (clip, sound and object names) and a few notes from checks and steps stay in English. File, bone and material names are never translated.')}</p>
   </>;
 }
 
-/** Settings → Appearance → Language. */
+/** Settings → General → Language. */
 export function LanguageRow({ choose, disabled }: { choose: (language: Language) => void; disabled: boolean }) {
   const t = useT(), language = useLanguage();
   return <div className="lang-row">
@@ -39,7 +39,7 @@ export function LanguageRow({ choose, disabled }: { choose: (language: Language)
         {LANGUAGES.map(option => <option key={option.id} value={option.id} lang={option.html}>{option.name}</option>)}
       </select>
     </div>
-    <p className="hint lang-hint">{t('At first start the app follows your Windows display language. Your choice is kept with the other Appearance preferences.')}</p>
+    <p className="hint lang-hint">{t('At first start the app follows your Windows display language. A new choice applies and is saved at once.')}</p>
     <StaysEnglish/>
   </div>;
 }
@@ -55,7 +55,7 @@ export function LanguageCard({ choose, disabled }: { choose: (language: Language
         {option.id === windows && <span className="lang-choice-tag">{t('Windows display language')}</span>}
       </button>)}
     </div>
-    <p className="hint lang-hint">{t('You can change it any time in Settings → Appearance → Language.')}</p>
+    <p className="hint lang-hint">{t('You can change it any time in Settings → General → Language.')}</p>
     <StaysEnglish/>
   </section>;
 }
@@ -73,6 +73,6 @@ export function LanguageOffer({ choose, disabled }: { choose: (language: Languag
       <button type="button" className="primary" lang={html('zh-CN')} disabled={disabled} onClick={() => choose('zh-CN')}>切换为简体中文</button>
       <button type="button" disabled={disabled} onClick={() => choose('en')}>Keep English · <span lang={html('zh-CN')}>保持英文</span></button>
     </div>
-    <p className="lang-offer-foot">Asked once. Settings → Appearance → Language changes it any time. <span lang={html('zh-CN')}>只询问一次，之后可在 设置 → 外观 → 语言 中更改。</span></p>
+    <p className="lang-offer-foot">Asked once. Settings → General → Language changes it any time. <span lang={html('zh-CN')}>只询问一次，之后可随时在“设置 → 常规 → 语言”中更改。</span></p>
   </div>;
 }

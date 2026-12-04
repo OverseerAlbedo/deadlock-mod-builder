@@ -45,11 +45,24 @@ pub enum CoreError {
     Unsupported(String),
 }
 
+/// The first words of every message of [`CoreError::inner`]; the app's help has one
+/// rule for all of them.
+pub const INNER_FAULT: &str = "The app found a fault in its own work";
+
 impl CoreError {
     pub fn io(context: impl Into<String>, source: io::Error) -> Self {
         Self::Io {
             context: context.into(),
             source,
         }
+    }
+    /// A check of the app on its own work failed, not a choice of the user: one honest
+    /// first line (the title the user sees) naming the step (`while {step}`), and the
+    /// check's own words on the next line, kept for the technical details.
+    pub fn inner(step: &str, check: impl Into<String>) -> Self {
+        Self::Integrity(format!(
+            "{INNER_FAULT} while {step}. This is not something you did.\nIts own check: {}",
+            check.into()
+        ))
     }
 }

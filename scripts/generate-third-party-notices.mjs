@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TARGET = 'x86_64-pc-windows-msvc';
 const FEATURES = 'desktop'; // as in src-tauri/tauri.conf.json build.features
-const NOTICE_FILE = /^(licen[cs]e|copying|copyright|notice|unlicense|patents)([-._ ].*)?$/i;
+const NOTICE_FILE = /^(licen[cs]e|copying|copyright|notice|unlicense|patents|attributions)([-._ ].*)?$/i;
 
 const normalize = text => text.replace(/^﻿/, '').replace(/\r\n?/g, '\n')
   .split('\n').map(line => line.replace(/[ \t]+$/, '')).join('\n').trim();

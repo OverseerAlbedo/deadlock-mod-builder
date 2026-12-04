@@ -693,7 +693,8 @@ def merge_parts(bpy, objects, name):
                 bpy.ops.object.join()
         mesh = target.data
         if (len(mesh.vertices), len(mesh.polygons), len(mesh.loops)) != expected:
-            raise ValueError('Merging the gun parts changed their geometry. Turn off "Merge the gun\'s parts" and convert again.')
+            raise ValueError('Joining the gun\'s parts changed their geometry. On the Gun tab of Prepare model, turn off '
+                             '"Join each gun\'s parts into one mesh" and prepare the model again.')
         target.name = name if index == 0 else name + '_' + str(index + 1)
         merged.append(target)
     return merged + rest

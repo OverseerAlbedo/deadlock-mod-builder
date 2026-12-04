@@ -18,14 +18,16 @@ Deadlock Mod Builder is a Windows desktop app that turns a character model into 
 - **Works with real-world rigs:** Mixamo, Rigify, DAZ, Character Creator, MMD and ValveBiped naming, unusual bone names, cluttered scenes, game rips and models with shape keys.
 - **Guns:** use the gun in your model or in a separate gun file, including dual-wield heroes and gun charms that swing, with a live 3D fit preview in the hero's hands.
 - **Materials:** textures are found in your model's materials, with a color editor, texture replacement and a review list before building.
+- **Faces:** choose an expression from your model's shape keys, one slider per key with the 3D view following at once, and let your model's own jaw and eyes move with the hero's in a match (Face in the game, a Beta).
 - **Movement:** hair, tails, ears, skirts, cloth and streamers move on their own, with Fine-tune sliders, saved presets and a Movement preview that simulates the game's cloth while the hero stands, runs, jumps and falls.
 - **Setup that checks itself:** every tool path is checked as you type with one-click fixes, Test my setup tries the compilers, and every error says what to do.
-- **Extras:** hero icons, ability images and sounds (tagged by hero, ability, weapon and voice, with an editor for the part that plays, volume and fades), recolored ability and weapon effects, your own models for ability objects, new icons and names for the shop's items, and colors: click a color on the hero's own clothes or on your replacement model and give it a new one, also on grey, white and black parts and on one part only, with a 3D preview.
-- **Motion:** play the hero's animations on your character and replace a clip, also with one made from your own animation in Blender or with another hero's animation from the game.
-- **Select screen:** the hero's menu poses, the roster picture, the hero's three tags and the name picture on the game's hero select screen.
+- **Extras:** hero icons and sounds (tagged by hero, ability, weapon and voice, with an editor for the part that plays, volume and fades), recolored ability and weapon effects, your own models for ability objects, new icons and names for the shop's items, your own pictures for the hideout and for the match map's posters, ads and banners, and colors: click a color on the hero's own clothes or on your replacement model and give it a new one, also on grey, white and black parts and on one part only, with a 3D preview.
+- **Motion:** play the hero's animations on your character and replace a clip, also with one made from your own animation in Blender or with a game animation: another hero's, or one of the hero's own.
+- **Select screen:** the hero's menu poses (and how they play), the roster picture, the hero's three tags with their colors and the name picture on the game's hero select screen, and the hero's ability pictures.
 - **Projects:** Undo and Redo, file windows that remember your folders, and a copy of your project for another hero.
-- **Installed mods:** Build & install says what every VPK in the game's addons folder changes, with labels of your own, and repairs hero models compiled before the game's October 2026 camera attachment change, keeping a backup.
-- **Languages:** the interface is available in English and Simplified Chinese (简体中文), with heroes and items named as the game's own text names them. Choose the language in Settings → Appearance.
+- **Installed mods:** Build & install says what every VPK in the game's addons folder changes and how large it is, with labels of your own, and repairs hero models compiled before the game's October 2026 camera attachment change, keeping a backup. Hero tags, item changes and map textures are kept in files of the app's own, so several mods show them together, and Reset all to default… brings the game's own back.
+- **Themes:** dark and light themes to choose from in Settings → Appearance, and every 3D view follows the theme.
+- **Languages:** the interface is available in English and Simplified Chinese (简体中文), with heroes, items and abilities named as the game's own text names them. Choose the language in Settings → General.
 
 ## What you need
 
@@ -75,7 +77,7 @@ The app does not include Valve tools, game files or third-party character models
    ![Build & install step](docs/images/build-and-install.png)
    *Build & install: the project checklist before building.*
 
-Projects are saved as `.dmb.json` files. The full walkthrough is in [docs/MODEL_PREPARATION.md](docs/MODEL_PREPARATION.md).
+Projects are saved as `.dmb.json` files. The full walkthrough is in [docs/MODEL_PREPARATION.md](docs/MODEL_PREPARATION.md); the [Handbook](docs/handbook/README.md) has a short, plain page for every page and choice of the app.
 
 ## Troubleshooting
 
@@ -97,10 +99,11 @@ More in [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 | Document | Contents |
 | --- | --- |
-| [Website](https://overseeralbedo.github.io/deadlock-mod-builder/) | The download, guide, troubleshooting and changelog as web pages |
+| [Website](https://overseeralbedo.github.io/deadlock-mod-builder/) | The download, tutorial, handbook, guide, troubleshooting and changelog as web pages |
 | [Your first mod](docs/FIRST_MOD.md) | A step-by-step tutorial: from a character model to a mod in the game |
+| [Handbook](docs/handbook/README.md) | Short, plain pages for newcomers: every page and choice of the app, which choice to take, a glossary and questions and answers |
 | [Model preparation](docs/MODEL_PREPARATION.md) | The six steps, joint matches, textures, moving parts, the movement preview, gun customization, and the Extras (sounds, effects, item icons and names, ability objects, colors) |
-| [Motion](docs/MOTION.md) | The hero's animations: playing, replacing, clips made from your own animation and moves taken from another hero |
+| [Motion](docs/MOTION.md) | The hero's animations: playing, replacing, clips made from your own animation and moves taken from a game animation |
 | [Projects and installed mods](docs/PROJECTS.md) | Undo and Redo, file windows, a copy for another hero, Settings preferences, the installed-mods list |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Compatibility limits and fixes for common failures |
 | [Release notes](docs/RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) | What changed in each release |

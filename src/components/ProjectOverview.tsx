@@ -34,7 +34,11 @@ export function ProportionNotice({hero, value}: {hero: string; value: HeroPropor
   const what = value.extremes.map(e => e === 'arms' ? (Math.abs(value.arm_left - value.arm_right) > 0.05 ? `a long ${value.arm_right > value.arm_left ? 'right' : 'left'} arm` : 'long arms') : 'short legs').join(' and ');
   // Every phrase `what` can be is marked above (PROPORTION_WORDS), so it is translated as one piece.
   const shown = PROPORTION_WORDS.includes(what) ? t(what) : what;
-  return <p className="field-check field-check-warning hero-proportions" role="note"><T text="{hero} has unusual proportions: {what}. With <strong>Preserve source proportions</strong>, preparation fits your model's body to {hero} and spreads the difference over the whole arm; with <strong>Match hero proportions</strong> your model takes {hero}'s proportions. Check the arms in game." values={{hero, what: shown}}/></p>;
+  // A long or uneven arm is the same limit as the own arms' (Fit & review → Proportions → Arms):
+  // there the arms are always fitted to the hero; otherwise the note names both Arms choices.
+  return <p className="field-check field-check-warning hero-proportions" role="note">{value.extremes.includes('arms')
+    ? <T text="{hero} has unusual proportions: {what}. With <strong>Preserve source proportions</strong>, your model’s own arms are not ready for {hero} yet, so preparation fits the arms to {hero} and spreads the difference over the whole arm. With <strong>Match hero proportions</strong> your model takes {hero}’s proportions. Check the arms in game." values={{hero, what: shown}}/>
+    : <T text="{hero} has unusual proportions: {what}. With <strong>Preserve source proportions</strong>, <strong>your model’s own arms</strong> keep their lengths, and with <strong>Arms fitted to the hero</strong> preparation fits your model’s body to {hero} and spreads the difference over the whole arm. With <strong>Match hero proportions</strong> your model takes {hero}’s proportions. Check the arms in game." values={{hero, what: shown}}/>}</p>;
 }
 export function ProjectOverview({ document, report, fresh, disabled, update, selectHero, copyForHero, fail, go, loadOutfit, saveOutfit, chooseModel, prepareAgain }: {
   document: ProjectDocument; report: ProjectInspection | null; fresh: boolean; disabled: boolean;

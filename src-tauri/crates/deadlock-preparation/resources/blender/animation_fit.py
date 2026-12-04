@@ -17,6 +17,7 @@ import math
 from pathlib import Path
 
 import numpy as np
+from retarget import default_floor
 
 # Must equal Rust `clip_making::FIT_POLICY`.
 POLICY = 'animation-fit-v1'
@@ -83,7 +84,7 @@ def write(job, rig, source, parents, source_roles, target_roles, mapping, follow
         'rotation_degrees': [float(v) for v in (job.get('rotation') or [0., 0., 0.])],
         'unit_scale': float(unit_scale),
         'fit_mode': options.get('fit_mode', 'match_target'),
-        'fit_floor': options.get('fit_floor', 'ankles'),
+        'fit_floor': options['fit_floor'] if 'fit_floor' in options else default_floor(options.get('fit_mode', 'match_target'), options.get('fit_leg_joints', 'pelvis'), True),
         'fit_leg_joints': options.get('fit_leg_joints', 'pelvis'),
         'source': {n: _m(m) for n, m in source.items()},
         'parents': dict(parents),

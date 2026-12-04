@@ -50,6 +50,7 @@ mod secondary_auto;
 mod hair_motion;
 pub mod hair_limits;
 pub mod long_skirt;
+mod sheets;
 pub mod attachments;
 pub mod preview_cloth;
 mod fabric_cohesion;

@@ -149,6 +149,62 @@ fn every_hero_has_a_holding_pose_with_its_guns_in_hand() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// Every roster hero's gun as the fit measures it: held level and aimed ahead
+/// in the hero's holding pose, no gun's top points to the floor, and the heroes
+/// whose measured top the holding pose turns are the known ones. DMB_HERO_BASES
+/// names a file listing folders that hold decompiled hero sources (each with
+/// the model at its game path); the skeletons come from DMB_PAK.
+#[test]
+#[ignore = "needs the Deadlock game archive and decompiled hero sources"]
+fn every_gun_held_ahead_has_its_top_up() {
+    let (Ok(pak), Ok(list)) = (std::env::var("DMB_PAK"), std::env::var("DMB_HERO_BASES")) else { return };
+    let bases: Vec<std::path::PathBuf> = std::fs::read_to_string(list).unwrap().lines().filter(|l| !l.trim().is_empty()).map(Into::into).collect();
+    let vpk = deadlock_vpk::Vpk::open(&pak).unwrap();
+    let (mut turned, mut problems, mut measured) = (vec![], vec![], 0);
+    for hero in deadlock_components::heroes::roster().unwrap() {
+        let Some(base) = bases.iter().find(|b| b.join(&hero.path).is_file()) else { continue };
+        let raw = vpk.read(&format!("{}_c", hero.path)).unwrap();
+        let Ok(data) = deadlock_resource::container::read_blocks(&raw, "DATA") else { continue };
+        let skeleton = deadlock_skeleton::Skeleton::from_value(data[0].root.get("m_modelSkeleton").unwrap()).unwrap();
+        let (prepared, _) = deadlock_skeleton::transforms::prepare_target(&skeleton).unwrap();
+        let text = std::fs::read_to_string(base.join(&hero.path)).unwrap();
+        let simulated = skeleton.names.iter().zip(&skeleton.flags).filter(|(_, f)| **f & 0x400000 != 0).map(|(n, _)| n.clone()).collect();
+        let Ok(reference) = deadlock_preparation::weapon::reference_with_simulated(base, &text, &prepared, &simulated, false, &deadlock_core::CancellationToken::new()) else { continue };
+        // The hero bones as the gun fit reads them (with their bind matrices).
+        let target: Vec<deadlock_preparation::algorithms::Bone> = prepared
+            .iter()
+            .map(|b| {
+                let mut bone = deadlock_preparation::algorithms::Bone::from(b);
+                bone.details.insert("matrix".into(), serde_json::to_value(b.matrix).unwrap());
+                bone
+            })
+            .collect();
+        let hands: Vec<(String, deadlock_preparation::weapon::Reference)> = if reference.dual() {
+            ["right", "left"].iter().map(|s| (s.to_string(), reference.hand(s))).collect()
+        } else {
+            vec![("right".into(), reference.clone())]
+        };
+        for (side, gun) in hands {
+            let Ok(frame) = deadlock_preparation::weapon::target_frame(&gun, &target) else { continue };
+            measured += 1;
+            let unposed = deadlock_preparation::weapon::target_frame(&deadlock_preparation::weapon::Reference { stance: None, ..gun.clone() }, &target).unwrap();
+            if (0..3).any(|k| (frame.up[k] - unposed.up[k]).abs() > 1e-9) {
+                turned.push(hero.name.clone());
+            }
+            let Some(m) = reference.stance.as_ref().and_then(|s| s.hands.get(&side)) else { continue };
+            let turn = |v: [f64; 3]| [0, 1, 2].map(|i| (0..3).map(|k| m[i][k] * v[k]).sum::<f64>());
+            let (barrel, top) = (turn(frame.forward), turn(frame.up));
+            let length = |v: [f64; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            if barrel[0] / length(barrel) > 0.8 && (barrel[2] / length(barrel)).abs() < 0.5 && top[2] / length(top) < -0.5 {
+                problems.push(format!("{} ({side}): the gun's top points to the floor", hero.name));
+            }
+        }
+    }
+    assert!(measured > 30, "only {measured} guns measured");
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    assert_eq!(turned, ["Abrams", "Lady Geist", "McGinnis", "Nurse Harrow"]);
+}
+
 #[test]
 #[ignore = "debug"]
 fn print_compiled_only_bones() {

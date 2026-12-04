@@ -349,7 +349,7 @@ fn resourcecompiler(settings: &Settings) -> FieldCheck {
         }
         let toolset = !settings.cswin.trim().is_empty() && path.starts_with(Path::new(settings.cswin.trim()));
         return check("resourcecompiler", State::Problem, if toolset {
-            "This is the model compiler from the model toolset. The material compiler must be the one inside the Community SDK; the model compiler goes under Advanced configuration."
+            "This is the model compiler from the model toolset. The material compiler must be the one inside the Community SDK; the model compiler goes under Settings → Advanced → Downloaded model toolset (older setups)."
         } else { "This compiler is not inside the Community SDK folder above. Use the SDK's own compiler." }, Some(expected.clone()));
     }
     check("resourcecompiler", State::Warning, "Found. Set the Community SDK folder too, so the app can confirm this compiler belongs to it.", None)
@@ -434,7 +434,7 @@ fn toolset_checks(settings: &Settings) -> Vec<FieldCheck> {
     if root_text.is_empty() {
         let older = settings_sdk_layout(settings) == Some(SdkLayout::Older);
         return vec![check("cswin", State::Problem, if older {
-            "The model compiler is not set up. Reduced CSDK 12 cannot compile hero models; Reduced CSDK 13 replaces it and compiles materials and the hero model, so choose it as the Community SDK. An already downloaded model toolset can still be chosen under Advanced configuration."
+            "The model compiler is not set up. Reduced CSDK 12 cannot compile hero models; Reduced CSDK 13 replaces it and compiles materials and the hero model, so choose it as the Community SDK. An already downloaded model toolset can still be chosen under Settings → Advanced → Downloaded model toolset (older setups)."
         } else if settings.model_backend == "cswin" && settings_sdk_layout(settings) == Some(SdkLayout::Current) {
             "The model compiler is not set up. The backend is set to cswin, but no model toolset is chosen; Reduced CSDK 13 compiles the hero model, so the backend can go back to auto."
         } else {
@@ -502,7 +502,7 @@ fn optional_folder(field: &str, value: &str) -> FieldCheck {
 /// (a prepared DMX builds without it), so it never reopens the setup guide.
 fn blender(settings: &Settings) -> FieldCheck {
     if settings.blender.trim().is_empty() {
-        return check("blender", State::Warning, "Blender is not set. It is needed to prepare Blender, FBX and glTF models; Detect tools finds an installed Blender.", None);
+        return check("blender", State::Warning, "Blender is not set. It is needed to prepare Blender, FBX, glTF and MMD models; Detect tools finds an installed Blender.", None);
     }
     optional_file("blender", &settings.blender, "blender.exe", "Blender")
 }
@@ -869,7 +869,7 @@ mod tests {
         let checks = field_checks(&crossed);
         let (s, fix) = state(&checks, "resourcecompiler");
         assert_eq!((s, fix), (State::Problem, Some(text(&sdk.join(CSDK_COMPILER)))));
-        assert!(checks.iter().find(|c| c.field == "resourcecompiler").unwrap().message.contains("Advanced configuration"));
+        assert!(checks.iter().find(|c| c.field == "resourcecompiler").unwrap().message.contains("Settings → Advanced → Downloaded model toolset (older setups)"));
         // No toolset selected: the CSDK fallback is reported, not hidden.
         let none = Settings { csdk: text(&sdk), model_backend: "auto".into(), ..Default::default() };
         assert_eq!(state(&field_checks(&none), "cswin").0, State::Problem);

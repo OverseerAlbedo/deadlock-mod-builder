@@ -66,6 +66,23 @@ pub struct InstalledMod {
     /// Other scanned VPKs that hold some of the same game files.
     #[serde(default)]
     pub shared: Vec<SharedFiles>,
+    /// It is the app's shared hero tags file (`shared_package::is_own`): no
+    /// hero text note, and it shares no files with other rows.
+    #[serde(default)]
+    pub own_package: bool,
+    /// It is the app's items file (`items_package::is_own`): no names note,
+    /// and it shares no files with other rows (the items file's check names
+    /// the files that hold the same files). Absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub items_file: bool,
+    /// It is the app's map textures file (`map_package::is_own`): it shares no
+    /// files with other rows (its own check names the files that hold the same
+    /// sheets). Absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub map_file: bool,
+    /// How large it is and what takes the space (`mod_size`); absent when it could not be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<deadlock_components::mod_size::ModSize>,
 }
 
 /// Game files two VPKs both hold. Which one the game uses is not decided here.
@@ -103,19 +120,24 @@ pub fn take_game_attachments(output: &Path, game_model: &[u8]) -> Result<usize> 
     let before = deadlock_resource::container::read_blocks(&compiled, "DATA").map_err(|e| invalid(e.to_string()))?;
     let after = deadlock_resource::container::read_blocks(&update.bytes, "DATA").map_err(|e| invalid(e.to_string()))?;
     if before.len() != after.len() || before.iter().zip(&after).any(|(a, b)| !a.root.canonical_eq(&b.root)) {
-        return Err(invalid("Taking the game's attachments would change the compiled model's data; the compiled model was left as it is."));
+        return Err(CoreError::inner("taking the game's attachments", "Taking the game's attachments would change the compiled model's data; the compiled model was left as it is."));
     }
     safety::atomic_write(output, &update.bytes)?;
     Ok(update.taken_from_game)
 }
 
+/// The game's archive (Settings → Deadlock game archive) could not be opened; its reader's words follow in brackets.
+pub const GAME_ARCHIVE_UNREADABLE: &str = "The game's archive could not be read";
+pub const GAME_ARCHIVE_FIX: &str = "Check Settings → Folders and tools → Deadlock game archive (pak01_dir.vpk inside game\\citadel), and let Steam verify the game files.";
+/// What to do about a file of the addons folder that is not a readable VPK.
+pub const VPK_UNREADABLE_FIX: &str = "It is damaged or not a VPK. Close Deadlock and any mod manager and click Scan again; if it stays, remove the file and install that mod again.";
 fn addons(settings: &Settings) -> Result<PathBuf> {
     if settings.deadlock.is_empty() {
         return Err(invalid("Choose the Deadlock folder in Settings first."));
     }
     let folder = Path::new(&settings.deadlock).join("game/citadel/addons");
     if !folder.is_dir() {
-        return Err(invalid(format!("The game's addons folder was not found: {}", folder.display())));
+        return Err(invalid(format!("The game's addons folder was not found ({}). Choose the Deadlock folder itself in Settings (Deadlock installation), the one that holds the game folder.", folder.display())));
     }
     Ok(folder)
 }
@@ -189,7 +211,7 @@ struct Read {
     mod_: InstalledMod,
 }
 
-fn read_one(path: &Path, game: &Vpk, table: &HeroTable, users: &mut dyn FnMut() -> Option<Arc<BTreeMap<String, FileUse>>>, cancel: &CancellationToken) -> Result<Read> {
+fn read_one(path: &Path, game: &Vpk, table: &HeroTable, users: &mut dyn FnMut() -> Option<Arc<BTreeMap<String, FileUse>>>, hero_side: &mut dyn FnMut(&str) -> Option<u32>, cancel: &CancellationToken) -> Result<Read> {
     let file = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
     let bytes = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let blank = |status: Status, note: String| InstalledMod {
@@ -203,6 +225,10 @@ fn read_one(path: &Path, game: &Vpk, table: &HeroTable, users: &mut dyn FnMut() 
         unreadable: None,
         contents: Contents::default(),
         shared: vec![],
+        own_package: false,
+        items_file: false,
+        map_file: false,
+        size: None,
     };
     let vpk = match Vpk::open(path) {
         Ok(vpk) => vpk,
@@ -274,21 +300,33 @@ fn read_one(path: &Path, game: &Vpk, table: &HeroTable, users: &mut dyn FnMut() 
             missing.push((language.to_owned(), count));
         }
     }
-    if let Some(names_note) = deadlock_components::item_names::outdated_note(&missing) {
+    // The app's items file says it in its own check (its fix is Apply, not a build).
+    let items_file = crate::items_package::is_own(names.iter().copied());
+    let map_file = crate::map_package::is_own(names.iter().copied());
+    if let Some(names_note) = deadlock_components::item_names::outdated_note(&missing).filter(|_| !items_file) {
         note = if note.is_empty() { names_note } else { format!("{note} {names_note}") };
     }
-    // Heroes text files: the game reads one mod's copy of the file only.
-    if vpk.entries.keys().any(|k| deadlock_components::hero_tags::is_text_file(k)) {
+    // Heroes text files: the game reads one mod's copy of the file only (the
+    // app's shared package is that one copy on purpose: no note).
+    let own_package = crate::shared_package::is_own(names.iter().copied());
+    if !own_package && vpk.entries.keys().any(|k| deadlock_components::hero_tags::is_text_file(k)) {
         let text_note = deadlock_components::hero_tags::ONE_COPY_NOTE;
         note = if note.is_empty() { text_note.to_owned() } else { format!("{note} {text_note}") };
     }
     let paths = vpk.entries.iter().map(|(k, e)| (k.clone(), (e.crc, e.length as u64 + e.preload.len() as u64))).collect();
+    // Compared with the hero of its model, else with the one hero its paths name.
+    let hero = models.iter().find_map(|m| m.hero.clone()).or_else(|| (contents.heroes.len() == 1).then(|| contents.heroes[0].name.clone()));
+    let size = crate::mod_size::measure(&vpk, table, hero, hero_side, cancel)?;
     // Release the archive before the next one: the handle denies writes.
     drop(vpk);
     let mut row = blank(status, note);
     row.models = models;
     row.identity = identity;
     row.contents = contents;
+    row.own_package = own_package;
+    row.items_file = items_file;
+    row.map_file = map_file;
+    row.size = Some(size);
     Ok(Read { paths, mod_: row })
 }
 
@@ -297,14 +335,17 @@ fn read_one(path: &Path, game: &Vpk, table: &HeroTable, users: &mut dyn FnMut() 
 /// reason. Nothing is written.
 pub fn scan(settings: &Settings, cancel: &CancellationToken) -> Result<Vec<InstalledMod>> {
     let folder = addons(settings)?;
-    let game = Vpk::open(&settings.pak).map_err(|e| invalid(format!("The game archive could not be read: {e}")))?;
+    let game = Vpk::open(&settings.pak).map_err(|e| invalid(format!("{GAME_ARCHIVE_UNREADABLE} ({e}). {GAME_ARCHIVE_FIX}")))?;
     let table = HeroTable::new()?;
     let mut loaded: Option<Option<Arc<BTreeMap<String, FileUse>>>> = None;
     let mut users = || loaded.get_or_insert_with(|| definition_users(&game, cancel)).clone();
+    // The hero's own texture size, read once per hero and scan.
+    let mut sides: BTreeMap<String, Option<u32>> = BTreeMap::new();
+    let mut hero_side = |hero: &str| *sides.entry(hero.to_owned()).or_insert_with(|| crate::mod_size::hero_texture_side(&game, &table, hero, cancel).ok().flatten());
     let mut reads = vec![];
     for path in vpk_files(&folder)? {
         cancel.check()?;
-        reads.push(read_one(&path, &game, &table, &mut users, cancel)?);
+        reads.push(read_one(&path, &game, &table, &mut users, &mut hero_side, cancel)?);
     }
     cancel.check()?;
     let sets: Vec<BTreeMap<String, (u32, u64)>> = reads.iter().map(|r| r.paths.clone()).collect();
@@ -323,11 +364,15 @@ const COMPILER_DEFAULTS: &str = "materials/default/";
 /// loaded; files at the archive's root (`readme.txt`) are not game files; and
 /// `materials/default/` holds the compiler's copies of the engine's default
 /// textures, which every compiled mod carries under the same names (their
-/// bytes differ only between compiler versions). None of these count.
+/// bytes differ only between compiler versions). None of these count, and
+/// neither does the app's shared hero tags file (the page says what it hides).
 fn shared_files(sets: &[BTreeMap<String, (u32, u64)>], mods: &[InstalledMod]) -> Vec<Vec<SharedFiles>> {
     let mut out = vec![vec![]; sets.len()];
     for i in 0..sets.len() {
         for j in i + 1..sets.len() {
+            if [&mods[i], &mods[j]].iter().any(|m| m.own_package || m.items_file || m.map_file) {
+                continue;
+            }
             let both: Vec<&String> = sets[i]
                 .iter()
                 .filter(|(path, record)| path.contains('/') && !path.starts_with(COMPILER_DEFAULTS) && sets[j].get(*path).is_some_and(|other| other != *record))
@@ -417,20 +462,20 @@ pub fn update(
     let folder = addons(settings)?;
     let canonical = fs::canonicalize(path).map_err(|e| CoreError::io("Resolve VPK path", e))?;
     if fs::canonicalize(&folder).map(|f| !canonical.starts_with(&f)).unwrap_or(true) {
-        return Err(invalid("Only VPKs in the game's addons folder are updated here."));
+        return Err(CoreError::inner("updating the mod", "Only VPKs in the game's addons folder are updated here."));
     }
-    let file = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| invalid("Unsupported VPK filename."))?.to_string();
+    let file = path.file_name().and_then(|n| n.to_str()).ok_or_else(|| CoreError::inner("updating the mod", "Unsupported VPK filename."))?.to_string();
     if file.eq_ignore_ascii_case("pak01_dir.vpk") {
-        return Err(invalid("pak01_dir.vpk is the game's own archive and is never changed."));
+        return Err(CoreError::inner("updating the mod", "pak01_dir.vpk is the game's own archive and is never changed."));
     }
-    let game = Vpk::open(&settings.pak).map_err(|e| invalid(format!("The game archive could not be read: {e}")))?;
-    let vpk = Vpk::open(path).map_err(|e| invalid(format!("{file} could not be read as a VPK: {e}")))?;
+    let game = Vpk::open(&settings.pak).map_err(|e| invalid(format!("{GAME_ARCHIVE_UNREADABLE} ({e}). {GAME_ARCHIVE_FIX}")))?;
+    let vpk = Vpk::open(path).map_err(|e| invalid(format!("{file} could not be read as a VPK ({e}). {VPK_UNREADABLE_FIX}")))?;
     if !single_file(&vpk) {
-        return Err(invalid(format!("{file} is split into several files; rebuild the mod instead.")));
+        return Err(invalid(format!("{file} is split into several files, and Update changes only single-file VPKs. Build that mod again on Build & install and install it.")));
     }
     let stage = tempfile::Builder::new()
         .prefix(".dmb-mod-update-")
-        .tempdir_in(path.parent().ok_or_else(|| invalid("VPK needs a parent folder."))?)
+        .tempdir_in(path.parent().ok_or_else(|| CoreError::inner("updating the mod", "VPK needs a parent folder."))?)
         .map_err(|e| CoreError::io("Create update staging folder", e))?;
     let mut files = vec![];
     let mut updated = vec![];
@@ -444,7 +489,7 @@ pub fn update(
                 if let Some(change) = attachments::update(&bytes, &original, true).map_err(|e| invalid(format!("{relative}: {e}")))? {
                     // Reopen the result before trusting it.
                     if attachments::convention(&change.bytes, &original).map_err(|e| invalid(e.to_string()))? != Convention::Current {
-                        return Err(invalid(format!("{relative}: the rewritten model does not match the game's convention; nothing was changed.")));
+                        return Err(CoreError::inner("updating the mod", format!("{relative}: the rewritten model does not match the game's convention; nothing was changed.")));
                     }
                     log(&format!("{file}: {relative}: {} attachments taken from the game's model, {} custom converted ({} mesh blocks)", change.taken_from_game, change.converted.len(), change.blocks));
                     converted.extend(change.converted.iter().map(|c| format!("{relative}: {c}")));
@@ -472,20 +517,20 @@ pub fn update(
     // archive goes to a sibling temporary folder (removed with it on any error).
     let output = tempfile::Builder::new()
         .prefix(".dmb-mod-update-out-")
-        .tempdir_in(path.parent().ok_or_else(|| invalid("VPK needs a parent folder."))?)
+        .tempdir_in(path.parent().ok_or_else(|| CoreError::inner("updating the mod", "VPK needs a parent folder."))?)
         .map_err(|e| CoreError::io("Create update output folder", e))?;
     let pending = output.path().join("rebuilt.vpk");
     let mut check = || cancel.check().map_err(|_| deadlock_vpk::Error::Cancelled);
     deadlock_vpk::write_vpk(stage.path(), &files, &pending, None, version, &mut check).map_err(vpk_error)?;
     let rebuilt = Vpk::open(&pending).map_err(vpk_error)?;
     if rebuilt.entries.len() != entry_count {
-        return Err(invalid("The rebuilt VPK lost entries; nothing was changed."));
+        return Err(CoreError::inner("updating the mod", "The rebuilt VPK lost entries; nothing was changed."));
     }
     for relative in &updated {
         let original = game.read(relative).map_err(vpk_error)?;
         let model = rebuilt.read(relative).map_err(vpk_error)?;
         if attachments::convention(&model, &original).map_err(|e| invalid(e.to_string()))? != Convention::Current {
-            return Err(invalid(format!("{relative} in the rebuilt VPK does not match the game; nothing was changed.")));
+            return Err(CoreError::inner("updating the mod", format!("{relative} in the rebuilt VPK does not match the game; nothing was changed.")));
         }
     }
     drop(rebuilt);

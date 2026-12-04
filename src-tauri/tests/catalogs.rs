@@ -120,7 +120,7 @@ fn extras_previews_are_real_read_only_and_bound_to_the_current_character_catalog
     let mut project=Project::default();project.original_model=hero.into();
     let catalog=app.discover_extras(project).unwrap();assert!(!catalog.includes_animations);assert!(catalog.animations.is_empty());
     let before=serde_json::to_value(app.get_timings().unwrap()).unwrap();let original_pak=std::fs::read(&pak).unwrap();
-    let make=|target:&str,kind:&str|ExtraPreviewRequest{hero_path:hero.into(),target:target.into(),kind:kind.into(),source:None,fit:None,audio_fit:None,max_dimension:Some(64)};
+    let make=|target:&str,kind:&str|ExtraPreviewRequest{hero_path:hero.into(),target:target.into(),kind:kind.into(),source:None,fit:None,audio_fit:None,max_dimension:Some(64),name_layout:None,name_area:None};
     let unpack=|raw:Vec<u8>|{let len=u32::from_le_bytes(raw[..4].try_into().unwrap()) as usize;let head:serde_json::Value=serde_json::from_slice(&raw[4..4+len]).unwrap();(head,raw[4+len..].to_vec())};
     let (head,png)=unpack(app.preview_extra(make(icon,"icons")).unwrap());assert_eq!(head["mime_type"],"image/png");assert!(png.starts_with(b"\x89PNG"));
     let (head,wave)=unpack(app.preview_extra(make(sound,"audio")).unwrap());assert_eq!(head["mime_type"],"audio/wav");assert_eq!(&wave[..4],b"RIFF");

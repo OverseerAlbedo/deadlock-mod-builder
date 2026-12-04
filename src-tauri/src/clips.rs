@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// The message when no game archive is set.
-pub const CLIPS_NO_GAME: &str = "Choose the current Deadlock pak01_dir.vpk in Setup to see the hero's animations";
+pub const CLIPS_NO_GAME: &str = "Choose the current Deadlock pak01_dir.vpk in Settings to see the hero's animations";
 
 type Stamp = (u64, u128);
 fn stamp(path: &Path) -> Option<Stamp> {
@@ -58,7 +58,9 @@ impl Application {
         if let Some(kept) = kept.as_ref().filter(|k| k.path == settings.pak && k.stamp == current) {
             return Ok(kept.value.clone());
         }
-        let archive = Arc::new(deadlock_vpk::Vpk::open(pak).map_err(|e| AppError::validation("Could not read the game archive", e))?);
+        // Kept for as long as the app runs, so released: the kept archive must not hold the game's
+        // file, or an update of the game could not replace it while the app is open.
+        let archive = Arc::new(deadlock_vpk::Vpk::open(pak).map_err(|e| AppError::validation("Could not read the game archive", e))?.released());
         *kept = Some(Kept { path: settings.pak.clone(), stamp: current, value: archive.clone() });
         Ok(archive)
     }
@@ -115,10 +117,7 @@ impl Application {
         let clips = deadlock_components::motion::catalog(&archive, model, &cancel, log)?;
         let list = Arc::new(MotionCatalog {
             hero_path: model.to_string(),
-            animations: clips
-                .into_iter()
-                .map(|clip| deadlock_components::service::AnimationDiscovery { path: clip.row.target.clone(), row: clip.row, details: clip.details, supported: true })
-                .collect(),
+            animations: deadlock_components::service::AnimationDiscovery::listed(&archive, model, clips, &cancel),
         });
         let _ = self.append_log("info", &format!("Motion: {} clips listed in {:.0} ms", list.animations.len(), started.elapsed().as_secs_f64() * 1000.));
         let mut kept = lists().lock().unwrap_or_else(|e| e.into_inner());

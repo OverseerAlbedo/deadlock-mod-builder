@@ -116,13 +116,13 @@ fn place(settings: &Settings, archive: &Vpk, target: &str) -> Result<Place> {
     let facts = objects::facts(&raw).map_err(components_error)?;
     let cli = Path::new(&settings.source2viewer);
     if settings.source2viewer.is_empty() || !cli.is_file() {
-        return Err(invalid("Select Source2Viewer CLI in Setup."));
+        return Err(invalid("Select Source2Viewer CLI in Settings."));
     }
     let meta = fs::metadata(cli).map_err(|e| CoreError::io("Read the Source 2 Viewer CLI", e))?;
     let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
     let marker = Marker { target: casefold(&target), compiled_sha256: raw_sha256.clone(), cli: settings.source2viewer.clone(), cli_size: meta.len(), cli_modified: modified };
     if settings.workspace.is_empty() {
-        return Err(invalid("Choose a workspace in Setup."));
+        return Err(invalid("Choose a workspace in Settings."));
     }
     let workspace = deadlock_project::asset_paths::resolve(Path::new(&settings.workspace)).map_err(components_error)?;
     let folder = workspace.join(ORIGINALS).join(&raw_sha256[..24]);

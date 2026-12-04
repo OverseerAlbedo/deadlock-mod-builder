@@ -2,7 +2,7 @@ import { fineTuneChip, MotionFineTune, motionStatusLine, MotionStatus, motionTab
 import { PreviewLinkContext, type PreviewActions, type PreviewLink, type PreviewState } from './previewLink';
 import { ImagePreview } from './ImagePreview';
 import { DestinationPicker, type ComponentCatalog } from './AssetCatalog';
-import { useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { StudioActionBar, StudioCard, StudioFrame, StudioTabPanel, StudioTabs, StudioTopBar, type StudioTab } from '../studio/Studio';
 import { PhysicsLabelsContext, type PhysicsLabels } from './physicsLabels';
 import type { TuningKind } from './MotionTuning';
@@ -21,13 +21,20 @@ import { fill, m, mc, tc, useT } from '../i18n';
 // i18n-area: physics
 
 type Props={catalog?:ComponentCatalog|null;discover?:()=>void;project:Project;update:(project:Project)=>void;disabled:boolean;fail:(title:string,error:unknown)=>void};
-export function Check({label,value,onChange,disabled}:{label:string;value:boolean;onChange:(value:boolean)=>void;disabled:boolean}){
-  return <label className="checkbox checkbox-line"><input type="checkbox" checked={value} disabled={disabled} onChange={event=>onChange(event.target.checked)}/>{label}</label>;
+export function Check({label,value,onChange,disabled,id}:{label:string;value:boolean;onChange:(value:boolean)=>void;disabled:boolean;/** A target of a link (revealSection). */id?:string}){
+  return <label className="checkbox checkbox-line" id={id}><input type="checkbox" checked={value} disabled={disabled} onChange={event=>onChange(event.target.checked)}/>{label}</label>;
 }
 export function SelectField({label,value,values,onChange,disabled}:{label:string;value:string;values:readonly(readonly[string,string])[];onChange:(value:string)=>void;disabled:boolean}){
   const id=useId();return <div className="field"><label htmlFor={id}>{label}</label><select id={id} value={value} disabled={disabled} onChange={event=>onChange(event.target.value)}>{values.map(([key,text])=><option value={key} key={key}>{text}</option>)}</select></div>;
 }
 type PhysicsTab='mode'|'finetune'|'parts'|'cloth';
+/** Opens a tab of Physics & preview from elsewhere (a help button: the page `physics:parts`); its detail is the tab. */
+export const PHYSICS_TAB_EVENT='dmb-physics-tab';
+const PHYSICS_TABS:readonly string[]=['mode','finetune','parts','cloth'];
+/** The tab asked for while the page was not shown: it opens on it once. */
+let requestedTab:PhysicsTab|null=null;
+/** Opens Physics & preview's 	ab (when it is shown now, or when it opens next). */
+export function openPhysicsTab(tab:string){if(!PHYSICS_TABS.includes(tab))return;requestedTab=tab as PhysicsTab;window.dispatchEvent(new CustomEvent(PHYSICS_TAB_EVENT,{detail:tab}));}
 const MODE_NAMES={preserve:m('Preserve original physics'),replacement:m('Replacement cloth setup'),automatic:m('Automatic motion')} as const;
 /** Step 5: the studio frame. The top bar (mode, status, the motion tools), four tabs (Physics mode,
  * Fine-tune, Moving parts, Tested cloth setup) beside the one character preview, and the action
@@ -57,7 +64,8 @@ export function PhysicsPage({project,update,disabled,fail,summary,children,repor
   const mode=generated?'automatic':wanted?'replacement':'preserve';
   const motion:MotionProps={expert,tangtangPresets,project,update:secondaryUpdate,disabled,report,fresh,openPreparation,preparation:values=>update({...project,preparation_options:{...project.preparation_options,...values}})};
   // Automatic mode opens on Fine-tune, the others on Physics mode; the choice is kept while the page stays mounted.
-  const [tab,setTab]=useState<PhysicsTab>(()=>generated?'finetune':'mode');
+  const [tab,setTab]=useState<PhysicsTab>(()=>requestedTab??(generated?'finetune':'mode'));
+  useEffect(()=>{requestedTab=null;const open=(event:Event)=>{const wanted=(event as CustomEvent<string>).detail;requestedTab=null;if(PHYSICS_TABS.includes(wanted))setTab(wanted as PhysicsTab);};window.addEventListener(PHYSICS_TAB_EVENT,open);return()=>window.removeEventListener(PHYSICS_TAB_EVENT,open);},[]);
   const [kind,setKind]=useState<TuningKind|null>(null);
   const [highlight,setHighlight]=useState<{kind:string;at:number}|null>(null);
   const base=useId().replace(/:/g,'');
@@ -84,7 +92,7 @@ export function PhysicsPage({project,update,disabled,fail,summary,children,repor
     ?(mode==='replacement'?t('Fine-tune applies to Automatic secondary motion only. Physics mode is Replacement cloth setup now.'):t('Fine-tune applies to Automatic secondary motion only. Physics mode is Preserve original physics now.'))
     :(mode==='replacement'?t('Moving parts applies to Automatic secondary motion only. Physics mode is Replacement cloth setup now.'):t('Moving parts applies to Automatic secondary motion only. Physics mode is Preserve original physics now.'))}</p><button type="button" disabled={disabled} onClick={()=>secondaryUpdate({enabled:true})}>{t('Use Automatic secondary motion')}</button></StudioCard>;
   const action=mode==='automatic'
-    ?(!preparedMotionRoots(project).length?{tone:'attention' as const,title:t('No moving parts to build yet'),text:t('Keep hair, cloth and tail bones in Prepare model, then use the prepared model.')}
+    ?(!preparedMotionRoots(project).length?{tone:'attention' as const,title:t('No moving parts to build yet'),text:t('Keep hair, cloth and tail bones in Prepare model, then click Prepare model again.')}
       :fresh&&report&&'dmx' in report&&report.secondary_motion?{tone:'ok' as const,title:t('The last Analyze checked these moving parts'),text:t('Slider changes show in the Movement view right away and are used by the next build. No proxy export or manual file copying is needed.')}
       :{tone:'quiet' as const,title:t('Analyze to check the moving parts'),text:t('Run Analyze, then Build. No proxy export or manual file copying is needed.')})
     :mode==='replacement'?(tested&&physics.source?{tone:'ok' as const,title:t('Tested cloth setup chosen'),text:t('Analyze and Build check it against your model before installing.')}:{tone:'attention' as const,title:t('Choose a tested cloth setup'),text:t('Set it up on the Tested cloth setup tab, or choose another physics mode.')})
@@ -112,7 +120,7 @@ export function PhysicsPage({project,update,disabled,fail,summary,children,repor
           {generated?<StudioCard className="finetune-card"><MotionFineTune {...motion} chosen={kind} choose={setKind} previewHint={hint} lastReport={lastReport}/></StudioCard>:automaticOnly('Fine-tune')}
         </StudioTabPanel>
         <StudioTabPanel base={base} id="parts" active={tab==='parts'}>
-          {generated?<StudioCard title={t('Moving parts')}><MovingParts {...motion} highlight={highlight} previewHint={hint}/></StudioCard>:automaticOnly('Moving parts')}
+          {generated?<StudioCard title={t('Moving parts')}><MovingParts {...motion} highlight={highlight} previewHint={hint} lastReport={lastReport}/></StudioCard>:automaticOnly('Moving parts')}
         </StudioTabPanel>
         <StudioTabPanel base={base} id="cloth" active={tab==='cloth'}>
           {qualified&&<div className="included-cloth-summary"><StateLabel tone="ready">{t('Vindicta balanced cloth')}</StateLabel><p>{t('Included hair and skirt reference · source binding checked. Compiled output is validated during build.')}</p></div>}

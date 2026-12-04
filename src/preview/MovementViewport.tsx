@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefO
 import { createPortal } from 'react-dom';
 import { ModelLabels, ModelLabelTracker, useLabelLayer, type ModelLabelSet } from '../studio/ModelLabels';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Bone, BufferAttribute, BufferGeometry, DoubleSide, GridHelper, Group, Matrix4, MeshStandardMaterial, PerspectiveCamera, Skeleton, SkinnedMesh, Vector3, type Texture } from 'three';
+import { Bone, BufferAttribute, BufferGeometry, GridHelper, Group, Matrix4, MeshStandardMaterial, PerspectiveCamera, Skeleton, SkinnedMesh, Vector3, type Texture } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { surfaceSide } from './sides';
 import { floatBuffer, indexBuffer, type PreviewScene } from './packet';
 import { JUMP_HEIGHT, MotionRig, sampleSkins, travel, type MotionClip, type MotionPacket, type PreviewNode, type Tuning, type Vec3 } from './motion';
 import { ClothPlayback, ClothRig, switchMovingParts } from './clothRig';
@@ -13,6 +14,7 @@ import { PreviewBoundary } from './PreviewBoundary';
 import type { Project } from '../models';
 import { hiddenFaceLayer, shownFaceLayer, shownTextureMessage, type TextureState } from './textures';
 import { t, tc, tp, useT } from '../i18n';
+import { useViewColors, useViewStage } from '../theme/ViewBackdrop';
 import { sentences as joinSentences } from '../build/words';
 // i18n-area: preview
 
@@ -118,7 +120,8 @@ function useCharacter(scene: PreviewScene, packet: MotionPacket) {
 
 /** Per-material textured materials on the skinned meshes (the grey material where a material has no
  * image), made once per texture set, never per frame. Hidden face layers are not drawn when textured;
- * shown ones are alpha-blended. Opaque otherwise and double-sided, like the still view. */
+ * shown ones are alpha-blended. Opaque otherwise and drawn from the front only, as the game draws them
+ * (`surfaceSide`), like the grey material and the still view on this page. */
 function useLooks(scene: PreviewScene, character: ReturnType<typeof useCharacter>, textures: Record<string, Texture> | null, face: {hidden: Set<string>; shown: Set<string>}) {
   // Made and assigned in a layout effect (before the frame is drawn, so no grey flash); its cleanup
   // puts the grey material back and frees what it made, so no mesh keeps a disposed material.
@@ -131,7 +134,7 @@ function useLooks(scene: PreviewScene, character: ReturnType<typeof useCharacter
       if (!map) { object.material = character.material; return; }
       let look = byMaterial.get(mesh.material);
       if (!look) {
-        look = new MeshStandardMaterial({map, color: '#ffffff', roughness: .75, metalness: .02, side: DoubleSide, ...(face.shown.has(mesh.material) ? {transparent: true, depthWrite: false} : {})});
+        look = new MeshStandardMaterial({map, color: '#ffffff', roughness: .75, metalness: .02, side: surfaceSide('textured'), ...(face.shown.has(mesh.material) ? {transparent: true, depthWrite: false} : {})});
         byMaterial.set(mesh.material, look);
       }
       object.material = look;
@@ -152,7 +155,7 @@ function clothMotions(packet: MotionPacket): Map<string, ClothMotion> {
 }
 
 function Player({scene, packet, nodes, tuning, clip, playing, speed, simulate, textures, face, posed, cloth}: {scene: PreviewScene; packet: MotionPacket; nodes: PreviewNode[]; tuning: Record<string, Tuning | undefined>; clip: string; playing: boolean; speed: number; simulate: boolean; textures: Record<string, Texture> | null; face: {hidden: Set<string>; shown: Set<string>}; posed?: MutableRefObject<Posed>; cloth: ClothRig | null}) {
-  const character = useCharacter(scene, packet);
+  const character = useCharacter(scene, packet), view = useViewColors();
   useLooks(scene, character, textures, face);
   const rig = useMemo(() => new MotionRig(packet.header, cloth ? [] : nodes, tuning, character.tips), [packet, nodes, tuning, character, cloth]);
   const time = useRef(0), drawn = useRef(false), lastLoop = useRef(0);
@@ -229,7 +232,7 @@ function Player({scene, packet, nodes, tuning, clip, playing, speed, simulate, t
   });
   return <>
     <group ref={group}>{character.meshes.map((mesh, i) => <primitive key={i} object={mesh}/>)}</group>
-    <gridHelper ref={grid} args={[span * 3, 30, '#4a545d', '#2a3137']} position={[center.x, center.y, min[2]]} rotation={[Math.PI / 2, 0, 0]}/>
+    <gridHelper ref={grid} args={[span * 3, 30, view.grid[0], view.grid[1]]} position={[center.x, center.y, min[2]]} rotation={[Math.PI / 2, 0, 0]}/>
   </>;
 }
 
@@ -259,8 +262,8 @@ function Camera({scene}: {scene: PreviewScene}) {
 /** `cloth`: the game's cloth model from the last Analyze (simulated in place of the simple swing);
  * `clothNote`: the quiet line saying why the simple swing is shown, with Analyze again (`onAnalyze`)
  * when that is the fix. */
-export default function MovementViewport({scene, packet, nodes, tuning, project, shading = 'solid', onShading, shared, toolbarSlot, footSlot, labels, cloth = null, clothNote = null, onAnalyze}: {scene: PreviewScene; packet: MotionPacket; nodes: PreviewNode[]; tuning: Record<string, Tuning | undefined>; project?: Project; shading?: string; onShading?: (mode: string) => void; shared?: TextureState; toolbarSlot?: HTMLElement | null; footSlot?: HTMLElement | null; labels?: ModelLabelSet | null; cloth?: ClothPacket | null; clothNote?: {text: string; analyze: boolean} | null; onAnalyze?: () => void}) {
-  const clips = packet.header.clips;
+export default function MovementViewport({scene, packet, nodes, tuning, project, shading = 'solid', onShading, shared, toolbarSlot, footSlot, labels: given, cloth = null, clothNote = null, onAnalyze, showLabels: heldLabels, onShowLabels}: {/** The labels' tick held by the caller (one choice for Still and Movement); absent, this view keeps its own. */showLabels?: boolean; onShowLabels?: (shown: boolean) => void; scene: PreviewScene; packet: MotionPacket; nodes: PreviewNode[]; tuning: Record<string, Tuning | undefined>; project?: Project; shading?: string; onShading?: (mode: string) => void; shared?: TextureState; toolbarSlot?: HTMLElement | null; footSlot?: HTMLElement | null; labels?: ModelLabelSet | null; cloth?: ClothPacket | null; clothNote?: {text: string; analyze: boolean} | null; onAnalyze?: () => void}) {
+  const clips = packet.header.clips, stage = useViewStage(), view = useViewColors();
   // One cloth simulation per packet and skeleton; the sliders only rewrite its values.
   const clothRig = useMemo(() => {
     if (!cloth) return null;
@@ -283,6 +286,11 @@ export default function MovementViewport({scene, packet, nodes, tuning, project,
   const posed = useRef<Posed>({skins: null, offset: [0, 0, 0]});
   const boneIndex = useMemo(() => new Map(packet.header.bones.map((b, i) => [b.name, i])), [packet]);
   const layer = useLabelLayer();
+  // Labels with a tick box of their own (`ModelLabelSet.toggle`) are drawn, with their legend, while it is ticked.
+  const [ownLabels, setOwnLabels] = useState(true);
+  const showLabels = heldLabels ?? ownLabels;
+  const setShowLabels = (shown: boolean) => { if (heldLabels === undefined) setOwnLabels(shown); onShowLabels?.(shown); };
+  const labels = given && (showLabels || !given.toggle) ? given : null;
   if (!clips.length) return <p className="hint">{t('This hero\'s files have no stand, run or jump clips to play.')}</p>;
   const shown = clips.find(c => c.name === clip);
   const ordered = [...clips].sort((a, b) => (ORDER.indexOf(a.name) + 1 || 99) - (ORDER.indexOf(b.name) + 1 || 99));
@@ -311,6 +319,7 @@ export default function MovementViewport({scene, packet, nodes, tuning, project,
     <span className={group} role="group" aria-label={t('Play')}>{caption(t('Play'))}<button type="button" aria-pressed={playing} onClick={() => setPlaying(!playing)}>{playing ? t('Pause') : t('Play')}</button></span>
     <span className={group} role="group" aria-label={t('Speed')}>{caption(t('Speed'))}{SPEEDS.map(s => <button key={s} type="button" aria-pressed={speed === s} onClick={() => setSpeed(s)}>{s}×</button>)}</span>
     <span className={inBar ? 'studio-view-check' : 'movement-group'}><label className="checkbox"><input type="checkbox" checked={simulate} onChange={event => setSimulate(event.target.checked)}/>{t('Moving parts')}</label></span>
+    {given?.toggle && <span className={inBar ? 'studio-view-check' : 'movement-group'}><label className="checkbox"><input type="checkbox" checked={showLabels} onChange={event => setShowLabels(event.target.checked)}/>{given.toggle}</label></span>}
     {onShading && inBar && <span className="studio-view-label studio-view-push" aria-hidden="true">{t('Look')}</span>}
     {onShading && <span className={group} role="group" aria-label={t('Look')}>{caption(t('Look'))}<button type="button" aria-pressed={!textured} onClick={() => onShading('solid')}>{t('Solid')}</button><button type="button" aria-pressed={textured} onClick={() => onShading('textured')}>{t('Textures')}</button></span>}
   </div>;
@@ -325,10 +334,9 @@ export default function MovementViewport({scene, packet, nodes, tuning, project,
   </>;
   return <PreviewBoundary><div className="movement-preview">
     {toolbarSlot ? createPortal(toolbar, toolbarSlot) : toolbar}
-    <div className="movement-canvas">
+    <div className="movement-canvas" {...stage}>
       <Canvas frameloop="always" camera={{fov: 35}} dpr={[1, 1.5]}>
-        <color attach="background" args={['#12171b']}/>
-        <hemisphereLight args={['#f4f7f9', '#20272c', 1.4]}/>
+        <hemisphereLight args={['#f4f7f9', view.ground, 1.4]}/>
         <directionalLight position={[60, -40, 120]} intensity={1.8}/>
         <directionalLight position={[-60, 50, 40]} intensity={.5}/>
         <Camera scene={scene}/>

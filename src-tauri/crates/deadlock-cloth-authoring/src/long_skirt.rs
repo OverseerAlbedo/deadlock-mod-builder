@@ -50,6 +50,10 @@ pub struct SkirtGroup {
     /// (for the Fine-tune page's note; never serialized: the plan is hashed).
     #[serde(skip)]
     pub(crate) travel_before_body: BTreeMap<String, f64>,
+    /// A sheet column's own values (goal, drag, gravity) by bone (`sheets.rs`);
+    /// `None` for a long skirt.
+    #[serde(skip)]
+    pub(crate) sheet_values: Option<BTreeMap<String, [f64; 3]>>,
 }
 #[derive(Debug, Serialize)]
 pub struct Link {
@@ -87,12 +91,30 @@ fn degrees_from_down(top: [f64; 3], tip: [f64; 3]) -> f64 {
 fn flared_travel(travel: f64, flare: f64, to_hang: f64) -> f64 {
     if flare >= FLARED_DEGREES { travel.max(FLARED_HANG_SHARE * to_hang) } else { travel }
 }
+/// A flared panel joint's travel: `flared` (toward its hang), except where
+/// the way to the hang meets the body above the hip joints, where no collider
+/// holds the cloth out of the waist (`contact`: how far along the way, and
+/// whether that point is above the hips): then only up to that point less
+/// [`crate::body_colliders::CLEARANCE`], never below the body-capped `capped`.
+fn waist_held_travel(capped: f64, flared: f64, contact: Option<(f64, bool)>) -> f64 {
+    match contact {
+        Some((along, true)) => flared.min(along - crate::body_colliders::CLEARANCE).max(capped),
+        _ => flared,
+    }
+}
+/// The flare a panel's travel is measured with: its rest angle `rest`
+/// (degrees from straight down), or at least [`FLARED_DEGREES`] when its
+/// highest weighted joint `top` lies above the waist band of a body `torso`
+/// long (only the chest gate lets such a panel in).
+fn panel_flare(rest: f64, top: f64, torso: f64) -> f64 {
+    if top > torso * WAIST_BAND { rest.max(FLARED_DEGREES) } else { rest }
+}
 /// Whether a panel whose highest weighted joint is `top` above the pelvis
 /// (negative below) starts in the waist band of a body `torso` long.
 fn in_waist_band(top: f64, torso: f64) -> bool {
     top.abs() <= torso * WAIST_BAND
 }
-/// The chest gate (`deadlock_preparation::cloak_rules`, switched off): the
+/// The chest gate (`deadlock_preparation::cloak_rules`, switched on): the
 /// highest top, in torso lengths above the pelvis, a group may start at and
 /// still be a long skirt when it hangs from a body bone that carries the arms
 /// (`carries_arms`; never the neck or head) standing `anchor_share` torso
@@ -296,6 +318,13 @@ pub(crate) fn analyze(
     let moving: BTreeSet<usize> = groups.iter().flat_map(|g| g.bones.iter().map(|n| lookup[n.as_str()])).collect();
     let skirt_joints: BTreeSet<usize> = linked.iter().flat_map(|&g| groups[g].bones.iter().map(|n| lookup[n.as_str()])).collect();
     let gaps = crate::body_colliders::fabric_gaps(d, &moving, &skirt_joints, torso * 0.35, cancel)?;
+    // The lower hip joint: below it the hip and thigh colliders hold a
+    // flared panel out of the body; above it nothing does.
+    let hips = match (named("leg_upper_L"), named("leg_upper_R")) {
+        (Some(l), Some(r)) => Some(height(pos(l)).min(height(pos(r)))),
+        _ => None,
+    };
+    let mut body = None;
     let mut planned = vec![];
     for g in linked {
         let group = &groups[g];
@@ -349,6 +378,9 @@ pub(crate) fn analyze(
             (Some(a), Some(b)) => degrees_from_down(pos(lookup[a.as_str()]), pos(lookup[b.as_str()])),
             _ => 0.,
         };
+        // A panel hung from the chest tilts with the torso in the hero's
+        // stance, so its rest angle understates how far it stands out.
+        let flare = panel_flare(flare, top, torso);
         if flare >= FLARED_DEGREES {
             let root_bone = lookup[group.bones[0].as_str()];
             let root = pos(root_bone);
@@ -363,7 +395,18 @@ pub(crate) fn analyze(
                 }
                 let hang = [root[0], root[1], root[2] - along];
                 let limit = travel.get_mut(name).unwrap();
-                *limit = flared_travel(*limit, flare, norm(sub(p, hang)));
+                let flared = flared_travel(*limit, flare, norm(sub(p, hang)));
+                // No collider stands at the waist: above the hip joints the
+                // way to the hang stops where it meets the body.
+                let contact = match hips {
+                    Some(hips) if flared > *limit => {
+                        if body.is_none() { body = Some(crate::body_colliders::body_grid(d, &moving, cancel)?); }
+                        crate::body_colliders::way_to_body(body.as_ref().unwrap(), p, hang, flared)
+                            .map(|(at, point)| (at, height(point) > hips))
+                    }
+                    _ => None,
+                };
+                *limit = waist_held_travel(*limit, flared, contact);
                 if travel_before_body.get(name).is_some_and(|free| *limit >= *free) {
                     travel_before_body.remove(name);
                 }
@@ -375,7 +418,7 @@ pub(crate) fn analyze(
         parts[g].roll_locked = false;
         parts[g].strips.clear();
         planned.push(SkirtGroup { root: group.source_root.clone(), weighted_height_inches: top-bottom,
-            torso_length_inches: torso, supporting_positions: samples[g].len(), travel_radius_by_bone: travel, coordinates, widths, travel_before_body });
+            torso_length_inches: torso, supporting_positions: samples[g].len(), travel_radius_by_bone: travel, coordinates, widths, travel_before_body, sheet_values: None });
     }
     let pairs: BTreeSet<_> = links.iter().map(|l| pair(lookup[l.bones[0].as_str()],lookup[l.bones[1].as_str()])).collect();
     let mut shear_cells = Vec::new();
@@ -468,7 +511,7 @@ pub(crate) fn analyze(
 /// own fit, as in the frame test above. Its rest basis is taken where the cloth
 /// hangs settled (`deadlock_cloth::generated::hang`). Positions, rods and every
 /// value stay as they are.
-fn hanging_frames(
+pub(crate) fn hanging_frames(
     frames: &mut Vec<deadlock_cloth::generated::sheet_frames::Frame>, groups: &[Group],
     garment_roots: &BTreeSet<&str>, neighbors: &BTreeMap<&str, Vec<&str>>,
     sk: &deadlock_skeleton::Skeleton, lookup: &BTreeMap<&str, usize>, pos: &dyn Fn(usize) -> [f64; 3],
@@ -602,6 +645,39 @@ mod tests {
         assert!((flared_travel(1.2, at(30.0001), 20.) - 16.).abs() < 1e-9);
         assert!((flared_travel(1.2, 37., 6.1) - 4.88).abs() < 1e-9);
         assert_eq!(flared_travel(8.5, 37., 2.), 8.5);
+    }
+    #[test]
+    fn a_flared_panel_does_not_travel_into_the_waist_above_the_hips() {
+        // The way to the hang meets the body 3 in along, above the hip joints:
+        // the joint may go up to that point less the clearance.
+        assert!((waist_held_travel(1.0, 6.0, Some((3.0, true))) - 2.75).abs() < 1e-12);
+        // Never less than the body allowed before the flare.
+        assert_eq!(waist_held_travel(1.0, 6.0, Some((0.5, true))), 1.0);
+        // Never more than the flared travel.
+        assert_eq!(waist_held_travel(1.0, 2.0, Some((3.0, true))), 2.0);
+        // Below the hip joints the hip and thigh colliders hold the cloth out.
+        assert_eq!(waist_held_travel(1.0, 6.0, Some((3.0, false))), 6.0);
+        // A way that never meets the body keeps the flared travel.
+        assert_eq!(waist_held_travel(1.0, 6.0, None), 6.0);
+    }
+    #[test]
+    fn a_panel_hanging_from_above_the_waist_band_gets_the_flared_travel() {
+        let torso = 20.;
+        // Hung from the chest, 0.6 torso lengths above the pelvis, with a
+        // small rest angle: measured as flared, so it may travel toward its hang.
+        assert_eq!(panel_flare(22., 0.6 * torso, torso), FLARED_DEGREES);
+        assert!((flared_travel(1.2, panel_flare(22., 0.6 * torso, torso), 20.) - 16.).abs() < 1e-9);
+        // A steeper panel up there keeps its own angle.
+        assert_eq!(panel_flare(40., 0.6 * torso, torso), 40.);
+        // A skirt hung at the waist keeps its rest angle and its travel.
+        assert_eq!(panel_flare(22., 0.3 * torso, torso), 22.);
+        assert_eq!(flared_travel(1.2, panel_flare(22., 0.3 * torso, torso), 20.), 1.2);
+        assert_eq!(panel_flare(22., -0.2 * torso, torso), 22.);
+        // Exactly on the band's upper edge is still the waist.
+        assert_eq!(panel_flare(22., WAIST_BAND * torso, torso), 22.);
+        // A cape flared from the waist keeps its own angle.
+        assert_eq!(panel_flare(37., 0.3 * torso, torso), 37.);
+        assert!((flared_travel(1.2, panel_flare(37., 0.3 * torso, torso), 6.1) - 4.88).abs() < 1e-9);
     }
     /// Two linked panels (a, b), each three joints straight down; below the
     /// first panel's last row a hem joint hangs out diagonally with a second

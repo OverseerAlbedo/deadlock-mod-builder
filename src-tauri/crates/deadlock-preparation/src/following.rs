@@ -68,9 +68,11 @@ pub fn role_orphan(bones: &[Bone], roles: &BTreeMap<String, String>, name: &str)
     true
 }
 /// A following anchor is an ancestor, or - for a bone with no body joint above
-/// it at all (root-level props, separate attachment roots) - a body role joint.
+/// it at all (root-level props, separate attachment roots) - a body role joint,
+/// or a finger beside it (`automap::finger_sibling`).
 pub fn valid_anchor(bones: &[Bone], roles: &BTreeMap<String, String>, anchor: &str, name: &str) -> bool {
     ancestor(bones, anchor, name)
+        || crate::automap::finger_sibling(name, anchor)
         || (roles.values().any(|r| r == anchor) && !roles.values().any(|r| r == name) && role_orphan(bones, roles, name))
 }
 pub fn proposals(
@@ -89,7 +91,8 @@ pub fn proposals(
     };
     let height = distance(head.position, foot.position);
     let mut output = BTreeMap::new();
-    let equivalents = crate::leg_chains::equivalents(bones, weighted, roles);
+    let mut equivalents = crate::leg_chains::equivalents(bones, weighted, roles);
+    equivalents.extend(crate::leg_chains::arm_twins(bones, weighted, roles));
     for name in weighted {
         if roles.values().any(|n| n == name) || equivalents.contains_key(name) {
             continue;
@@ -315,14 +318,16 @@ pub fn errors(source: &[Bone], options: &PreparationOptions) -> Vec<String> {
     if !stale.is_empty() {
         errors.push(stale_message(&stale));
     }
-    if !anchors.is_empty()
+    // A finger following the finger beside it takes the hero finger's motion: nothing to review.
+    let reviewed = anchors.iter().filter(|(name, anchor)| !crate::automap::finger_sibling(name, anchor)).count();
+    if reviewed > 0
         && options
             .values
             .get("follow_motion_reviewed")
             .and_then(|v| v.as_bool())
             != Some(true)
     {
-        errors.push(format!("Review the {} body-following mappings: their original independent twist, corrective, face or physics motion will not be reproduced.", anchors.len()));
+        errors.push(format!("Review the {} body-following mappings: their original independent twist, corrective, face or physics motion will not be reproduced.", reviewed));
     }
     errors
 }

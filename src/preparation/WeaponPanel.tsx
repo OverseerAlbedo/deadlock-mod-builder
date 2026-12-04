@@ -2,6 +2,7 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { m, t, tc, useT } from '../i18n';
 import { shownHero } from '../i18n/gameNames';
+import { nameList } from '../build/words';
 import { api, basename, errorText } from '../api';
 import { changeCustomization } from '../components/customization';
 import { weaponLike } from '../components/WeaponModels';
@@ -43,8 +44,9 @@ function GunSummary({kind,hero,project,analysis,choice,gunFile}:{kind:HeroGun;he
   const heroLine={
     dual:()=>t("{hero} holds two guns, one in each hand. They are part of {hero}'s model, so your guns can replace them directly.",{hero}),
     single:()=>t("{hero}'s gun is part of {hero}'s model, so your gun can replace it directly.",{hero}),
-    separate:()=>t("{hero}'s gun is a separate model. The app can make it from your gun and build it into the same mod.",{hero}),
-    unreadable:()=>t("{hero}'s gun could not be read from the game files ({files}), so it cannot be replaced. You can leave your gun out or keep it in the hand.",{hero,files:reference?.unreadable?.join(', ')??''}),
+    separate:()=>t("{hero}'s model has no gun mesh of its own. If {hero}'s gun is a separate model, the app can make it from your gun and build it into the same mod.",{hero}),
+    in_body:()=>t("{hero}'s gun is part of {hero}'s body mesh, so there is no separate gun to fit yours to. The build keeps that gun beside your model; you can switch it off on Mesh mapping.",{hero}),
+    unreadable:()=>t("{hero}'s gun could not be read from the game files ({files}), so it cannot be replaced. You can leave your gun out or keep it in the hand.",{hero,files:nameList(reference?.unreadable??[])}),
     weapon_model:()=>t("This project replaces the separate weapon model {model}. Only your gun is used; it is fitted to the original gun's grip, barrel and size.",{model:project.original_model}),
     unknown:()=>t("{hero}'s original gun has not been read yet. Inspect the source again to replace it.",{hero}),
   }[kind]();
@@ -57,7 +59,7 @@ function GunSummary({kind,hero,project,analysis,choice,gunFile}:{kind:HeroGun;he
     :file.length===1?(placed?t('Your gun file {file} has one gun; {placed}.',{file:fileName,placed}):t('Your gun file {file} has one gun.',{file:fileName}))
     :own.length?(own.length===1?t('Your character file has a gun: {names}.',{names:own.map(c=>ownGunName(c)).join(tc('list separator','; '))}):t('Your character file has {count} possible guns: {names}.',{count:own.length,names:own.map(c=>ownGunName(c)).join(tc('list separator','; '))}))
     :t('No gun was found in your files yet.');
-  const alsoOwn=file.length>0&&own.length>0?t('Your character file also has a gun ({parts}). It stays on the character unless you set it aside in Scene objects.',{parts:own.map(c=>c.objects.join(' + ')).join(', ')}):'';
+  const alsoOwn=file.length>0&&own.length>0?t('Your character file also has a gun ({parts}). It stays on the character unless you set it aside in Scene objects.',{parts:nameList(own.map(c=>c.objects.join(' + ')))}):'';
   const action=choice.enabled?choice.action:undefined;
   const mode=leftMode(choice);
   const result=action==='replace'&&kind==='dual'?(mode==='own'?t("Your right gun replaces {hero}'s right gun, and your left gun replaces the left one.",{hero}):mode==='copy'?t("Your gun replaces both of {hero}'s guns: a copy goes in each hand.",{hero}):t("Your gun replaces {hero}'s right gun; the left hand keeps {hero}'s own gun.",{hero}))
@@ -204,14 +206,14 @@ export function WeaponPanel({project,analysis,options,change,busy,operate,reinsp
   </div>;
   // The fit's notes come from the preview (Rust); only their prefixes are the app's.
   const notes=[...(shown?.value?.fit.notes??[]),...(shown?.value?.fit.source.notes??[]).map(n=>t('Your gun: {note}',{note:n})),...(shown?.value?.fit.target.notes??[]).map(n=>t('Original: {note}',{note:n}))];
-  const unavailable=kind==='unreadable'?t("Not available: {hero}'s gun could not be read.",{hero}):kind==='separate'?t("Not available: {hero}'s gun is a separate model.",{hero}):t('Not available: the original gun was not found.');
+  const unavailable=kind==='unreadable'?t("Not available: {hero}'s gun could not be read.",{hero}):kind==='separate'?t("Not available: {hero}'s model has no gun mesh of its own.",{hero}):kind==='in_body'?t("Not available: {hero}'s gun is part of {hero}'s body mesh.",{hero}):t('Not available: the original gun was not found.');
   return <section className={`prep-gun ${fitting?'with-fit':''}`} aria-labelledby={headingId}><div className="prep-gun-grid">
     {fitView}
     <div className="studio-card prep-gun-settings">
       <div className="studio-card-head"><h2 id={headingId} className="prep-tab-card-title">{weaponModel?t('Weapon model'):t('Gun')}</h2></div>
       <GunSummary kind={kind} hero={hero} project={project} analysis={analysis} choice={choice} gunFile={inspectedFile||gunFile}/>
       {actions}
-      {(kind==='single'||kind==='dual')&&stale.length>0&&<div className="prep-gun-file-status prep-callout warn" role="alert"><p>{t("This project also builds a separate weapon model ({models}). {hero}'s gun is part of {hero}'s model, so that weapon project is not needed and would replace something else in the game.",{models:stale.map(v=>basename(v.model??'')).join(', '),hero})}</p>{separate&&<button className="prep-primary" disabled={busy} onClick={()=>{const equipment=project.customization.equipment??{};separate.updateProject(changeCustomization(project,{equipment:{...equipment,variants:(equipment.variants??[]).filter(v=>!stale.includes(v))}}));}}>{t('Stop building it')}</button>}</div>}
+      {(kind==='single'||kind==='dual')&&stale.length>0&&<div className="prep-gun-file-status prep-callout warn" role="alert"><p>{t("This project also builds a separate weapon model ({models}). {hero}'s gun is part of {hero}'s model, so that weapon project is not needed and would replace something else in the game.",{models:nameList(stale.map(v=>basename(v.model??''))),hero})}</p>{separate&&<button className="prep-primary" disabled={busy} onClick={()=>{const equipment=project.customization.equipment??{};separate.updateProject(changeCustomization(project,{equipment:{...equipment,variants:(equipment.variants??[]).filter(v=>!stale.includes(v))}}));}}>{t('Stop building it')}</button>}</div>}
       {!weaponModel&&<div className="prep-gun-file">
         <FilePathInput label={t('Gun from another file (optional)')} name="Gun from another file (optional)" kind="weapon" value={gunFile} disabled={busy} fail={fail} update={path=>change({weapon_source:path||undefined,weapon:undefined,reviewed:false})}/>
         <p className="studio-note">{t("Use a gun saved in another Blender, FBX, glTF or MMD (.pmx, .pmd) file. A file with two guns gives one for each hand. It is put in your character's hand automatically; the file itself is never changed.")}</p>
@@ -222,7 +224,7 @@ export function WeaponPanel({project,analysis,options,change,busy,operate,reinsp
       :<>
         {!weaponModel&&<fieldset className="prep-weapon-actions" disabled={busy}><legend>{t('What should your character hold?')}</legend>
           <div className="studio-options">
-            <HoldCard name={holdGroup} checked={action==='replace'} disabled={!replaceable(kind)} onChange={hold('replace')} title={dual?t("Use my guns instead of {hero}'s",{hero}):t("Use my gun instead of {hero}'s",{hero})} badge={t('recommended')}
+            <HoldCard name={holdGroup} checked={action==='replace'} disabled={!replaceable(kind)} onChange={hold('replace')} title={dual?t("Use my guns instead of {hero}'s",{hero}):t("Use my gun instead of {hero}'s",{hero})} badge={replaceable(kind)?t('recommended'):undefined}
               help={replaceable(kind)?(dual?t("Your guns are fitted to {hero}'s grip, barrel and size.",{hero}):t("Your gun is fitted to {hero}'s grip, barrel and size.",{hero})):unavailable}/>
             <HoldCard name={holdGroup} checked={action==='remove'} onChange={hold('remove')} title={dual?t("Keep {hero}'s guns",{hero}):t("Keep {hero}'s gun",{hero})} help={t('Your gun is left out of the character.')}/>
             <HoldCard name={holdGroup} checked={action==='keep'} onChange={hold('keep')} title={t('Keep my gun in the hand as an accessory')} help={t("{hero}'s gun stays too, so the character holds both.",{hero})}/>

@@ -361,9 +361,10 @@ pub fn selection(project: &Project) -> Result<Option<PathBuf>> {
             "Tested cloth is not selected for this hero. Select its tested model again in Motion.",
         ));
     }
-    // The model's own arms add bones no tested setup was compiled with.
-    if matches!(deadlock_preparation::service::own_arms_plan(project), Ok(Some(_))) {
-        return Err(invalid(deadlock_preparation::own_arms::TESTED_CLOTH));
+    // The model's own arms (or only its own ankles) add bones no tested setup was compiled with.
+    if let Ok(Some(plan)) = deadlock_preparation::service::own_arms_plan(project) {
+        let arms = !plan.hands.is_empty();
+        return Err(invalid(if arms { deadlock_preparation::own_arms::TESTED_CLOTH } else { deadlock_preparation::own_arms::TESTED_CLOTH_ANKLES }));
     }
     let source = config.source.as_deref().unwrap_or("").trim();
     if source.is_empty() {

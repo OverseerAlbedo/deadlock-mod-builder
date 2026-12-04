@@ -2,12 +2,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Project, ResourceReplacement } from "../models";
 import { m, t, tc, tp, useT } from "../i18n";
-import { shownHero } from "../i18n/gameNames";
+import { shownHero, useGameNames } from "../i18n/gameNames";
 import { sentences } from "../build/words";
 import type { ComponentCatalog } from "../components/AssetCatalog";
 import { changeCustomization } from "../components/customization";
 import { modelEnabled } from "../build/readiness";
 import { basename } from "../api";
+import { withoutIntegrityHead } from "../errorDetails";
 import { ExtraIcon } from "./Icons";
 import { AssetPreview, AssetThumbnail } from "./AssetPreview";
 import { ExtraDropzone } from "./Dropzone";
@@ -18,6 +19,9 @@ import { Effects, EffectsReplaceBar, type EffectsView } from "./Effects";
 import { effectEditCounts, pausedRows, savedRows } from "./effectEdits";
 import { Items, keptItemCount } from "./Items";
 import { Objects, keptObjectCount, type Operate } from "./Objects";
+import { MapTextures } from "./MapTextures";
+import { mapPictureCount } from "../build/MapTexturesRow";
+import { mapTexturesOn } from "../build/mapTexturesSwitch";
 import { objectCounts, pausedObjectRows, savedObjectRows } from "./objectRows";
 import { itemNameCounts, pausedItemNames, savedItemNames } from "./itemNames";
 import { heroTagCounts, pausedHeroTags, savedHeroTags } from "./heroTags";
@@ -27,8 +31,10 @@ import { NOT_A_PICTURE, NOT_A_PICTURE_STATUS, isNotAPicture, usePictureChecks } 
 import { openTabs } from "./extrasTabs";
 import { hasEdit } from "./soundEdit";
 import {
+  abilityPictures,
   assetItems,
-  assetLabel,
+  shownAssetLabel,
+  shownPlace,
   iconGroups,
   namePictures,
   newReplacementRow,
@@ -94,6 +100,8 @@ export interface ExtrasProps {
   autoPreviews?: boolean;
   /** Opens the Select screen page (where the roster picture is edited). */
   openSelectScreen?: () => void;
+  /** Expert shows the game files of the app's own files (Items, Map textures). */
+  expert?: boolean;
 }
 
 export function ExtrasWorkspace({
@@ -110,15 +118,19 @@ export function ExtrasWorkspace({
   operate,
   autoPreviews = false,
   openSelectScreen,
+  expert = false,
   fail,
 }: ExtrasProps) {
   const t = useT();
+  useGameNames();
   // The tab last open for this project in this session (leaving the page and coming back keeps it).
   const remembered = openTabs.get(project.id);
   const [kind, setKind] = useState<ExtraKind>(() => extraKinds.find((k) => k === remembered) ?? "icons"),
     [colors, setColors] = useState(remembered === "colors"),
     // Extras → Items (Items.tsx): the game's item icons, read only when opened.
     [itemsTab, setItemsTab] = useState(remembered === "items"),
+    // Extras → Map textures (MapTextures.tsx, only while map textures are switched on).
+    [mapsTab, setMapsTab] = useState(remembered === "maps" && mapTexturesOn()),
     [, setItemsLoaded] = useState(0),
     // Extras → Objects (Objects.tsx): mounted when first opened, then kept (hidden) so its view never remounts.
     [objectsTab, setObjectsTab] = useState(remembered === "objects"),
@@ -146,14 +158,20 @@ export function ExtrasWorkspace({
   // English one as supported); otherwise Icons lists both name pictures as before, view only.
   const namesAll = namePictures(catalog);
   const namesMoved = namesAll.some((entry) => entry.supported) ? namesAll : [];
-  const moved = kind === "icons" ? [...(roster ? [roster] : []), ...namesMoved] : [];
+  // The ability pictures are edited there as well (`abilityPictures`: each ability's own picture),
+  // with their saved rows ordinary `icons` rows; Icons leaves them out as it does the roster picture.
+  const abilitiesAll = abilityPictures(catalog);
+  const abilities = kind === "icons" ? abilitiesAll : [];
+  const moved = kind === "icons" ? [...(roster ? [roster] : []), ...namesMoved, ...abilities] : [];
+  const elsewhere = [...(rosterAll ? [rosterAll] : []), ...abilitiesAll];
   const rows = project.customization[kind] ?? [],
     items = assetItems(catalog?.[kind] ?? [], rows).filter((item) => !moved.some((entry) => sameTarget(item.entry.target, entry.target))),
-    listedRows = roster ? rows.filter((row) => !sameTarget(row.target ?? "", roster.target)) : rows,
+    listedRows = kind === "icons" ? rows.filter((row) => !elsewhere.some((entry) => sameTarget(row.target ?? "", entry.target))) : rows,
     spec = specs[kind];
   const heroColors = project.customization.hero_materials?.materials ?? [];
   const itemRows = project.customization.item_icons ?? [];
-  const changed =
+  const mapRows = project.customization.map_textures ?? [];
+  const changed = mapRows.length +
     extraKinds.reduce(
       (sum, key) => sum + (project.customization[key] ?? []).length,
       0,
@@ -170,7 +188,7 @@ export function ExtrasWorkspace({
   const colorChanges = colorAdapter(project, catalog).changed;
   const shownChanges = changed - heroColors.length + colorChanges;
   const active = Boolean(project.customization.enabled);
-  const enabled =
+  const enabled = mapRows.filter((r) => r.enabled !== false).length +
     extraKinds.reduce(
       (sum, key) =>
         sum +
@@ -190,8 +208,9 @@ export function ExtrasWorkspace({
   // Effects: Edit colors (Effects.tsx) or Replace a file (the shared layout below).
   const [effectsView, setEffectsView] = useState<EffectsView>("colors");
   const effectsColors: boolean = kind === "effects" && effectsView === "colors";
-  const tabs = [...extraKinds, "colors", "items", "objects"] as const;
-  const shownTab: (typeof tabs)[number] = objectsTab ? "objects" : itemsTab ? "items" : colors ? "colors" : kind;
+  const allTabs = [...extraKinds, "colors", "items", "objects", "maps"] as const;
+  const tabs = allTabs.filter((key) => key !== "maps" || mapTexturesOn());
+  const shownTab: (typeof allTabs)[number] = objectsTab ? "objects" : mapsTab ? "maps" : itemsTab ? "items" : colors ? "colors" : kind;
   // Sounds has its own library (Sounds.tsx); annotated so the shared layout
   // below keeps its sound branches type-checked.
   const soundsTab: boolean = kind === "audio";
@@ -298,13 +317,14 @@ export function ExtrasWorkspace({
     setRevision((v) => v + 1);
     void discover?.();
   }
-  function tab(next: (typeof tabs)[number]) {
+  function tab(next: (typeof allTabs)[number]) {
     openTabs.set(project.id, next);
     setColors(next === "colors");
     setItemsTab(next === "items");
+    setMapsTab(next === "maps");
     setObjectsTab(next === "objects");
     if (next === "objects") setObjectsOpened(true);
-    if (next !== "colors" && next !== "items" && next !== "objects") setKind(next);
+    if (next !== "colors" && next !== "items" && next !== "objects" && next !== "maps") setKind(next);
     setSelected("");
     setQuery("");
     setPage(0);
@@ -329,6 +349,8 @@ export function ExtrasWorkspace({
       };
     if (project.customization.item_icons)
       changes.item_icons = itemRows.map((row) => ({ ...row, enabled: value }));
+    if (project.customization.map_textures)
+      changes.map_textures = mapRows.map((row) => ({ ...row, enabled: value }));
     if (savedItemNames(project).length)
       changes.item_names = pausedItemNames(savedItemNames(project), value);
     if (savedHeroTags(project).length)
@@ -350,7 +372,7 @@ export function ExtrasWorkspace({
                       <button
                         className={`extras-asset ${selected === item.key ? "selected" : ""} ${item.row ? "has-replacement" : ""}`}
                         aria-pressed={selected === item.key}
-                        title={item.entry.picture?.place}
+                        title={shownPlace(item.entry) || undefined}
                         onClick={() => select(item)}
                       >
                         {kind === "icons" && !item.missing ? (
@@ -368,7 +390,7 @@ export function ExtrasWorkspace({
                           </div>
                         )}
                         <div className="extra-asset-name">
-                          <strong>{assetLabel(item.entry)}</strong>
+                          <strong>{shownAssetLabel(item.entry)}</strong>
                           <span>
                             {item.missing
                               ? t("Saved destination unavailable")
@@ -379,7 +401,7 @@ export function ExtrasWorkspace({
                                   : item.entry.path.split("/").slice(-2, -1)[0]}
                           </span>
                           {kind === "icons" && item.entry.picture && !item.missing && (
-                            <small className="extra-asset-place">{item.entry.picture.place}</small>
+                            <small className="extra-asset-place">{shownPlace(item.entry)}</small>
                           )}
                         </div>
                         <span
@@ -412,6 +434,8 @@ export function ExtrasWorkspace({
                   );
 
   }
+  // Why Apply waits on Items and Map textures while the buttons are greyed.
+  const waiting = disabled ? (discovering ? t("Loading assets…") : t("Another operation is running")) : "";
   return (
     <div className="extras-shell">
       <header className="extras-heading">
@@ -534,7 +558,14 @@ export function ExtrasWorkspace({
               }
             }}
           >
-            {key === "objects" ? (
+            {key === "maps" ? (
+              <>
+                <ExtraIcon name="image" />
+                {t("Map textures")}
+                <span>{mapPictureCount() ?? "—"}</span>
+                {(project.customization.map_textures ?? []).length > 0 && <i title={t("Contains replacements")} />}
+              </>
+            ) : key === "objects" ? (
               <>
                 <ExtraIcon name="cube" />
                 {t("Objects")}
@@ -559,8 +590,8 @@ export function ExtrasWorkspace({
               <>
                 <ExtraIcon name={specs[key].icon} />
                 {t(specs[key].title)}
-                <span>{catalog ? catalog[key].length - (key === "icons" ? (rosterAll ? 1 : 0) + namesMoved.length : 0) : "—"}</span>
-                {((key === "icons" && rosterAll ? (project.customization.icons ?? []).filter((row) => !sameTarget(row.target ?? "", rosterAll.target)).length : project.customization[key]?.length ?? 0) > 0 ||
+                <span>{catalog ? catalog[key].length - (key === "icons" ? (rosterAll ? 1 : 0) + namesMoved.length + abilitiesAll.length : 0) : "—"}</span>
+                {((key === "icons" ? (project.customization.icons ?? []).filter((row) => !elsewhere.some((entry) => sameTarget(row.target ?? "", entry.target))).length : project.customization[key]?.length ?? 0) > 0 ||
                   (key === "effects" && savedRows(project).length > 0)) && (
                   <i title={t("Contains replacements")} />
                 )}
@@ -586,7 +617,9 @@ export function ExtrasWorkspace({
           loaded={() => setObjectsLoaded((v) => v + 1)}
         />
       )}
-      {objectsTab ? null : itemsTab ? (
+      {objectsTab ? null : mapsTab ? (
+        <MapTextures project={project} update={update} disabled={disabled} expert={expert} waiting={waiting} />
+      ) : itemsTab ? (
         <Items
           project={project}
           update={update}
@@ -594,6 +627,8 @@ export function ExtrasWorkspace({
           canLoad={canDiscover}
           openSetup={openSetup}
           revision={revision}
+          expert={expert}
+          waiting={waiting}
           loaded={() => setItemsLoaded((v) => v + 1)}
         />
       ) : colors ? (
@@ -647,12 +682,17 @@ export function ExtrasWorkspace({
       {kind === "effects" && (
         <EffectsReplaceBar project={project} revision={revision} view={effectsView} setView={setEffectsView} />
       )}
-      {roster && (
+      {(roster || abilities.length > 0) && (
         <p className="extras-moved" role="note">
           <span aria-hidden="true">→ </span>
-          {namesMoved.length
-            ? t("{hero}’s roster picture and name picture are on the Select screen page, with the hero tags and the menu animations.", { hero })
-            : t("{hero}’s roster picture ({label}) is on the Select screen page, with the hero tags and the menu animations.", { hero, label: assetLabel(roster) })}
+          {sentences(
+            !roster
+              ? t("{hero}’s ability pictures are on the Select screen page, with the hero tags and the menu animations.", { hero })
+              : namesMoved.length
+              ? t("{hero}’s roster picture and name picture are on the Select screen page, with the hero tags and the menu animations.", { hero })
+              : t("{hero}’s roster picture ({label}) is on the Select screen page, with the hero tags and the menu animations.", { hero, label: shownAssetLabel(roster) }),
+            roster && abilities.length > 0 ? t("The ability pictures are there too.") : "",
+          )}
           {openSelectScreen && (
             <button type="button" className="extra-text-button" onClick={openSelectScreen}>
               {t("Open Select screen")}
@@ -741,7 +781,7 @@ export function ExtrasWorkspace({
               <p>
                 {canDiscover
                   ? t("Browse the original assets before choosing what to replace. Your saved replacements stay in Changed.")
-                  : t("Choose the original game VPK in Setup, then return here to load this character’s icons, sounds and effects.")}
+                  : t("Choose the original game VPK in Settings, then return here to load this character’s icons, sounds and effects.")}
               </p>
               {canDiscover ? (
                 <button
@@ -755,7 +795,7 @@ export function ExtrasWorkspace({
               ) : (
                 openSetup && (
                   <button className="extra-primary" onClick={openSetup}>
-                    {t("Open Setup")}
+                    {t("Open Settings")}
                     <ExtraIcon name="arrow" size={16} />
                   </button>
                 )
@@ -869,7 +909,7 @@ export function ExtrasWorkspace({
               {kind === "icons" && selection.entry.picture && !selection.missing && (
                 <p className="extra-picture-place">
                   <strong>{t("Where the game shows it")}</strong>
-                  {selection.entry.picture.place}
+                  {shownPlace(selection.entry)}
                 </p>
               )}
             </ReplacementEditor>
@@ -933,7 +973,10 @@ export function ExtrasWorkspace({
             </strong>
             <small>
               {modelEnabled(project) && !project.dmx
-                ? t("No replacement model is chosen yet: add one, or untick Include replacement model and textures in Build options to build only the extras")
+                // A model chosen and not prepared (a new one, or after a hero change) has no game-ready file yet.
+                ? project.preparation_source
+                  ? t("Your replacement model is not prepared yet: prepare it, or untick Include replacement model and textures in Build options to build only the extras")
+                  : t("No replacement model is chosen yet: add one, or untick Include replacement model and textures in Build options to build only the extras")
                 : modelEnabled(project)
                 ? colorChanges > 0
                   // The header counts these (the replacement's color rows); Pause all never touches them.
@@ -1062,7 +1105,7 @@ export function ReplacementEditor({
   /** Replaces "SELECTED ICON" and the like. */
   eyebrow?: string;
   /** Replaces the Association line of File details. */
-  association?: string;
+  association?: ReactNode;
   item: AssetItem;
   kind: ExtraKind;
   hero: string;
@@ -1077,6 +1120,7 @@ export function ReplacementEditor({
   chooseDestination: () => void;
 }) {
   const t = useT();
+  useGameNames();
   usePictureChecks();
   const { entry, row } = item,
     volume = row?.volume_percent ?? 100,
@@ -1107,7 +1151,7 @@ export function ReplacementEditor({
           <span className="extras-eyebrow">
             {eyebrow ?? t(KIND_WORDS[kind].selected)}
           </span>
-          <h2>{title ?? assetLabel(entry)}</h2>
+          <h2>{title ?? shownAssetLabel(entry)}</h2>
         </div>
         <span className={`extra-pill ${status === "Replaced" || status === "Silenced" ? "ready" : ""}`}>
           {t(status)}
@@ -1421,7 +1465,7 @@ export function ReplacementEditor({
               <dt>{t("Why replacement is unavailable")}</dt>
               <dd>
                 {entry.reason
-                  ? entry.reason.replace(/^Integrity check failed:\s*/, "")
+                  ? withoutIntegrityHead(entry.reason)
                   : t("This format is not supported for replacement yet.")}
               </dd>
             </>}

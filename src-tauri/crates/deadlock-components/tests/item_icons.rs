@@ -215,8 +215,12 @@ fn item_row(target: &str) -> ResourceReplacement {
     }
 }
 
+/// The packing inside the mod, kept for a mod built by an earlier version and
+/// for a test's own switch: the items file is switched off here.
+#[cfg(feature = "items-file-test-switches")]
 #[test]
 fn item_icon_rows_build_freeze_and_install_with_and_without_a_replacement_model() {
+    deadlock_components::items_file::open_for_test(Some(false));
     for model_enabled in [false, true] {
         let temp = tempfile::tempdir().unwrap();
         let pak = game(temp.path(), &[]);
@@ -289,8 +293,12 @@ fn item_icon_rows_build_freeze_and_install_with_and_without_a_replacement_model(
     }
 }
 
+/// The checks of the packing inside the mod: the items file is switched off
+/// here.
+#[cfg(feature = "items-file-test-switches")]
 #[test]
 fn only_item_pictures_are_accepted_and_hero_icons_keep_their_checks() {
+    deadlock_components::items_file::open_for_test(Some(false));
     let temp = tempfile::tempdir().unwrap();
     let pak = game(temp.path(), &[]);
     let (settings, runner, cancel, clock) = service_parts(temp.path(), &pak);

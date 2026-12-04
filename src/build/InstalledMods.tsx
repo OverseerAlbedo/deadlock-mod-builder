@@ -1,18 +1,29 @@
 // i18n-area: build
-import { useMemo, useRef, useState, type RefObject } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { api } from '../api';
-import type { InstalledMod, ModUpdateReport } from '../models';
+import type { InstalledMod, ModUpdateReport, TagsCheck } from '../models';
+import { HeroTagsNotice, olderKeepText, outOfLine, ownState, rebuildHeroTags, refreshHeroTags, resetAllHeroTags, resetAllWhyNot, takenBackText, useHeroTags } from './heroTagsCheck';
 import { Section, StateLabel } from '../components/Primitives';
 import {
   contentsOf, contentsText, fromText, heroNames, heroText, hasItems, isOther, kindName, KIND_ORDER, matchesHero, matchesMade, matchesSearch,
   megabytes, readableStem, sharedText, stateOf, summary, type HeroFilter, type MadeFilter,
+  AREA_FILES, HELD_LINES, HELD_TITLES, OWN_FILE, OWN_FILES, TAGS_FILE_NAME, heldKinds, heroesOf, modBadges,
 } from './installedModsText';
 import { tc, tp, useT } from '../i18n';
 import { T } from '../i18n/T';
 import { shownHero, useGameNames } from '../i18n/gameNames';
-import { nameList, sentences } from './words';
+import { closed, nameList, sentences } from './words';
 import './installedMods.css';
+import { RowSize, SizeDetails } from './ModSize';
+import { FileName } from '../components/Paths';
+import { ReachBadge } from '../components/ReachBadge';
+import { itemsFileOn } from './itemsFileSwitch';
+import { ItemsFileNotice, refreshItemsFile, useItemsFile } from './itemsFileCheck';
+import { ItemsDetails, ItemsOwnRow, ITEMS_FILE_NAME, RESET_ALL } from './ItemsFileRow';
+import { mapTexturesOn } from './mapTexturesSwitch';
+import { MapTexturesNotice, refreshMapTexturesFile, useMapTexturesFile } from './mapTexturesCheck';
+import { MapsDetails, MapsOwnRow, MAP_FILE_NAME } from './MapTexturesRow';
 
 function describe(error: unknown): string {
   if (error && typeof error === 'object' && 'message' in error) return String((error as {message: unknown}).message);
@@ -26,7 +37,7 @@ const sameFilter = (a: HeroFilter, b: HeroFilter) => a.kind === b.kind && (a.kin
  * the in-place update for hero models compiled before the game's October 16, 2026 attachment
  * change (camera pivots rotated by 90 degrees in a match). Nothing is read before Check is
  * pressed: the scan takes the operation lease. */
-export function InstalledMods({busy = false, onOpenProject}: {busy?: boolean; onOpenProject?: (path: string) => void}) {
+export function InstalledMods({busy = false, expert = true, onOpenProject}: {busy?: boolean; /** Expert shows the game files of the app's own file. */ expert?: boolean; onOpenProject?: (path: string) => void}) {
   const t = useT();
   useGameNames();
   const [mods, setMods] = useState<InstalledMod[] | null>(null);
@@ -44,10 +55,37 @@ export function InstalledMods({busy = false, onOpenProject}: {busy?: boolean; on
   const openRef = useRef<string | null>(null);
   const affected = (mods ?? []).filter(mod => mod.status === 'needs_update');
   const disabled = busy || working !== null;
+  const tags = useHeroTags();
+  // The shared hero tags file is checked when the page opens and whenever an operation ends
+  // (never during one: between an install's copy and its tags the file is out of line).
+  useEffect(() => { if (!busy) { void refreshHeroTags(); void refreshItemsFile(); void refreshMapTexturesFile(); } }, [busy]);
+  // The app's items file (only while it is switched on): its own row after the hero tags file's.
+  const itemsOn = itemsFileOn();
+  const items = useItemsFile();
+  const [pack, setPack] = useState(false);
+  // The app's map textures file (only while map textures are switched on): its own row after the items file's.
+  const mapsOn = mapTexturesOn();
+  const maps = useMapTexturesFile();
+  const [mapPack, setMapPack] = useState(false);
+  // After each of the app's own writes (Apply, a take back, Reset, the fix) the list is read again by itself,
+  // once it was read: a removed or written file must not keep its old row until Scan again.
+  const listed = useRef(false);
+  listed.current = mods !== null;
+  const writes = items.writes + maps.writes + tags.writes;
+  const seenWrites = useRef(writes);
+  useEffect(() => {
+    if (seenWrites.current === writes) return;
+    seenWrites.current = writes;
+    if (!listed.current) return;
+    void Promise.resolve().then(() => api.scanInstalledMods()).then(setMods, cause => setError(describe(cause)));
+  }, [writes]);
 
   async function scan() {
     setWorking('scan'); setError(null); setReports([]);
     try { setMods(await api.scanInstalledMods()); } catch (cause) { setError(describe(cause)); } finally { setWorking(null); }
+    await refreshHeroTags();
+    await refreshItemsFile();
+    await refreshMapTexturesFile();
   }
   async function update(targets: InstalledMod[]) {
     const names = targets.map(mod => mod.file);
@@ -64,6 +102,7 @@ export function InstalledMods({busy = false, onOpenProject}: {busy?: boolean; on
       setReports(done);
       setMods(await api.scanInstalledMods());
     } catch (cause) { setError(describe(cause)); } finally { setWorking(null); }
+    await refreshHeroTags();
   }
   async function reveal(path?: string) {
     setError(null);
@@ -102,8 +141,26 @@ export function InstalledMods({busy = false, onOpenProject}: {busy?: boolean; on
     for (const mod of mods ?? []) for (const name of heroNames(mod)) counts.set(name, (counts.get(name) ?? 0) + 1);
     return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   }, [mods]);
-  const shown = (mods ?? []).filter(mod => matchesHero(mod, hero) && matchesMade(mod, made) && matchesSearch(mod, query));
-  const selected = (mods ?? []).find(mod => mod.path === open) ?? null;
+  // The app's own shared hero tags file goes first, as its own; from the check alone when the
+  // scan does not list it (missing, or switched off under a name that is not a VPK).
+  const check = tags.check;
+  const ownFound = (mods ?? []).find(mod => mod.own_package && mod.file === check?.file) ?? (mods ?? []).find(mod => mod.own_package) ?? null;
+  const ownFile = ownFound?.file ?? (check && (check.state === 'out_of_line' || check.state === 'switched_off') ? check.file : null);
+  const ownPath = ownFound?.path ?? (ownFile ? `own:${ownFile}` : null);
+  const ownShown = Boolean(ownFile) && hero.kind === 'all' && made !== 'elsewhere' && (!query.trim() || [ownFile ?? '', t(OWN_FILE), t(TAGS_FILE_NAME)].some(text => text.toLowerCase().includes(query.trim().toLowerCase())));
+  const itemsCheck = itemsOn ? items.check : null;
+  const itemsFound = itemsOn ? (mods ?? []).find(mod => mod.items_file && mod.file === itemsCheck?.file) ?? (mods ?? []).find(mod => mod.items_file) ?? null : null;
+  const itemsName = itemsFound?.file ?? (itemsCheck && (itemsCheck.state === 'out_of_line' || itemsCheck.state === 'switched_off' || itemsCheck.rows.length > 0) ? itemsCheck.file : null);
+  const itemsPath = itemsFound?.path ?? (itemsName ? `items:${itemsName}` : null);
+  const itemsShown = Boolean(itemsName) && hero.kind !== 'hero' && made !== 'elsewhere' && (!query.trim() || [itemsName ?? '', t(ITEMS_FILE_NAME)].some(text => text.toLowerCase().includes(query.trim().toLowerCase())));
+  const openItems = (next: string | null) => { openRef.current = next; setOpen(next); if (next) requestAnimationFrame(() => detailsRef.current?.scrollIntoView?.({block: 'nearest'})); };
+  const mapsCheck = mapsOn ? maps.check : null;
+  const mapsFound = mapsOn ? (mods ?? []).find(mod => mod.map_file && mod.file === mapsCheck?.file) ?? (mods ?? []).find(mod => mod.map_file) ?? null : null;
+  const mapsName = mapsFound?.file ?? (mapsCheck && (mapsCheck.state === 'out_of_line' || mapsCheck.state === 'switched_off' || mapsCheck.rows.length > 0) ? mapsCheck.file : null);
+  const mapsPath = mapsFound?.path ?? (mapsName ? `maps:${mapsName}` : null);
+  const mapsShown = Boolean(mapsName) && hero.kind !== 'hero' && made !== 'elsewhere' && (!query.trim() || [mapsName ?? '', t(MAP_FILE_NAME)].some(text => text.toLowerCase().includes(query.trim().toLowerCase())));
+  const shown = (mods ?? []).filter(mod => !mod.own_package && !(itemsOn && mod.items_file) && !(mapsOn && mod.map_file) && matchesHero(mod, hero) && matchesMade(mod, made) && matchesSearch(mod, query));
+  const selected = (mods ?? []).find(mod => mod.path === open && !mod.own_package) ?? null;
   const total = (mods ?? []).reduce((sum, mod) => sum + mod.bytes, 0);
   const overlapping = (mods ?? []).filter(mod => (mod.shared ?? []).length > 0).length;
   // The chip's key is the filter, never its shown label.
@@ -118,6 +175,9 @@ export function InstalledMods({busy = false, onOpenProject}: {busy?: boolean; on
     </div>}>
     <p className="hint">{t("Every VPK in the game's addons folder, named by what is inside it: the heroes and the kind of change are read from the paths in each file, so the list stays right when a mod loader renames or renumbers files. Mods built before the game update of October 16, 2026 show the camera 90 degrees off in a match; those can be updated in place here, whichever tool made them, and the previous files are kept as backups.")}</p>
     {error && <p className="error-text" role="alert">{error}</p>}
+    <HeroTagsNotice busy={disabled}/>
+    {itemsOn && <ItemsFileNotice busy={disabled}/>}
+    {mapsOn && <MapTexturesNotice busy={disabled}/>}
     {reports.length > 0 && <p role="status" className="ok-text">{t("Updated {list}. Start the game and check the camera in a match; the previous files are in the app's backups folder.", {list: nameList(reports.map(report => tp(report.updated.length, {one: '{file} ({count} model)', other: '{file} ({count} models)'}, {file: report.file})))})}</p>}
     {mods && mods.length === 0 && <p role="status">{t("No mods are installed in the game's addons folder.")}</p>}
     {mods && mods.length > 0 && <div className="installed-mods">
@@ -136,31 +196,105 @@ export function InstalledMods({busy = false, onOpenProject}: {busy?: boolean; on
         </div>
       </div>
       <div className="installed-head" aria-hidden="true"><span>{t('File')}</span><span>{t('Hero and your label')}</span><span>{t('What it changes')}</span><span>{tc('column', 'State')}</span><span/></div>
-      {shown.length === 0 && <p role="status" className="muted">{t('No installed file matches these filters.')}</p>}
+      {shown.length === 0 && !ownShown && !itemsShown && !mapsShown && <p role="status" className="muted">{t('No installed file matches these filters.')}</p>}
       <ul className="installed-list" aria-label={t('Installed mods')}>
+        {ownShown && ownFile && ownPath && <OwnRow file={ownFile} mod={ownFound} check={check} open={open === ownPath} disabled={disabled || tags.working}
+          toggle={() => { const next = open === ownPath ? null : ownPath; openRef.current = next; setOpen(next); if (next) requestAnimationFrame(() => detailsRef.current?.scrollIntoView?.({block: 'nearest'})); }}/>}
+        {ownShown && ownFile && ownPath && open === ownPath && <li className="installed-details-slot"><OwnDetails file={ownFile} check={check} expert={expert} detailsRef={detailsRef} disabled={disabled || tags.working}
+        reveal={ownFound ? () => void reveal(ownFound.path) : undefined} close={() => { openRef.current = null; setOpen(null); }}/></li>}
+        {itemsShown && itemsName && itemsPath && <ItemsOwnRow file={itemsName} mod={itemsFound} check={itemsCheck} open={open === itemsPath} disabled={disabled || items.working}
+          toggle={() => openItems(open === itemsPath ? null : itemsPath)} pack={() => { setPack(true); openItems(itemsPath); }}/>}
+        {itemsShown && itemsName && itemsPath && open === itemsPath && <li className="installed-details-slot"><ItemsDetails file={itemsName} check={itemsCheck} expert={expert} detailsRef={detailsRef}
+          disabled={disabled || items.working} pack={pack} setPack={setPack}
+          reveal={itemsFound ? () => void reveal(itemsFound.path) : undefined} close={() => { setPack(false); openItems(null); }}/></li>}
+        {mapsShown && mapsName && mapsPath && <MapsOwnRow file={mapsName} mod={mapsFound} check={mapsCheck} open={open === mapsPath} disabled={disabled || maps.working}
+          toggle={() => openItems(open === mapsPath ? null : mapsPath)} pack={() => { setMapPack(true); openItems(mapsPath); }}/>}
+        {mapsShown && mapsName && mapsPath && open === mapsPath && <li className="installed-details-slot"><MapsDetails file={mapsName} check={mapsCheck} expert={expert} detailsRef={detailsRef}
+          disabled={disabled || maps.working} pack={mapPack} setPack={setMapPack}
+          reveal={mapsFound ? () => void reveal(mapsFound.path) : undefined} close={() => { setMapPack(false); openItems(null); }}/></li>}
         {shown.map(mod => {
-          const state = stateOf(mod), shared = sharedText(mod), isOpen = open === mod.path;
-          return <li key={mod.path} className={`installed-row${isOpen ? ' open' : ''}`}>
-            <div className="installed-file"><b className="mono">{mod.file}</b><small>{megabytes(mod.bytes)}</small></div>
-            <div className="installed-hero"><b>{heroText(mod)}</b>
+          const state = stateOf(mod), shared = sharedText(mod), isOpen = open === mod.path, hides = check?.hidden.includes(mod.file);
+          // A file of nothing but files for every hero: the badge says it in place of the words "Every hero".
+          const badges = modBadges(mod), onlyEvery = badges.includes('every-hero') && !heroNames(mod).length;
+          return <Fragment key={mod.path}><li className={`installed-row${isOpen ? ' open' : ''}`}>
+            <div className="installed-file"><b className="mono"><FileName name={mod.file}/></b><RowSize size={mod.size} bytes={mod.bytes} madeHere={!!mod.made}/></div>
+            <div className="installed-hero">{!onlyEvery && <b>{heroText(mod)}</b>}
+              {badges.length > 0 && <span className="installed-reach">{badges.map(kind => <ReachBadge key={kind} kind={kind}/>)}</span>}
               {mod.identity ? <button type="button" className="installed-label-link" aria-label={mod.label ? t('Label of {file}: {label}. Edit', {file: mod.file, label: mod.label}) : t('Add a label to {file}', {file: mod.file})} onClick={() => toggle(mod, true)}>
                 {mod.label ? <T text="Label: <name>{label}</name>" tags={{name: chunk => <span className="installed-label-text">{chunk}</span>}} values={{label: mod.label}}/> : t('Add a label')} <span aria-hidden="true">✎</span>
               </button> : <small>{t('No label without a readable file')}</small>}
             </div>
-            <div className="installed-what"><span>{summary(mod)}</span><small>{fromText(mod)}</small>{shared && <small className="installed-shared">{shared}</small>}</div>
-            <div className="installed-state"><StateLabel tone={state.tone}>{state.label}</StateLabel></div>
+            <div className="installed-what"><span>{summary(mod)}</span><small>{fromText(mod)}</small>{shared && <small className="installed-shared">{shared}</small>}
+              {hides && <small className="installed-shared">{t('Its hero text does not show while this app’s hero tags file is installed (both change the same game file; the app’s file comes first).')}</small>}</div>
+            <div className="installed-state">{state.label && <StateLabel tone={state.tone}>{state.label}</StateLabel>}</div>
             <div className="installed-actions">
               {mod.status === 'needs_update' && <button type="button" className="primary" disabled={disabled} onClick={() => void update([mod])} aria-label={t('Update {file}', {file: mod.file})}>{t('Update')}</button>}
               <button type="button" className="installed-details-button" aria-expanded={isOpen} aria-controls="installed-details" onClick={() => toggle(mod)}>{t('Details')} <span aria-hidden="true">{isOpen ? '▴' : '▾'}</span></button>
             </div>
-          </li>;
+          </li>
+          {isOpen && selected && <li className="installed-details-slot"><Details mod={selected} refs={{details: detailsRef, label: labelRef}} draft={draft} setDraft={value => { setDraft(value); setLabelState('idle'); }}
+        labelState={labelState} save={() => void saveLabel(selected)} reset={() => { setDraft(selected.label ?? ''); setLabelState('idle'); }}
+        reveal={() => void reveal(selected.path)} revealProject={path => void revealProject(path)} onOpenProject={onOpenProject} close={() => { openRef.current = null; setOpen(null); }}/></li>}</Fragment>;
         })}
       </ul>
-      {selected && <Details mod={selected} refs={{details: detailsRef, label: labelRef}} draft={draft} setDraft={value => { setDraft(value); setLabelState('idle'); }}
-        labelState={labelState} save={() => void saveLabel(selected)} reset={() => { setDraft(selected.label ?? ''); setLabelState('idle'); }}
-        reveal={() => void reveal(selected.path)} revealProject={path => void revealProject(path)} onOpenProject={onOpenProject} close={() => { openRef.current = null; setOpen(null); }}/>}
     </div>}
   </Section>;
+}
+
+/** The app's own shared hero tags file as the first row: no label, no Update, never "not made by this app". */
+function OwnRow({file, mod, check, open, disabled, toggle}: {file: string; mod: InstalledMod | null; check: TagsCheck | null; open: boolean; disabled: boolean; toggle: () => void}) {
+  const t = useT();
+  useGameNames();
+  const state = ownState(check);
+  const held = heldKinds(check);
+  const where = !mod ? check?.state === 'switched_off' ? t('Switched off by a mod manager') : t('Not found in the addons folder') : megabytes(mod.bytes);
+  return <li className={`installed-row own-row${outOfLine(check) ? ' stale' : ''}${open ? ' open' : ''}`}>
+    <div className="installed-file"><b className="mono">{file}</b><small>{where}</small></div>
+    {/* Named by what it is, as the items file and the map textures file are, with the same own-file chip. */}
+    <div className="installed-hero"><b>{t(TAGS_FILE_NAME)}</b><ReachBadge kind="all-mods"/><span className="installed-badge">{t(OWN_FILE)}</span></div>
+    <div className="installed-what"><span>{held.length ? held.map(([kind, holds]) => t(HELD_LINES[kind], {heroes: nameList(heroesOf(holds))})).join(' · ') : t('Nothing from your mods now')}</span><small>{t('Written by this app at every install')}</small></div>
+    <div className="installed-state"><StateLabel tone={state.tone}>{state.label}</StateLabel></div>
+    <div className="installed-actions">
+      {check?.state === 'in_line' && <button type="button" disabled={disabled} onClick={() => void rebuildHeroTags()}>{tc('hero tags file', 'Rebuild')}</button>}
+      <button type="button" className="installed-details-button" aria-expanded={open} aria-controls="installed-details" onClick={toggle}>{t('Details')} <span aria-hidden="true">{open ? '▴' : '▾'}</span></button>
+    </div>
+  </li>;
+}
+
+function OwnDetails({file, check, expert, detailsRef, disabled = false, reveal, close}: {file: string; check: TagsCheck | null; expert: boolean; detailsRef: RefObject<HTMLDivElement | null>; disabled?: boolean; reveal?: () => void; close: () => void}) {
+  const t = useT();
+  useGameNames();
+  const off = check?.state === 'switched_off';
+  const held = heldKinds(check);
+  const taken = check?.taken_back ?? [];
+  const older = check?.older?.length ?? 0;
+  // Why Reset all is greyed: the button's hover, and the same words as a line under the head.
+  const whyNot = resetAllWhyNot(check, disabled);
+  return <div className="installed-details" id="installed-details" ref={detailsRef} role="region" aria-label={t('Details of {file}', {file})}>
+    <div className="installed-details-head">
+      <h3 className="mono">{file}</h3><ReachBadge kind="all-mods"/><span className="installed-badge">{t(OWN_FILE)}</span>
+      <span className="installed-spacer"/>
+      {/* Enabled while at least one loaded mod's tags or colors are in force (mods of an earlier version are not reset). */}
+      <button type="button" disabled={disabled || !check?.in_force} title={whyNot} onClick={() => void resetAllHeroTags()}>{t(RESET_ALL)}</button>
+      {reveal && <button type="button" onClick={reveal}>{t('Show in folder')}</button>}
+      <button type="button" className="ghost" onClick={close}>{t('Close')}</button>
+    </div>
+    {whyNot && <p className="hint installed-reset-why">{whyNot}</p>}
+    <dl className="installed-kv">
+      <dt>{t('What it holds')}</dt><dd>{sentences(t('What all your mods from this app change in the files every hero shares.'), held.length ? '' : closed(t('Nothing from your mods now'), tc('sentence end', '.')))}</dd>
+      {held.map(([kind, holds]) => <Fragment key={kind}><dt>{t(HELD_TITLES[kind])}</dt><dd>
+        <ul className="own-holds">{holds.map(h => <li key={`${h.model}|${h.source}`}><span>{shownHero(h.hero)}</span><span className="muted">{h.source}</span></li>)}</ul>
+      </dd></Fragment>)}
+      {taken.length > 0 && <><dt>{t('Taken back')}</dt><dd>{takenBackText(taken)}{older > 0 && ` ${olderKeepText(older)}`}</dd></>}
+      {expert && <><dt>{t('Game files')}</dt><dd className="mono">{OWN_FILES.concat(held.some(([kind]) => kind === 'area') ? AREA_FILES : []).join(' · ')}</dd></>}
+      <dt>{t('Number')}</dt><dd>{t('{file}: the lowest free number, so the game reads it before any other mod that changes hero text.', {file})}</dd>
+      <dt>{t('Good to know')}</dt><dd><ul className="own-facts">
+        <li>{t('Several mods can change hero tags; the game would show only one of them. This one file holds the tag words of every mod this app installed, so all of them show.')}</li>
+        <li>{off ? t('While it is switched off, the app does not write it, not even at an install.') : t('The app writes it again at every install. Rebuild writes it now, from your installed mods and the game’s current text.')}</li>
+        <li>{t('No Update: it holds no hero model. Deleting it by hand is harmless: your tag words stop showing until the next install or Rebuild writes it again.')}</li>
+      </ul></dd>
+    </dl>
+  </div>;
 }
 
 function Details({mod, refs, draft, setDraft, labelState, save, reset, reveal, revealProject, onOpenProject, close}: {
@@ -192,6 +326,7 @@ function Details({mod, refs, draft, setDraft, labelState, save, reset, reveal, r
     <dl className="installed-kv">
       <dt>{t('Hero')}</dt><dd>{heroLine}{c.every_hero > 0 && c.heroes.length > 0 && ` · ${tp(c.every_hero, {one: '{count} file for every hero', other: '{count} files for every hero'})}`}{c.unattributed > 0 && c.heroes.length > 0 && ` · ${tp(c.unattributed, {one: '{count} without a hero', other: '{count} without a hero'})}`}</dd>
       <dt>{t('Contents')}</dt><dd>{mod.unreadable ? t('Not readable as a VPK: {reason}', {reason: mod.unreadable}) : contentsText(mod)}</dd>
+      {mod.size && <><dt>{t('Size')}</dt><dd><SizeDetails size={mod.size} madeHere={!!mod.made}/></dd></>}
       {c.ability_objects.length > 0 && <><dt>{t('Ability objects')}</dt><dd>{c.ability_objects.map(o => t('{name} ({users})', {name: readableStem(o.path), users: o.every_hero ? t('every hero') : o.heroes.length ? nameList(o.heroes.map(shownHero)) : t('no hero the game data names')})).join(tc('list separator', '; '))}</dd></>}
       <dt>{t('Built')}</dt><dd>{made?.several
         ? t('by this app: VPKs in the output folders of several projects hold these same files, so no one project is named')

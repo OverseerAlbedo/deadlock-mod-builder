@@ -4,7 +4,7 @@
  *   catalog, saved as `customization.hero_materials` rows (Hero colors);
  * - replacement: the replacement model's materials (`project.materials`), saved as
  *   Surface changes rows (`customization.appearance.materials`), the same rows
- *   the Appearance page edits.
+ *   Appearance & weapons → Materials edits.
  * The page is written against `ColorAdapter` only. Every function here is pure:
  * an edit returns the next project (or null when nothing may change). Its texts are in the
  * language shown (the page builds the adapter again when it changes). */
@@ -15,6 +15,8 @@ import { changeCustomization } from "../components/customization";
 import { modelEnabled } from "../build/readiness";
 import type { ExtraPreviewRequest } from "./models";
 import { t, tp } from "../i18n";
+import { STEP_NAMES } from "../preparation/pageNames";
+import { withoutIntegrityHead } from "../errorDetails";
 
 export type Rgb = [number, number, number];
 export type ColorMode = "hero" | "replacement";
@@ -173,7 +175,7 @@ export function heroColorAdapter(project: Project, catalog: ComponentCatalog | n
       ? row.enabled === false || !active ? "paused" : "changed"
       : missing ? "missing" : !entry.supported ? "view-only" : entry.shared ? "shared" : "original";
     const editable = entry.supported && !missing && (Boolean(row) || !full);
-    const reason = entry.reason.replace(/^Integrity check failed:\s*/, "");
+    const reason = withoutIntegrityHead(entry.reason);
     return {
       id: entry.target,
       label: entry.label,
@@ -307,7 +309,7 @@ export function replacementColorAdapter(project: Project): ColorAdapter {
       values,
       enabled: row?.enabled !== false,
       editable,
-      blocked: missing ? t("This material is no longer in the prepared model") : !editable ? tp(APPEARANCE_LIMIT, { other: "Surface changes hold at most {count} rows. Remove one on the Appearance page before adding another." }) : "",
+      blocked: missing ? t("This material is no longer in the prepared model") : !editable ? tp(APPEARANCE_LIMIT, { other: "Surface changes hold at most {count} rows. Remove one on {page} → Materials before adding another." }, { page: t(STEP_NAMES.appearance) }) : "",
       originalTint: WHITE,
       baseColor: image ? null : material?.color ?? [0.5, 0.5, 0.5],
       missing,

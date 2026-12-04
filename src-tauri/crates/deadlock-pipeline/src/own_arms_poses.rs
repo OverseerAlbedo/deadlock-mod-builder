@@ -66,9 +66,10 @@ fn stem(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).trim_end_matches("_c").trim_end_matches(".vnmclip").to_ascii_lowercase()
 }
 
-/// The hero's arm poses (`HeroPoses`) for the model's own arms.
-pub fn sample(archive: &deadlock_vpk::Vpk, hero_model: &str, skeleton: &Skeleton, cancel: &CancellationToken) -> Result<HeroPoses> {
-    let wanted: BTreeSet<String> = deadlock_preparation::own_arms::pose_bones(skeleton).into_iter().collect();
+/// The hero's arm poses (`HeroPoses`) for the model's own arms; `roles` are
+/// the hero's body roles its arm bones are found by (`own_arms::hero_roles`).
+pub fn sample(archive: &deadlock_vpk::Vpk, hero_model: &str, skeleton: &Skeleton, roles: &BTreeMap<String, String>, cancel: &CancellationToken) -> Result<HeroPoses> {
+    let wanted: BTreeSet<String> = deadlock_preparation::own_arms::pose_bones(skeleton, roles).into_iter().collect();
     let catalog = deadlock_components::motion::catalog(archive, hero_model, cancel, |_| {})?;
     let mut clips: Vec<String> = catalog.iter().filter(|c| c.details.graph_named && c.details.derived_from.is_none()).map(|c| c.row.target.clone()).collect();
     clips.sort();

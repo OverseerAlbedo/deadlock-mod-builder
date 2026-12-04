@@ -102,7 +102,8 @@ pub(crate) fn coordinates(
         let mut at = lookup[pair[1].as_str()];
         while sk.names[at] != pair[0] {
             let parent = sk.parents[at];
-            if parent < 0 || path.len() > group.bones.len() {
+            // Bones left out of the part lie on the path too (`Group::joint_parent`).
+            if parent < 0 || path.len() > sk.names.len() {
                 return Err(invalid("Hair movement needs one connected weighted chain."));
             }
             at = parent as usize;
@@ -130,7 +131,7 @@ pub(crate) fn coordinates(
     // weighted/path parent's value; they never extend the strand's length.
     for name in &group.bones {
         if !coordinates.contains_key(name) {
-            let parent = sk.parents[lookup[name.as_str()]];
+            let parent = group.joint_parent(sk, lookup[name.as_str()]) as i32;
             let t = if parent < 0 {
                 0.
             } else {

@@ -1,9 +1,11 @@
-import {fireEvent,render,screen} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import {describe,expect,it,vi} from 'vitest';
 import type {HeroRecord} from '../models';
-const mocks=vi.hoisted(()=>({heroes:vi.fn()}));
-vi.mock('../api',async original=>({...await original<typeof import('../api')>(),api:{heroes:mocks.heroes}}));
+const mocks=vi.hoisted(()=>({heroes:vi.fn(),gameNames:vi.fn()}));
+vi.mock('../api',async original=>({...await original<typeof import('../api')>(),api:{heroes:mocks.heroes,gameNames:mocks.gameNames}}));
 import {alternateTarget,availabilityNote,heroLabel,heroTag,HeroPicker} from './HeroPicker';
+import {MIRROR_KEY,setLanguage} from '../i18n';
+import {forgetGameNames,loadGameNames} from '../i18n/gameNames';
 const hero=(path:string)=>({path,name:'wraith'} as HeroRecord);
 describe('Main and alternate character targets',()=>{
   it('tags the model each hero uses in game, alternates and heroes that cannot be played',()=>{
@@ -35,6 +37,35 @@ describe('Main and alternate character targets',()=>{
     expect(heroLabel(hero('models/heroes_wip/familiar/familiar.vmdl_c'))).toBe('Rem · Unused model');
     expect(alternateTarget('models/heroes_wip/familiar/familiar.vmdl_c')?.path).toBe('models/heroes_wip/familiar/familiar_wip.vmdl');
   });
+  it('in Chinese finds a hero by the game’s search words too, never shows them, and selects the same record',async()=>{
+    // Made-up names and search words in the shape the game_names command answers with.
+    mocks.gameNames.mockResolvedValue({language:'zh-CN',heroes:{Abrams:'样本甲'},items:{},hero_search:{Abrams:'样本甲 yangjia Jiajia',Haze:'Haze yangyi'},item_search:{},missing:[]});
+    await act(()=>setLanguage('zh-CN'));
+    await act(()=>loadGameNames('zh-CN'));
+    try{
+      const abrams={name:'Abrams',path:'models/heroes_wip/abrams/abrams.vmdl_c',likely_hero:true} as HeroRecord,haze={name:'Haze',path:'models/heroes_staging/haze/haze.vmdl_c',likely_hero:true} as HeroRecord;
+      mocks.heroes.mockResolvedValue([abrams,haze]);
+      const select=vi.fn();
+      render(<HeroPicker current="" disabled={false} select={select} fail={vi.fn()}/>);
+      fireEvent.click(screen.getByRole('button',{name:'选择英雄…'}));
+      const list=await screen.findByRole('list',{name:'可用的英雄'});
+      const shown=()=>within(list).queryAllByRole('button').map(button=>button.querySelector('.mono')?.textContent);
+      const search=screen.getByRole('textbox',{name:'搜索英雄'});
+      for(const [query,paths] of [['jiajia',[abrams.path]],['  YANGJIA ',[abrams.path]],['yangyi',[haze.path]],['样本甲',[abrams.path]],['haze',[haze.path]],['yang',[abrams.path,haze.path]],['zzz',[]]] as const){
+        fireEvent.change(search,{target:{value:query}});
+        expect(shown(),query).toEqual(paths);
+      }
+      fireEvent.change(search,{target:{value:'jiajia'}});
+      expect(list).not.toHaveTextContent(/jiajia|yangjia/i);
+      fireEvent.click(within(list).getByRole('button'));
+      expect(select).toHaveBeenCalledWith(abrams);
+    }finally{
+      cleanup();
+      forgetGameNames();
+      await act(()=>setLanguage('en'));
+      localStorage.removeItem(MIRROR_KEY);
+    }
+  });
   it('follows the installed game definitions and offers to switch a stale target',async()=>{
     const active={name:'Familiar Wip',path:'models/heroes_wip/familiar/familiar_wip.vmdl_c',likely_hero:true,hero:'Rem',game:{state:'active',heroes:['hero_familiar']}} as HeroRecord;
     const stale={name:'Familiar',path:'models/heroes_wip/familiar/familiar.vmdl_c',likely_hero:true,hero:'Rem',game:{state:'unused',model:'models/heroes_wip/familiar/familiar_wip.vmdl'}} as HeroRecord;
@@ -47,5 +78,19 @@ describe('Main and alternate character targets',()=>{
     expect(await screen.findByRole('alert')).toHaveTextContent('The installed game loads models/heroes_wip/familiar/familiar_wip.vmdl for Rem');
     fireEvent.click(screen.getByRole('button',{name:"Use the game's model"}));
     expect(select).toHaveBeenCalledWith(active);
+  });
+});
+describe('Opening the hero list',()=>{
+  it('brings the list into view when it opens (it can open below the fold)',async()=>{
+    mocks.heroes.mockResolvedValue([hero('models/heroes/wraith/wraith.vmdl_c')]);
+    const scrolled=vi.fn();
+    const before=HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView=function(this:HTMLElement,options?:boolean|ScrollIntoViewOptions){scrolled(this.className,options);};
+    try{
+      render(<HeroPicker current="" disabled={false} select={vi.fn()} fail={vi.fn()}/>);
+      fireEvent.click(screen.getByRole('button',{name:'Choose character…'}));
+      await screen.findByRole('list',{name:'Available characters'});
+      expect(scrolled).toHaveBeenCalledWith('hero-selector',{block:'nearest'});
+    }finally{HTMLElement.prototype.scrollIntoView=before;}
   });
 });

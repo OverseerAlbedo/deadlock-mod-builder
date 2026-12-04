@@ -11,6 +11,10 @@ import { useT } from '../i18n';
 export interface ModelLabelItem { id: string; text: string; detail?: string; title?: string; active?: boolean; bones?: string[]; point?: [number, number, number] }
 /** The labels a view shows, what a click does, and an optional legend line in the corner. */
 export interface ModelLabelSet { items: ModelLabelItem[]; select: (id: string) => void; legend?: string; label?: string;
+  /** Optional: the text of a tick box in the toolbar of the still and the movement view, ticked at
+   * first. Unticked, the view draws none of these labels, their dots or their legend. Without it the
+   * labels are always drawn. */
+  toggle?: string;
   /** What happens to a label that would overlap one already placed: `push` (the default) moves it
    * down; `hide` places the active labels first and hides any other label that does not fit beside
    * its point on either side (many joints stay readable). */

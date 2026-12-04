@@ -1,10 +1,10 @@
 # 如何制作 Deadlock 角色模组
 
-本教程带你从一个角色模型做出 Deadlock 中的模组。完成后，游戏的 `addons` 文件夹中会有一个 VPK，用你的模型替换某个英雄的模型。Deadlock Mod Builder 是一款开源的 Windows 应用，会带你完成五个步骤。Blender 在后台运行，负责准备模型，无需另外安装 Python。
+本教程带你从一个角色模型做出 Deadlock 中的模组。完成后，游戏的 `addons` 文件夹中会有一个 VPK，用你的模型替换某个英雄的模型。Deadlock Mod Builder 是一款开源的 Windows 应用，会带你完成六个步骤。Blender 在后台运行，负责准备模型，无需另外安装 Python。
 
-本页介绍最快的做法。[模型准备指南](../MODEL_PREPARATION.md)（英文）详细说明了每个步骤。
+本页介绍最快的做法。[手册](handbook/README.md)为应用的每个页面、每个选项卡和每个选择都提供了一页简短易懂的说明，[模型准备指南](../MODEL_PREPARATION.md)（英文）详细说明了每个步骤。
 
-应用的界面可以显示为简体中文：在“设置 → 外观”顶部的“语言”中选择，或在新手引导的第一张卡片上选择。本页在中文名称后面的括号里给出英文界面中的名称，图片显示的是英文界面。
+本页在中文名称后面的括号里给出英文界面中的名称，图片显示的是英文界面。
 
 ## 所需环境
 
@@ -28,9 +28,9 @@
 
 1. 从 [Releases](https://github.com/OverseerAlbedo/deadlock-mod-builder/releases) 页面下载 `DeadlockModBuilder-v<version>-windows-x64-setup.exe`。每个版本都列出了安装程序的 SHA-256。
 2. 运行安装程序，然后启动 **Deadlock Mod Builder**。
-3. 首次启动时会打开“新手引导”（New-user setup）页面。为应用指定这四个工具的位置（**检测工具**（Detect tools）能找到其中的大部分），点击**保存并检查工具**（Save and check tools），然后点击**测试我的设置**（Test my setup）。
+3. 首次启动时会打开“新手引导”（New-user setup）页面。在它的第一张卡片上选择语言（以后可以在**设置 → 常规**（Settings → General）中更改）。然后为应用指定这四个工具的位置（**检测工具**（Detect tools）能找到其中的大部分），点击**保存并检查工具**（Save and check tools），然后点击**测试我的设置**（Test my setup）。
 
-顶栏中的开关用来选择简单（Simple）或专家（Expert）模式。默认是简单模式，只显示第一个模组需要的内容。你必须做出的选择永远不会被隐藏。
+顶栏中的开关用来选择简单（Simple）或专家（Expert）模式。默认是简单模式，只显示第一个模组需要的内容。你必须做出的选择永远不会被隐藏。**设置 → 外观**（Settings → Appearance）用来更改应用的颜色：三个内置主题和二十个新主题，其中七个是浅色主题。每个 3D 视图都有一个**浅色背景**（Light backdrop）按钮，可以换成更亮的背景。
 
 ## 第 1 步：角色与模型（Character & model）
 
@@ -47,9 +47,13 @@ Blender、FBX、glTF 或 MMD 模型会直接进入第 2 步，并自动准备。
 
 这一步把你的模型适配到英雄的骨架上。**自动准备**（Prepare automatically）会一次完成检查你的文件、应用建议、检查结果、转换并使用该模型，然后进入第 3 步。你自己的文件永远不会被改写。
 
-准备通常会自行完成。如果中途停下，它会指出需要你决定的内容（例如关节匹配或形态键的选择），并提供直达每一处的按钮。如果你的模型带有形态键，**形态键处理**（Shape key handling）是必选项（适配与检查（Fit & review）→ 形态键（Shape keys））。
+准备通常会自行完成。如果中途停下，它会指出需要你决定的内容（例如关节匹配或形态键的选择），并提供直达每一处的按钮。如果你的模型带有形态键，**形态键处理**（Shape key handling）是必选项（在**形态键**（Shape keys）选项卡上）：保留已保存的形状、使用基础形状，或者用每个形态键的滑块选择一个表情。
 
-检查完成后，页面顶部的栏会显示你的文件名，并提供它的菜单：**模型文件与朝向**（Model file & orientation，用于选择另一个文件或重新检查）、准备模式、**场景对象**（Scene objects）和**备注**（Notes）。你在**身体部位**（Body roles）、**活动部件**（Moving parts）、**关节匹配**（Joint matches）、**枪械**（Gun）和**适配与检查**这几个选项卡之间切换时，3D 视图始终留在左侧；每个选项卡都会显示简短的状态。加载“关节检查”（Joint check）视图，就能在角色上看到标签：在**身体部位**中点击某个关节的标签即可选中它，你的模型中由该骨骼带动的部分会亮起来。在**枪械**选项卡上，枪械的适配预览和它的调整按钮会代替 3D 视图。
+检查完成后，页面顶部的栏会显示你的文件名，并提供它的菜单：**模型文件与朝向**（Model file & orientation，用于选择另一个文件或重新检查）、准备模式、**场景对象**（Scene objects）和**备注**（Notes）。你在**身体部位**（Body roles）、**活动部件**（Moving parts）、**关节匹配**（Joint matches）、**枪械**（Gun）、**形态键**（Shape keys，模型带有形态键时）和**适配与检查**这几个选项卡之间切换时，3D 视图始终留在左侧；每个选项卡都会显示简短的状态。加载“关节检查”（Joint check）视图，就能在角色上看到标签：在**身体部位**中点击某个关节的标签即可选中它，你的模型中由该骨骼带动的部分会亮起来。在**枪械**选项卡上，枪械的适配预览和它的调整按钮会代替 3D 视图。
+
+在**适配与检查**中，默认设置适合大多数模型。选择**保留原模型比例**（Preserve source proportions，默认）时，你的模型会保留自己的手臂：肩部和手臂长度保持不变，手则跟随英雄的手，让枪械落在掌心（**手臂 → 适配到英雄的手臂**（Arms → Arms fitted to the hero）会改为把手臂放到英雄的关节上）。如果膝盖在深度弯曲时被拉伸，可以试试**腿部关节 → 按髋关节放置，腿放在英雄的关节上（不缩放）**（Leg joints → Hip joints, and legs on the hero’s joints (no resizing)）。如果鞋子伸到地面以下，**双脚贴地 → 缩短小腿**（Feet on the floor → Shorten the shins）只缩短小腿，让鞋底站在地面上；只要提供了这个选项，它就是默认选项。手册中的[该选哪一项](handbook/choose-feet-on-the-floor.md)页面解释了每个选择。
+
+打开用旧版本应用准备的项目时，“准备模型”可能会显示卡片“你的模型是用旧版本的应用准备的。”（Your model was prepared with an earlier version of the app.）你的模型仍然可以照原样构建；**重新准备**（Prepare again）会用上应用现在做得更好的地方。
 
 ## 第 3 步：外观与武器（Appearance & weapons）
 
@@ -61,27 +65,37 @@ Blender、FBX、glTF 或 MMD 模型会直接进入第 2 步，并自动准备。
 ![枪械适配预览](../images/gun-fit.png)
 *外观与武器：适配预览把你的枪械叠在英雄自己的枪械上显示，并提供旋转、倾斜和移动它的按钮。*
 
-## 第 4 步：物理与预览（Physics & preview）
+## 第 4 步：网格映射（Mesh mapping）
+
+这一步决定英雄的每个部分在游戏中显示你的哪些网格。你的网格以源文件中的名称命名（Body、Face），而不是英雄的渲染节点名称，所以页面会提供**建议的映射**（suggested mapping）：**应用建议的映射**（Apply suggested mapping）只需一次点击，就会把所有未被渲染节点使用的网格放到身体上，保留英雄的武器部件和英雄携带的物品，并关闭英雄的其他部件。在你点击它之前，不会应用任何更改。左侧的预览会按当前的映射显示你的模型的效果，**游戏中**（In game）列表会列出你的哪些网格在游戏中会缺失，并提供把它们添加到主节点的按钮。
+
+在某些英雄身上，武器是身体网格的一部分；页面会在该部分下列出英雄自己的部件，每个都带有**保留**（Keep）开关，武器会被保留。**分析并继续**（Analyze and continue）会分析项目并进入第 5 步。
+
+## 第 5 步：物理与预览（Physics & preview）
 
 头发、尾巴、耳朵、裙子、布料和飘带可以自行摆动。在**物理模式**（Physics mode）选项卡上选择**自动物理摆动**（Automatic secondary motion），然后在**微调**（Fine-tune）中调整它们的动态效果，在**活动部件**中打开或关闭各个部件。角色预览始终显示在每个选项卡旁边；点击角色上的标签，即可微调这一类部件。
 
 预览上方栏中的**动态**（Movement）会在你的角色上播放英雄自己的动画片段：站立、奔跑（向前、向后和向两侧）、停下、跳跃和下落。使用自动物理摆动时，它会模拟游戏自己的布料模型，因此活动部件的摆动会更接近你在游戏中看到的效果；但仍然需要在对局中检查。
 
+从胸部垂下的斗篷或披风会作为长裙来摆动，因此奔跑时它的后摆会向外扬起，站立时又会落下；它在**微调**中归在**长裙**之下。
+
 ![“物理与预览”步骤](../images/physics-and-preview.png)
 *物理与预览：在 3D 中查看准备好的角色，并选择它的活动部件如何摆动。*
 
-## 第 5 步：构建与安装（Build & install）
+## 第 6 步：构建与安装（Build & install）
 
-分析、构建并安装。应用会检查项目、编译模型和材质、打包 VPK 并安装它。
-
-构建之前，请查看本页上的网格映射。你的网格以源文件中的名称命名（Body、Face），而不是英雄的渲染节点名称，所以页面会提供**建议的映射**（suggested mapping）：**应用建议的映射**（Apply suggested mapping）只需一次点击，就会把所有未被渲染节点使用的网格放到身体上，保留英雄的武器部件和英雄携带的物品，并关闭英雄的其他部件。在你点击它之前，不会应用任何更改。未被任何渲染节点使用的源网格在游戏中会缺失；警告会列出这些网格，并提供把它们添加到主节点的按钮。
+分析、构建并安装。应用会检查项目、编译模型和材质、打包 VPK 并安装它。本页的检查清单会列出仍需要你做出选择的内容；其中的网格映射一行会打开第 4 步。
 
 如果某项检查阻止了构建，请修正报告中指出的输入。绕过检查只会得到损坏的或没有任何变化的模组。分析（Analyze）还会报告被其他模组占用的 VPK 槽位。
 
 ![“构建与安装”步骤](../images/build-and-install.png)
 *构建与安装：构建前的项目检查清单。*
 
+构建完成后，**上次完成的构建**（Last completed build）会显示模组的大小以及占用空间的内容；如果你的贴图比英雄自己的大很多，会有一条提示说明。
+
 项目保存为 `.dmb.json` 文件。
+
+页面底部的**已安装的模组**（Installed mods）列出游戏 `addons` 文件夹中的每个 VPK。第一行是应用共享的英雄标签文件：它保存你所有模组的标签文字，所以多个模组的标签会一起显示。当它不再匹配时（例如游戏更新之后），点击**重新生成标签文件**（Rebuild the tags file）。见[已安装的模组和英雄标签文件](handbook/installed-mods.md)。
 
 ## 在游戏中检查
 
@@ -108,7 +122,9 @@ Blender、FBX、glTF 或 MMD 模型会直接进入第 2 步，并自动准备。
 - [枪械](../MODEL_PREPARATION.md#guns)（英文）：持两把枪的英雄、另一文件中的枪械，以及枪械挂饰。
 - [活动部件](../MODEL_PREPARATION.md#moving-parts)（英文）和[动态预览](../MODEL_PREPARATION.md#fine-tune-and-the-movement-preview)（英文）：部件类型、微调滑块和已保存的预设。
 - [颜色](../MODEL_PREPARATION.md#colors)（英文）：在角色上点击一种颜色，为英雄自己的服装或你的替换模型的材质重新着色。
-- 其他附加内容：[声音](../MODEL_PREPARATION.md#hero-sounds)（英文）、[特效](../MODEL_PREPARATION.md#hero-effects)（英文）、[物品图标](../MODEL_PREPARATION.md#item-icons)（英文）、[物品名称](../MODEL_PREPARATION.md#item-names)（英文）和[技能物体](../MODEL_PREPARATION.md#ability-objects)（英文）。
-- [动作](../MOTION.md)（英文）：在你的角色上播放英雄的动画并替换动画片段，也可以用你自己的动画或游戏中另一位英雄的动画来替换。
+- 其他附加内容：[声音](../MODEL_PREPARATION.md#hero-sounds)（英文）、[特效](../MODEL_PREPARATION.md#hero-effects)（英文）、[物品图标](../MODEL_PREPARATION.md#item-icons)（英文）、[物品名称](../MODEL_PREPARATION.md#item-names)（英文）、[技能物体](../MODEL_PREPARATION.md#ability-objects)（英文）和[地图纹理](handbook/map-textures.md)。
+- [动作](../MOTION.md)（英文）：在你的角色上播放英雄的动画并替换动画片段，也可以用你自己的动画或游戏中的动画（另一位英雄的动画，或这位英雄自己的动画）来替换。
+- [选择界面](handbook/select-screen.md)：侧边栏中为英雄选择界面单独设的页面：菜单动画、选人卡片图片、名称图片（SVG 或 PNG）、英雄的三个标签和技能图片。
 - [项目与已安装的模组](../PROJECTS.md)（英文）：撤销和重做、为另一位英雄制作项目副本，以及已安装模组的列表。
+- [手册](handbook/README.md)：每个页面和每个选择都有一页简短的说明，还有术语表和常见问题的解答。
 - [故障排除](../TROUBLESHOOTING.md)（英文）：兼容性限制和常见故障的解决方法。

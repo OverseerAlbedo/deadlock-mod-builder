@@ -245,3 +245,42 @@ fn every_other_part_and_skirt_joint_authors_exactly_what_it_did_before_the_hem_r
     let setup = format!("{:x}",Sha256::digest(serde_json::to_vec(&s).unwrap()));
     assert_eq!((proxy.as_str(),setup.as_str()),("95f3f4d94a98991ed27b46b9c291f4758263dda65119c362e2e4192d8a4a8a0b","394761b991eed3c5cba040b8e4b7fe331db193918dfcf97d2dab319ec1849df0"));
 }
+
+/// The panels' fixture as a forearm: the body bone renamed `arm_lower_L`, the
+/// head renamed `hand_L` and moved to 45 in straight out along +z, so the
+/// chosen panels (roots 4 in along it, 24 in long) hang all round the limb's
+/// axis as cloth.
+fn forearm(roots: &[&str]) -> (Dmx,Project) {
+    let (d,mut p) = fixture();
+    let mut rewrite = Rewrite::default();
+    for (i,e) in d.elements.iter().enumerate() {
+        match e.name.as_str() { "pelvis"=>{rewrite.names.insert(i,"arm_lower_L".into());} "head"=>{rewrite.names.insert(i,"hand_L".into());} _=>{} }
+    }
+    let head = d.elements.iter().position(|e|e.kind=="DmeTransform"&&e.name=="head").unwrap();
+    rewrite.attributes.insert((head,"position".into()),[0_f32,0.,45.].into_iter().flat_map(f32::to_le_bytes).collect());
+    let arm = Dmx::parse(d.rewrite_binary9(&rewrite).unwrap()).unwrap();
+    p.preparation_options.values.insert("physics_roots".into(),serde_json::to_value(roots).unwrap());
+    p.customization.secondary_motion.as_mut().unwrap().part_kinds = Some(roots.iter().map(|r|(r.to_string(),"cloth".into())).collect());
+    (arm,p)
+}
+
+#[test]
+fn cloth_pieces_hung_all_round_a_forearm_hold_their_roots_and_keep_their_tips_from_each_other() {
+    let travel = |s: &Setup, bone: &str| { let n = s.preview_nodes.iter().find(|n|n.bone==bone).unwrap(); (n.travel,n.max_travel) };
+    let (d,p) = forearm(&["spring1","spring2","spring3"]);
+    let s = setup(&d,&p);
+    assert!(s.parts.iter().all(|p|p.kind==Kind::Cloth));
+    // Tips 24 in below the roots at x = -2, 2 and 6: each is 4 in from its nearer neighbour.
+    for piece in ["spring1","spring2","spring3"] {
+        assert_eq!(travel(&s,&format!("dmb_secondary_{piece}")),(0.03,Some(0.03)),"{piece} root");
+        let (tip,cap) = travel(&s,&format!("dmb_secondary_{piece}_4"));
+        assert!((tip-2.).abs()<1e-4 && cap.is_none(),"{piece} tip: {tip}");
+    }
+    // Two pieces on the forearm are no ring: cloth swings freely.
+    let (d,p) = forearm(&["spring1","spring2"]);
+    let s = setup(&d,&p);
+    for piece in ["spring1","spring2"] {
+        assert_eq!(travel(&s,&format!("dmb_secondary_{piece}")),(0.,None),"{piece} root");
+        assert_eq!(travel(&s,&format!("dmb_secondary_{piece}_4")),(0.,None),"{piece} tip");
+    }
+}

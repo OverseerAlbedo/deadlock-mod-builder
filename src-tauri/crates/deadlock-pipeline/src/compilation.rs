@@ -101,12 +101,18 @@ impl CompilerService<'_> {
             )?;
             let source = safety::inside(content, material)?;
             let output = safety::inside(game, &format!("{material}_c"))?;
-            let compiled = compiler::compile_resource(
+            // Only the material is forced: a texture an earlier material of
+            // this build already made (the same picture with the same
+            // settings) is not made again. Every build starts from an empty
+            // compiled folder, so what is there was made by this build or
+            // restored from a verified cache entry.
+            let compiled = compiler::compile_resource_forcing(
                 self.runner,
                 Path::new(&self.settings.resourcecompiler),
                 &source,
                 &output,
                 Some(&target_game),
+                compiler::Force::TopLevel,
                 self.clock,
                 Some(span.id()),
                 self.cancel,
@@ -174,7 +180,7 @@ impl CompilerService<'_> {
                 let adapter = Path::new(&self.settings.ag2_adapter);
                 if !adapter.is_file() {
                     return Err(invalid(
-                        "AG2 adapter is selected but no adapter executable is configured in Setup.",
+                        "Animation graph mode on the Motion page is Configured adapter, but Animation graph adapter in Settings → Advanced is not a program file. Choose the adapter program there, or choose another Animation graph mode on the Motion page.",
                     ));
                 }
                 let job = workspace::root(self.settings, project)?.join("ag2-job.json");
@@ -215,14 +221,14 @@ impl CompilerService<'_> {
                     })?;
                 if !output.is_file() {
                     return Err(invalid(
-                        "AG2 adapter did not create the replacement compiled model.",
+                        "The program chosen as Animation graph adapter ran but made no compiled model (its output is in Logs). Check that program, or choose another Animation graph mode on the Motion page.",
                     ));
                 }
                 let raw =
                     std::fs::read(&output).map_err(|e| CoreError::io("Read adapter output", e))?;
                 let layout = deadlock_vpk::resource_blocks(&raw).map_err(crate::vpk_error)?;
                 if !layout.blocks.iter().any(|b| b.name == "DATA") {
-                    return Err(invalid("Adapter output has no model DATA block."));
+                    return Err(invalid("The program chosen as Animation graph adapter made a compiled model without model data. Check that program, or choose another Animation graph mode on the Motion page."));
                 }
                 Ok(())
             })

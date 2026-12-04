@@ -1,6 +1,7 @@
 // i18n-area: prepare
 import { useId, type ReactNode } from 'react';
 import { t, tp, useT } from '../i18n';
+import { nameList } from '../build/words';
 import { nextSentence, type PreparationOptions } from './models';
 import { MAX_KEPT_BONES, MAX_KEPT_GROUPS, groupFamilies, keptPhysicsBones, type GroupFamily, type PhysicsGroup } from './secondary-bones';
 import { BUTTON_NAMES } from './pageNames';
@@ -48,7 +49,7 @@ export function PhysicsBoneChoices({groups,options,change:apply,busy,breasts,but
   const charms=groups.filter(g=>gunParts.includes(g.root)),missing=undetectedRoots(groups,options);
   const stats=tp(selected.length,{one:'{count} group selected · {bones} bones · {weighted} weighted bones',other:'{count} groups selected · {bones} bones · {weighted} weighted bones'},{bones:selected.reduce((n,g)=>n+g.source_bones.length,0),weighted:selected.reduce((n,g)=>n+g.weighted_bones.length,0)});
   const buttons={use:t(BUTTON_NAMES.useDetectedGroups),load:t(BUTTON_NAMES.loadAndCheck)};
-  const charmNames=charms.map(g=>g.root).join(', ');
+  const charmNames=nameList(charms.map(g=>g.root));
   // The kept bones against the limit Prepare model's own check uses (it decides; nothing here is disabled by it).
   const kept=keptPhysicsBones(groups,options).size,over=kept-MAX_KEPT_BONES;
   // The kept groups against automatic motion's limit (the review decides), and the families large enough for a row
@@ -61,7 +62,7 @@ export function PhysicsBoneChoices({groups,options,change:apply,busy,breasts,but
   const tickFamily=(family:GroupFamily,on:boolean)=>change({physics_roots:on?[...roots,...family.roots.filter(r=>!roots.includes(r))]:roots.filter(r=>!family.roots.includes(r)),reviewed:false});
   return <PrepCard title={t('Hair, cloth and other moving parts')} className="prep-physics-card" sub={t('Hair, cloth, tails and other moving parts in your rig are found and kept automatically. Changes here apply the next time you prepare the model.')}>
     <div className="prep-switches">
-      <SwitchRow label={t('Keep existing physics bones (rig only)')} value={enabled} disabled={busy||(!groups.length&&!enabled)} onChange={value=>change({preserve_physics_bones:value,physics_roots:roots.length?roots:groups.map(g=>g.root),reviewed:false})}>
+      <SwitchRow label={t(BUTTON_NAMES.keepPhysicsBones)} value={enabled} disabled={busy||(!groups.length&&!enabled)} onChange={value=>change({preserve_physics_bones:value,physics_roots:roots.length?roots:groups.map(g=>g.root),reviewed:false})}>
         {enabled&&<p className="prep-physics-stats" role="status">{stats}</p>}
       </SwitchRow>
       {enabled&&<SwitchRow label={t('Automatically add hair, cloth and tail motion when using the prepared model')} value={options.automatic_secondary_motion===true} disabled={busy} onChange={value=>change({automatic_secondary_motion:value,reviewed:false})}>
@@ -77,7 +78,7 @@ export function PhysicsBoneChoices({groups,options,change:apply,busy,breasts,but
     </div>
     {!groups.length&&<p className="studio-note">{t('No supported physics groups were detected. For a saved preparation from an older version, press {button} again to read its rigid-body bindings.',{button:buttons.load})}</p>}
     {enabled&&<>
-      {missing.length>0&&<div role="alert" className="prep-physics-missing prep-callout warn"><p>{missing.length===1?t('A saved group is no longer detected: {name}. Press {use} to keep only the groups found now, or {load} if you changed the model file.',{name:missing[0],...buttons}):tp(missing.length,{other:'{count} saved groups are no longer detected: {names}. Press {use} to keep only the groups found now, or {load} if you changed the model file.'},{names:missing.join(', '),...buttons})}</p><button type="button" disabled={busy} onClick={()=>apply(keepDetectedGroups(groups,options))}>{t(BUTTON_NAMES.useDetectedGroups)}</button></div>}
+      {missing.length>0&&<div role="alert" className="prep-physics-missing prep-callout warn"><p>{missing.length===1?t('A saved group is no longer detected: {name}. Press {use} to keep only the groups found now, or {load} if you changed the model file.',{name:missing[0],...buttons}):tp(missing.length,{other:'{count} saved groups are no longer detected: {names}. Press {use} to keep only the groups found now, or {load} if you changed the model file.'},{names:nameList(missing),...buttons})}</p><button type="button" disabled={busy} onClick={()=>apply(keepDetectedGroups(groups,options))}>{t(BUTTON_NAMES.useDetectedGroups)}</button></div>}
       {groups.length>0&&<div className="prep-physics-groups">
         <PrepCardHeading actions={<><button type="button" disabled={busy||!groups.length} onClick={()=>change({physics_roots:groups.map(g=>g.root),reviewed:false})}>{t('Keep all detected groups')}</button><button type="button" disabled={busy||!roots.length} onClick={()=>change({physics_roots:[],reviewed:false})}>{t('Clear group selection')}</button></>}>{t('Detected groups ({count})',{count:groups.length})}</PrepCardHeading>
         {selected.length>0&&<p className={`prep-kept-count ${over>0?'over':''}`} aria-live="polite" aria-atomic="true">

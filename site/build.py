@@ -4,10 +4,11 @@
     python site/build.py
 
 The home page is site/templates/home.html filled with sections of README.md;
-the tutorial, guide, troubleshooting and changelog pages are rendered from
-docs/FIRST_MOD.md, docs/MODEL_PREPARATION.md, docs/TROUBLESHOOTING.md and
-CHANGELOG.md. Relative links in the Markdown are rewritten to site pages,
-copied images or GitHub URLs. After writing, every internal link, image and
+the tutorial, handbook, guide, troubleshooting and changelog pages are rendered
+from docs/FIRST_MOD.md, docs/handbook/*.md, docs/MODEL_PREPARATION.md,
+docs/TROUBLESHOOTING.md and CHANGELOG.md (site/languages.py lists them).
+Relative links in the Markdown are rewritten to site pages, copied images or
+GitHub URLs. After writing, every internal link, image and
 #anchor in the output is checked, and the build fails (exit code 1) on any
 problem.
 
@@ -15,7 +16,9 @@ Languages come from site/languages.py. English pages are at the site root;
 each other language has a home page built from its own README (README.zh-CN.md)
 and its own pages below its prefix (zh-cn/). Pages that exist in several
 languages point at each other with hreflang links, and every page has a
-language menu in its header.
+language menu in its header. Every page of docs/handbook/ needs its Chinese twin in
+docs/zh-CN/handbook/ with the same headings, pictures and Handbook links
+(check_handbook_pairs); the twin takes the English page's heading ids.
 """
 
 from __future__ import annotations
@@ -88,11 +91,98 @@ def versions(page: Page) -> dict[str, Page]:
     return found
 
 
-def tutorial_of(lang: Language) -> Page:
+def page_of(lang: Language, key: str) -> Page:
+    """The language's own page with this key, else the English one."""
     for page in lang.docs.values():
-        if page.key == "tutorial":
+        if page.key == key:
             return page
-    return TUTORIAL
+    return next(page for page in DOC_PAGES.values() if page.key == key)
+
+
+def tutorial_of(lang: Language) -> Page:
+    return page_of(lang, "tutorial")
+
+
+# ---------------------------------------------------------------- the handbook pair
+
+HANDBOOK_DIR = "docs/handbook"
+ZH_HANDBOOK_DIR = "docs/zh-CN/handbook"
+
+
+def handbook_twins() -> list[tuple[str, str]]:
+    """(English source, Chinese source) for every English Handbook page on disk."""
+    return [
+        (f"{HANDBOOK_DIR}/{path.name}", f"{ZH_HANDBOOK_DIR}/{path.name}")
+        for path in sorted((ROOT / HANDBOOK_DIR).glob("*.md"))
+    ]
+
+
+def handbook_outline(text: str, source: str, own_dir: str) -> tuple[list[str], list[str], list[str]]:
+    """Heading levels, pictures (repository paths) and links to other Handbook pages
+    (file name and #fragment) of one Handbook page, in order."""
+    parser = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
+    levels, pictures, links = [], [], []
+    stack = list(reversed(parser.parse(text)))
+    while stack:
+        token = stack.pop()
+        if token.type == "heading_open":
+            levels.append(token.tag)
+        if token.children:
+            stack.extend(reversed(token.children))
+        if token.type not in ("image", "link_open"):
+            continue
+        url = token.attrGet("src" if token.type == "image" else "href") or ""
+        parts = urlsplit(url)
+        if parts.scheme or parts.netloc or not parts.path:
+            continue
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(source), unquote(parts.path)))
+        if token.type == "image":
+            pictures.append(target)
+        elif posixpath.dirname(target) == own_dir and target.endswith(".md"):
+            links.append(posixpath.basename(target) + (f"#{parts.fragment}" if parts.fragment else ""))
+    return levels, pictures, links
+
+
+def check_handbook_pairs() -> None:
+    """Every English Handbook page has a Chinese twin with the same headings (count
+    and level, in order), the same pictures and the same links to other Handbook
+    pages (with their #fragments), and both are site pages."""
+    problems = []
+    english_pages = {s for s in ENGLISH.docs if s.startswith(HANDBOOK_DIR + "/")}
+    chinese_pages = {s for lang in LANGUAGES if lang is not ENGLISH for s in lang.docs if s.startswith(ZH_HANDBOOK_DIR + "/")}
+    for english, chinese in handbook_twins():
+        if english not in english_pages:
+            problems.append(f"{english} is not listed in site/languages.py (HANDBOOK_PAGES)")
+        if chinese not in chinese_pages:
+            problems.append(f"{chinese} is not listed in site/languages.py (CHINESE_HANDBOOK_PAGES)")
+        if not (ROOT / chinese).is_file():
+            problems.append(f"{chinese} is missing: every page in {HANDBOOK_DIR}/ needs its Chinese twin")
+            continue
+        en = handbook_outline(read_text(english), english, HANDBOOK_DIR)
+        zh = handbook_outline(read_text(chinese), chinese, ZH_HANDBOOK_DIR)
+        if en[0] != zh[0]:
+            problems.append(f"{chinese}: headings {' '.join(zh[0])}; {english} has {' '.join(en[0])}")
+        for what, a, b in (("pictures", en[1], zh[1]), ("Handbook links", en[2], zh[2])):
+            if sorted(a) != sorted(b):
+                lacks = sorted(set(a) - set(b)) or [x for x in a if a.count(x) > b.count(x)]
+                extra = sorted(set(b) - set(a)) or [x for x in b if b.count(x) > a.count(x)]
+                problems.append(f"{chinese}: {what} differ from {english}; missing {lacks}, not in English {extra}")
+    for source in sorted((ROOT / ZH_HANDBOOK_DIR).glob("*.md")) if (ROOT / ZH_HANDBOOK_DIR).is_dir() else []:
+        rel = f"{ZH_HANDBOOK_DIR}/{source.name}"
+        if not (ROOT / HANDBOOK_DIR / source.name).is_file():
+            problems.append(f"{rel} has no English twin in {HANDBOOK_DIR}/")
+    if problems:
+        raise BuildError("Handbook pair check failed:\n  " + "\n  ".join(problems))
+
+
+def english_heading_ids(md: MarkdownIt, source: str) -> list[str]:
+    """The heading ids of a Chinese Handbook page's English twin, in order: the
+    Chinese page gets the same ids, so #fragments work in both languages."""
+    if not source.startswith(ZH_HANDBOOK_DIR + "/"):
+        return []
+    english = f"{HANDBOOK_DIR}/{posixpath.basename(source)}"
+    tokens = md.parse(read_text(english), make_env(english, DOC_PAGES[english].path, ENGLISH))
+    return [t.attrGet("id") or "" for t in tokens if t.type == "heading_open"]
 
 
 # ---------------------------------------------------------------- helpers
@@ -261,6 +351,21 @@ def make_markdown(config: dict) -> MarkdownIt:
 
     md.core.ruler.push("site_links", site_links)
 
+    def twin_ids(state) -> None:
+        """A Chinese Handbook page takes its English twin's heading ids (by position;
+        check_handbook_pairs makes the headings match), so links keep their #fragments."""
+        ids = state.env.get("heading_ids")
+        if not ids:
+            return
+        heads = [t for t in state.tokens if t.type == "heading_open"]
+        if len(heads) != len(ids):
+            raise BuildError(f"{state.env['source']}: {len(heads)} headings, its English twin has {len(ids)}")
+        for token, slug in zip(heads, ids):
+            if slug:
+                token.attrSet("id", slug)
+
+    md.core.ruler.push("twin_ids", twin_ids)
+
     def figures(state) -> None:
         """A paragraph that is only an image, a line break and an italic line (the
         README's screenshot pattern) becomes <figure class="shot"> with a caption."""
@@ -308,8 +413,11 @@ def make_env(source: str, page: str, lang: Language) -> dict:
     return {"source": source, "page": page, "lang": lang}
 
 
-def render(md: MarkdownIt, text: str, source: str, page: str, lang: Language = ENGLISH) -> tuple[str, list]:
+def render(md: MarkdownIt, text: str, source: str, page: str, lang: Language = ENGLISH,
+           heading_ids: list[str] | None = None) -> tuple[str, list]:
     env = make_env(source, page, lang)
+    if heading_ids:
+        env["heading_ids"] = heading_ids
     tokens = md.parse(text, env)
     return md.renderer.render(tokens, md.options, env), tokens
 
@@ -493,6 +601,7 @@ def build_home(md, config, readme: str, version: str, lang: Language = ENGLISH) 
         "privacy": md_block("Privacy"),
         "note": lang.foreign_note,
         "tutorial": rel_url(home.path, tutorial_of(lang).path),
+        "handbook": rel_url(home.path, page_of(lang, "handbook").path),
         "guide": english_pages["guide"],
         "troubleshooting": english_pages["troubleshooting"],
         "changelog": english_pages["changelog"],
@@ -501,7 +610,9 @@ def build_home(md, config, readme: str, version: str, lang: Language = ENGLISH) 
         f'    <div class="faq-item">\n<h3>{esc(q)}</h3>\n{a.strip()}\n    </div>' for q, a in lang.faq(context)
     )
 
-    foreign = {context["guide"], context["troubleshooting"], context["changelog"]} if lang is not ENGLISH else set()
+    foreign = {
+        context[key] for key in ("handbook", "guide", "troubleshooting", "changelog") if page_of(lang, key).lang != lang.code
+    }
     english_link = ' hreflang="en"'
     links_html = "\n".join(
         f'      <li><a href="{esc(href)}"{english_link if href in foreign else ""}>'
@@ -541,12 +652,43 @@ def build_home(md, config, readme: str, version: str, lang: Language = ENGLISH) 
 
 # ---------------------------------------------------------------- pages
 
+BOLD = re.compile(r"\*\*(.+?)\*\*")
+
+
+def check_bold(source: str) -> None:
+    """Every **…** of a non-English page renders as bold with exactly that text.
+    CommonMark does not close ** when the bold text ends in punctuation and a
+    Chinese character follows (**分析 →**页面): the ** then shows as text, or pairs
+    with the next bold's ** and bolds the wrong words."""
+    plain = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
+    for number, line in enumerate(read_text(source).split("\n"), 1):
+        if "**" not in line:
+            continue
+        written = [m.group(1).replace("`", "") for m in BOLD.finditer(re.sub(r"`[^`]*`", lambda m: m.group(0).replace("*", ""), line))]
+        shown, inside = [], None
+        for token in plain.parseInline(line)[0].children or []:
+            if token.type == "strong_open":
+                inside = []
+            elif token.type == "strong_close" and inside is not None:
+                shown.append("".join(inside))
+                inside = None
+            elif inside is not None and token.type in ("text", "code_inline"):
+                inside.append(token.content)
+        if written != shown:
+            raise BuildError(
+                f"{source}, line {number}: the bold text renders as {shown}, written as {written}; "
+                "end a bold that ends in punctuation with a space or move the punctuation out"
+            )
+
+
 def build_doc(md, source: str, page: Page) -> tuple[str, str]:
     lang = language_of(page)
-    body, tokens = render(md, read_text(source), source, page.path, lang)
+    body, tokens = render(md, read_text(source), source, page.path, lang, english_heading_ids(md, source))
     h1 = [tokens[i + 1] for i, t in enumerate(tokens) if t.type == "heading_open" and t.tag == "h1"]
     if len(h1) != 1:
         raise BuildError(f"{source}: expected exactly one '# ' heading, found {len(h1)}")
+    if lang is not ENGLISH:
+        check_bold(source)
     if page.toc:
         entries: list[tuple[str, str, list]] = []
         for i, token in enumerate(tokens):
@@ -628,11 +770,15 @@ def page_html(config, page: Page, main: str, *, json_ld: dict | None = None, ext
     repo = config["repoUrl"]
 
     tutorial = tutorial_of(lang)
+    handbook = page_of(lang, "handbook")
     foreign = "" if lang is ENGLISH else ' hreflang="en"'
     tutorial_foreign = "" if tutorial.lang == lang.code else ' hreflang="en"'
+    handbook_foreign = "" if handbook.lang == lang.code else ' hreflang="en"'
     nav = [
         ("tutorial", t["nav_tutorial"], f"{lang_root}{tutorial.path[len(lang.prefix):]}"
          if tutorial.lang == lang.code else f"{root}{tutorial.path}", tutorial_foreign),
+        ("handbook", t["nav_handbook"], f"{lang_root}{handbook.path[len(lang.prefix):]}"
+         if handbook.lang == lang.code else f"{root}{handbook.path}", handbook_foreign),
         ("guide", t["nav_guide"], f"{root}guide/", foreign),
         ("troubleshooting", t["nav_troubleshooting"], f"{root}troubleshooting/", foreign),
         ("changelog", t["nav_changelog"], f"{root}changelog/", foreign),
@@ -958,6 +1104,7 @@ def build() -> None:
     md = make_markdown(config)
     readmes = {lang.readme: read_text(lang.readme) for lang in LANGUAGES}
     check_readmes(readmes)
+    check_handbook_pairs()
 
     verification = config["googleSiteVerification"].strip()
     extra = f'<meta name="google-site-verification" content="{esc(verification)}">\n' if verification else ""

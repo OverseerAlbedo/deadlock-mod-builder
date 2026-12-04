@@ -488,8 +488,12 @@ fn service_game(root: &Path) -> std::path::PathBuf {
     pak
 }
 
+/// The packing inside the mod, kept for a mod built by an earlier version and
+/// for a test's own switch: the items file is switched off here.
+#[cfg(feature = "items-file-test-switches")]
 #[test]
 fn renamed_items_build_freeze_and_install_with_and_without_a_replacement_model() {
+    deadlock_components::items_file::open_for_test(Some(false));
     use deadlock_components::service::ComponentService;
     use deadlock_core::{CancellationToken, TimingRecorder, process::{Runner, RunnerOptions}};
     for model_enabled in [false, true] {

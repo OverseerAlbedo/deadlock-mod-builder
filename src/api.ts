@@ -3,14 +3,23 @@ import type { ExtraPreviewRequest } from './extras/models';
 import type { FitReport, MotionCatalog } from './motion/motionTypes';
 import type { AmbientPart, EffectEdit, EffectPickRequest, EffectPreview, EffectTrees } from './extras/effectTypes';
 import type { PlayerAnswer, PlayerControl, PlayerState, PlayerView } from './extras/effectPlayerTypes';
-import type { PreparationAnalysis, PreparationOptions, PreparationResult, ResumedPreparation, ReviewIssue, Suggestions, Vec3, WeaponPreview } from './preparation/models';
+import type { PartBones } from './components/partBones';
+import type { EarlierLegWay, PreparationAnalysis, PreparationOptions, PreparationResult, ResumedPreparation, ReviewIssue, Suggestions, Vec3, WeaponPreview } from './preparation/models';
 import type { BuildResponse, InspectionResult, OriginalValidation, PrepareResult } from './build/models';
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { withoutTranslations } from './errorDetails';
 import type { HeroCopy } from './models';
-import type { Capabilities, InstalledMod, ModUpdateReport, ThemePreset, AnalysisResult, Autosave, ErrorHelp, FieldCheck, HeroRecord, LogEntry, PathKind, PhysicsChoices, PhysicsPreset, Project, ProjectDocument, Settings, SessionRecovery, SetupStatus, SetupTest, StorageClearRequest, StorageClearResult, StorageReport, TimingReport } from './models';
+import type { ItemPackKind, ItemsCheck, ItemsCounts, ItemsListRow, ItemsProjectState } from './models';
+import type { MapCheck, MapCounts, MapFit, MapPack, MapPictureList, MapProjectState } from './models';
+import type { Capabilities, InstalledMod, ModUpdateReport, TagsCheck, TagsResetDone, ThemePreset, AnalysisResult, Autosave, ErrorHelp, ErrorTranslations, FieldCheck, HeroRecord, LogEntry, PathKind, PhysicsChoices, PhysicsPreset, Project, ProjectDocument, Settings, SessionRecovery, SetupStatus, SetupTest, StorageClearRequest, StorageClearResult, StorageReport, TimingReport } from './models';
 
 export const isDesktop = () => isTauri();
+/** An install: the installed file, and the line about the hero tags (the app's shared package) when there is one;
+ * `items`: the line about the app's items file (only while it is switched on). */
+export interface InstalledProject {path:string;tags:string|null;items?:string|null;maps?:string|null}
 export interface ToolLogFile {path:string;bytes:number;kind:string}
+/** `name_trace::NamePictureSource`: the SVG a name picture row names, and for a traced PNG its sizes. */
+export interface NamePictureSource {source:string;traced:boolean;size?:[number,number];shrunk_from?:[number,number]}
 export interface WeaponModel {path:string;target:string;label:string;hero:string;supported:boolean;requires_model_project:boolean;kind?:string}
 export interface ToolLogPage {text:string;next_offset:number;eof:boolean}
 let imageQueue:Promise<unknown>=Promise.resolve();
@@ -39,12 +48,16 @@ export const api = {
   itemNamesState: (rows: import('./extras/itemNames').ItemNameRow[]) => invoke<import('./extras/itemNames').ItemNamesState>('item_names_state',{rows}),
   /** The hero's tags on the select screen for the hero whose model is `hero` (the project's `original_model`): whether they can be set and why not, the game's English tags (placeholders), the languages a build writes and the limits (`src/extras/heroTags.ts`). No lease; kept per game archive, hero and text folder. */
   heroTagsState: (hero: string) => invoke<import('./extras/heroTags').HeroTagsState>('hero_tags_state',{hero}),
+  heroColorsState: (hero: string, project: string) => invoke<import('./selectscreen/heroTagColors').HeroColorsState>('hero_colors_state',{hero,project}),
+  /** The hero's name area for project project: whether this version applies it, the game's area, the limits and another mod's area that shows (src/selectscreen/nameArea.ts). No lease. */
+  nameAreaState: (hero: string, project: string) => invoke<import('./selectscreen/heroNameArea').NameAreaState>('name_area_state',{hero,project}),
   /** Hero and item names as the game writes them in an interface language (`src/i18n/gameNames.ts`), for display only. Lease-free and never an error: English, an unknown language or a game that is not set up give empty maps. Never called while the interface is English. */
   gameNames: (language: string) => invoke<import('./i18n/gameNames').GameNames>('game_names',{language}),
   /** Extras → Objects: the hero's ability objects (`src/extras/objectTypes.ts`), read when the page opens and kept per game archive and hero; no lease. `reload` reads them again. */
   abilityObjectCatalog: (project:Project, reload = false) => invoke<import('./extras/objectTypes').ObjectCatalog>('ability_object_catalog',{project,reload}),
   /** Prepares the user's file for one offered ability object (stages it and runs Blender; takes the operation lease). A current preparation of the same file is reused at once. */
   prepareAbilityObject: (project:Project, target:string, source:string) => invoke<import('./extras/objectTypes').PreparedObject>('prepare_ability_object',{project,target,source}),
+  prepareReloadDoor: (project:Project, source:string) => invoke<import('./extras/objectTypes').PreparedObject>('prepare_reload_door',{project,source}),
   /** The fit view: `[u32 header length][{mime_type, details: ObjectFitView}][data]` with the game object's meshes and (with `source`) the user's prepared preview mesh as preview packets in the game object's frame, plus the fit's transform. The first call per game object decompiles it (operation lease); later calls take no lease. */
   abilityObjectFit: (project:Project, target:string, source:string|null, fit:import('./extras/objectTypes').ObjectFit) => invoke<ArrayBuffer>('ability_object_fit',{project,target,source,fit}),
   abilityObjectMotion: (project:Project, target:string, clip:string|null) => invoke<ArrayBuffer>('ability_object_motion',{project,target,clip}),
@@ -69,17 +82,21 @@ export const api = {
   effectPlayerFrame: (after:number,waitMs=500) => invoke<ArrayBuffer>('effect_player_frame',{after,waitMs}),
   toolLogs: () => invoke<ToolLogFile[]>('list_tool_logs'),
   toolLog: (path:string,offset=0,limit=65536) => invoke<ToolLogPage>('read_tool_log',{path,offset,limit}),
-  buildProject: (project:Project,overwriteOutput=false,overwriteInstall=false,projectPath:string|null=null) => invoke<BuildResponse>('build_project',{project,overwriteOutput,overwriteInstall,projectPath}),
-  installProject: (project:Project,path:string,overwrite=false) => invoke<string>('install_project',{project,path,overwrite}),
+  buildProject: (project:Project,overwriteOutput=false,overwriteInstall=false,projectPath:string|null=null) => invoke<BuildResponse&{tags?:string|null;items?:string|null;maps?:string|null}>('build_project',{project,overwriteOutput,overwriteInstall,projectPath}),
+  installProject: (project:Project,path:string,overwrite=false) => invoke<InstalledProject>('install_project',{project,path,overwrite}),
   preparationInspect: (project:Project,source:string,rotation:Vec3) => invoke<PreparationAnalysis>('preparation_inspect',{project,source,rotation}),
   preparationSuggest: (analysis:PreparationAnalysis,options:PreparationOptions) => invoke<Suggestions>('preparation_suggest',{analysis,options}),
   preparationSaveMappingPreset: (analysis:PreparationAnalysis,options:PreparationOptions) => invoke<void>('preparation_save_mapping_preset',{analysis,options}),
+  /** A project prepared with another Feet on the floor way than a new preparation would use, or null (`earlierVersion.ts`). */
+  preparationEarlierLegWay: (project:Project) => invoke<EarlierLegWay|null>('preparation_earlier_leg_way',{project}),
   preparationReview: (project:Project,analysis:PreparationAnalysis,options:PreparationOptions) => invoke<ReviewIssue[]>('preparation_review',{project,analysis,options}),
   preparationWeaponPreview: (project:Project,analysis:PreparationAnalysis,options:PreparationOptions) => invoke<WeaponPreview>('preparation_weapon_preview',{project,analysis,options}),
   discoverWeaponModels: (project:Project) => invoke<WeaponModel[]>('discover_weapon_models',{project}),
   preparationConvert: (project:Project,analysis:PreparationAnalysis,options:PreparationOptions,correction=false,correctionBlend?:string) => invoke<PreparationResult>('preparation_convert',{project,analysis,options,correction,correctionBlend}),
   preparationAccept: (project:Project,result:PreparationResult) => invoke<Project>('preparation_accept',{project,result}),
   preparationResume: (project:Project) => invoke<ResumedPreparation>('preparation_resume',{project}),
+  /** The bones of each kept moving part, read from the saved preparation (empty when it cannot be read). */
+  movingPartBones: (project:Project) => invoke<PartBones[]>('moving_part_bones',{project}),
   preparationOpenBlend: (project:Project) => invoke<void>('preparation_open_blend',{project}),
   outfitSave: (project:Project,path:string,name:string) => invoke<void>('outfit_save',{project,path,name}),
   outfitLoad: (project:Project,path:string) => invoke<Project>('outfit_load',{project,path}),
@@ -98,8 +115,55 @@ export const api = {
   updateInstalledMods: (paths: string[]) => invoke<ModUpdateReport[]>('update_installed_mods', { paths }),
   /** Keep a label for the installed VPK with this content identity (app state only; empty removes it). */
   setInstalledModLabel: (identity: string, file: string, label: string) => invoke<string | null>('set_installed_mod_label', { identity, file, label }),
+  /** Whether the app's shared hero tags file is in line with the installed mods (reads only, no operation lease). */
+  checkHeroTags: () => invoke<TagsCheck>('check_hero_tags'),
+  /** Rebuild the shared hero tags file now (an operation); the line about it, or null when nothing was done. */
+  rebuildHeroTags: () => invoke<string | null>('rebuild_hero_tags'),
+  resetHeroTags: () => invoke<TagsResetDone>('reset_hero_tags'),
+  /** The app's items file (only while it is switched on): its check with the list (reads only, no lease). */
+  checkItemsFile: () => invoke<ItemsCheck>('check_items_file'),
+  /** Write the items file again from the applied changes and the game's current names (an operation); its line. */
+  rewriteItemsFile: () => invoke<string | null>('rewrite_items_file'),
+  /** Apply a project's item changes (and the taken-back ones `again` names) on this PC (an operation); its line. */
+  applyProjectItems: (project: Project, again: string[] = []) => invoke<string | null>('apply_project_items', { project, projectPath: null, again }),
+  /** A project's item rows against what is applied on this PC (reads only). */
+  projectItemsState: (project: Project) => invoke<ItemsProjectState>('project_items_state', { project }),
+  /** "Back to the game's own" for one row of the list, for every project it names (an operation); its line. */
+  takeBackItem: (projects: string[], kind: ItemsListRow['kind'], key: string) => invoke<string | null>('take_back_item', { projects, kind, key }),
+  /** How many item changes are applied (Reset all to default's second warning). */
+  itemsCounts: () => invoke<ItemsCounts>('items_counts'),
+  /** Reset all to default (an operation): what was taken back, and the line. */
+  resetItems: () => invoke<[ItemsCounts, string | null]>('reset_items'),
+  /** Make an item pack at `dest` (an operation): the pack and the lines about what was left out. */
+  makeItemPack: (dest: string, kind: ItemPackKind) => invoke<[{ path: string; size: number; entries: string[] }, string[]]>('make_item_pack', { dest, kind }),
+  /** The app's map textures file (only while map textures are switched on): its check with the list (reads only, no lease). */
+  checkMapTexturesFile: () => invoke<MapCheck>('check_map_textures_file'),
+  /** Write the map textures file again from the applied changes and the game as it is now (an operation); its line. */
+  rewriteMapTexturesFile: () => invoke<string | null>('rewrite_map_textures_file'),
+  /** Apply a project's map texture changes (and the taken-back ones `again` names) on this PC (an operation); its line. */
+  applyProjectMapTextures: (project: Project, again: string[] = []) => invoke<string | null>('apply_project_map_textures', { project, projectPath: null, again }),
+  /** A project's map rows against what is applied on this PC (reads only). */
+  projectMapTexturesState: (project: Project) => invoke<MapProjectState>('project_map_textures_state', { project }),
+  /** "Use the game's own" for one row of the list, for every project it names (an operation); its line. */
+  takeBackMapTexture: (projects: string[], picture: string) => invoke<string | null>('take_back_map_texture', { projects, picture }),
+  /** How many map texture changes are applied (Reset all to default's second question). */
+  mapTexturesCounts: () => invoke<MapCounts>('map_textures_counts'),
+  /** Reset all to default (an operation): what was taken back, and the line. */
+  resetMapTextures: () => invoke<[MapCounts, string | null]>('reset_map_textures'),
+  /** Make a map texture pack at `dest` (an operation). */
+  makeMapTexturePack: (dest: string) => invoke<MapPack>('make_map_texture_pack', { dest }),
+  /** The app's list of map pictures with each sheet's state and the game's size per sheet (no lease; kept per game archive). */
+  mapPictureList: (reload = false) => invoke<MapPictureList>('map_picture_list', { reload }),
+  /** One entry's game picture, or with `source` the user's picture as it fills that frame (PNG; no lease). */
+  mapPicturePreview: (id: string, source: string | null, fit: MapFit, maxDimension = 256) => invoke<ArrayBuffer>('map_picture_preview', { id, source, fit, maxDimension }),
+  /** Every game picture of one sheet in one answer (no lease): per picture id length, id, PNG length, PNG (u32 little-endian). */
+  mapSheetThumbnails: (texture: string, maxDimension = 64) => invoke<ArrayBuffer>('map_sheet_thumbnails', { texture, maxDimension }),
+  /** The width and height of the user's picture (no lease). */
+  mapSourceSize: (source: string) => invoke<[number, number]>('map_source_size', { source }),
+  /** Reset all to default…: one session-log line per question asked and answered (fixed words only). */
+  logResetQuestion: (file: 'items' | 'map' | 'tags', question: 'first' | 'second', event: 'asked' | 'yes' | 'no' | 'not_shown') => invoke<void>('log_reset_question', { file, question, event }),
   /** Open the game's addons folder, or show one of its files selected in Explorer. */
-  showInstalledMod: (path?: string) => invoke<void>('show_installed_mod', { path: path ?? null }),
+  showInstalledMod:(path?: string) => invoke<void>('show_installed_mod', { path: path ?? null }),
   /** Show a saved project file this app knows, selected in Explorer. */
   showProjectFile: (path: string) => invoke<void>('show_project_file', { path }),
   checkSettingFields: (settings: Settings) => invoke<FieldCheck[]>('check_setting_fields', { settings }),
@@ -157,6 +221,8 @@ export const api = {
   copyProjectForHero: (project: Project, path: string) => invoke<HeroCopy>('copy_project_for_hero', { project, path }),
   includedPhysics: (heroPath: string) => invoke<PhysicsChoices>('included_physics', { heroPath }),
   validateAssetPath: (path: string, kind: PathKind) => invoke<string>('validate_asset_path', { path, kind }),
+  /** The SVG a name picture row names for a chosen file: an SVG as it is; a PNG traced once into an SVG the app keeps (takes the lease, waiting its turn). */
+  namePictureSource: (path: string) => invoke<NamePictureSource>('name_picture_source', { path }),
   settings: () => invoke<Settings>('get_settings'),
   saveSettings: (settings: Settings) => invoke<void>('save_settings', { settings }),
   newProject: () => invoke<ProjectDocument>('new_project'),
@@ -170,7 +236,7 @@ export const api = {
   logText: () => invoke<string>('get_log_text'),
   saveLog: (path: string) => invoke<void>('save_log', { path }),
   storageReport: (project: Project | null) => invoke<StorageReport>('storage_report', { project }),
-  storageClear: (request: StorageClearRequest, project: Project | null) => invoke<{result: StorageClearResult; report: StorageReport}>('storage_clear', { request, project }),
+  storageClear: (request: StorageClearRequest, project: Project | null) => invoke<{result: StorageClearResult; report: StorageReport | null}>('storage_clear', { request, project }),
   storageFindProjects: (folder: string) => invoke<number>('storage_find_projects', { folder }),
 };
 
@@ -186,10 +252,18 @@ export function errorHelp(error: unknown): ErrorHelp | null {
   const help = (error as {help?: unknown}).help;
   return help && typeof help === 'object' && Array.isArray((help as ErrorHelp).steps) ? help as ErrorHelp : null;
 }
+/** The error's title and help in the other interface languages, as the backend sent them
+ * beside the English (`translations`, by language id), if any. */
+export function errorTranslations(error: unknown): ErrorTranslations | undefined {
+  if (typeof error !== 'object' || error === null || !('translations' in error)) return undefined;
+  const translations = (error as {translations?: unknown}).translations;
+  return translations && typeof translations === 'object' ? translations as ErrorTranslations : undefined;
+}
+export { withoutTranslations };
 export function errorText(error: unknown): string {
   if (error instanceof Error) return error.message;
   if (typeof error === 'string') return error;
-  return JSON.stringify(error, null, 2) ?? 'Unknown error';
+  return JSON.stringify(withoutTranslations(error), null, 2) ?? 'Unknown error';
 }
 export function basename(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;

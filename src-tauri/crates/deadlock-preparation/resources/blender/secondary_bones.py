@@ -719,22 +719,26 @@ def selection(options, bones, weighted, source_roles, target_roles, target, gun=
     for output in [b['name'] for b in target] + [exported[n] for n in sorted(exported)]:
         first = seen.setdefault(compiler_spelling(output), output)
         if first != output:
-            raise ValueError('Bones ' + first + ' and ' + output + ' would get the same name in the compiled model ('
-                             + compiler_spelling(output) + '): the model compiler writes every character other than '
-                             'A–Z, 0–9 and _ as _. Prepare the model again (Model preparation → Convert, then Use '
-                             'prepared model) so the app gives them distinct names, or rename one of them in Blender.')
+            # Named as the model names them: without the prefix of kept bones.
+            shown = lambda name: name[len(PREFIX):] if name.startswith(PREFIX) else name
+            raise ValueError('Bones ' + shown(first) + ' and ' + shown(output) + ' would get the same name in the compiled model: '
+                             'the model compiler writes every character other than A–Z, 0–9 and _ as _, so both become '
+                             + compiler_spelling(shown(output)) + '. Open Prepare model and click Prepare model again so the '
+                             'app gives them distinct names, or rename one of them in Blender.')
     return {'policy': POLICY, 'groups': groups, 'exported_bones': exported,
             'new_physics': False, 'in_game_motion_tested': False}
 
 
-def extend_target(target, source, parents, plan, anchor_transforms, group_transforms=None):
-    """Append exact T*R*S locals; retain original target records unchanged."""
+def extend_target(target, source, parents, plan, anchor_transforms, group_transforms=None, bone_transforms=None):
+    """Append exact T*R*S locals; retain original target records unchanged.
+    `bone_transforms` gives single bones their own transform (a draped sheet's bones)."""
     result = list(target)
     worlds = {b['name']: np.asarray(b['matrix'], dtype=float) for b in target}
     for group in plan['groups']:
-        transform = (group_transforms[group['root']] if group_transforms is not None
-                     else anchor_transforms[group['source_anchor']])
+        group_transform = (group_transforms[group['root']] if group_transforms is not None
+                           else anchor_transforms[group['source_anchor']])
         for name in group['source_bones']:
+            transform = (bone_transforms or {}).get(name, group_transform)
             output = plan['exported_bones'][name]
             parent = group['target_anchor'] if name == group['root'] else plan['exported_bones'][parents[name]]
             mapped = transform @ np.asarray(source[name], dtype=float)

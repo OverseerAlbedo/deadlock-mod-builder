@@ -102,6 +102,18 @@ pub struct Metadata {
 pub struct Preview {
     pub metadata: Metadata,
     pub data: Vec<u8>,
+    /// For each mesh of `metadata.meshes`, where it came from in the DMX file. Not part of
+    /// the packet; empty for a preview that was not read from a DMX file.
+    pub sources: Vec<MeshSource>,
+}
+/// Where a mesh of a preview came from in its DMX file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MeshSource {
+    /// The file's element that is the mesh's face set.
+    pub face_set: usize,
+    /// For each vertex, its index into the positions of the file's mesh (which source
+    /// position a drawn vertex is).
+    pub position_ids: Vec<u32>,
 }
 fn measure<T>(
     clock: &TimingRecorder,
@@ -552,6 +564,7 @@ pub fn from_dmx(dmx: &Dmx, source: String, cancel: &CancellationToken) -> Result
     let mut vertices_total = 0;
     let mut triangles_total = 0;
     let mut mesh_names = BTreeSet::new();
+    let mut sources = Vec::new();
     for (mesh_ref, mesh) in dmx.elements.iter().enumerate() {
         if mesh.kind != "DmeMesh" {
             continue;
@@ -873,6 +886,7 @@ pub fn from_dmx(dmx: &Dmx, source: String, cancel: &CancellationToken) -> Result
                 indices: indices_slice,
                 skin,
             });
+            sources.push(MeshSource { face_set: face_ref as usize, position_ids: position_ids.iter().map(|&id| id as u32).collect() });
         }
     }
     if metadata.meshes.is_empty() {
@@ -881,5 +895,6 @@ pub fn from_dmx(dmx: &Dmx, source: String, cancel: &CancellationToken) -> Result
     Ok(Preview {
         metadata,
         data: output,
+        sources,
     })
 }

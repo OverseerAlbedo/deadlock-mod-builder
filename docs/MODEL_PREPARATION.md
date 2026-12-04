@@ -13,6 +13,8 @@ step. Motion, Select screen and Extras are optional (see [Motion](MOTION.md),
 sections from [Hero sounds](#hero-sounds) to [Colors](#colors)); Step timings,
 Logs and Settings are tools. Undo, Redo, copying a project to another hero and
 the installed-mods list are in [Projects and installed mods](PROJECTS.md).
+The [handbook](handbook/README.md) has a short, plain page for each step, tab
+and choice.
 
 | Step | What happens |
 | --- | --- |
@@ -33,7 +35,8 @@ The switch in the top bar chooses Simple (the default) or Expert. Simple hides
 advanced pages and tools, including the **Body roles** and **Joint matches**
 tabs on Prepare model. Those tabs open by themselves when something needs a
 choice, and **Edit matches** opens them on request. Required choices, such as unmatched joints,
-shape key handling and red tool paths, are never hidden.
+shape key handling and red tool paths, are never hidden. Expert also adds
+**Motion** and **Step timings** to the sidebar.
 
 ### 1. Character & model
 
@@ -63,7 +66,9 @@ orientation** (the file, the orientation and the start buttons), the
 preparation mode, **Scene objects** and **Notes** (the inspection notes and
 **Re-detect body mapping**). Anything that needs a look, such as a file without
 a skeleton, is shown under the bar. The five tabs (**Body roles**, **Moving
-parts**, **Joint matches**, **Gun**, **Fit & review**) each show a short status.
+parts**, **Joint matches**, **Gun**, **Fit & review**) each show a short status;
+a model with shape keys has a sixth, **Shape keys**, between Gun and Fit &
+review.
 
 Prepare model has one **3D view**, on the left of every tab, with three modes:
 *Your model* (the source file and its own animation), *Joint check* (the
@@ -86,10 +91,14 @@ automatic motion, breast and butt bones, and the list of detected groups.
 **Joint matches** starts with two quick fixes (follow the pelvis, or each
 bone's suggested joint, keeping offsets), then the remaining groups, the
 filters (*Needs a match*, *Body-following*, *All*), tools to give several
-bones one hero bone, and one row per weighted bone. **Fit & review**
+bones one hero bone, and one row per weighted bone. **Shape keys**, shown
+only for a model with shape keys, holds the shape key choice and, for an
+expression, one slider per key with readable names, groups, search and a 3D
+view of your model that follows the sliders. **Fit & review**
 groups its choices as **Proportions** (Model fitting), **Feet** (Feet on the
 floor, foot direction), **Legs** (Leg joints), **Arms & hands** (arm skinning, arm alignment, finger bend, finger
-joints, skin influences) and **Shape keys**; each chip shows the current choice and opens
+joints, skin influences) and, for a model with its own skeleton,
+**Face in the game** (Beta); each chip shows the current choice and opens
 its group.
 
 Preparation has two phases:
@@ -153,7 +162,18 @@ there and inspect again.
 | Multiple scenes in a `.blend` | The active scene is used. |
 | Missing, generated or sequence textures | Warning; the material keeps a flat color. |
 
-When your model has shape keys, **Shape key handling** is a required choice.
+When your model has shape keys, **Shape key handling** (the **Shape keys**
+tab) is a required choice: **Keep the saved shape (static)**, **Use the base
+shape (static)**, or **Choose an expression (static)**, which shows a slider for
+each shape key of your model file and bakes that expression into the prepared
+model. The expression starts from the base shape. Changing it afterwards needs
+**Prepare model** again, not a new check. Animated expressions are not exported.
+The rows show a readable name from the app's word list with the file's own name
+beside it, grouped as Brows, Eyes, Mouth and Other: by the panels MMD Tools
+saved in the file when there are any, otherwise by the name. While the tab is
+open, **Your model** in the 3D view follows the sliders at once (**Face** or
+**Whole model**); Joint check and Result keep showing the saved and the
+prepared shape.
 
 ### FBX textures and long paths
 
@@ -231,7 +251,7 @@ covers the loss of independent motion.
 
 **Model fitting** offers *Match hero proportions* and *Preserve source
 proportions*. A model checked for the first time in a project starts on the
-fit chosen in Settings → Appearance → **Default fit for new models**
+fit chosen in Settings → General → **Default fit for new models**
 (*Preserve source proportions* unless you change it); a project checked before
 keeps its own fit. Shiv (a long right forearm) and Wraith (short legs) have unusual
 proportions, and preparation warns about them. For such heroes, Preserve source
@@ -240,10 +260,14 @@ the legs follow the hero's leg joints. With **Align arms to hero joints**, the
 elbow may sit up to 8% of the arm's length from the hero's elbow, and the hand
 still lands on the hero's hand. Other heroes are unchanged.
 
-### Preserve source proportions, own arms (new)
+### Arms: your model's own arms
 
-The third **Model fitting** choice is *Preserve source proportions* with one
-change: your model keeps its own shoulder width, arm lengths and hands. Its arms
+Inside *Preserve source proportions*, **Arms** has two choices. **Your model's own
+arms** (the default for new models) keeps your model's own shoulder width, arm
+lengths and hands. **Arms fitted to the hero** puts the shoulders, elbows and
+wrists on the hero's joints, as earlier versions did (with **Align arms to hero
+joints** off, the arms keep their lengths and the hands do not follow the hero's).
+With the own arms, your model's arms
 get bones of their own beside the hero's. The hands follow the hero's hands, so a
 gun sits in your model's palm (a smaller or larger palm is allowed for) and is put
 away when the hero puts it away; the shoulders stay where your model has them, and
@@ -258,9 +282,9 @@ forearm cannot always reach the hand exactly, and a small gap can show at the
 wrist: in a typical pose it is under an inch, and in deep bends it can be a few
 inches. The closer your arm lengths are to the hero's, the smaller it is.
 
-With this choice, **Align arms to hero joints** and **Put finger joints on the
-hero's** do not apply and are shown greyed out (their saved values come back when
-you choose another card). **Leg joints**, **Feet on the floor**, **Turn the feet
+With the own arms, **Align arms to hero joints** and **Put finger joints on the
+hero's** do not apply: Arms & hands shows one line instead (their saved values
+come back with Arms fitted to the hero). **Leg joints**, **Feet on the floor**, **Turn the feet
 toward the hero's** and **Arm skinning** work as with Preserve source proportions.
 Moving parts that hang from an arm (sleeves, bands) hang from your model's own arm
 bones, and the automatic-motion arm colliders sit on them. The result notes give
@@ -268,11 +292,23 @@ your model's shoulder width beside the hero's and how many moving parts hang fro
 the own arms. The movement preview on Physics & preview and the Motion page's
 player show the arms following the hero's hands.
 
-It is not available yet for heroes with unusual proportions (such as Shiv and
-Wraith) or for a model without its own skeleton: the card says so and cannot be
-chosen. It cannot be used with a tested cloth setup (Physics & preview →
-Replacement cloth setup), or to re-export a corrected Blender scene. It is never
-the default for new models. Choosing it, or leaving it, needs a new preparation.
+Where the own arms cannot be made, the model is prepared with its arms fitted to
+the hero, and Fit & review says why in one line: a model without its own
+skeleton, a hero with a long or uneven arm (such as Shiv), a tested cloth setup
+(Physics & preview → Replacement cloth setup), a hero whose arm bones are not
+found, own arms whose hands stay more than 4 in from the hero's hands in half of
+its animations, the hero's animations that could not be read, or own arms that
+could not be made from the fitted model. The choice stays saved. A hero with short legs only
+(such as Wraith) keeps your model's own leg lengths with the own arms. The hero's
+arm bones are found by their body roles, also when their names carry a prefix. A
+corrected Blender scene of a model prepared with its own arms cannot be
+re-exported.
+
+**Settings → General → Arms for new models** chooses the arms a model checked for the first
+time gets. A project checked before keeps what it was prepared with: one saved
+before this choice existed keeps the arms fitted to the hero, and Fit & review
+recommends the own arms. Match hero proportions does not use the arms and keeps
+the choice. Changing the arms needs a new preparation.
 
 ### Bend fingers like the hero
 
@@ -280,6 +316,12 @@ the default for new models. Choosing it, or leaving it, needs a new preparation.
 finger segments to the hero's resting direction, so they close around the gun. A
 segment that would turn more than 100° is left as it is and reported (a finger
 mapped to the wrong hero finger).
+
+Some heroes have bones for one finger only besides the thumb (Vindicta). On such
+a hand, your model's other fingers follow your model's finger on that chain
+joint by joint, with its rest curl, so they close round the gun with it; the
+thumb is matched as usual. A saved project gets this with **Refresh suggestions
+using my roles** (Joint matches).
 
 ### Put finger joints on the hero's
 
@@ -306,13 +348,48 @@ stand at the game's floor. Feet taller than the hero's (heels, thick soles)
 therefore reach below the floor. **Feet on the floor** (Fit & review → Feet) chooses
 the correction:
 
-- **Line up the ankles (default):** nothing changes. The receipt notes how far
+- **Line up the ankles:** nothing changes. The receipt notes how far
   the feet reach below or above the floor.
 - **Shorten or lengthen the legs:** everything below the hips scales vertically
   about the hips. The hips, body and arms stay on the hero's joints, but your
   model's knees and ankles move off the hero's.
 - **Move the whole character up or down:** nothing is stretched, but the body,
   arms and hands sit that much off the hero's joints (and the gun).
+- **Shorten the shins:** offered with Preserve source proportions when Leg
+  joints puts the legs on the hero's joints, for a model with its own skeleton.
+  Only the shins get shorter (or longer) so the soles touch the floor; the hips
+  and knees stay on the hero's joints and the foot keeps its size. The foot
+  then turns about your model's own ankle: the prepared model gets an ankle
+  bone of its own on each leg, which turns with the hero's ankle, so the leg
+  enters the shoe cleanly when the ankle bends. Where the ankle bends far with
+  the foot on the ground (a crouch), the sole sits a little differently from
+  the hero's. The two choices above are not offered with these Leg joints
+  choices, because they would take the legs off the hero's joints again.
+
+The default (the card marked **default**, used while you have not chosen one)
+is **Shorten the shins** wherever it is offered and the model's own ankles can
+be added (not with a tested cloth setup for the hero), and **Line up the
+ankles** everywhere else: with the legs on the hero's joints, lining up the
+ankles puts shoes taller than the hero's feet through the floor. While no way
+is chosen, the default follows Leg joints and Model fitting when you change
+them. A way you chose stays; a chosen way the new Leg joints choice cannot use
+is taken out with a note, and the default is used again. A project that has
+Line up the ankles stored with the legs on the hero's joints keeps it (an
+earlier version stored it when it set a way back, so a choice cannot be told
+from that), and the page recommends Shorten the shins in one line.
+
+A model prepared by an earlier version of the app, before this default, keeps its
+prepared model and builds as it is. When preparing it again would use Shorten the
+shins (no Feet on the floor way stored then or now), Prepare model shows the card
+**Your model was prepared with an earlier version of the app.** with a **Prepare
+again** badge, one line for each change that applies to the model, and the buttons
+**Prepare again**, **Continue to Appearance & weapons** and **Keep it as it is**; the
+Prepare model step in the sidebar gets a dot. **Keep it as it is** takes the card
+and the dot away for this project on this PC until another default changes.
+The same card also appears, with a **Moving parts** line naming them, when long
+panels that the earlier preparation hung from the upper arm would now be carried
+by the chest (see the long panels under Moving parts); **Keep it as it is** then
+holds for those panels until other moving parts are named.
 
 Moving parts kept on a scaled leg stay rigid and follow their attachment point.
 Within 0.05 in nothing is corrected. A scale outside 0.2 to 3 leaves the fit
@@ -357,7 +434,7 @@ hero's joints, and the knees stretch in deep bends (jumping, crouching).
 **Leg joints** (Fit & review → Legs), offered with Preserve source proportions,
 chooses how to deal with that:
 
-- **As before (default):** the body is placed by the pelvis bone.
+- **As before (body placed by the pelvis bone):** the default.
 - **Hip joints, and legs on the hero's joints (no resizing), recommended if
   the knees stretch:** the body is placed and turned by its hips, and the
   hips, knees and ankles sit exactly on the hero's. Thighs and shins are
@@ -386,8 +463,36 @@ the hero's skeleton, so the hands and head sit a little differently. After
 preparing, the page shows how far the knees sit from the hero's knee joints,
 the stretch that gives in a 90° bend, and the character's size. The two
 choices that put the legs on the hero's joints cannot be combined with Feet on
-the floor → Shorten or lengthen the legs. Heroes with unusual proportions keep
-their own fit. Changing this choice needs a new conversion.
+the floor → Shorten or lengthen the legs or Move the whole character up or
+down: both would take the legs off the hero's joints again (a project saved
+with one of them keeps building as it is, says so and needs another choice
+before it is prepared again). Heroes with unusual proportions keep their own
+fit. Changing this choice needs a new conversion.
+
+### Face in the game (Beta)
+
+**Fit & review → Face in the game** (a model with its own skeleton) says what
+can move on your model's face during a match. It carries the label **Beta**: it
+is new in this version and may not look right on every model. Every row is off
+until you tick it, so a project you do not change prepares and builds as
+before.
+
+- **Mouth follows the hero's jaw** and **Eyes follow the hero's eyes** (the
+  hero's name is in the label) let your model's own jaw and eye bones move with
+  the hero's own jaw and eye bones, wherever the hero's animations move them.
+  What hangs below them, such as teeth, goes with them. The app finds the bones
+  by name; you can choose others.
+- **Blink** keys a blink, every few seconds, into the animations the app makes
+  from your own animations (Motion page), on heroes with upper eyelid bones of
+  their own. The game's own animations never blink. **Blink every (seconds)**,
+  **Closed for (seconds)** and **How far the lids close (degrees)** set it.
+
+Each row says, for the hero you mod, whether the game's animations move that
+part (**Works in the game**, **Not moved by** the hero's animations, **Not
+measured for** the hero, **Nothing to follow**, **Only in animations the app
+makes**). The mouth does not follow talking. **Shape keys during a match**
+stays as the expression chosen on the Shape keys tab: the game moves no shape key
+during a match. A change here needs a new conversion.
 
 ## Materials and textures
 
@@ -476,8 +581,9 @@ stands, and follows every tick and **Action** change at once, without an
 Analyze: your meshes in the accent colour, meshes no part shows in red outline,
 parts that still need a choice in yellow, and a part set to **Disable** gone
 (faint with **Show switched-off parts**). The hero's own parts are drawn after
-you load them once (**Show <hero>'s own parts**, or by themselves with **Load 3D
-previews automatically**); a part set to **Keep original** is drawn as the
+they are loaded once: with **Show <hero>'s own parts**, by themselves with **Load
+3D previews automatically**, and by themselves whenever one of the hero's own
+pieces is kept (see below); a part set to **Keep original** is drawn as the
 hero's part. Pointing at a row lights its parts, and clicking a part marks its
 row. Parts the hero shows only while carrying something (another body-group
 choice) and a gun the game places by animation are not drawn; the page names
@@ -499,13 +605,16 @@ weapons and go with the body as before.
 
 Under a part that shows your meshes, **The hero's own pieces in this part**
 lists every piece with its size, a **weapon** tag where the rule says so, and a
-**Keep** switch. Weapons are kept by default; every other piece is off and can
-be kept by hand. When you fitted your own gun file on the bones a built-in gun
+**Keep** switch. Weapons, and pieces the hero holds in a hand (tagged **held**),
+are kept by default; every other piece is off and can be kept by hand. When you fitted your own gun file on the bones a built-in gun
 uses, that gun is off by default so two guns are not drawn (a crossbow an
 ability shows stays on). A kept piece is the hero's own geometry with its own
 materials, moved by the hero's bones and animations as in the game, drawn beside
 your meshes in every detail level that shows them; it is listed as kept in the
-**In game** list and named by the suggestion, but the preview does not draw it.
+**In game** list and named by the suggestion, and the preview draws it as kept.
+While a piece is kept (by default or by its switch), the page loads the hero's
+own parts by itself when it opens, once; a load that fails is not repeated by
+itself, and **Try again** loads them again.
 The build checks that the compiled model draws each kept piece with the same
 number of triangles per material as the hero's model. A mod built before on
 such a hero gains the hero's weapon after a new build, and needs that new build
@@ -536,7 +645,8 @@ upper arm, hanging within 30° of straight down and reaching below the hand,
 such as the front panels of a cloak) is carried by the chest instead of the arm,
 and keeps your model's own hanging direction, so it does not turn with the arms
 when they are fitted to the hero's. A project prepared before gets this when the
-model is prepared again.
+model is prepared again; until then Prepare model names these panels in its card
+**Your model was prepared with an earlier version of the app.**
 
 New models keep every detected group. In projects with automatic motion, groups
 detected for the first time are added, and groups you were shown and left off
@@ -544,8 +654,8 @@ stay off.
 
 ### Part types
 
-Build gives each moving part a type. You can change it under **Adjust moving
-parts**; an explicit choice always wins.
+Build gives each moving part a type. You can change it under **Part type** on
+**Physics & preview → Moving parts**; an explicit choice always wins.
 
 - **Hair.** Named hair, unnamed strands on the head, and braids (including
   "plait"). Every strand has a limit on how far it can swing from its place
@@ -553,7 +663,11 @@ parts**; an explicit choice always wins.
   The root of each strand stays on the head and the next two joints stay
   close to it (firmer, and no further from their place than their distance
   to the body), so the head does not show through the hair when the
-  character moves; the rest of the strand swings freely. Hair has no drag.
+  character moves; the rest of the strand swings freely. A long strand that
+  hangs clear of the body from its root (a tail that leaves the head there)
+  instead may turn a little at its root, and the three joints below it are
+  pulled a little more firmly toward their place, so it curves into its
+  swing from the top instead of bending sharply further down. Hair has no drag.
   Short hair (up to half a torso length) has light gravity (a third of
   normal) below its root, so it settles downward; tiny strands and tufts
   (under an eighth of a torso length) have none, and longer hair moves as
@@ -576,7 +690,12 @@ parts**; an explicit choice always wins.
   Streamers with more than 10 weighted joints get less drag.
 - **Cloth.** Panels, for example a cloak. Long strips that hang from a cloak or
   cape (at least 0.6 torso lengths, at least twice as long as wide) move like
-  streamers while the shared top keeps cloth values.
+  streamers while the shared top keeps cloth values. Three or more short cloth
+  or accessory pieces that hang all round one arm or leg segment (such as
+  sleeve pieces round a forearm, each at most 0.6 of the segment's length) form
+  a ring: a piece of two or more joints keeps its root on the limb, and each
+  tip's travel limit is half the distance to its nearer neighbour's tip, so
+  the pieces do not swing through each other (Swing range scales it).
 - **Long skirt.** A panel that starts within 0.35 torso lengths of the pelvis,
   reaches 0.45 torso lengths below it and spans 0.6. A shorter panel (reaching
   0.4, spanning 0.5) joins the skirt when it shares mesh with it, panel by panel.
@@ -584,6 +703,12 @@ parts**; an explicit choice always wins.
   body. A panel modelled flared out (its weighted line at least 30° from straight
   down, such as a cape spread out from the waist) may also travel 0.8 of each
   joint's distance to where it would hang straight down, so it can fall.
+  A cloak hanging from the chest (from a body bone that carries the arms, its
+  panels starting no higher than 0.1 torso lengths above that bone) is a long
+  skirt too, and its panels always get that travel, since the chest tilts
+  with the hero's stance; on Fine-tune it shows under Long skirts. Above the hip
+  joints, where no collider stands, that travel stops where the way to the
+  hang meets the body, so a flared panel does not sink into the waist.
 - **Charm.** Names with charm, keychain, keyring, pendant, lanyard or dangle
   (and Japanese and Chinese equivalents) move wherever they hang. A charm word
   beats the rigid accessory words, so a dangle earring moves.
@@ -679,13 +804,19 @@ After an Analyze, the preview labels each part type on the character; click a
 label to open that type (on the Moving parts tab, it marks the type's first
 part). **Moving parts** lists every kept moving part with its part type and
 Movement choice, with a filter for the parts you changed and a search.
+**Bones** under a part lists its bones with a tick each. An unticked bone is
+left out: it moves with the bone above it, and the bones below it keep moving.
+The part's first bone stays ticked (untick the part to leave it all out). The
+choice applies at the next Analyze and Build; the model is not prepared again.
+A bone that is no longer in its part after the model is prepared again is
+ignored, and Analyze says so.
 
 | Slider | Effect |
 | --- | --- |
 | Stiffness | Moves the pull back to the pose up toward full or down to a quarter. |
 | Damping | Moves damping up toward 0.5 or down to none. |
 | Gravity | Moves gravity up toward 1.5 or down to none. |
-| Swing range | Scales the travel limit between ×0.25 and ×2.5. A part that swings freely stays free. The root of a hair strand or ear that stays on the head is not changed, and the two hair joints below it can swing less but not further. |
+| Swing range | Scales the travel limit between ×0.25 and ×2.5. A part that swings freely stays free. The root of a hair strand or ear that stays on the head is not changed, and the two hair joints below it can swing less but not further; so can the root of a long strand that may turn. The root of a piece in a ring round a limb is not changed either. |
 
 The per-part Movement choice (**Stiffer**, **More movement**) is applied first.
 The preset, **Saved presets**, **Save as preset** and **Reset all** sit in the
@@ -1011,16 +1142,17 @@ as before, and your own file wins for that part.
 named after what it is and says where the game shows it, from the game's own
 data: the hero card in the bar at the top of a match (normal, gloating and
 injured), the small portrait, the minimap icon, the background behind the hero
-on the select screen and the weapon picture in the shop. An
-ability's picture carries the ability's name and its place 1 to 4 in the
-ability bar. The list is grouped the same way: the hero's pictures, the
-abilities in their order, the weapon, then the other pictures the game names
-for the hero (shared ones such as the weapon and melee pictures say which
-definition names them). A picture the game's data does not name keeps a name
+on the select screen and the weapon picture in the shop. A picture an
+ability uses besides its own says which ability's definition names it. The
+list is grouped the same way: the hero's pictures, the abilities in their
+order, the weapon, then the other pictures the game names for the hero
+(shared ones such as the weapon and melee pictures say which definition names
+them). A picture the game's data does not name keeps a name
 made from its file name. Search finds a picture by its name, by where it shows
-or by its file name. The roster picture of the hero grid and the name picture
+or by its file name. The roster picture of the hero grid, the name picture
 (the lettering of the hero's name, replaced by your own SVG drawn as vector
-shapes) are replaced on the **Select screen** page.
+shapes) and each ability's own picture are replaced on the **Select screen**
+page; other pictures an ability uses stay in this list.
 
 ## Item icons
 
@@ -1036,10 +1168,19 @@ they come back. Misc holds the game's other item pictures, such as seasonal
 ones, and is hidden when there are none. Nothing about items is read until you
 open the page.
 
-Item icons are the same for every hero, so a replacement shows for all heroes
-while the mod is installed. An item icon can be built on its own (without a
-replacement model) or together with a model and other extras. If two installed
-mods replace the same item icon, the game shows only one of them.
+Item icons are the same for every hero, so a replacement shows for all heroes.
+Item icons and item names are never put into a mod file: the app applies the
+item changes of all your projects on this PC in one items file of its own in
+the game's `addons` folder. A project's changes reach it when you click
+**Apply item changes** on the page or install the project (no hero mod is
+built again for it); when two projects change the same item, the one applied
+later shows. The first time, the page is greyed under a notice that says so,
+accepted once on this PC. **Build & install → Installed mods** lists every
+applied change with its project, with **Back to the game's own** per change,
+**Reset all to default…** (two warnings) and **Make an item pack…**, which
+saves the applied changes as one mod file to give away (pictures and names, or
+pictures only). Mods built by earlier versions with item changes inside keep
+working; their project's next build and install moves the changes out.
 
 ### Item names
 
@@ -1059,17 +1200,17 @@ other texts that spell an item's name out.
 
 Good to know:
 
-- Renamed items are the same for every hero while the mod is installed.
+- Renamed items are the same for every hero while they are applied.
 - The shop sorts each tier's items by name, so a renamed item moves.
-- The game takes a mod's item name list in place of its own. The build
-  therefore writes the game's whole list, in every language the game supports,
-  with only your names changed. After a game update that adds or renames
-  items, build the mod again: until then the new items show without a name.
-  The app does not install a list made from an older game version, and
-  **Build & install → Installed mods** says when an installed list is missing
-  names the game now has.
-- Only one installed mod can carry the item name list. If two do, the game
-  uses one of them.
+- The game takes an item name list in place of its own. The items file
+  therefore holds the game's whole list, in every language the game supports,
+  with the names of all your projects changed. After a game update that adds
+  or renames items, **Installed mods** says the items file is out of date, and
+  **Apply item changes** writes it again from the game as it is now; the app
+  never rewrites it by itself. An item pack holds the list as it was when it
+  was made and cannot bring itself up to date.
+- A file from elsewhere that holds the same item files is named on
+  **Installed mods**; the app never touches it.
 
 ## Ability objects
 

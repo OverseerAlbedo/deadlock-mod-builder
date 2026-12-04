@@ -1,48 +1,64 @@
-# Deadlock Mod Builder 0.14.6
+# Deadlock Mod Builder 0.15.0
 
-Despite the small version number, this is a larger release: two new pages (**Mesh mapping** as its own step and **Select screen**), the steps renumbered from five to six, a third way to fit your model (your model's own arms), better feet, fingers, cloaks and skirts, and builds that work with Source 2 Viewer CLI 21.2. Some mods must be built again before they can be installed: see "After updating the app". See `CHANGELOG.md` for every change.
+A large release: a new **Map textures** tab for the pictures of the map itself, **Face in the game (Beta)** for a mouth and eyes that move with the hero's, much more on the **Select screen** page (name pictures from a PNG, tag colours, menu animations that play once, hold or loop), a **Shape keys** tab with a static expression, twenty new themes, the size of each mod, and hero tags, item changes and map textures kept in the app's own files so that several mods can show them together. The interface, its error help and the new Handbook on the website are in Simplified Chinese as well. Some mods must be built again: see "After updating the app". See `CHANGELOG.md` for every change.
 
 ## New
 
-- **Mesh mapping is its own step**, step 4 of 6 between Appearance & weapons and Physics & preview (Ctrl+1 … Ctrl+6 open the steps). A live preview shows how your model turns out with the mapping as it stands and follows every change at once, without an Analyze. The **In game** list says which of your meshes are not shown in game, which parts need a choice, and which of the hero's own parts are kept or switched off. **Analyze and continue** analyzes and goes on to Physics & preview. The detail levels moved here too.
-- **Select screen**, a new page beside Motion and Extras, gathers what a mod changes on the game's hero select screen under a small numbered drawing of that screen: the hero's menu animations (moved here from Motion), the roster picture of the hero grid (moved here from Extras → Icons), the hero's three tags (your own words, up to 24 characters each, for every language of the game) and the **name picture**: your own SVG lettering of the hero's name, drawn as vector shapes.
-- **Preserve source proportions, own arms** (Prepare model → Fit & review → Proportions → Model fitting): your model keeps its own shoulder width, arm lengths and hands, the hands follow the hero's hands (guns sit in your model's palms), and the arms bend to reach them from your model's own shoulders. Moving parts on the arms follow them, and the previews show the arms as they will move. Not yet for heroes with unusual proportions, models without a skeleton or a tested cloth setup.
-- **A hero's weapon that is part of its body mesh is kept** (Venator's crossbow, its bolt and his second gun; Doorman's gun; Mina's gun; Paige's books; Violet's brush; the piece in Baba's off hand; the glass on Deadman Danny's weapon). Mesh mapping lists the hero's own pieces with a **Keep** switch: weapons on, everything else off.
-- **Extras → Objects → Doorman's door** can replace the door's frame too.
-- **Extras → Effects** notices effects the hero plays all the time that hang from parts your model leaves out (a censer, a cigar, keys on a belt) and hides them with one click.
-- **Physics & preview** explains more: Fine-tune says when a part type is held by its travel limit rather than by its pull, Moving parts marks parts that are **Not simulated**, and a large **Analyze now** button appears while the mapping changed since the last Analyze.
-- **Extras → Icons** says what each of the hero's pictures is and where the game shows it.
+- **Extras → Map textures**: replace the hideout's pictures and the posters, ads and banners of the match map, each labelled by where it hangs, with **Fit**, **Fill** or **Stretch**. A change shows in every match and in the hideout, on any hero, for whoever plays on this PC. The app applies them in one map textures file of its own (**Apply map texture changes**, and every install); **Installed mods** lists every picture with **Use the game's own**, **Reset all to default…** and **Make a map texture pack…** to give them away.
+- **Prepare model → Fit & review → Face in the game (Beta)**: your model's own jaw and eye bones can move with the hero's wherever the hero's animations move them; on Abrams the mouth can also be made from your model's open-mouth shape key, and on heroes with eyelid bones of their own a blink can be added to the animations the app makes from your own. Beta: new in this version, it may not look right on every model; every row is off until you switch it on.
+- **Select screen**:
+  - **Name picture**: a PNG can be chosen as well as an SVG (the app traces its lettering), and four ways to place it (**Fit**, **Fill**, **Stretch**, **As drawn**), with a size and a place, drawn in the hero's own name area.
+  - **Hero tags → Colors**: the tag background, the tag words and the ability icons take colours of your own; **Reset to default…** puts a project's tag words and colours back to the game's.
+  - **Menu animations**: a clip can play once, hold one moment or loop where the game shows it; a game animation held on the hero selection screen can turn **Towards the camera**; your own animation on the hero selection pose stands at the hero's height, with **Height of your pose**.
+  - Menu and match animations whose game clip resizes a prop (Graves's jar, Doorman's door, Billy's bottle and more) can now be replaced: 104 of the game's 106 menu animations are offered, and 776 more animations played in a match.
+- **Prepare model → Shape keys** is a tab of its own, with a third choice, **Choose an expression (static)**: one slider per shape key, with readable names, groups and search, baked into the prepared model. Your model in the 3D view follows the sliders at once.
+- **Prepare model → Fit & review → Feet → Shorten the shins**: only the shins get shorter, so taller shoes stand on the floor while the hips and knees stay on the hero's joints. It is the default where it is offered. A model prepared by an earlier version gets a card on Prepare model when the app now prepares it better.
+- **Settings → Appearance: twenty new themes**, thirteen dark and seven light, with a new theme chooser. Each new theme draws a faint pattern and its gradient behind the pages (Effect, Strength, movement and gradient can be turned down or off). Every 3D view follows the theme, dark or light, and its **Light backdrop** button switches them all.
+- **Build & install: the size of a mod** and what takes it, after each build and on every row of **Installed mods**, with a note when its textures are much larger than the hero's own.
+- **Physics & preview → Moving parts: a tick per bone**: leave one bone of a moving part out while the rest keeps moving.
+- **Extras → Objects → Reload door**: Doorman's little door at a reload is now left out with its glowing outline; it can be **The game's door** or **Your own object** instead.
+- **Marks** show where a change reaches beyond the hero: **All your mods**, **Every hero**, **Also used** and **Every match**, each explained when you hold the pointer on it; **Beyond this hero** on Build & install lists them for the next build.
+- **A Handbook on the website**, in English and Simplified Chinese: a short, plain page for every page and choice of the app, a glossary and questions and answers.
+- Smaller additions: **Material labels** can be hidden on Appearance & weapons; **Mesh mapping** draws the hero's own pieces you keep in the preview; **Settings → Storage** removes several projects at once.
 
 ## Changed
 
-- **Fingers wrap the gun.** With Preserve source proportions, finger joints are placed on the hero's finger joints, so the hero's grip bends your model's fingers at the right knuckles. A tick on Fit & review → Arms & hands turns it off.
-- **Feet point like the hero's.** With Preserve source proportions, each foot is turned two thirds of the way toward the hero's foot direction. A tick on Fit & review → Feet turns it off.
-- **Capes and skirts.** A cape or skirt modelled flared out from the waist now hangs; long panels that hang from the shoulders (such as a cloak's front panels) are carried by the chest; small hem pieces below a long skirt no longer spin round; mirrored left and right pieces get the same part type.
-- **Models from MMD and similar rigs:** extra leg bones that copy the leg joints move with them (no more knees bending inward), a gun that is part of the model's one merged mesh is found, and a model's own `Chest_L` / `Chest_R` pair counts as its breast bones.
-- A cloak lined with an inward-facing copy is no longer wrapped in the lining's colour.
-- **Another hero's animation** also works on one-frame menu poses, and a menu pose taken from another hero stands at the hero's own height.
-- The app is listed in Windows as **Deadlock Mod Builder** (it was "Deadlock Mod Builder Rust"). Installing this version removes the older entry, its shortcuts and its program folder; your settings, projects and workspaces are kept.
+- **Your model's own arms is the default for new models** (Prepare model → Fit & review → Model fitting → Preserve source proportions → **Arms**); **Settings → General → Arms for new models** sets it. Where the own arms cannot be made or cannot reach the hero's hands, the arms are fitted to the hero and Fit & review says why. For a hero with much shorter legs, **Check for problems** suggests a Leg joints choice.
+- **Hero tags of several mods show together.** A mod no longer carries the game's hero text: the app writes the tag words and colours of all your installed mods into one hero tags file of its own. **Installed mods** lists it first, says when it no longer matches your mods or the game, with **Rebuild the tags file**, and offers **Reset all to default…**. The first change on Select screen → Hero tags shows a notice once.
+- **Item pictures and renamed items no longer go into a hero mod.** The app applies the item changes of all your projects in one items file of its own (**Apply item changes** on Extras → Items, and every install); **Installed mods** lists every change, with **Back to the game's own**, **Reset all to default…** and **Make an item pack…**.
+- **Settings shows one section at a time**: General (with the language), Appearance, Folders and tools, Storage, Advanced, and Shortcuts and about.
+- **Select screen** runs in the order of its numbers, 1 to 5, and the ability pictures moved here from Extras → Icons. The **name picture** keeps its own shape, and empty margins round simple artwork are cropped away, so the name is drawn as large as the area allows.
+- **"Another hero's animation" is now "A game animation"** (Motion and Select screen), and **Take it from** can choose the hero's own animations, for example a melee hit as the select pose.
+- **Mesh mapping**: a piece the hero holds in a hand (such as Nurse Harrow's bag) is kept by default.
+- **Joint matches**: on a hero hand with one finger chain (Vindicta), every finger of your model bends with it.
+- **Error messages** begin with the step that stopped ("Build failed: …"), name the pages and buttons the app has today, and say what is wrong and what to do: a project or model file that cannot be opened, too many moving bones for automatic motion, Extras, Installed mods, Build & install and Prepare model.
+- **The Chinese interface covers this version's new pages and texts**, error help and its steps, the tool checks, ability names and hero tags as the game writes them in Chinese, and search by the game's own Chinese search words in the hero picker and the item search.
+- Smaller changes: the moving part labels can be hidden on Physics & preview; the detail-level item on Build & install has its own tick.
 
 ## Fixed
 
-- **Builds work with Source 2 Viewer CLI 21.2** (GitHub issue 13): a build on Vindicta, Bebop, Mirage, Vyper or Ivy no longer stops with "Unsupported ModelDoc30 source format/GUID". Source 2 Viewer CLI 21.1 keeps working.
-- A moving part unticked on Prepare model no longer stops Analyze, and more than 128 moving-part groups is caught on Prepare model with a way to untick a whole family.
-- Textures up to 8192 × 8192 get a material thumbnail and show on the textured 3D preview.
-- **About this build** opens in Simple mode too, and many small faults on Prepare model, Appearance & weapons, Build & install and the new-user guide are fixed (see `CHANGELOG.md`).
+- **A name picture is no longer cut off or drawn too low** when its SVG page does not start at 0 0 (a known issue of 0.14.6). Build and install the mod again.
+- **The open app no longer keeps Steam from updating the game** (a known issue of 0.14.6): the app holds the game's archive only while it reads it.
+- **Installing a mod you built earlier** works again for a project whose moving parts the app made: after **Build mod** (build only), **Validate and install this VPK** stopped with "Invalid JSON: i128 is not supported" and installed nothing.
+- **A mod whose materials share large pictures** no longer fails at 2 GiB: a picture goes into the mod once. A mod still too large says so early and names what takes the space.
+- **Arms that stayed out at the sides** on rigs that carry the arm skin on a second set of arm bones now follow the hero's arms.
+- **A fitted gun no longer comes out upside down** on heroes who hold their gun at the back of its barrel (Lady Geist) or by a handle on top (McGinnis).
+- **Prepare model finds Baba's body joints by itself.**
+- **A build with kept moving parts beside the hero's own cloth** no longer stops on heroes whose cloth bones the compiler renames (Lady Geist).
+- **Automatic motion:** a long tail, ponytail or braid swings from just below its root; short pieces all round one arm or leg no longer swing through each other; a cloak that hangs from the chest swings at its back; a cape or skirt flared from the waist no longer sinks into the waist.
+- The 3D preview of a model with many shape keys loads; choosing another hero no longer keeps a model prepared for the old one; **Open…** no longer opens a JSON file that is not a project; an exported log hides your Windows user name everywhere; and many smaller faults (see `CHANGELOG.md`).
 
 ## After updating the app
 
-- **Build these mods again before installing them:** a mod of Venator, Doorman, Mina, Paige, Violet, Baba or Deadman Danny (it now keeps the hero's built-in weapon, and the app refuses to install the older build), and a mod with a menu pose taken from another hero. Build Doorman's door again to get its placement colours.
-- **Automatic motion:** the movement preview of every project with Automatic secondary motion asks for **Analyze** again. A project whose long skirt has small hem pieces, or a flared cape, or mirrored pieces, changes after that Analyze and needs a new build.
-- **Prepare model again** to get the finger joints, the turned feet, the leg bones that copy the leg joints, and the chest-carried panels on an existing project. Projects keep working without it.
-- The steps are renumbered: Mesh mapping is step 4 and Physics & preview step 5. Menu animations are on the new Select screen page, no longer on Motion, and the roster picture is there too, no longer in Extras → Icons. Your saved choices are unchanged.
-- Text added in this version is in English also when the interface is in Simplified Chinese: the new pages, and the new text on existing pages.
+- **The first build of each existing project takes longer once:** every material is compiled again, because materials now share their pictures.
+- **Build these mods again before installing them:** a mod with a clip made from your own animation (the app refuses to install the older build), and a mod built by 0.14.6 that carries hero tags. Build a name picture mod again to get its corrected place and size, and a Doorman mod to leave out the reload door (or choose **The game's door** on Extras → Objects).
+- **Hero tags, item changes and map textures are kept in the app's own files** in the addons folder, shared by all your mods from this app and applied on this PC; a mod file you give to someone else does not carry them (use **Make an item pack…** or **Make a map texture pack…**). A mod built by 0.14.6 keeps its own tag words and item changes until it is built again; the first start that finds such mods says once, in Notifications ("Hero tags: one file now"), what happens to their tag words.
+- **Prepare model:** a model prepared by an earlier version keeps building as it is; where the app now prepares it better (the feet, cloak panels hung from the chest), a card on Prepare model says so, with **Prepare again**, **Continue to Appearance & weapons** or **Keep it as it is**, and the Prepare model step in the sidebar has a dot until then. A project that combines legs on the hero's joints with **Move the whole character up or down** keeps building, but needs another **Feet on the floor** choice before it is prepared again. New models keep their own arms by default (**Settings → General → Arms for new models**); projects prepared before keep their fit.
+- **A gun you turned over by hand** on the Gun tab (Turn 90° twice) to make up for the upside-down fit (see Fixed) needs **Reset** there.
+- **A model whose arm skin sits on a second set of arm bones** is stopped when you prepare it again: **Check for problems** says why, and **Refresh the matches** fixes it in one click.
+- Some new rules apply at the next Analyze and Build without preparing the model again (a piece held in a hand is kept, long hair, short pieces round a limb, a cloak hung from the chest): an older project's mod changes when you build and install it again.
+- Going back to 0.14.6: it does not keep this version's new choices when it saves a project. Keep a copy with **Save as…** first.
 - Coming from 0.13.0 or earlier? The large changes are in 0.14.0: see its [release notes](https://github.com/OverseerAlbedo/deadlock-mod-builder/releases/tag/v0.14.0).
-
-## Known issues
-
-- A name picture whose SVG page does not start at zero (a `viewBox` that begins with other numbers than `0 0`) sits too low on the hero select screen, with its lower part cut off. Export the SVG with its page starting at 0 0, the lettering inside the page.
-- After you opened **Motion** or **Select screen**, the app keeps the game's `pak01_dir.vpk` open for reading until you close it, and Steam cannot update Deadlock meanwhile (Steam reports a locked content file). Close Deadlock Mod Builder, let Steam finish the update, then open the app again. Earlier versions behave the same.
 
 ## License
 

@@ -1,6 +1,7 @@
 // i18n-area: prepare
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { t, tc, tp, useLanguage, useT } from '../i18n';
+import { useViewColors, useViewStage } from '../theme/ViewBackdrop';
 import { T } from '../i18n/T';
 import { Canvas, useThree } from '@react-three/fiber';
 import { Box3, BufferAttribute, BufferGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3 } from 'three';
@@ -41,22 +42,22 @@ function Controls({bounds,reset}:{bounds:Box3;reset:number}){
   useEffect(()=>{const controls=new OrbitControls(camera,gl.domElement),center=bounds.getCenter(new Vector3()),span=Math.max(bounds.getSize(new Vector3()).length(),.01);controls.target.copy(center);const vertical=(camera instanceof PerspectiveCamera?camera.fov:40)*Math.PI/360,half=Math.min(vertical,Math.atan(Math.tan(vertical)*size.width/Math.max(size.height,1))),distance=span*.55/Math.sin(half);camera.position.copy(center).add(new Vector3(.35,.2,.9).normalize().multiplyScalar(distance));camera.near=span/10000;camera.far=span*100;if('updateProjectionMatrix' in camera)camera.updateProjectionMatrix();controls.addEventListener('change',()=>invalidate());controls.update();invalidate();return()=>controls.dispose();},[bounds,reset,camera,gl,invalidate,size.width,size.height]);return null;
 }
 function Scene({motion,points,highlight,span,selected,select,markers,wireframe,litKey}:{motion:MappingMotion;points:Partial<Record<Role,Vector3>>;highlight:Vector3|null;span:number;selected:Role;select:(r:Role)=>void;markers:boolean;wireframe:boolean;/** Changes when the lit bone's weights were rewritten (draws again). */litKey:string}){
-  const {invalidate}=useThree();
+  const {invalidate}=useThree();const view=useViewColors();
   useEffect(()=>{invalidate();},[litKey,invalidate]);
   const geometry=useMemo(()=>{const positions:number[]=[];for(const [a,b] of links)if(points[a]&&points[b])positions.push(...points[a]!.toArray(),...points[b]!.toArray());return new BufferGeometry().setAttribute('position',new BufferAttribute(new Float32Array(positions),3));},[points]);
   useEffect(()=>()=>geometry.dispose(),[geometry]);
   useEffect(()=>{motion.gltf.scene.traverse(object=>{if(object instanceof Mesh)for(const material of Array.isArray(object.material)?object.material:[object.material])if(material instanceof MeshStandardMaterial)material.wireframe=wireframe;});invalidate();},[motion,points,highlight,markers,wireframe,invalidate]);
   return <><primitive object={motion.gltf.scene}/>{markers&&<>
-    <lineSegments geometry={geometry} renderOrder={10}><lineBasicMaterial depthTest={false} color="#a6bbcb" transparent opacity={.7}/></lineSegments>
-    {ROLES.map(role=>points[role]&&<mesh key={role} position={points[role]} renderOrder={11} onClick={e=>{e.stopPropagation();select(role);}}><sphereGeometry args={[span*(role===selected ? .012 : .007),12,8]}/><meshBasicMaterial depthTest={false} color={role===selected?'#ffffff':role.endsWith('_L')?'#64d5c2':role.endsWith('_R')?'#f4b975':'#89adff'}/></mesh>)}
-    {highlight&&<mesh position={highlight} renderOrder={12}><sphereGeometry args={[span*.011,12,8]}/><meshBasicMaterial depthTest={false} wireframe color="#ff71d7"/></mesh>}
+    <lineSegments geometry={geometry} renderOrder={10}><lineBasicMaterial depthTest={false} color={view.ink('#a6bbcb')} transparent opacity={.7}/></lineSegments>
+    {ROLES.map(role=>points[role]&&<mesh key={role} position={points[role]} renderOrder={11} onClick={e=>{e.stopPropagation();select(role);}}><sphereGeometry args={[span*(role===selected ? .012 : .007),12,8]}/><meshBasicMaterial depthTest={false} color={view.ink(role===selected?'#ffffff':role.endsWith('_L')?'#64d5c2':role.endsWith('_R')?'#f4b975':'#89adff')}/></mesh>)}
+    {highlight&&<mesh position={highlight} renderOrder={12}><sphereGeometry args={[span*.011,12,8]}/><meshBasicMaterial depthTest={false} wireframe color={view.ink('#ff71d7')}/></mesh>}
   </>}</>;
 }
 export default function MappingViewport({preview,target,sourceBones=emptyBones,options,selected,select,selectedBone,labels,lit}:{preview:GltfPreview;target:Bone[];sourceBones?:Bone[];options:PreparationOptions;selected:Role;select:(role:Role)=>void;selectedBone:string;
   /** Optional labels on the character (the page's set for the open tab). */labels?:ModelLabelSet;
   /** Optional: the bone whose skin to light (Show what it moves); null lights nothing. Undefined (a tab that
    * selects no role or bone: Moving parts) hides the switch and the line naming the selected role. */lit?:LitBone|null}){
-  const t=useT(),language=useLanguage();
+  const t=useT(),language=useLanguage(),stage=useViewStage();
   const [loaded,setLoaded]=useState<{motion:MappingMotion;bounds:Box3;highlight:BoneHighlight}|null>(null),[error,setError]=useState('');
   const [showLit,setShowLit]=useState(true),[litResult,setLitResult]=useState<LitResult|null>(null);
   const layer=useLabelLayer();
@@ -95,7 +96,7 @@ export default function MappingViewport({preview,target,sourceBones=emptyBones,o
   return <div className="preview-shell mapping-preview">
     {lit!==undefined&&<p className="mapping-selection"><strong>{roleLabel(selected)}</strong> · {source} → {destination}</p>}
     {selectedBone&&<p className="hint"><T text="Selected weighted bone: <strong>{bone}</strong> → {target}" values={{bone:selectedBone,target:preservedNames.has(selectedBone)?t('Kept as an independent bone'):options.mapping?.[selectedBone]||t('Needs a target')}}/>{!preservedNames.has(selectedBone)&&options.mapping_anchors?.[selectedBone]?<>{' · '}{t('follows {anchor}, keeping its offset',{anchor:options.mapping_anchors[selectedBone]})}</>:''}</p>}
-    <PreviewBoundary><div className="viewport"><Canvas frameloop="demand" dpr={[1,1.5]} camera={{fov:40,up:[0,1,0]}}><color attach="background" args={['#111519']}/><ambientLight intensity={1.5}/><directionalLight position={[6,10,8]} intensity={2}/><directionalLight position={[-6,4,-8]} intensity={.7}/><Controls bounds={loaded.bounds} reset={reset}/><Scene motion={loaded.motion} points={pose.points} highlight={pose.highlight} span={span} selected={selected} select={select} markers={markers} wireframe={wireframe} litKey={`${litBone}|${litResult?.moved??''}`}/>{shownLabels&&<ModelLabelTracker layer={layer} ids={shownLabels.items.map(item=>item.id)} anchor={anchor} hide={shownLabels.crowd==='hide'?shownLabels.items.filter(item=>item.active).map(item=>item.id):undefined}/>}</Canvas>{shownLabels&&<ModelLabels layer={layer} set={shownLabels}/>}</div></PreviewBoundary>
+    <PreviewBoundary><div className="viewport" {...stage}><Canvas frameloop="demand" dpr={[1,1.5]} camera={{fov:40,up:[0,1,0]}}><ambientLight intensity={1.5}/><directionalLight position={[6,10,8]} intensity={2}/><directionalLight position={[-6,4,-8]} intensity={.7}/><Controls bounds={loaded.bounds} reset={reset}/><Scene motion={loaded.motion} points={pose.points} highlight={pose.highlight} span={span} selected={selected} select={select} markers={markers} wireframe={wireframe} litKey={`${litBone}|${litResult?.moved??''}`}/>{shownLabels&&<ModelLabelTracker layer={layer} ids={shownLabels.items.map(item=>item.id)} anchor={anchor} hide={shownLabels.crowd==='hide'?shownLabels.items.filter(item=>item.active).map(item=>item.id):undefined}/>}</Canvas>{shownLabels&&<ModelLabels layer={layer} set={shownLabels}/>}</div></PreviewBoundary>
     <div className="viewport-toolbar"><div className="row"><Check label={t('Role markers')} value={markers} onChange={setMarkers} disabled={false}/>{lit!==undefined&&<Check label={t('Show what it moves')} value={showLit} onChange={setShowLit} disabled={false}/>}<Check label={t('Wireframe')} value={wireframe} onChange={setWireframe} disabled={false}/><button onClick={()=>setReset(v=>v+1)}>{t('Reset view')}</button></div><span className="hint">{shownLabels?t('Click a label or a marker · Drag to orbit · Scroll to zoom'):t('Click a marker · Drag to orbit · Scroll to zoom')}</span></div>
     {lit&&showLit&&litResult&&<p className={`mapping-lit${litResult.moved?'':' none'}`} role="status">{litMessage(lit.name,litResult)}</p>}
     <p className="hint">{t('White: selected role · Green: left · Orange: right · Blue: torso · Pink: selected weighted bone')}</p>

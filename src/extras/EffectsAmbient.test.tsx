@@ -88,6 +88,18 @@ describe("Extras → Effects: effects of hero parts the replacement removes", ()
     expect(native.ambientEffects).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Hide them" })).toBeNull();
   });
+  it("asks again when a piece of the hero kept beside the model is switched", async () => {
+    const props = { update: vi.fn(), disabled: false, catalog, fail: vi.fn(), reviewBuild: vi.fn(), discover: async () => undefined };
+    const { rerender } = render(<ExtrasWorkspace project={initial} {...props} />);
+    fireEvent.click(screen.getByRole("tab", { name: /Effects/ }));
+    expect(await screen.findByRole("button", { name: "Hide them" })).toBeVisible();
+    expect(native.ambientEffects).toHaveBeenCalledTimes(1);
+    // Keeping the lamp beside the model keeps what hangs from it: nothing left to hide.
+    native.ambientEffects.mockResolvedValue([]);
+    rerender(<ExtrasWorkspace project={{ ...initial, mesh_pieces: { body: { "lamp:lamp": true } } } as Project} {...props} />);
+    await waitFor(() => expect(native.ambientEffects).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Hide them" })).toBeNull());
+  });
   it("shows no note when the answer fails", async () => {
     native.ambientEffects.mockRejectedValue({ message: "no" });
     await openEffects();

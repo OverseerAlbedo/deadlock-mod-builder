@@ -27,7 +27,7 @@ const mods: InstalledMod[] = [
   { path: `${ADDONS}pak07_dir.vpk`, file: 'pak07_dir.vpk', bytes: 12582912, status: 'no_hero_model', note: '', models: [], identity: id(5),
     contents: contents({ files: 38, kinds: { map: 30, menu: 8 }, unattributed: 38 }) },
 ];
-const row = (file: string) => screen.getByText(file, { selector: '.installed-file b' }).closest('li') as HTMLElement;
+const row = (file: string) => screen.getByText((_, el) => !!el?.matches('.installed-file b') && el.textContent === file).closest('li') as HTMLElement;
 
 beforeEach(async () => {
   vi.clearAllMocks(); dialog.ask.mockResolvedValue(true);
@@ -79,7 +79,7 @@ describe('Installed mods in Chinese', () => {
     expect(screen.getByText('pak06_dir.vpk')).toBeInTheDocument();
     fireEvent.click(heroes.getByRole('button', { name: /^全部/ }));
     fireEvent.click(within(screen.getByRole('group', { name: '制作来源' })).getByRole('button', { name: '在此制作' }));
-    expect(screen.getByText('Sample_pak03_dir.vpk')).toBeInTheDocument();
+    expect(row('Sample_pak03_dir.vpk')).toBeInTheDocument();
     expect(screen.queryByText('pak06_dir.vpk')).toBeNull();
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索英雄、文件或标签' }), { target: { value: 'nothing like it' } });
     expect(screen.getByText('没有已安装的文件符合这些筛选条件。')).toBeInTheDocument();

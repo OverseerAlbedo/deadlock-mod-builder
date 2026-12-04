@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-pub const PREFIX: &str = "dmb_secondary_";
+pub const PREFIX: &str = deadlock_skeleton::aliases::KEPT_PREFIX;
 pub const POLICY: &str = "preserve-source-physics-bones-v1";
 pub const BINDING_POLICY: &str = "verified-rigid-body-bone-binding-v1";
 /// Keep in sync with secondary_bones.py and src/preparation/secondary-bones.ts.
@@ -672,10 +672,15 @@ pub fn shared_bones_message(first: &str, second: &str) -> String {
 /// `groups`: the kept groups; the largest `LARGEST_NAMED` are named, by bone
 /// count and then by root name, so Rust and Python give the same line.
 pub fn too_many_bones_message(total: usize, groups: &[PhysicsGroup]) -> String {
-    let mut largest: Vec<&PhysicsGroup> = groups.iter().collect();
-    largest.sort_by(|a, b| b.source_bones.len().cmp(&a.source_bones.len()).then_with(|| a.root.cmp(&b.root)));
+    too_many_bones_message_for(total, groups.iter().map(|g| (g.root.as_str(), g.source_bones.len())))
+}
+/// `too_many_bones_message` from each kept group's root and bone count (what
+/// the check behind the review has: deadlock-cloth-authoring `secondary.rs`).
+pub fn too_many_bones_message_for<'a>(total: usize, groups: impl IntoIterator<Item = (&'a str, usize)>) -> String {
+    let mut largest: Vec<(&str, usize)> = groups.into_iter().collect();
+    largest.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
     let largest = largest.iter().take(LARGEST_NAMED)
-        .map(|g| fill(KEPT_GROUP_SIZE, &[("root", g.root.clone()), ("count", g.source_bones.len().to_string())]))
+        .map(|(root, count)| fill(KEPT_GROUP_SIZE, &[("root", (*root).to_owned()), ("count", count.to_string())]))
         .collect::<Vec<_>>().join(", ");
     fill(&too_many_bones_template(), &[("total", total.to_string()), ("limit", MAX_KEPT_BONES.to_string()), ("largest", largest)])
 }
@@ -740,6 +745,27 @@ pub fn too_many_groups_message<'a>(groups: impl IntoIterator<Item = (&'a str, &'
         .map(|f| fill(GROUP_FAMILY_SIZE, &[("stem", f.stem.clone()), ("anchor", f.anchor.clone()), ("count", f.roots.len().to_string())]))
         .collect::<Vec<_>>().join(", ");
     fill(&too_many_groups_template(), &[("total", total.to_string()), ("limit", MAX_KEPT_GROUPS.to_string()), ("families", named)])
+}
+/// The roots of the groups kept in both plans whose hero bone differs: the
+/// groups of a model `prepared` under earlier moving-part rules (such as the
+/// chest anchor) that this version (`current`) would hang elsewhere. A group
+/// kept in only one plan is left to the kept-choice check. Sorted by root.
+pub fn carriers_changed(prepared: &[PhysicsGroup], current: &[PhysicsGroup]) -> Vec<String> {
+    prepared.iter()
+        .filter(|old| current.iter().any(|now| now.root == old.root && now.target_anchor != old.target_anchor))
+        .map(|old| old.root.clone()).collect::<BTreeSet<_>>().into_iter().collect()
+}
+/// The `carriers_changed` groups that hung from an upper arm of the hero
+/// (`target_roles` upperarm_L / upperarm_R) and now hang from its chest: the
+/// one change the earlier-version card's Moving parts line describes.
+pub fn arm_panels_moved_to_chest(prepared: &[PhysicsGroup], current: &[PhysicsGroup], target_roles: &BTreeMap<String, String>) -> Vec<String> {
+    let role = |r: &str| target_roles.get(r).filter(|n| !n.is_empty());
+    let Some(chest) = role("chest") else { return vec![] };
+    let arms: Vec<&String> = ["upperarm_L", "upperarm_R"].into_iter().filter_map(role).collect();
+    carriers_changed(prepared, current).into_iter().filter(|root| {
+        prepared.iter().any(|old| &old.root == root && arms.contains(&&old.target_anchor))
+            && current.iter().any(|now| &now.root == root && &now.target_anchor == chest)
+    }).collect()
 }
 /// The kept groups automatic motion moves, in the order Analyze takes them
 /// (deadlock-cloth-authoring `secondary::setup_with`): the Physics page's saved

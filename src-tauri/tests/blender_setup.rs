@@ -42,7 +42,7 @@ fn missing_blender_explains_the_reason_before_inspection_or_preview() {
             assert!(error.details.contains(&detail), "{}", error.details);
             assert!(error
                 .details
-                .contains("Settings → Advanced configuration → Blender executable"));
+                .contains("Settings → Folders and tools, choose"));
             assert!(error.details.contains("Save settings"));
         }
         assert_eq!(app.settings().unwrap(), settings);

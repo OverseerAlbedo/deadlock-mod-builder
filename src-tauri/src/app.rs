@@ -19,6 +19,41 @@ use std::{
 
 pub type Result<T> = std::result::Result<T, AppError>;
 
+// Opening a project or a model file: one message for each kind of file the app could
+// not read; the reader's own words stay in the details (help in troubleshooting.rs).
+pub const PROJECT_NOT_FOUND: &str = "The project file is not there any more";
+pub const PROJECT_UNREADABLE: &str = "The project file could not be read";
+pub const PROJECT_NOT_A_PROJECT: &str = "This file is not a project of this app, or it is damaged";
+pub const PROJECT_NOT_ACCEPTED: &str = "The project file holds a value this version of the app does not accept";
+pub const MODEL_UNREADABLE: &str = "The model file could not be read";
+pub const MODEL_TOO_LARGE: &str = "The model file is larger than 512 MiB, the most the app reads";
+pub const MODEL_CHANGED: &str = "The model file changed while the app read it";
+pub const DMX_UNREADABLE: &str = "This DMX file could not be read: it is damaged, or it is not a DMX model";
+pub const GLTF_UNREADABLE: &str = "This GLB or glTF file could not be read for the preview: it is damaged, or it is not a model";
+
+/// Why a project file could not be opened, by kind of fault (the words of the reader in the details).
+fn project_failure(path: &Path, error: deadlock_project::Error) -> AppError {
+    let title = match &error {
+        deadlock_project::Error::Io(io) if io.kind() == std::io::ErrorKind::NotFound => PROJECT_NOT_FOUND,
+        deadlock_project::Error::Io(_) => PROJECT_UNREADABLE,
+        deadlock_project::Error::Json(_) => PROJECT_NOT_A_PROJECT,
+        deadlock_project::Error::Validation(_) => PROJECT_NOT_ACCEPTED,
+    };
+    let kind = if matches!(error, deadlock_project::Error::Io(_)) { "io" } else { "validation" };
+    AppError::new(kind, title, format!("{}\n{error}", path.display()))
+}
+
+/// A model file a reader refused: one title for the kind of file, the reader's words in
+/// the details. Cancelling, tool runs and the app's own checks keep their own messages.
+fn unreadable_model(title: &str, path: &Path, error: CoreError) -> AppError {
+    match &error {
+        CoreError::Cancelled | CoreError::ToolFailed { .. } | CoreError::Timeout { .. } => AppError::from(error),
+        CoreError::Integrity(text) if text.starts_with(deadlock_core::error::INNER_FAULT) => AppError::from(error),
+        CoreError::Io { .. } => AppError::new("io", MODEL_UNREADABLE, format!("{}\n{error}", path.display())),
+        _ => AppError::new("validation", title, format!("{}\n{error}", path.display())),
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppError {
     pub kind: String,
@@ -27,6 +62,9 @@ pub struct AppError {
     /// What went wrong in plain words and what to do (see troubleshooting.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub help: Option<crate::troubleshooting::Help>,
+    /// The title and help in the other interface languages, by language id (troubleshooting.rs).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub translations: std::collections::BTreeMap<String, crate::troubleshooting::Shown>,
 }
 impl std::fmt::Display for AppError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -37,10 +75,12 @@ impl std::error::Error for AppError {}
 impl AppError {
     pub(crate) fn new(kind: &str, message: &str, details: impl ToString) -> Self {
         let details = details.to_string();
+        let help = crate::troubleshooting::help(kind, message, &details);
         Self {
             kind: kind.into(),
             message: message.into(),
-            help: crate::troubleshooting::help(kind, message, &details),
+            translations: crate::troubleshooting::translations(message, help.as_ref()),
+            help,
             details,
         }
     }
@@ -353,13 +393,13 @@ impl Application {
                     if token.is_cancelled() {
                         CoreError::Cancelled.into()
                     } else {
-                        AppError::validation("Model could not be read", e)
+                        AppError::validation(DMX_UNREADABLE, format!("{}\n{e}", project.dmx))
                     }
                 })
             })?;
             let summary = dmx
                 .summary_with_cancel(token)
-                .map_err(|e| AppError::validation("Model materials could not be read", e))?;
+                .map_err(|e| AppError::validation(DMX_UNREADABLE, format!("{}\n{e}", project.dmx)))?;
             if !settings.pak.is_empty() && Path::new(&settings.pak).is_file() {
                 let archive = deadlock_vpk::Vpk::open(&settings.pak)
                     .map_err(|e| AppError::validation("Game archive could not be read", e))?;
@@ -478,8 +518,7 @@ impl Application {
         self.operation("Open project", |clock, token| {
             token.check()?;
             let project = self.step(clock, "Read and resolve project assets", || {
-                Project::load(path)
-                    .map_err(|e| AppError::validation("Project could not be opened", e))
+                Project::load(path).map_err(|e| project_failure(path, e))
             })?;
             token.check()?;
             self.remember_project(path, &project);
@@ -510,26 +549,21 @@ impl Application {
         let (summary, timings) = self.operation("Analyze model", |clock, token| {
             token.check()?;
             let bytes = self.step(clock, "Read DMX", || {
-                let file =
-                    File::open(path).map_err(|e| AppError::io("Model could not be read", e))?;
-                let metadata = file
-                    .metadata()
-                    .map_err(|e| AppError::io("Model could not be inspected", e))?;
-                if !metadata.is_file() || metadata.len() > MAX_INPUT_BYTES as u64 {
-                    return Err(AppError::validation(
-                        "Model could not be read",
-                        "DMX must be a regular file no larger than 512 MiB.",
-                    ));
+                let unreadable = |e: std::io::Error| AppError::io(MODEL_UNREADABLE, format!("{}\n{e}", path.display()));
+                let file = File::open(path).map_err(unreadable)?;
+                let metadata = file.metadata().map_err(unreadable)?;
+                if !metadata.is_file() {
+                    return Err(AppError::io(MODEL_UNREADABLE, format!("{}\nThis is not a file.", path.display())));
+                }
+                if metadata.len() > MAX_INPUT_BYTES as u64 {
+                    return Err(AppError::validation(MODEL_TOO_LARGE, path.display()));
                 }
                 let mut bytes = Vec::new();
                 file.take(MAX_INPUT_BYTES as u64 + 1)
                     .read_to_end(&mut bytes)
-                    .map_err(|e| AppError::io("Model could not be read", e))?;
+                    .map_err(unreadable)?;
                 if bytes.len() > MAX_INPUT_BYTES {
-                    return Err(AppError::validation(
-                        "Model grew while reading",
-                        "Input exceeds the 512 MiB limit.",
-                    ));
+                    return Err(AppError::validation(MODEL_CHANGED, format!("{}\nIt grew past 512 MiB while it was read.", path.display())));
                 }
                 Ok(bytes)
             })?;
@@ -539,7 +573,7 @@ impl Application {
                     if token.is_cancelled() {
                         AppError::from(CoreError::Cancelled)
                     } else {
-                        AppError::validation("Model format could not be read", e)
+                        AppError::validation(DMX_UNREADABLE, format!("{}\n{e}", path.display()))
                     }
                 })
             })?;
@@ -549,7 +583,7 @@ impl Application {
                     if token.is_cancelled() {
                         AppError::from(CoreError::Cancelled)
                     } else {
-                        AppError::validation("Model structure could not be inspected", e)
+                        AppError::validation(DMX_UNREADABLE, format!("{}\n{e}", path.display()))
                     }
                 })
             })?;
@@ -563,7 +597,7 @@ impl Application {
     }
     pub fn preview_dmx(&self, path: &Path) -> Result<Vec<u8>> {
         self.operation("Load model preview", |clock, token| {
-            deadlock_preview::load_packet(path, token, clock).map_err(AppError::from)
+            deadlock_preview::load_packet(path, token, clock).map_err(|e| unreadable_model(DMX_UNREADABLE, path, e))
         })
         .map(|(packet, _)| packet)
     }
@@ -594,7 +628,12 @@ impl Application {
                 token,
                 clock,
             )
-            .map_err(AppError::from)
+            .map_err(|e| {
+                // A GLB or glTF file is read by the app itself; the other kinds go
+                // through Blender, whose refusals keep their own messages.
+                let own = path.extension().and_then(|v| v.to_str()).is_some_and(|v| v.eq_ignore_ascii_case("glb") || v.eq_ignore_ascii_case("gltf"));
+                if own { unreadable_model(GLTF_UNREADABLE, path, e) } else { AppError::from(e) }
+            })
         })
         .map(|(packet, _)| packet)
     }
@@ -643,9 +682,13 @@ impl Application {
                     "The selected model is not in the configured archive.",
                 )
             })?;
+        // The user's own model file, read from the preparation report before the hero change
+        // clears it: a model prepared for the old hero is prepared again from that file.
+        let own_source = deadlock_preparation::service::original_source(&project).filter(|path| Path::new(path).is_file());
         project.change_hero(
             selected.hero.clone().unwrap_or_else(|| selected.model.name.clone()),
             selected.model.path.clone(),
+            own_source,
         );
         project
             .validate_draft()
@@ -1310,23 +1353,21 @@ impl Application {
         )
         .map_err(|e| AppError::io("Could not export session log", e))?;
         for entry in logs {
-            writeln!(
-                output.as_file_mut(),
-                "\n--- Full tool evidence: {} ({} bytes) ---",
-                entry.path.display(),
-                entry.bytes
-            )
-            .map_err(|e| AppError::io("Could not write tool log header", e))?;
             let mut raw = vec![];
             File::open(&entry.path)
                 .map_err(|e| AppError::io("Could not read tool log", e))?
                 .take(entry.bytes)
                 .read_to_end(&mut raw)
                 .map_err(|e| AppError::io("Could not read tool log", e))?;
-            // Tool output can name the user's profile folder; exports are shared.
+            let (header, text) =
+                evidence_section(&entry.path, entry.bytes, &raw, crate::privacy::scrub);
             output
                 .as_file_mut()
-                .write_all(crate::privacy::scrub(&String::from_utf8_lossy(&raw)).as_bytes())
+                .write_all(header.as_bytes())
+                .map_err(|e| AppError::io("Could not write tool log header", e))?;
+            output
+                .as_file_mut()
+                .write_all(text.as_bytes())
                 .map_err(|e| AppError::io("Could not export tool log", e))?;
         }
         output
@@ -1341,9 +1382,40 @@ impl Application {
     }
 }
 
+/// One tool log in an exported log: its header and its output. Tool output
+/// and the log's own path can name the user's profile folder; exports are
+/// shared, so both go through `hide`.
+fn evidence_section(
+    path: &Path,
+    bytes: u64,
+    raw: &[u8],
+    hide: impl Fn(&str) -> String,
+) -> (String, String) {
+    (
+        format!(
+            "\n--- Full tool evidence: {} ({} bytes) ---\n",
+            hide(&path.display().to_string()),
+            bytes
+        ),
+        hide(&String::from_utf8_lossy(raw)),
+    )
+}
+
 #[cfg(test)]
 mod log_tests {
     use super::*;
+    #[test]
+    fn an_exported_tool_log_hides_the_profile_folder_in_its_header_and_output() {
+        let profile = r"C:\Users\sample-person";
+        let path = Path::new(r"C:\Users\sample-person\AppData\Local\app\logs\tool\stdout.bin");
+        let raw = br"Read C:\Users\sample-person\Documents\model.pmx and C:/Users/sample-person/Desktop";
+        let (header, output) = evidence_section(path, 42, raw, |t| crate::privacy::scrub_with(t, profile));
+        let text = header + &output;
+        assert!(!text.contains("sample-person"), "{text}");
+        assert!(text.contains(r"--- Full tool evidence: C:\Users\<you>\AppData\Local\app\logs\tool\stdout.bin (42 bytes) ---"), "{text}");
+        assert!(text.contains(r"C:\Users\<you>\Documents\model.pmx"), "{text}");
+        assert!(text.contains("C:/Users/<you>/Desktop"), "{text}");
+    }
     /// A short operation still finishing (a slot scan, a save) must not make
     /// the next one fail with "Another operation is running".
     #[test]

@@ -34,6 +34,11 @@ pub trait ResourceValidator {
         cancel: &CancellationToken,
         clock: &TimingRecorder,
     ) -> Result<()>;
+    /// The hero tag values this package brings (from its build receipt), handed
+    /// to the app before the copy into addons (`shared_package::before_copy`).
+    fn tag_values(&self) -> Vec<crate::shared_package::HeroValues> {
+        vec![]
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -125,7 +130,7 @@ impl PackageService<'_> {
         deadlock_vpk::check_unlinked_path(&output, true).map_err(vpk_error)?;
         if output.exists() && !overwrite {
             return Err(invalid(format!(
-                "Confirm replacement of the existing output before building: {}",
+                "This project's output folder already holds {}, and the build was not allowed to replace it. Click Build mod on Build & install again: it replaces the project's own output.",
                 output.display()
             )));
         }
@@ -162,6 +167,10 @@ impl PackageService<'_> {
             },
         )?;
         safety::write_json(&root.join("packaging-snapshot.json"), &snapshot)?;
+        // Before the long checks: a mod over one mod file's limit says what takes the space.
+        if let Some(message) = crate::mod_fit::before_packing(&stage.0, snapshot.files.keys(), self.cancel)? {
+            return Err(invalid(message));
+        }
         step(
             self.clock,
             "Validate frozen models and components",
@@ -205,7 +214,7 @@ impl PackageService<'_> {
                 self.cancel,
             )?;
             if safety::digest_with_cancel(&output, self.cancel)? != sha256 {
-                return Err(invalid("Published package hash changed."));
+                return Err(CoreError::inner("packing the mod", "Published package hash changed."));
             }
             Ok(())
         })?;
@@ -251,7 +260,7 @@ impl PackageService<'_> {
             "valve" => {
                 let tool = Path::new(&self.settings.vpk_tool);
                 if !tool.is_file() {
-                    return Err(invalid("Optional Valve packer is selected but vpk.exe is missing. Choose Built-in under Setup → Packaging, or select vpk.exe."));
+                    return Err(invalid("Packaging backend is set to valve, but External VPK tool is not a vpk.exe file. Switch the top bar to Expert, open Settings → Advanced and set Packaging backend back to builtin, or choose vpk.exe as External VPK tool."));
                 }
                 let list = pending.with_extension("files.txt");
                 let text = files
@@ -273,15 +282,15 @@ impl PackageService<'_> {
                 result?;
                 if !pending.is_file() {
                     return Err(invalid(
-                        "Optional VPK tool did not create the requested archive.",
+                        "The vpk.exe chosen as External VPK tool ran but made no mod file (its output is in Logs). Switch the top bar to Expert, open Settings → Advanced and set Packaging backend back to builtin, or choose a working vpk.exe.",
                     ));
                 }
                 Some(tool.to_path_buf())
             }
-            _ => {
-                return Err(invalid(
-                    "Choose Built-in or Optional Valve vpk.exe under Setup → Packaging.",
-                ))
+            other => {
+                return Err(invalid(format!(
+                    "Packaging backend is set to {other}, which the app does not know. Switch the top bar to Expert, open Settings → Advanced and set Packaging backend back to builtin."
+                )))
             }
         };
         let archive = Vpk::open(pending).map_err(vpk_error)?;
@@ -322,7 +331,7 @@ impl PackageService<'_> {
             .map_err(|e| invalid(e.to_string()))?;
         if self.settings.deadlock.is_empty() {
             return Err(invalid(
-                "Set the Deadlock installation folder before installing.",
+                "Choose the Deadlock folder in Settings (Deadlock installation) before installing.",
             ));
         }
         let root = workspace::root(self.settings, project)?;
@@ -343,9 +352,10 @@ impl PackageService<'_> {
         let game = Path::new(&self.settings.deadlock);
         let original = game.join("game/citadel/pak01_dir.vpk");
         if !original.is_file() {
-            return Err(invalid(
-                "Deadlock folder does not contain game/citadel/pak01_dir.vpk.",
-            ));
+            return Err(invalid(format!(
+                "The Deadlock installation in Settings ({}) has no game\\citadel\\pak01_dir.vpk. Choose the Deadlock folder itself, the one that holds the game folder, then install again.",
+                game.display()
+            )));
         }
         let addon = game.join("game/citadel/addons");
         deadlock_vpk::check_unlinked_path(&addon, true).map_err(vpk_error)?;
@@ -362,9 +372,10 @@ impl PackageService<'_> {
                     project.source_model()
                 )))
         {
-            return Err(invalid(
-                "VPK does not contain this project's replacement model.",
-            ));
+            return Err(invalid(format!(
+                "The chosen VPK does not hold this project's hero model. {}",
+                crate::build::BUILD_AGAIN
+            )));
         }
         let mut check = || {
             self.cancel
@@ -400,6 +411,23 @@ impl PackageService<'_> {
                 )
             },
         )?;
+        // The app's shared package keeps its number: a mod never replaces it.
+        if crate::shared_package::holds_own_package(&target) {
+            return Err(invalid(crate::shared_package::SHARED_NUMBER));
+        }
+        // So does the app's items file.
+        if crate::items_package::holds_own_items(&target) {
+            return Err(invalid(crate::items_package::ITEMS_NUMBER));
+        }
+        // And the app's map textures file.
+        if crate::map_package::holds_own_map(&target) {
+            return Err(invalid(crate::map_package::MAP_NUMBER));
+        }
+        // The hero tag values reach the app before addons is touched: a failure stops the install here.
+        step(self.clock, "Save hero tag values", None, || {
+            let identity = deadlock_components::vpk_contents::identity(archive.entries.values());
+            crate::shared_package::before_copy(project, &identity, &self.validator.tag_values())
+        })?;
         step(self.clock, "Atomically copy installed VPK", None, || {
             publish_copy(
                 &snapshot,
@@ -411,7 +439,7 @@ impl PackageService<'_> {
             )
         })?;
         if safety::digest_with_cancel(&target, self.cancel)? != sha {
-            return Err(invalid("Installed VPK did not pass copy verification."));
+            return Err(invalid("The mod file copied into the game's addons folder does not match the built mod (another program or the disk changed it during the copy). Close Deadlock and any mod manager, then install again."));
         }
         // Vpk retains a file-identity handle that denies writes and deletion on
         // Windows. Keep it through validation and the verified installation,
@@ -429,7 +457,10 @@ impl PackageService<'_> {
 
 fn require_single_file(archive: &Vpk) -> Result<()> {
     if archive.entries.values().any(|e| e.archive != 0x7fff) {
-        Err(invalid("Only a verified single-file VPK can be installed."))
+        Err(invalid(format!(
+            "The chosen VPK is split into several files, and the app installs only the single-file VPK it builds. {}",
+            crate::build::BUILD_AGAIN
+        )))
     } else {
         Ok(())
     }
@@ -456,16 +487,14 @@ pub fn validate_dependencies(
             .len()
             > deadlock_vpk::MAX_READ_BYTES
         {
-            return Err(invalid(
-                "Compiled resource exceeds bounded validation size.",
-            ));
+            return Err(CoreError::inner("checking the compiled files", "Compiled resource exceeds bounded validation size."));
         }
         let mut raw = Vec::new();
         file.take(deadlock_vpk::MAX_READ_BYTES + 1)
             .read_to_end(&mut raw)
             .map_err(|e| CoreError::io("Read compiled resource", e))?;
         if raw.len() as u64 > deadlock_vpk::MAX_READ_BYTES {
-            return Err(invalid("Compiled resource grew beyond validation limit."));
+            return Err(CoreError::inner("checking the compiled files", "Compiled resource grew beyond validation limit."));
         }
         for reference in deadlock_vpk::resource_references(&raw).map_err(vpk_error)? {
             let path = if reference.ends_with("_c") {
@@ -476,7 +505,8 @@ pub fn validate_dependencies(
             let key = deadlock_core::text::casefold(&path);
             if !keys.contains(&key) && !original.is_some_and(|vpk| deadlock_components::provided(vpk, engine.as_ref(), &key)) {
                 return Err(invalid(format!(
-                    "Compiled dependency missing from mod and game: {path}"
+                    "The mod needs {path}, which is neither in the mod nor in the game (a Deadlock update may have removed it). {}",
+                    crate::build::BUILD_AGAIN
                 )));
             }
         }
@@ -501,12 +531,12 @@ pub(crate) fn publish_copy(
         .is_some_and(|v| v.eq_ignore_ascii_case("pak01_dir.vpk"))
     {
         return Err(invalid(
-            "pak01_dir.vpk is reserved for the original game; choose pak02–pak99.",
+            "pak01_dir.vpk is the game's own archive. Choose a VPK slot from 02 to 99 on Build & install, then try again.",
         ));
     }
     let parent = target
         .parent()
-        .ok_or_else(|| invalid("Output needs a parent folder."))?;
+        .ok_or_else(|| CoreError::inner("copying the mod", "Output needs a parent folder."))?;
     fs::create_dir_all(parent).map_err(|e| CoreError::io("Create output folder", e))?;
     let mut pending = tempfile::Builder::new()
         .prefix(".dmb-publish-")
@@ -543,7 +573,7 @@ pub(crate) fn publish_copy(
         != safety::digest_with_cancel(source, cancel)?
     {
         return Err(invalid(
-            "Publication copy differs from the validated package.",
+            "The copy of the mod does not match the built mod (another program or the disk changed it while it was written). Close Deadlock and any mod manager, then try again.",
         ));
     }
     cancel.check()?;
@@ -551,14 +581,15 @@ pub(crate) fn publish_copy(
     if target.exists() {
         if !overwrite {
             return Err(invalid(format!(
-                "Confirm overwrite before replacing {}.",
-                target.display()
+                "{} is already in {}, and replacing it is not allowed. On Build & install, click Choose free slot, or switch on Replace an existing installed VPK at the selected slot (under Replace existing output), then try again.",
+                target.file_name().unwrap_or_default().to_string_lossy(),
+                parent.display()
             )));
         }
         let name = target
             .file_name()
             .and_then(|v| v.to_str())
-            .ok_or_else(|| invalid("Unsupported output filename."))?;
+            .ok_or_else(|| CoreError::inner("copying the mod", "Unsupported output filename."))?;
         let backup = backups.join(format!("{name}.{}.bak", uuid::Uuid::new_v4().simple()));
         safety::atomic_copy(target, &backup, cancel)?;
     }

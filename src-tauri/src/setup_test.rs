@@ -25,6 +25,10 @@ pub struct SetupTestStep {
 pub struct SetupTest {
     pub passed: bool,
     pub steps: Vec<SetupTestStep>,
+    /// Optional tools that are not set or not found: the test can pass without them, but these
+    /// lines say what cannot be done until they are (shown with the result and its notification).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// The material the test compiles: a plain grey pbr.vfx material like the
@@ -74,7 +78,22 @@ fn random_hex() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
-/// Settings paths that stop a build (empty optional fields are fine).
+/// Blender is optional (a game-ready model needs none), but without it no Blender, FBX, glTF or
+/// MMD model can be prepared.
+pub const BLENDER_NOT_SET: &str = "Blender is not set: Blender, FBX, glTF and MMD models cannot be prepared until it is.";
+pub const BLENDER_NOT_FOUND: &str = "Blender is not found at its path in Settings: Blender, FBX, glTF and MMD models cannot be prepared until it is.";
+
+/// What the optional tools in Settings leave undone (empty when nothing).
+pub fn setup_notes(settings: &Settings) -> Vec<String> {
+    field_checks(settings)
+        .into_iter()
+        .filter(|c| c.field == "blender" && c.state == State::Warning)
+        .map(|_| if settings.blender.trim().is_empty() { BLENDER_NOT_SET } else { BLENDER_NOT_FOUND }.to_string())
+        .collect()
+}
+
+/// Settings paths that stop a build. An optional tool that is not set does not fail the step;
+/// the step's result names it (`setup_notes`).
 pub fn path_step(settings: &Settings) -> SetupTestStep {
     let problems: Vec<String> = field_checks(settings)
         .into_iter()
@@ -84,8 +103,11 @@ pub fn path_step(settings: &Settings) -> SetupTestStep {
             format!("{name}: {}", c.message)
         })
         .collect();
-    let outcome = if problems.is_empty() {
+    let notes = setup_notes(settings);
+    let outcome = if problems.is_empty() && notes.is_empty() {
         Ok("Every path in Settings points at the right file or folder.".to_string())
+    } else if problems.is_empty() {
+        Ok(format!("Every required path in Settings points at the right file or folder. {}", notes.join(" ")))
     } else {
         Err(AppError::validation("Settings has a wrong path. Fix the paths marked in red in Settings (Fix all marked paths can help).", problems.join("\n")))
     };
@@ -99,7 +121,7 @@ impl Application {
             let (runner, _logs) = self.create_runner(clock, token)?;
             steps.push(step("Material compiler (Community SDK)", self.test_material(&settings, &runner, clock, token)));
             steps.push(step("Model compiler (Reduced CSDK 13 or model toolset)", self.test_model_compiler(&settings, &runner, clock, token)));
-            Ok(SetupTest { passed: steps.iter().all(|s| s.passed), steps })
+            Ok(SetupTest { passed: steps.iter().all(|s| s.passed), steps, notes: setup_notes(&settings) })
         })
         .map(|(result, _)| result)
     }
@@ -177,6 +199,43 @@ mod tests {
         let result = app.test_setup(settings).unwrap();
         assert!(!result.steps[1].passed);
         assert!(!csdk.join("content").exists() && !csdk.join("game/citadel_addons").exists());
+    }
+    /// Blender is optional: an empty Blender does not fail the paths step, but the step and the
+    /// result say what cannot be done until it is set.
+    #[test]
+    fn an_empty_blender_is_named_with_what_it_leaves_undone() {
+        let temp = tempfile::tempdir().unwrap();
+        let app = Application::new(temp.path().join("state")).unwrap();
+        let result = app.test_setup(Settings::default()).unwrap();
+        assert_eq!(result.notes, vec![BLENDER_NOT_SET.to_string()]);
+        assert!(BLENDER_NOT_SET.contains("Blender, FBX, glTF and MMD models"));
+        let set = Settings { blender: temp.path().join("missing/blender.exe").to_string_lossy().into_owned(), ..Settings::default() };
+        assert_eq!(setup_notes(&set), vec![BLENDER_NOT_FOUND.to_string()]);
+        let found = temp.path().join("Blender/blender.exe");
+        std::fs::create_dir_all(found.parent().unwrap()).unwrap();
+        std::fs::write(&found, b"x").unwrap();
+        let set = Settings { blender: found.to_string_lossy().into_owned(), ..Settings::default() };
+        assert!(setup_notes(&set).is_empty());
+        let shown = serde_json::to_value(SetupTest { passed: true, steps: vec![], notes: vec![] }).unwrap();
+        assert!(shown.get("notes").is_none(), "{shown}");
+    }
+    /// The details of "Paths in Settings" name every wrong path, the model compiler's too:
+    /// the step still carries the help for wrong paths, and the next step its own.
+    #[test]
+    fn the_paths_step_carries_the_help_for_wrong_paths_and_other_steps_their_own() {
+        let temp = tempfile::tempdir().unwrap();
+        let app = Application::new(temp.path().join("state")).unwrap();
+        let result = app.test_setup(Settings::default()).unwrap();
+        let paths = &result.steps[0];
+        assert_eq!(paths.name, "Paths in Settings");
+        let error = paths.error.as_ref().unwrap();
+        assert!(error.details.to_lowercase().contains("model compiler") || error.details.contains("Community SDK"), "{error:?}");
+        let help = error.help.as_ref().expect("help for wrong paths");
+        assert!(help.cause.contains("paths in Settings"), "{help:?}");
+        assert!(help.steps.iter().any(|s| s.contains("marked in red")), "{help:?}");
+        assert_eq!(help.action.as_ref().map(|a| a.page.as_str()), Some("settings"));
+        let compiler = result.steps[1].error.as_ref().and_then(|e| e.help.as_ref()).expect("the model compiler step keeps its help");
+        assert_ne!(compiler, help);
     }
 }
 

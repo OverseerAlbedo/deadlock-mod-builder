@@ -64,7 +64,14 @@ pub fn detect(source: &[Bone], target: &[Bone], sr: &BTreeMap<String,String>, tr
             let collect = |bones: &[Bone], chest: &str, arm: &str| bones.iter().filter(|b| usable(b)
                 && shoulder(&b.name,side) && ancestor(bones,chest,&b.name) && ancestor(bones,&b.name,arm))
                 .map(|b|b.name.clone()).collect::<Vec<_>>();
-            let (a,b) = (collect(source,sc,sa),collect(target,tc,ta));
+            // On the hero, a shoulder behind a name prefix (`<word>_clavicle_L`)
+            // counts as well, read as automap::hero_roles reads body names.
+            let names: std::collections::BTreeSet<&str> = target.iter().map(|b| b.name.as_str()).collect();
+            let hero = target.iter().filter(|b| usable(b)
+                && (shoulder(&b.name,side) || crate::automap::unprefixed(&b.name,&names).is_some_and(|(_,n)| shoulder(n,side)))
+                && ancestor(target,tc,&b.name) && ancestor(target,&b.name,ta))
+                .map(|b|b.name.clone()).collect::<Vec<_>>();
+            let (a,b) = (collect(source,sc,sa),hero);
             if a.len()==1 && b.len()==1 { out.insert(a[0].clone(),Match {target:b[0].clone(),role:"chest".into(),kind:"shoulder".into()}); }
         }
         for (start,end) in [("upperarm","forearm"),("forearm","hand")] {

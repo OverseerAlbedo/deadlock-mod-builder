@@ -15,7 +15,7 @@ const ITEM: &str = "panorama/images/items/weapon/basic_magazine_psd.vtex_c";
 const NAMES: &str = "\u{feff}\"lang\"\r\n{\r\n\t\"Tokens\"\r\n\t{\r\n\t\t\"upgrade_sample_clip\"\t\"Sample Clip\"\r\n\t\t\"upgrade_sample_clip_search\"\t\"Sample Clip SC\"\r\n\t}\r\n}\r\n";
 
 fn request(target: &str) -> ExtraPreviewRequest {
-    ExtraPreviewRequest { hero_path: String::new(), target: target.into(), kind: "items".into(), source: None, fit: None, audio_fit: None, max_dimension: Some(96) }
+    ExtraPreviewRequest { hero_path: String::new(), target: target.into(), kind: "items".into(), source: None, fit: None, audio_fit: None, max_dimension: Some(96), name_layout: None, name_area: None }
 }
 
 #[test]
@@ -46,6 +46,10 @@ fn the_item_catalog_is_read_only_when_the_items_tab_asks() {
     let catalog = app.discover_extras(project).unwrap();
     assert!(catalog.icons.iter().all(|r| r.target != ITEM));
     assert!(!items::loaded(), "the item catalog is built only by the Items tab");
+    // The assets are kept with their archive, which does not hold the game's file:
+    // another program can open it for writing.
+    let a_writer_can_open = || std::fs::OpenOptions::new().write(true).open(&pak).is_ok();
+    assert!(a_writer_can_open(), "the kept assets hold the game's file");
     assert_eq!(deadlock_components::item_names::file_reads(), 0, "nor are the game's names files read");
     let error = app.preview_extra(request(ITEM)).unwrap_err();
     assert!(error.to_string().contains(items::ITEMS_NOT_LOADED), "{error}");
@@ -59,6 +63,7 @@ fn the_item_catalog_is_read_only_when_the_items_tab_asks() {
     assert_eq!(items_catalog.items.len(), 1);
     assert_eq!(items_catalog.items[0].category, "weapon");
     assert_eq!(app.item_catalog(false).unwrap(), items_catalog, "kept, not read again");
+    assert!(a_writer_can_open(), "the kept item catalog holds the game's file");
     assert_eq!(app.get_timings().unwrap().run_id, before, "no operation ran");
     let reading = std::thread::scope(|s| {
         let a = s.spawn(|| app.item_catalog(true));
@@ -100,4 +105,24 @@ fn the_item_catalog_is_read_only_when_the_items_tab_asks() {
     assert!(state.rows[0].known && !state.rows[1].known);
     assert_eq!(state.unknown, ["upgrade_gone"]);
     assert_eq!(app.get_timings().unwrap().run_id, before, "no operation ran");
+
+    // The hero's own assets are previewed from the archive kept when they were loaded. When
+    // the game's file is replaced (an update of the game), a preview says to load them again,
+    // with help; loading them again reads the new file.
+    let mut project = Project::default();
+    project.original_model = HERO.into();
+    let catalog = app.discover_extras(project.clone()).unwrap();
+    let icon = catalog.icons.iter().find(|row| row.original_sha256.is_some()).expect("the hero has a picture to preview").target.clone();
+    let preview = || app.preview_extra(ExtraPreviewRequest { hero_path: HERO.into(), target: icon.clone(), kind: "icons".into(), source: None, fit: None, audio_fit: None, max_dimension: Some(96), name_layout: None, name_area: None });
+    let first = preview().map(|_| ()).map_err(|e| e.to_string());
+    let mut changed = std::fs::read(&other).unwrap();
+    changed.extend_from_slice(b"changed");
+    let replacement = temp.path().join("replacement");
+    std::fs::write(&replacement, changed).unwrap();
+    std::fs::rename(&replacement, &other).unwrap();
+    let stale = preview().unwrap_err();
+    assert!(stale.to_string().contains("Reload character assets"), "{stale}");
+    assert!(stale.help.is_some(), "the message has help");
+    app.discover_extras(project).unwrap();
+    assert_eq!(preview().map(|_| ()).map_err(|e| e.to_string()), first, "as before the change");
 }

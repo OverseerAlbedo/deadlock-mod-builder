@@ -7,12 +7,43 @@ use serde_json::{json, Value};
 #[test]
 fn messages_name_the_labels_the_page_shows() {
     let page = include_str!("../../../../src/preparation/pageNames.ts");
-    for label in [page_names::MESH_MAPPING_STEP, page_names::MOVING_PARTS_TAB, page_names::JOINT_MATCHES_TAB, page_names::GUN_TAB, page_names::REFRESH_MATCHES, page_names::REFRESH_THE_MATCHES, page_names::USE_DETECTED_GROUPS, page_names::LOAD_AND_CHECK] {
+    for label in [page_names::PREPARE_MODEL, page_names::KEEP_PHYSICS_BONES, page_names::MESH_MAPPING_STEP, page_names::MOVING_PARTS_TAB, page_names::JOINT_MATCHES_TAB, page_names::GUN_TAB, page_names::REFRESH_MATCHES, page_names::REFRESH_THE_MATCHES, page_names::USE_DETECTED_GROUPS, page_names::LOAD_AND_CHECK, page_names::FIT_REVIEW_TAB, page_names::SHAPE_KEYS_TAB, page_names::FEET_GROUP, page_names::FEET_ON_THE_FLOOR] {
         assert!(page.contains(&format!("'{label}'")), "pageNames.ts has no label {label}");
     }
+    assert!(page.contains(&format!("shapes:m('{}')", page_names::SHAPE_KEYS_TAB)), "pageNames.ts has no Shape keys tab");
+    // The shape-key messages name the Shape keys tab and the cards there.
+    let fit = include_str!("../../../../src/preparation/panels/FitPanel.tsx");
+    let shapes = include_str!("../../../../src/preparation/panels/ShapeKeysPanel.tsx");
+    for message in [deadlock_preparation::service::shape_key_choice_unsupported(), deadlock_preparation::service::shape_key_choice_needed(3)] {
+        assert!(message.contains(&format!("the {} tab", page_names::SHAPE_KEYS_TAB)), "{message}");
+        assert!(!message.contains(page_names::FIT_REVIEW_TAB), "{message}");
+    }
+    assert_eq!(deadlock_preparation::service::shape_key_choice_needed(3), "This source has 3 shape keys. On the Shape keys tab, choose Keep the saved shape (static), Use the base shape (static) or Choose an expression (static). Animated morphs are not exported; the original source keeps its shape keys.");
+    for card in ["Keep the saved shape (static)", "Use the base shape (static)", "Choose an expression (static)"] {
+        assert!(shapes.contains(&format!("title:m('{card}')")), "ShapeKeysPanel.tsx has no card {card}");
+    }
+    assert!(!fit.contains("label:t('Shape keys')"), "FitPanel.tsx still has a Shape keys group");
+    // The attached-prop refusals name the page's buttons.
+    use deadlock_preparation::provenance::{PROPS_CHANGED, PROPS_OR_EXPRESSION_CHANGED};
+    for label in [page_names::PREPARE_MODEL, page_names::LOAD_AND_CHECK] { assert!(PROPS_CHANGED.contains(label), "{PROPS_CHANGED}"); }
+    for label in [page_names::PREPARE_MODEL, page_names::LOAD_AND_CHECK] { assert!(PROPS_OR_EXPRESSION_CHANGED.contains(&format!("click {label}")), "{PROPS_OR_EXPRESSION_CHANGED}"); }
+    // The Blender scripts name the same tab and cards.
+    let face = include_str!("../resources/blender/static_face.py");
+    let worker = include_str!("../resources/blender/worker.py");
+    for script in [face, worker] {
+        assert!(script.contains("open the Shape keys tab and choose Keep the saved shape (static), Use the base shape (static) or Choose an expression (static), then click Prepare model again."));
+        assert!(!script.contains("Fit & review → Shape keys"), "a script names the old Shape keys group");
+        assert!(!script.contains("Conversion review"), "a script names the old tab");
+    }
+    // The feet note names the tab, its Feet group and the Feet on the floor cards as the page shows them.
+    let feet = format!("{} → {} → {} can stand them on the floor.", page_names::FIT_REVIEW_TAB, page_names::FEET_GROUP, page_names::FEET_ON_THE_FLOOR);
+    assert!(worker.contains(&feet), "worker.py has no {feet}");
+    assert!(!worker.contains("Model fitting -> Feet on the floor can"), "worker.py names the old Model fitting choice in the feet note");
+    assert!(fit.contains(&format!("label:t('{}')", page_names::FEET_GROUP)), "FitPanel.tsx has no {} group", page_names::FEET_GROUP);
+    assert!(fit.contains(&format!("label={{t('{}')}}", page_names::FEET_ON_THE_FLOOR)), "FitPanel.tsx has no {} cards", page_names::FEET_ON_THE_FLOOR);
     // The issue kinds the page offers a one-click fix for.
     let models = include_str!("../../../../src/preparation/models.ts");
-    let kinds = format!("export type IssueKind='{}'|'{}';", following::STALE_KIND, secondary_bones::STALE_GROUPS_KIND);
+    let kinds = format!("export type IssueKind='{}'|'{}'|'{}';", following::STALE_KIND, secondary_bones::STALE_GROUPS_KIND, deadlock_preparation::leg_chains::ARM_TWINS_KIND);
     assert!(models.contains(&kinds), "models.ts has no {kinds}");
     let groups = secondary_bones::stale_groups_message();
     for label in [page_names::MOVING_PARTS_TAB, page_names::USE_DETECTED_GROUPS, page_names::LOAD_AND_CHECK] { assert!(groups.contains(label), "{groups}"); }

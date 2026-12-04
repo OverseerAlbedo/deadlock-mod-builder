@@ -21,6 +21,9 @@ const BONE_LABELS:Record<string,string>=Object.fromEntries([
   mc('bone label','Right thumb'),mc('bone label','Right index'),mc('bone label','Right middle'),mc('bone label','Right ring'),mc('bone label','Right pinky'),
 ].map(label=>[label,label]));
 export const boneLabelText=(label:string)=>Object.prototype.hasOwnProperty.call(BONE_LABELS,label)?tc('bone label',BONE_LABELS[label]):label;
+/** Whether a Joint matches row fits the search: its bone name, its label in English and as shown, its target. */
+export const entryMatchesSearch=(entry:{source:string;label:string},target:string|undefined,search:string)=>
+  `${entry.source} ${entry.label} ${boneLabelText(entry.label)} ${target??''}`.toLowerCase().includes(search.toLowerCase());
 
 /** A landmark pair and its skin mapping must agree, including unweighted controls. */
 export function changeRole(options:PreparationOptions,side:'source'|'target',role:Role,name:string):PreparationOptions {

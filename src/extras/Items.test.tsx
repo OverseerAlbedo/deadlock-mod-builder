@@ -5,16 +5,17 @@ import type { Project } from "../models";
 import type { ComponentCatalog } from "../components/AssetCatalog";
 import { ExtrasWorkspace } from "./ExtrasPage";
 import { clearExtraMediaCache } from "./media";
-import { forgetItemCatalog, ITEM_NOTE, NO_ITEM_NAME_NOTE } from "./Items";
-import { itemCatalogFixture } from "./itemFixtures";
+import { forgetItemCatalog, NO_ITEM_NAME_NOTE } from "./Items";
+import { EVERY_HERO_ITEMS } from "../components/ReachBadge";
+import { itemCatalogFixture, itemsFileAnswers } from "./itemFixtures";
 import type { ItemCatalog } from "./itemCatalog";
 import { NAME_REFUSED_CHAR, NAME_TOO_LONG, NAME_EMPTY, type ItemNameRow, type ItemNamesState } from "./itemNames";
-import { ITEM_NAME_NOTES } from "./ItemName";
+import { itemNameNotes } from "./ItemName";
 import { MISSING_NAMES_TITLE } from "./Items";
 import { categoryCounts, itemAssets, itemGroups, placeText, tierName } from "./itemCatalog";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
 
-const native = vi.hoisted(() => ({ validateAssetPath: vi.fn(), previewExtra: vi.fn(), itemCatalog: vi.fn(), itemNamesState: vi.fn() }));
+const native = vi.hoisted(() => ({ validateAssetPath: vi.fn(), previewExtra: vi.fn(), itemCatalog: vi.fn(), itemNamesState: vi.fn(), projectItemsState: vi.fn(), checkItemsFile: vi.fn() }));
 vi.mock("../api", async (original) => ({
   ...(await original<typeof import("../api")>()),
   api: native,
@@ -65,6 +66,7 @@ beforeEach(() => {
   native.previewExtra.mockImplementation(async () => packet());
   native.itemCatalog.mockImplementation(async () => namedCatalog());
   native.itemNamesState.mockImplementation(async (rows: ItemNameRow[]) => namesState(rows));
+  itemsFileAnswers(native);
   writes.length = 0;
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:test"), revokeObjectURL: vi.fn() }));
 });
@@ -208,14 +210,19 @@ describe("Extras → Items", () => {
     expect(library.getByRole("region", { name: "Tier I" })).toBeInTheDocument();
   });
 
-  it("replaces an item icon as its own list, with the icon editor's controls and the note", async () => {
+  it("replaces an item icon as its own list, with the icon editor's controls and its reach badge", async () => {
     const library = await openItems();
     fireEvent.click(library.getByRole("button", { name: "High-Velocity Rounds" }));
     const editor = within(screen.getByRole("complementary", { name: "Replacement editor" }));
     expect(editor.getByRole("heading", { name: "High-Velocity Rounds" })).toBeInTheDocument();
     expect(editor.getByText("SELECTED ITEM")).toBeInTheDocument();
     expect(editor.getByText("Tier II · 1,600 souls")).toBeInTheDocument();
-    expect(editor.getByText(ITEM_NOTE)).toBeInTheDocument();
+    // The picture's reach is the "Every hero" badge on its place row; its sentence is the badge's hover, said once.
+    const place = editor.getByText("Tier II · 1,600 souls").closest(".items-selected-place") as HTMLElement;
+    const badge = place.querySelector('[data-reach="every-hero"]')!;
+    expect(badge).toHaveTextContent(/^Every hero/);
+    expect(badge).toHaveAttribute("title", EVERY_HERO_ITEMS);
+    expect(editor.queryAllByText(/same for every hero|for all heroes/).filter((e) => !e.closest(".reach-badge"))).toEqual([]);
     expect(editor.queryByText(/Include this shared replacement/)).toBeNull();
     await drop("C:/art/rounds.png");
     const rows = saved().customization.item_icons!;
@@ -231,7 +238,10 @@ describe("Extras → Items", () => {
     await waitFor(() =>
       expect(previewed().some((r) => r.kind === "items" && (r as { source?: string }).source === "C:/art/rounds.png")).toBe(true),
     );
-    expect(editor.getByText("Item icon · the same for every hero")).toBeInTheDocument();
+    // File details: "Item icon" with the same badge (it replaces "Item icon · the same for every hero").
+    const association = editor.getByText("Association").nextElementSibling as HTMLElement;
+    expect(association).toHaveTextContent(/^Item icon ?Every hero/);
+    expect(association.querySelector('[data-reach="every-hero"]')).not.toBeNull();
     fireEvent.click(editor.getByRole("checkbox", { name: "Include in build" }));
     expect(saved().customization.item_icons![0].enabled).toBe(false);
     // The Extras header and the tab count it; Replaced only shows it.
@@ -316,7 +326,14 @@ describe("Extras → Items: renamed items", () => {
     expect(field).toHaveValue("Close Quarters");
     expect(editor().getByText("14 / 32")).toBeInTheDocument();
     expect(editor().getByText("Close Quarters in the game")).toBeInTheDocument();
-    for (const note of ITEM_NAME_NOTES) expect(editor().getByText(note)).toBeInTheDocument();
+    for (const note of itemNameNotes()) expect(editor().getByText(note)).toBeInTheDocument();
+    // With the items file on, the names come from it: the action after a game update is Apply item changes.
+    expect(editor().getByText("After a game update that adds items, apply the item changes again: until then the new items show without a name.")).toBeInTheDocument();
+    expect(editor().queryByText(/build the mod again/)).toBeNull();
+    // The name's reach is the "Every hero" badge beside the game's name; no note says it again.
+    const under = editor().getByText("Close Quarters in the game").closest(".items-name-under") as HTMLElement;
+    expect(under.querySelector('[data-reach="every-hero"]')).toHaveTextContent(/^Every hero/);
+    expect(editor().queryByText(/Shown for every hero/)).toBeNull();
     // Unchanged: Save and Cancel wait; nothing to undo to, so no "Use the game's name".
     expect(editor().getByRole("button", { name: "Save" })).toBeDisabled();
     expect(editor().getByRole("button", { name: "Cancel" })).toBeDisabled();

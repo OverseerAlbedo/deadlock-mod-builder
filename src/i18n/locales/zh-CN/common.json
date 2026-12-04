@@ -116,5 +116,18 @@
   "Search effects destinations": "搜索特效目标",
   "Search audio destinations": "搜索声音目标",
   "log level|ERROR": "错误",
-  "log level|WARN": "警告"
+  "log level|WARN": "警告",
+  "All your mods": "所有模组",
+  "Every hero": "所有英雄",
+  "Also used": "共用",
+  "Kept in one file for all your mods from this app, which merges them; a mod file you give to someone else does not carry it.": "保存在本应用为你所有模组共用的一个文件中，由应用合并；你发给别人的模组文件不包含它。",
+  "The game uses one file for every hero, so this shows on every hero while this mod is installed.": "游戏为所有英雄使用同一个文件，因此安装此模组期间，所有英雄都会显示它。",
+  "The game uses this file for other heroes too, so they show your change.": "游戏也为其他英雄使用此文件，因此他们也会显示你的更改。",
+  "The game uses this material for other models too, so they show your change.": "游戏也为其他模型使用此材质，因此它们也会显示你的更改。",
+  "The game uses this effect in other places too, so they show your change.": "游戏也在其他地方使用此特效，因此那些地方也会显示你的更改。",
+  "Asked once on this PC. Settings can show it again.": "在这台电脑上只询问一次。可在设置中重新显示。",
+  "Accepted on this PC.": "已在这台电脑上接受。",
+  "Item pictures and names are the same for every hero: the app applies them on this PC in its items file, so this shows on every hero while it is applied.": "物品图片和名称对所有英雄都相同：本应用通过自己的物品文件在这台电脑上应用它们，因此只要已应用，所有英雄都会显示这些更改。",
+  "Every match": "所有对局",
+  "The map is the same in every match and in the hideout, so this picture shows there on any hero, for whoever plays on this PC. Other players see the game’s own.": "每一场对局和藏身处的地图都相同，因此无论使用哪个英雄，在这台电脑上游玩的任何人都会在那里看到这张图片。其他玩家看到的是游戏原版。"
 }

@@ -1,0 +1,75 @@
+# Extras: Effects
+
+The **Effects** tab gives the hero's ability and weapon effects new colors.
+The game's own effect files stay unchanged; only the effects you change go into
+the mod.
+
+![The Effects tab in Edit colors with Compare on](../images/handbook-effects.png)
+*Effects, Edit colors: Compare plays the game's effect beside yours, recolored with a preset.*
+
+## Recolor an effect (Simple)
+
+1. On **Extras**, open **Effects**. Keep **Edit colors** chosen at the top.
+2. Pick an effect in the list. Effects are grouped by ability; **Show only**
+   picks **Ability**, **Weapon** or **Hero**.
+3. Keep **Simple** chosen under **Editor**.
+4. Click a color preset (**Red**, **Orange**, **Yellow**, **Green**, **Teal**,
+   **Blue**, **Neon purple**, **Pink**, **White**), or pick any color under
+   **Or pick any color**. The effect's main color becomes yours; the others
+   follow.
+5. Under **Shape and strength**, change **Size**, **Brightness** or
+   **Opacity** if you like.
+6. Watch the moving preview. **Compare with the game effect** shows the game's
+   effect beside yours.
+
+## Advanced
+
+**Advanced** gives exact numbers and more control:
+
+- **Shift hue**, **Saturation** and **Brightness** for the whole effect;
+- **Colors in this effect**: change one color only;
+- a tick per part: untick a part to keep its game colors; **Hide this part**
+  hides it;
+- **This part**: **Tint**, **Size**, **Opacity** and **Light brightness** for
+  one part.
+
+## The moving preview
+
+- **Play**, **Pause**, **Play again**, **Loop** and **Speed**.
+- **Background**: black or slate. **View brightness** and **Frame rate** change
+  only the view, never the mod.
+- Drag to turn, scroll to zoom. **Fit to effect** and **Reset view**.
+
+The preview is close but not exact: there is no map lighting, and the effect
+is not attached to the hero. Look at it in a match.
+
+## Effects that would float
+
+Some heroes play an effect all the time on a part of their body, such as smoke
+from a censer or a glow round a keychain. When your model leaves that part
+out, the effect would float where the part was. A note above the effect list
+then names these effects and where they sit.
+
+- **Hide them** hides them all in one click.
+- **Show them again** takes that back.
+
+When the hero's piece is kept beside your model (a weapon kept by default, or
+a piece with its **Keep** switch on in Mesh mapping), its effects stay where
+they belong and are not offered for hiding.
+
+## Good to know
+
+- Effects marked **Also used** are used in other places too: by other heroes,
+  or by this hero's other effects, an item or other game data. Effects marked
+  **Every hero** are used by every hero. The effect's details name the users
+  under **Also used by**.
+- **Reset effect** takes one effect back; **Reset all…** takes them all back.
+- Up to 256 effects can be changed.
+- **Replace a file** (at the top) replaces a whole compiled effect file
+  instead.
+
+> **If it goes wrong**
+>
+> - The guide has more in [Hero effects](../MODEL_PREPARATION.md#hero-effects).
+> - A change is missing in game: see
+>   [Extras or Select screen changes are missing in game](../TROUBLESHOOTING.md#extras-or-select-screen-changes-are-missing-in-game).

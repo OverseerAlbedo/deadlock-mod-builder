@@ -309,6 +309,18 @@ h2:hover .anchor, h3:hover .anchor, h4:hover .anchor { opacity: 1; }
 .toc a:hover { text-decoration: underline; }
 
 .doc figure.shot { max-width: 100%; margin: 1.5rem 0 2rem; }
+/* Boxes in documentation pages (Markdown block quotes): "If it goes wrong",
+   notes and the marks of pictures still to come. */
+.doc blockquote {
+  margin: 1.25rem 0 1.5rem;
+  padding: 0.85rem 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+}
+.doc blockquote > :last-child { margin-bottom: 0; }
+.doc blockquote p:first-child strong:first-child { color: var(--text); }
 .steps-more { margin: 0; }
 
 .notfound { padding-block: 4rem 2rem; }

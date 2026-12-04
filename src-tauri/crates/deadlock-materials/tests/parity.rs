@@ -231,7 +231,11 @@ fn generation_copies_reviewed_texture_and_keeps_original_unchanged() {
     let text = fs::read_to_string(content.join("models/test/body.vmat")).unwrap();
     let references = texture_references(&text);
     assert_eq!(references.len(), 1);
-    assert!(references[0].ends_with("_t_xture.png"));
+    // Staged under a name made from its bytes (`textures/builder/<16 hex digits>.png`).
+    let name = references[0].strip_prefix("models/test/textures/builder/").unwrap();
+    let (stem, extension) = name.split_once('.').unwrap();
+    assert_eq!(extension, "png");
+    assert!(stem.len() == 16 && stem.bytes().all(|b| b.is_ascii_hexdigit()), "{name}");
     assert_eq!(
         fs::read(content.join(&references[0])).unwrap(),
         b"opaque texture bytes"

@@ -282,10 +282,15 @@ describe("Extras workspace", () => {
     expect(document.getElementById("extras-tab-icons")).toHaveAttribute("aria-selected", "true");
   });
   it("does not say the replacement model stays included when none is chosen", () => {
-    const view = render(<Harness start={{ ...initial, dmx: "" } as Project} />);
+    const view = render(<Harness start={{ ...initial, dmx: "", preparation_source: "" } as Project} />);
     expect(screen.getByText(/^No replacement model is chosen yet/)).toBeInTheDocument();
     expect(screen.queryByText(/Your replacement model stays included/)).toBeNull();
     view.unmount();
+    // A model chosen but not prepared (as after a hero change) is chosen: the line says what is missing.
+    const chosen = render(<Harness start={{ ...initial, dmx: "", preparation_source: "C:\\Models\\hero.fbx" } as Project} />);
+    expect(screen.queryByText(/No replacement model is chosen/)).toBeNull();
+    expect(screen.getByText("Your replacement model is not prepared yet: prepare it, or untick Include replacement model and textures in Build options to build only the extras")).toBeInTheDocument();
+    chosen.unmount();
     render(<Harness start={{ ...initial, dmx: "C:\\Models\\hero.dmx" } as Project} />);
     expect(screen.getByText("Your replacement model stays included")).toBeInTheDocument();
   });

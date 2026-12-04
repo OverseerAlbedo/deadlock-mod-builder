@@ -5,6 +5,9 @@ mesh's rest space; existing armature/bone transforms and vertex weights survive.
 """
 import numpy as np
 
+# What to do when an expression cannot be baked from a mesh's shape keys.
+WAY_OUT='On Prepare model, open the Shape keys tab and choose Keep the saved shape (static) or Use the base shape (static) instead, or bake the shape keys in Blender and save the file.'
+
 
 def apply_static_shapes(meshes, mode):
     """Bake one explicitly chosen source shape, without baking armature motion.
@@ -14,7 +17,7 @@ def apply_static_shapes(meshes, mode):
     operates only on the temporary imported scene, never the user's source.
     """
     if mode not in {'current_static', 'basis_static'}:
-        raise ValueError('Choose Shape key handling in Conversion review before converting a source with shape keys.')
+        raise ValueError('This model has shape keys. On Prepare model, open the Shape keys tab and choose Keep the saved shape (static), Use the base shape (static) or Choose an expression (static), then click Prepare model again.')
     import bpy
     bpy.context.view_layer.update()
     prepared=[]
@@ -76,19 +79,19 @@ def apply_static_face(meshes, selection):
     for obj in meshes:
         keys=obj.data.shape_keys
         if not keys or len(keys.key_blocks)<=1:continue
-        if not keys.use_relative:raise ValueError('Absolute shape-key animation cannot be baked by the relative expression controls: '+obj.name)
+        if not keys.use_relative:raise ValueError('The shape keys of '+obj.name+' are absolute keys, so an expression cannot be baked from them. '+WAY_OUT)
         if keys.animation_data and (keys.animation_data.drivers or keys.animation_data.action):
-            raise ValueError('Facial shape drivers/animation need a manually baked source copy: '+obj.name)
+            raise ValueError('The shape keys of '+obj.name+' are driven or animated, so an expression cannot be baked from them. '+WAY_OUT)
         shapes={};selected={}
         for key in list(keys.key_blocks)[1:]:
             name=obj.name+'/'+key.name;available.add(name)
-            if key.vertex_group:raise ValueError('Masked facial shape keys need a manually baked source copy: '+name)
+            if key.vertex_group:raise ValueError('The shape key '+name+' is masked by a vertex group, so an expression cannot be baked from it. '+WAY_OUT)
             shapes[name]=([list(v.co) for v in key.data],[list(v.co) for v in key.relative_key.data])
             if name in weights:selected[name]=weights[name]
         points=bake_relative([list(v.co) for v in keys.key_blocks[0].data],shapes,selected)
         prepared.append((obj,points,selected))
     missing=set(weights)-available
-    if missing:raise ValueError('Selected facial shapes are absent from the source: '+', '.join(sorted(missing)))
+    if missing:raise ValueError('The expression uses shape keys this model does not have: '+', '.join(sorted(missing))+'. On Prepare model, open the Shape keys tab, remove the shape keys the model does not have, then click Prepare model again.')
     receipts=[]
     for obj,points,selected in prepared:
         obj.shape_key_clear()

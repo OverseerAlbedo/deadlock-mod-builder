@@ -9,6 +9,7 @@ import { api } from "../api";
 import { m, t, tp, useLanguage, useT } from "../i18n";
 import { T } from "../i18n/T";
 import { shownItem, useGameNames } from "../i18n/gameNames";
+import { nameList } from "../build/words";
 import { changeCustomization } from "../components/customization";
 import { ExtraIcon } from "./Icons";
 import { ReplacementEditor } from "./ExtrasPage";
@@ -42,6 +43,13 @@ import {
   type ItemNamesState,
 } from "./itemNames";
 import { ItemHeading, statusWord } from "./ItemName";
+import { ReachBadge } from "../components/ReachBadge";
+import { kindBadge } from "../components/reach";
+import { ReachNotice } from "../components/ReachNotice";
+import { useAcceptedNotices } from "../components/reachNotices";
+import { itemsFileOn } from "../build/itemsFileSwitch";
+import { ItemsFileNotice, refreshItemsFile, useItemsFile } from "../build/itemsFileCheck";
+import { ITEMS_NOTICE, ItemsApplyBar, OLDER_BUILD, useItemsProjectState } from "./ItemsApply";
 import "./items.css";
 
 const NO_ROWS: ResourceReplacement[] = [];
@@ -76,8 +84,8 @@ export function shownItemLabel(item: AssetItem): string {
 function otherNames(entry: ItemIcon): string[] {
   return entry.names.slice(1).map((name, i) => shownItem(entry.items[i + 1], name));
 }
-export const ITEM_NOTE = m(
-  "Item icons are the same for every hero, so this change shows for all heroes while the mod is installed.");
+/** The reach badge of an item picture ("Every hero", from the reach table). */
+const ITEM_ICONS_BADGE = kindBadge("item_icons");
 /** Under a picture the game's names file names no item for (Misc), once the names were read. */
 export const NO_ITEM_NAME_NOTE = m("This picture has no item name in the shop, so only its picture can be replaced.");
 
@@ -108,7 +116,13 @@ export interface ItemsProps {
   revision: number;
   /** Called after the catalog was read (the Items tab shows its count). */
   loaded?: () => void;
+  /** Expert: the notice names the files it is about. */
+  expert?: boolean;
+  /** Why the buttons wait while `disabled` (the words the page uses for that wait). */
+  waiting?: string;
 }
+/** Expert: the files the items notice is about. */
+const ITEM_FILES = "panorama/images/items/…vtex_c · citadel_gc_mod_names_*.txt";
 
 function ItemTile({
   item,
@@ -137,7 +151,7 @@ function ItemTile({
   useGameNames();
   const status = replacementStatus(item, active);
   const off = Boolean(entry?.switched_off);
-  const others = entry && entry.names.length > 1 ? otherNames(entry).join(", ") : "";
+  const others = entry && entry.names.length > 1 ? nameList(otherNames(entry)) : "";
   // The game's name in the interface language (English when the game has none there).
   const game = shownItemLabel(item);
   const name = renamed === null ? game : t("{name}, renamed from {game}", { name: renamed, game });
@@ -225,7 +239,7 @@ function GroupRow({
   );
 }
 
-export function Items({ project, update, disabled, canLoad, openSetup, revision, loaded }: ItemsProps) {
+export function Items({ project, update, disabled, canLoad, openSetup, revision, loaded, expert = false, waiting = "" }: ItemsProps) {
   const [catalog, setCatalog] = useState<ItemCatalog | null>(kept),
     [loading, setLoading] = useState(false),
     [error, setError] = useState(""),
@@ -282,6 +296,18 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
     [shown, searching, openCategory, binding, language],
   );
   const selection = items.find((i) => i.key === selected) ?? null;
+  // The items file (only while it is switched on): the notice, Apply item changes, what is applied.
+  const itemsOn = itemsFileOn();
+  const acceptedReach = useAcceptedNotices();
+  const holds = saved.length + nameRows.length > 0;
+  // A project that held item changes when it was opened counts as accepted (decided once per project).
+  const [heldBy, setHeldBy] = useState(() => ({ id: project.id, holds }));
+  if (heldBy.id !== project.id) setHeldBy({ id: project.id, holds });
+  const held = heldBy.id === project.id && heldBy.holds;
+  const { state: itemsState, refresh: refreshItemsState } = useItemsProjectState(project, disabled);
+  // The items file's check (its state above the list, its name for the Expert line); read only, asked once when it is not in yet.
+  const itemsCheck = useItemsFile().check;
+  useEffect(() => { if (itemsOn && !itemsCheck) void refreshItemsFile(); }, [itemsOn, itemsCheck]);
 
   function load(reload: boolean) {
     setLoading(true);
@@ -391,8 +417,8 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
 
   const entry = selection ? itemOf(selection) : null;
   const selectionToken = selection ? nameToken(selection) : null;
-  return (
-    <div id="extras-panel" role="tabpanel" aria-labelledby="extras-tab-items" className="extras-layout items-layout">
+  const layout = (
+    <>
       <section className="extras-library items-library" aria-label={t("Item icons")}>
         <div className="extras-library-heading">
           <div>
@@ -507,10 +533,10 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
                 <ExtraIcon name="image" size={32} />
               </div>
               <h3>{t("Connect your game to get started")}</h3>
-              <p>{t("Choose the original game VPK in Setup, then return here to see the game’s items.")}</p>
+              <p>{t("Choose the original game VPK in Settings, then return here to see the game’s items.")}</p>
               {openSetup && (
                 <button className="extra-primary" onClick={openSetup}>
-                  {t("Open Setup")}
+                  {t("Open Settings")}
                   <ExtraIcon name="arrow" size={16} />
                 </button>
               )}
@@ -643,7 +669,11 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
                 useGame={() => selectionToken && changeNames(withoutItemName(savedItemNames(projectRef.current), selectionToken), false)}
               />
             }
-            association={t("Item icon · the same for every hero")}
+            association={
+              <>
+                {t("Item icon")} {ITEM_ICONS_BADGE && <ReachBadge kind={ITEM_ICONS_BADGE} items={itemsOn} />}
+              </>
+            }
             hero=""
             revision={revision}
             sourceRevision={sourceRevision}
@@ -672,6 +702,7 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
                     {t("Was {category} · tier {tier}", { category: categoryLabel(entry.slot), tier: entry.tier })}
                   </span>
                 )}
+                {ITEM_ICONS_BADGE && <ReachBadge kind={ITEM_ICONS_BADGE} items={itemsOn} />}
               </div>
             )}
             {entry?.switched_off && (
@@ -682,11 +713,10 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
             {entry && entry.names.length > 1 && (
               <p className="items-used-by">
                 <span>{t("Also named by")}</span>{" "}
-                {otherNames(entry).filter((n, i, all) => all.indexOf(n) === i).join(", ")}
+                {nameList(otherNames(entry).filter((n, i, all) => all.indexOf(n) === i))}
               </p>
             )}
             {names?.found && !(selectionToken && gameHas(selectionToken)) && <p className="items-note">{t(NO_ITEM_NAME_NOTE)}</p>}
-            <p className="items-note">{t(ITEM_NOTE)}</p>
           </ReplacementEditor>
         ) : (
           <div className="extra-editor-empty">
@@ -719,6 +749,39 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
           </div>
         )}
       </aside>
+    </>
+  );
+  // While the items file is off the page is as it always was.
+  if (!itemsOn)
+    return (
+      <div id="extras-panel" role="tabpanel" aria-labelledby="extras-tab-items" className="extras-layout items-layout">
+        {layout}
+      </div>
+    );
+  // On: the notice before the first change (accepted once on this PC; a project with item changes counts as
+  // accepted), then Apply item changes above the items.
+  const opened = acceptedReach.includes("every-hero") || held;
+  return (
+    <div id="extras-panel" role="tabpanel" aria-labelledby="extras-tab-items" className="items-file-panel">
+      {opened && itemsState?.older_build && (
+        <p className="items-older-build" role="note">
+          {t(OLDER_BUILD, { file: itemsState.older_build })}
+        </p>
+      )}
+      {opened && <ItemsApplyBar project={project} disabled={disabled} catalog={catalog} state={itemsState} refresh={refreshItemsState} waiting={waiting} />}
+      {opened && <ItemsFileNotice busy={disabled} line={false} />}
+      <ReachNotice
+        kind="every-hero"
+        items
+        title={ITEMS_NOTICE.title}
+        sentences={itemsState?.older_build ? [...ITEMS_NOTICE.sentences, t(OLDER_BUILD, { file: itemsState.older_build })] : ITEMS_NOTICE.sentences}
+        accept={ITEMS_NOTICE.accept}
+        held={held ? ITEMS_NOTICE.held : null}
+        files={expert ? `${itemsCheck?.file ? t("the app’s items file {file}", { file: itemsCheck.file }) : t("the app’s items file")} · ${ITEM_FILES}` : undefined}
+        contentClassName="extras-layout items-layout"
+      >
+        {layout}
+      </ReachNotice>
     </div>
   );
 }

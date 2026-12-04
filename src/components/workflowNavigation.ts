@@ -16,7 +16,8 @@ export function revealSection(id: string) {
     if (button && !button.disabled) button.click();
   }
   element.querySelectorAll<HTMLDetailsElement>('details[data-open-on-navigate]').forEach(details => { details.open = true; });
-  element.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  // A section starts at the top; a single box (a label) is brought to the middle of the view.
+  element.scrollIntoView?.({ block: element instanceof HTMLLabelElement ? 'center' : 'start', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   const control = element.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), button:not(:disabled), summary');
   if (id === 'character-selection' && control instanceof HTMLButtonElement && control.getAttribute('aria-expanded') !== 'true') control.click();
   else control?.focus({ preventScroll: true });

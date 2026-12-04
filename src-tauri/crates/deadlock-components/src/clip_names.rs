@@ -230,9 +230,11 @@ pub fn describe(label: &str) -> ClipName {
     } else {
         Group::Other
     };
-    let menu = words.first() == Some(&"ui");
+    // A menu screen's clip has the word "ui", most often first (`ui_shop_idle`), for some heroes after
+    // another word (`shop_ui_idle`): both name the same screen the same way.
+    let menu = words.contains(&"ui");
     if menu {
-        words.remove(0);
+        words.retain(|w| *w != "ui");
     }
     let mut text: Vec<&str> = words.iter().map(|w| spelled(w)).filter(|w| !w.is_empty()).collect();
     text.dedup();
@@ -265,6 +267,9 @@ mod tests {
         assert_eq!(describe("jump_ground").group, Group::Jumping);
         assert_eq!(describe("ui_hero_select").group, Group::Other);
         assert_eq!(describe("ui_main_menu").name, "Menu screen: main menu");
+        // A hero whose menu clip has "ui" after another word names the same screen the same way.
+        assert_eq!(describe("shop_ui_idle").name, describe("ui_shop_idle").name);
+        assert_eq!(describe("shop_ui_idle").name, "Menu screen: shop idle");
         assert_eq!(describe("ability_sleep_dagger").group, Group::Abilities);
         assert_eq!(describe("landing_impact_sleep").group, Group::Jumping);
         assert_eq!(describe("out_of_combat_n").group, Group::Movement);
@@ -288,6 +293,41 @@ mod tests {
         assert_eq!(describe("death_idle_01").name, "Death idle 1");
         assert_eq!(describe("knockdown_large_getup").name, "Knockdown large get up");
         assert_eq!(describe("invis_run_n").name, "Invisible run, forward");
+    }
+    /// Every direction suffix of every clip family reads by one rule (n forward … nw forward
+    /// left); a clip that moves the way its suffix says keeps that name, and one that moves
+    /// another way (the zoomed crouch run's `_nw` and `_w`) is named and matched by its motion.
+    #[test]
+    fn every_direction_suffix_of_every_family_reads_by_one_rule() {
+        const RULE: [(&str, &str, Direction); 8] = [
+            ("n", "forward", Direction::Forward), ("ne", "forward right", Direction::ForwardRight), ("e", "right", Direction::Right),
+            ("se", "backward right", Direction::BackwardRight), ("s", "backward", Direction::Backward), ("sw", "backward left", Direction::BackwardLeft),
+            ("w", "left", Direction::Left), ("nw", "forward left", Direction::ForwardLeft),
+        ];
+        const FAMILIES: [&str; 14] = ["run", "walk", "crouch_run", "crouch_walk", "zoomed_run", "zoomed_crouch_run", "weapon_run", "item_run",
+            "item_crouch_run", "out_of_combat", "invis_run", "sprint", "hideout_run", "bloodbomb_crouch_run"];
+        // Root motion (x forward, y left) of each rule direction.
+        let motion = |d: Direction| -> (f64, f64) {
+            let k = [Direction::Forward, Direction::ForwardLeft, Direction::Left, Direction::BackwardLeft, Direction::Backward, Direction::BackwardRight, Direction::Right, Direction::ForwardRight]
+                .iter().position(|x| *x == d).unwrap() as f64 * std::f64::consts::FRAC_PI_4;
+            (200. * k.cos(), 200. * k.sin())
+        };
+        for family in FAMILIES {
+            for (suffix, words, direction) in RULE {
+                let label = format!("{family}_{suffix}");
+                let c = describe(&label);
+                assert_eq!(c.direction, Some(direction), "{label}");
+                assert!(c.name.ends_with(&format!(", {words}")), "{label}: {}", c.name);
+                assert_eq!(describe_moving(&label, Some(motion(direction))), c, "{label}: its own motion changes nothing");
+                for (other_suffix, _, moved) in RULE.iter().filter(|r| r.2 != direction) {
+                    let m = describe_moving(&label, Some(motion(*moved)));
+                    let by_motion = describe(&format!("{family}_{other_suffix}"));
+                    assert_eq!((m.direction, m.name), (by_motion.direction, by_motion.name), "{label} moving {other_suffix}");
+                }
+            }
+        }
+        let copy = describe_moving("zoomed_crouch_run_w.vnmclip+non_additive", Some((140., 140.)));
+        assert_eq!((copy.direction, copy.name.as_str()), (Some(Direction::ForwardLeft), "Zoomed crouch run, forward left (full-pose copy)"));
     }
     #[test]
     fn motion_directions_follow_the_game_axes() {

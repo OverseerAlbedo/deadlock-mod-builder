@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { setLanguage, t } from '../i18n';
 import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 import type { AppearanceMaterial, Project } from '../models';
 import { changesSince, loadBuildRecord, saveBuildRecord } from './changes';
@@ -14,6 +15,13 @@ describe('What changed since the last build', () => {
     expect(changesSince(base, now)).toEqual(['Item names']);
     now.customization = { ...now.customization, item_icons: [{ target: 'panorama/images/items/weapon/close_quarters_psd.vtex_c', source: 'C:\\Art\\dome.png' }] };
     expect(changesSince(base, now)).toEqual(['Item names', 'Item icons']);
+  });
+  it('names the map textures, in words that are translated', async () => {
+    const now = structuredClone(base);
+    now.customization = { ...base.customization, map_textures: [{ picture: 'a/0', enabled: true, source: 'C:\\Art\\poster.png' }] } as Project['customization'];
+    expect(changesSince(base, now)).toEqual(['Map textures']);
+    await setLanguage('zh-CN');
+    try { expect(t('Map textures')).toBe('地图纹理'); } finally { await setLanguage('en'); }
   });
   it('names the hero tags', () => {
     const now = structuredClone(base);
@@ -116,5 +124,17 @@ describe('Time left', () => {
     expect(progressFraction(undefined, start, at(10))).toBeNull();
     expect(progressFraction(100, start, at(25))).toBe(0.25);
     expect(progressFraction(100, start, at(500))).toBe(0.97);
+  });
+});
+
+describe('What changed since the last build, in Chinese', () => {
+  it('names the prepared Blender file, the source folder and the mesh template in the interface language', async () => {
+    const now = { ...structuredClone(base), preparation_blend: 'C:\work\b.blend', source_root: 'C:\work\src', mesh_template: 'C:\work\t.dmx' } as Project;
+    const labels = changesSince(base, now);
+    expect(labels).toEqual(expect.arrayContaining(['Preparation blend', 'Source root', 'Mesh template']));
+    await setLanguage('zh-CN');
+    try {
+      for (const label of ['Preparation blend', 'Source root', 'Mesh template']) expect(t(label).replace('Blender', '')).not.toMatch(/[A-Za-z]/);
+    } finally { await setLanguage('en'); }
   });
 });

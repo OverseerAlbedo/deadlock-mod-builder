@@ -123,7 +123,7 @@ fn setup(dir: &Path, archive: &Vpk) -> (made_clips::MadeInputs, ResourceReplacem
     clip_making::store_packet(dir, &blend, &fit, &made, &export, &cancel).unwrap();
     let row = ResourceReplacement { enabled: Some(true), source: Some(blend.to_string_lossy().into()), target: Some(TARGET.into()), made: Some(made), ..Default::default() };
     assert!(clip.frames.len() >= 2);
-    (made_clips::MadeInputs { project_root: dir.to_path_buf(), fit: Ok(fit) }, row, bone)
+    (made_clips::MadeInputs { project_root: dir.to_path_buf(), fit: Ok(fit), blink: None, jaw_at_rest: false }, row, bone)
 }
 
 #[test]
@@ -152,12 +152,12 @@ fn a_made_row_is_authored_from_its_packet_and_checked_like_a_compiled_clip() {
     assert!(deadlock_preparation::clip_author::degrees(world, turn(std::f64::consts::FRAC_PI_2)) < 0.01);
     // The receipt of a made row names its choices; every other row has no key.
     assert!(serde_json::to_string(&receipt).unwrap().contains("\"made\""));
-    assert!(made_clips::same_rows(&[row.clone()], &receipt.replacements));
+    assert!(made_clips::same_rows(&[row.clone()], &receipt.replacements, None, false));
     let mut changed = row.clone();
     changed.made.as_mut().unwrap().in_place = false;
-    assert!(!made_clips::same_rows(&[changed], &receipt.replacements));
+    assert!(!made_clips::same_rows(&[changed], &receipt.replacements, None, false));
     let plain = ResourceReplacement { source: Some("a.vnmclip_c".into()), target: Some(TARGET.into()), ..Default::default() };
-    assert!(!made_clips::same_rows(&[plain], &receipt.replacements));
+    assert!(!made_clips::same_rows(&[plain], &receipt.replacements, None, false));
     // No taken key in its receipt, and no other hero's file was read (no
     // test in this file takes a clip from another hero).
     assert!(!serde_json::to_string(&receipt).unwrap().contains("\"taken\""));
@@ -180,7 +180,7 @@ fn a_made_row_without_a_current_packet_stops_with_the_sentence() {
     let error = motion::stage_with(&archive, MODEL, &[row.clone()], &content, &game, &cancel, true, Some(&inputs)).unwrap_err().to_string();
     assert!(error.contains(clip_making::NOT_MADE), "{error}");
     // A preparation without a fit.
-    let none = made_clips::MadeInputs { project_root: dir.path().into(), fit: Err(clip_making::NO_FIT.into()) };
+    let none = made_clips::MadeInputs { project_root: dir.path().into(), fit: Err(clip_making::NO_FIT.into()), blink: None, jaw_at_rest: false };
     let error = motion::stage_with(&archive, MODEL, &[row], &content, &game, &cancel, true, Some(&none)).unwrap_err().to_string();
     assert!(error.contains(clip_making::NO_FIT), "{error}");
 }
@@ -235,6 +235,11 @@ fn the_new_switches_change_nothing_while_off_or_where_they_do_not_apply() {
     let on = Switches { floor_lift: true, off_hand: true, ..SWITCHES };
     let both = made_clips::author_with(&archive, TARGET, &row, &inputs, on, &cancel).unwrap();
     assert_eq!(both.bytes, app.bytes);
+    // The held menu pose (on in the app) applies to held menu clips only: this clip is made as before.
+    assert!(SWITCHES.held_menu_pose);
+    let held_menu = made_clips::author_with(&archive, TARGET, &row, &inputs, Switches { held_menu_pose: false, ..SWITCHES }, &cancel).unwrap();
+    assert_eq!(held_menu.bytes, app.bytes);
+    assert!(app.report.held_pose.is_none() && app.report.held_pose_skipped.is_none(), "{:?}", app.report);
     assert_eq!(both.report.floor_lift_inches, None);
     assert_eq!((both.report.off_hand.as_ref(), both.report.off_hand_skipped.as_deref()), (None, Some(deadlock_preparation::clip_author::OFF_HAND_NO_GUN_HAND)));
 }
@@ -246,9 +251,187 @@ fn an_additive_clip_is_refused_before_and_while_making() {
     let cancel = CancellationToken::new();
     assert_eq!(made_clips::refusal(&archive, TARGET).unwrap(), Some(clip_making::ADDITIVE));
     let (inputs, row, _) = setup(dir.path(), &archive);
-    let error = made_clips::author_row(&archive, TARGET, &row, &inputs, &cancel).err().unwrap().to_string();
+    let error = made_clips::author_row(&archive, MODEL, TARGET, &row, &inputs, &cancel).err().unwrap().to_string();
     assert!(error.contains(clip_making::ADDITIVE), "{error}");
     // The ordinary clip can be made.
     let other = tempfile::tempdir().unwrap();
     assert_eq!(made_clips::refusal(&with_skeleton(other.path()), TARGET).unwrap(), None);
+}
+
+/// A clip made from an animation on a menu screen plays as its row's `way`
+/// says, only with its switch (on in the app): the whole action at its own
+/// speed and length once or in a loop, or one moment held; checked against
+/// the game's clip made as long, which the receipt records.
+#[test]
+fn a_made_clip_plays_on_a_menu_screen_as_its_way_says_only_with_its_switch() {
+    use deadlock_components::motion::MenuPlace;
+    use deadlock_project::taken_clip::TakenWay;
+    let dir = tempfile::tempdir().unwrap();
+    let archive = with_skeleton(dir.path());
+    let cancel = CancellationToken::new();
+    let (inputs, row, bone) = setup(dir.path(), &archive);
+    let original = archive.read(TARGET).unwrap();
+    let game = Clip::decode(&original).unwrap();
+    // The action made twice as long as the game's clip: the same quarter turn over 2 s.
+    assert!((game.duration - 1.).abs() < 1e-6, "the game's clip is 1 s ({} s)", game.duration);
+    {
+        let fit = inputs.fit.clone().unwrap();
+        let blend = std::path::PathBuf::from(row.source.clone().unwrap());
+        let made = row.made.clone().unwrap();
+        let (_, mut export) = clip_making::load(dir.path(), &blend, &fit, &made, &cancel).unwrap();
+        export.length = 2.;
+        for s in &mut export.samples {
+            s.time *= 2.;
+        }
+        clip_making::store_packet(dir.path(), &blend, &fit, &made, &export, &cancel).unwrap();
+    }
+    let with = |way: TakenWay, at: Option<f64>| {
+        let mut r = row.clone();
+        let made = r.made.as_mut().unwrap();
+        made.way = Some(way);
+        made.hold_seconds = at;
+        r
+    };
+    let error = |r: std::result::Result<made_clips::Authored, deadlock_components::CoreError>| r.err().unwrap().to_string();
+    // Off: refused with its sentence.
+    assert!(error(made_clips::author_opened(&archive, MODEL, TARGET, &with(TakenWay::Once, None), &inputs, SWITCHES, false, &cancel)).contains(made_clips::WAYS_OFF));
+    // On in the app: the clip must play on a menu screen that allows the way, at build and in the app's making.
+    assert!(made_clips::MENU_WAYS);
+    assert!(error(made_clips::author_row(&archive, MODEL, TARGET, &with(TakenWay::Once, None), &inputs, &cancel)).contains(made_clips::WAY_NOT_HERE));
+    let (content, staged) = (dir.path().join("content"), dir.path().join("game"));
+    let stopped = motion::stage_with(&archive, MODEL, &[with(TakenWay::Once, None)], &content, &staged, &cancel, false, Some(&inputs)).unwrap_err().to_string();
+    assert!(stopped.contains(made_clips::WAY_NOT_HERE), "{stopped}");
+    assert!(error(made_clips::author_opened(&archive, MODEL, TARGET, &with(TakenWay::Once, None), &inputs, SWITCHES, true, &cancel)).contains(made_clips::WAY_NOT_HERE));
+    assert!(error(made_clips::author_in(&archive, TARGET, &with(TakenWay::Loop, None), &inputs, SWITCHES, &[MenuPlace::Hover], &cancel)).contains(made_clips::WAY_NOT_HERE));
+    // Once where the hero is hovered: the whole action (2 s) at its own speed, its last pose the turn.
+    let once = made_clips::author_in(&archive, TARGET, &with(TakenWay::Once, None), &inputs, SWITCHES, &[MenuPlace::Hover], &cancel).unwrap();
+    let played = Clip::decode(&once.bytes).unwrap();
+    let rate = (game.frames.len() - 1) as f64 / game.duration;
+    let frames = (rate * 2.).round() as usize + 1;
+    assert_eq!((played.frames.len(), played.duration), (frames, 2.));
+    assert_eq!(once.shape, Some((frames, 2.)));
+    assert!(once.report.held_pose_skipped.is_some(), "placed as a held pose where the hero is hovered (this skeleton has no hips)");
+    let skeleton = made_clips::clip_skeleton(&archive, &original).unwrap();
+    let i = skeleton.names.iter().position(|n| *n == bone).unwrap();
+    let world = |f: &[deadlock_preparation::clip_decode::Local]| deadlock_preparation::clip_author::worlds(&skeleton, f).unwrap()[i].0;
+    assert!(deadlock_preparation::clip_author::degrees(world(played.frames.last().unwrap()), turn(std::f64::consts::FRAC_PI_2)) < 0.01);
+    assert!(deadlock_preparation::clip_author::degrees(world(&played.frames[frames / 2]), turn(std::f64::consts::FRAC_PI_4)) < 0.5, "at its own speed");
+    // The receipt records the length; the install check compares with the game's clip made as long.
+    let entry = made_clips::entry(&once, SWITCHES);
+    assert_eq!(entry.shape, Some((frames, 2.)));
+    motion::validate_clip(&made_clips::compared_clip(&entry, &original).unwrap(), &once.bytes, &cancel).unwrap();
+    assert!(motion::validate_clip(&original, &once.bytes, &cancel).is_err(), "not the game's length");
+    // A loop in the shop: as long as the action too.
+    let looped = made_clips::author_in(&archive, TARGET, &with(TakenWay::Loop, None), &inputs, SWITCHES, &[MenuPlace::Shop], &cancel).unwrap();
+    assert_eq!(Clip::decode(&looped.bytes).unwrap().duration, 2.);
+    assert!(looped.report.held_pose.is_none() && looped.report.held_pose_skipped.is_none(), "on the floor in the shop");
+    // One moment held: the game's length, every frame the pose at 1 s (an eighth turn).
+    let held = made_clips::author_in(&archive, TARGET, &with(TakenWay::Hold, Some(1.)), &inputs, SWITCHES, &[MenuPlace::Hover], &cancel).unwrap();
+    let still = Clip::decode(&held.bytes).unwrap();
+    assert_eq!((still.frames.len(), still.duration, held.shape), (game.frames.len(), game.duration, None));
+    assert!(still.frames.iter().all(|f| deadlock_preparation::clip_author::degrees(world(f), turn(std::f64::consts::FRAC_PI_4)) < 0.01));
+    let entry = made_clips::entry(&held, SWITCHES);
+    assert!(!serde_json::to_string(&entry).unwrap().contains("shape"));
+    assert_eq!(made_clips::compared_clip(&entry, &original).unwrap(), original);
+    assert!(error(made_clips::author_in(&archive, TARGET, &with(TakenWay::Hold, Some(2.5)), &inputs, SWITCHES, &[MenuPlace::Hover], &cancel)).contains(made_clips::HOLD_PAST_END));
+    // A way that does not fit the other choices.
+    let mut part = with(TakenWay::Once, None);
+    part.made.as_mut().unwrap().part_start_seconds = Some(0.25);
+    assert!(error(made_clips::author_in(&archive, TARGET, &part, &inputs, SWITCHES, &[MenuPlace::Hover], &cancel)).contains(deadlock_project::made_clip::BAD_WAY));
+    // The height of the pose: only where it is held (here, where the hero is hovered).
+    let mut high = with(TakenWay::Loop, None);
+    high.made.as_mut().unwrap().height_offset_inches = Some(2.);
+    assert!(error(made_clips::author_in(&archive, TARGET, &high, &inputs, SWITCHES, &[MenuPlace::Shop], &cancel)).contains(made_clips::HEIGHT_NOT_HELD));
+    let mut plain = row.clone();
+    plain.made.as_mut().unwrap().pose_height = Some(deadlock_project::made_clip::PoseHeight::Head);
+    assert!(error(made_clips::author_with(&archive, TARGET, &plain, &inputs, SWITCHES, &cancel)).contains(made_clips::HEIGHT_NOT_HELD), "not a held menu clip");
+}
+
+/// A blink on a made row (off unless set) needs the hero's own upper eyelid
+/// bones: on a hero without them the build stops with the sentence. The
+/// blink is one of the row's choices, so the receipt sees it change.
+#[test]
+fn a_blink_on_a_hero_without_upper_lids_stops_and_counts_as_a_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = with_skeleton(dir.path());
+    let cancel = CancellationToken::new();
+    let (inputs, row, _) = setup(dir.path(), &archive);
+    let mut blinking = row.clone();
+    blinking.made.as_mut().unwrap().blink = Some(deadlock_project::made_clip::Blink::default());
+    let error = made_clips::author_row(&archive, MODEL, TARGET, &blinking, &inputs, &cancel).err().unwrap();
+    assert!(error.to_string().contains(deadlock_preparation::blink::NO_LIDS), "{error}");
+    let (content, game) = (dir.path().join("content"), dir.path().join("game"));
+    let receipt = motion::stage_with(&archive, MODEL, &[row.clone()], &content, &game, &cancel, false, Some(&inputs)).unwrap();
+    assert!(made_clips::same_rows(&[row.clone()], &receipt.replacements, None, false));
+    assert!(!made_clips::same_rows(&[blinking], &receipt.replacements, None, false));
+    assert!(!serde_json::to_string(&receipt).unwrap().contains("blink"), "absent without one");
+    // The project's blink (Face in the game) blinks every made clip the same way.
+    let project = made_clips::MadeInputs { blink: Some(deadlock_project::made_clip::Blink::default()), ..inputs.clone() };
+    let error = made_clips::author_row(&archive, MODEL, TARGET, &row, &project, &cancel).err().unwrap();
+    assert!(error.to_string().contains(deadlock_preparation::blink::NO_LIDS), "{error}");
+    assert!(!made_clips::same_rows(&[row.clone()], &receipt.replacements, project.blink, false), "switching the blink on needs a new build");
+    let options: deadlock_project::PreparationOptions = serde_json::from_value(serde_json::json!({"face_blink": {"every_seconds": 3.0}})).unwrap();
+    assert_eq!(made_clips::project_blink(&options).map(|b| b.every_seconds), Some(3.0));
+    assert_eq!(made_clips::project_blink(&Default::default()), None);
+    // A blink made from the model's shape key closes by 60 degrees unless an angle is saved.
+    let shape = |blink: serde_json::Value, extra: serde_json::Value| {
+        let mut json = serde_json::json!({"face_follows_hero": true, "face_blink": blink, "face_blink_shape": "Body/Blink"});
+        json.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        made_clips::project_blink(&serde_json::from_value(json).unwrap()).map(|b| b.closed_degrees)
+    };
+    let none = serde_json::json!({});
+    assert_eq!(shape(serde_json::json!({}), none.clone()), Some(deadlock_project::made_clip::SHAPE_BLINK_DEGREES));
+    assert_eq!(shape(serde_json::json!({"closed_degrees": 45.0}), none.clone()), Some(45.0), "a saved angle stays");
+    assert_eq!(shape(serde_json::json!({}), serde_json::json!({"face_blink_shape": ""})), Some(30.0), "no shape key: the lid bones' default");
+    assert_eq!(shape(serde_json::json!({}), serde_json::json!({"face_bones": {"lid_L": ""}})), Some(30.0), "lids left on the head");
+    assert_eq!(shape(serde_json::json!({}), serde_json::json!({"face_follows_hero": false})), Some(30.0));
+}
+
+/// A clip made from an animation that leaves the jaw to the game's clip: the
+/// hero's standing idle holds the jaw 6.73 degrees off its reference; with the
+/// face following the hero (`jaw_at_rest`) the made clip holds it at the
+/// reference on every frame, and the receipt sees the choice (`DMB_PAK`).
+#[test]
+#[ignore = "needs the game (DMB_PAK)"]
+fn a_made_clip_puts_the_jaw_at_rest_where_the_action_leaves_it() {
+    let Some(pak) = std::env::var("DMB_PAK").ok().filter(|v| !v.is_empty()) else { return };
+    let archive = Vpk::open(Path::new(&pak)).unwrap();
+    let target = "models/heroes_wip/abrams/clips/hideout_stand_idle.vnmclip_c";
+    let dir = tempfile::tempdir().unwrap();
+    let original = archive.read(target).unwrap();
+    let skeleton = made_clips::clip_skeleton(&archive, &original).unwrap();
+    let jaw = skeleton.names.iter().position(|n| n == "jaw").unwrap();
+    let off = |clip: &Clip| clip.frames.iter().map(|f| deadlock_preparation::clip_encode::angle(f[jaw].rotation, skeleton.reference[jaw].rotation).to_degrees()).fold(0., f64::max);
+    assert!((off(&Clip::decode(&original).unwrap()) - 6.73).abs() < 0.01);
+    let fit = dir.path().join("prepared-x").join(clip_making::FIT_FILE);
+    fs::create_dir_all(fit.parent().unwrap()).unwrap();
+    fs::write(&fit, br#"{"policy":"animation-fit-v1"}"#).unwrap();
+    let blend = dir.path().join("moves.blend");
+    fs::write(&blend, b"a Blender file").unwrap();
+    let bone = "spine_1".to_string();
+    let samples = (0..5).map(|k| {
+        let q = turn(k as f64 / 4. * 0.3);
+        Sample { time: k as f64 / 4., bones: BTreeMap::from([(bone.clone(), SampleBone { y: q, delta: q, position: None })]) }
+    }).collect();
+    let export = Export {
+        policy: POLICY.into(), action: "Turn".into(), fps: 4., length: 1.,
+        bones: vec![BoneRow { hero: bone.clone(), source: "Bone".into(), anchor: None, keyed: true, bind_rotation: [0., 0., 0., 1.], shoulder_bridge: false }],
+        samples, unmatched_hero_bones: vec![], mode: "as_it_looks".into(), keyed_source_bones: vec!["Bone".into()], feet: vec![],
+    };
+    let made = MadeClip { bones: deadlock_project::made_clip::ClipBones::Keyed, ..MadeClip::new("Turn") };
+    let cancel = CancellationToken::new();
+    clip_making::store_packet(dir.path(), &blend, &fit, &made, &export, &cancel).unwrap();
+    let row = ResourceReplacement { enabled: Some(true), source: Some(blend.to_string_lossy().into()), target: Some(target.into()), made: Some(made), ..Default::default() };
+    let inputs = made_clips::MadeInputs { project_root: dir.path().to_path_buf(), fit: Ok(fit), blink: None, jaw_at_rest: false };
+    let before = made_clips::author_with(&archive, target, &row, &inputs, SWITCHES, &cancel).unwrap();
+    assert!((off(&Clip::decode(&before.bytes).unwrap()) - 6.73).abs() < 0.01, "without the rest the jaw stays where the game's clip holds it");
+    assert!(!before.report.jaw_rested);
+    let resting = made_clips::MadeInputs { jaw_at_rest: true, ..inputs.clone() };
+    let after = made_clips::author_with(&archive, target, &row, &resting, SWITCHES, &cancel).unwrap();
+    assert!(off(&Clip::decode(&after.bytes).unwrap()) < 0.01, "the jaw at its reference");
+    assert!(after.report.jaw_rested && after.made.jaw_at_rest);
+    // The receipt keeps the choice: a build made before the rest needs a new build.
+    let entry = deadlock_components::motion::AnimationEntry { target: target.into(), source: blend.clone(), source_sha256: String::new(), original_sha256: String::new(), output_sha256: None, status: "verified".into(), made: Some(made_clips::entry(&before, SWITCHES)), taken: None, face: None };
+    assert!(made_clips::same_rows(&[row.clone()], std::slice::from_ref(&entry), None, false));
+    assert!(!made_clips::same_rows(&[row.clone()], &[entry], None, true));
 }

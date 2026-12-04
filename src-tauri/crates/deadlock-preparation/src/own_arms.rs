@@ -63,14 +63,55 @@ pub const ELBOW_STEP: f64 = 0.01;
 /// The form every new plan is made in.
 pub const FORM: Form = Form::Carried;
 
-pub const NEEDS_PRESERVE: &str = "Model fitting: the model's own arms are made with Preserve source proportions only. In Fit & review → Proportions → Model fitting, choose Preserve source proportions, own arms (new), or one of the other two choices.";
-pub const NEEDS_RIG: &str = "Model fitting: Preserve source proportions, own arms needs a model with its own skeleton. In Fit & review → Proportions → Model fitting, choose Preserve source proportions or Match hero proportions for a model without a skeleton.";
-pub const EXTREME_HERO: &str = "Model fitting: Preserve source proportions, own arms is not available on a hero with unusual proportions yet. In Fit & review → Proportions → Model fitting, choose Preserve source proportions or Match hero proportions for this hero.";
-pub const NO_CORRECTION: &str = "Model fitting: a corrected scene cannot be re-exported with Preserve source proportions, own arms. Prepare the model again from its source instead.";
-pub const NO_POSES: &str = "Model fitting: Preserve source proportions, own arms needs the hero's animations, and they could not be read. Check that the game is chosen in Settings, then prepare the model again.";
-pub const NO_FIT_FILE: &str = "Model fitting: Preserve source proportions, own arms needs the fit of the model's skeleton, which the preparation did not write. Prepare the model again.";
-pub const TESTED_CLOTH: &str = "Model fitting: Preserve source proportions, own arms adds arm bones that a tested cloth setup was not made with, so the two cannot be used together. Choose Automatic secondary motion or Preserve original physics, or choose another Model fitting choice on Prepare model (Fit & review → Proportions) and prepare the model again.";
-pub const STALE: &str ="The own arms of this prepared model are missing or changed since it was prepared. In Model preparation, prepare the model again and click Use prepared model, then Analyze.";
+// The refusals of the model's own arms. A conversion whose own arms cannot be
+// made fits the arms to the hero instead (`Use::Instead`, `service::own_arms_use`);
+// the first three are the worker's own checks of the job it is given, the
+// corrected scene and the tested cloth setup stop a step.
+pub const NEEDS_PRESERVE: &str = "Model fitting: the model's own arms are made with Preserve source proportions only. In Fit & review → Proportions → Model fitting, choose Preserve source proportions to keep them, or choose Arms fitted to the hero.";
+pub const NEEDS_RIG: &str = "Model fitting: your model's own arms need a model with its own skeleton. In Fit & review → Proportions → Model fitting → Arms, choose Arms fitted to the hero for a model without a skeleton.";
+pub const EXTREME_HERO: &str = "Model fitting: your model's own arms are not available on a hero with a long or uneven arm yet. In Fit & review → Proportions → Model fitting → Arms, choose Arms fitted to the hero for this hero.";
+pub const NO_CORRECTION: &str = "Model fitting: a corrected scene cannot be re-exported while the model keeps its own arms. Prepare the model again from its source instead.";
+pub const NO_POSES: &str = "Model fitting: your model's own arms need the hero's animations, and they could not be read. Check that the game is chosen in Settings, then prepare the model again.";
+pub const NO_FIT_FILE: &str = "Model fitting: your model's own arms need the fit of the model's skeleton, which the preparation did not write. Prepare the model again.";
+pub const OUT_OF_REACH: &str = "Model fitting: your model's own arms cannot reach the hero's hands in its animations, so the hands would stay away from the gun. Choose Arms fitted to the hero on Prepare model (Fit & review → Proportions → Model fitting → Arms) for this hero.";
+pub const TESTED_CLOTH: &str = "Model fitting: your model's own arms add arm bones that a tested cloth setup was not made with, so the two cannot be used together. Choose Automatic secondary motion or Preserve original physics, or choose Arms fitted to the hero on Prepare model (Fit & review → Proportions → Model fitting → Arms) and prepare the model again.";
+pub const TESTED_CLOTH_ANKLES: &str = "Model fitting: Feet on the floor → Shorten the shins adds ankle bones that a tested cloth setup was not made with, so the two cannot be used together. Choose Automatic secondary motion or Preserve original physics, or choose another Feet on the floor option on Prepare model (Fit & review → Feet) and prepare the model again.";
+pub const STALE: &str ="The own arms or own ankles of this prepared model are missing or changed since it was prepared. Open Prepare model and click Prepare model again, then click Analyze project.";
+
+/// The receipt's audit of a conversion that fitted the arms to the hero although
+/// the model's own arms were chosen: `{"reason": Fallback, "detail": text or null}`.
+pub const FALLBACK_AUDIT: &str = "own_arms_fallback";
+
+/// Why a conversion fitted the arms to the hero (the earlier way) although the
+/// model's own arms were chosen; the page says it in words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fallback {
+    /// The model has no skeleton of its own.
+    NoSkeleton,
+    /// The hero has a long or uneven arm (`extreme_hero`).
+    Hero,
+    /// The hero's arm bones were not found (`arm_bones`).
+    Bones,
+    /// A tested cloth setup for this hero (it was not made with the added bones).
+    Cloth,
+    /// The hero's animations could not be read.
+    Poses,
+    /// The own arms could not be made from the fitted model (the audit's detail says why).
+    Failed,
+    /// The own hands could not reach the hero's hands in its poses (`check_reach`; the detail says how far).
+    Reach,
+}
+
+/// Whether a conversion makes the model's own arms (`service::own_arms_use`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Use {
+    /// Not chosen, or not used by the conversion (Match hero proportions, a gun, a corrected scene without them).
+    Off,
+    On,
+    /// Chosen, but the arms are fitted to the hero for this reason.
+    Instead(Fallback),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -268,30 +309,118 @@ pub struct HeroPoses {
     pub frames: Vec<PoseFrame>,
 }
 
+/// The hero's arm bones of one side (indices into its skeleton).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArmBones {
+    pub clavicle: usize,
+    pub upper: usize,
+    pub lower: usize,
+    pub hand: usize,
+    /// The middle finger's base (the palm's length), when the hero has one.
+    pub middle: Option<usize>,
+}
+
+/// The hero's arm bones by the names the app gives them (`arm_upper_<s>`,
+/// `arm_lower_<s>`, `hand_<s>`), found as `arm_bones` finds them: the bone of
+/// that name, else the bone of its body role (`automap::hero_roles`, which also
+/// reads names behind one word), else the one bone `<word>_<name>`. Keyed by the
+/// app's name; a name not found is left out. For the parts of the app that know
+/// the arms by these names (the arm colliders and arm parts of automatic motion).
+pub fn arm_names(skeleton: &Skeleton) -> BTreeMap<String, String> {
+    let mut roles: Option<BTreeMap<String, String>> = None;
+    let mut out = BTreeMap::new();
+    for side in ["L", "R"] {
+        for (name, role) in [("arm_upper", "upperarm"), ("arm_lower", "forearm"), ("hand", "hand")] {
+            let (name, role) = (format!("{name}_{side}"), format!("{role}_{side}"));
+            if skeleton.names.contains(&name) {
+                out.insert(name.clone(), name);
+                continue;
+            }
+            let roles = roles.get_or_insert_with(|| {
+                let Ok((target, _)) = deadlock_skeleton::transforms::prepare_target(skeleton) else { return BTreeMap::new() };
+                let bones: Vec<crate::algorithms::Bone> = target.iter().map(crate::algorithms::Bone::from).collect();
+                crate::automap::hero_roles(&bones, &BTreeMap::new()).map(|found| found.roles).unwrap_or_default()
+            });
+            let found = roles.get(&role).filter(|bone| skeleton.names.contains(bone)).cloned().or_else(|| by_name(skeleton, &name).map(|i| skeleton.names[i].clone()));
+            if let Some(bone) = found {
+                out.insert(name, bone);
+            }
+        }
+    }
+    out
+}
+/// A hero bone by its usual name, or `<word>_<name>` when no bone is called
+/// `<name>` and exactly one bone carries it behind one word (the rule of the
+/// hero's body roles, `automap::hero_roles`).
+fn by_name(skeleton: &Skeleton, name: &str) -> Option<usize> {
+    if let Some(i) = skeleton.names.iter().position(|n| n == name) {
+        return Some(i);
+    }
+    let names: BTreeSet<&str> = skeleton.names.iter().map(String::as_str).collect();
+    let mut found = skeleton.names.iter().enumerate().filter(|(_, n)| crate::automap::unprefixed(n, &names).is_some_and(|(_, rest)| rest == name));
+    let (first, _) = found.next()?;
+    found.next().is_none().then_some(first)
+}
+
+/// The hero's arm bones of one side, found by the hero's body roles (`roles`:
+/// role → bone, as `automap::hero_roles` gives them): the upper arm, forearm
+/// and hand of the roles `upperarm_<side>`, `forearm_<side>` and
+/// `hand_<side>`; without such a role, the bone of the usual name
+/// (`arm_upper_<side>`, `arm_lower_<side>`, `hand_<side>`). The clavicle and the
+/// middle finger have no role: `clavicle_<side>` and `finger_middle_0_<side>`,
+/// each also behind one word (`<word>_clavicle_<side>`). The upper arm must hang
+/// below the clavicle.
+pub fn arm_bones(skeleton: &Skeleton, roles: &BTreeMap<String, String>, side: &str) -> Result<ArmBones> {
+    let find = |role: &str, name: &str| -> Result<usize> {
+        roles
+            .get(&format!("{role}_{side}"))
+            .and_then(|bone| skeleton.names.iter().position(|n| n == bone))
+            .or_else(|| by_name(skeleton, &format!("{name}_{side}")))
+            .ok_or_else(|| invalid(format!("own arms: no {name}_{side}")))
+    };
+    let (upper, lower, hand) = (find("upperarm", "arm_upper")?, find("forearm", "arm_lower")?, find("hand", "hand")?);
+    let clavicle = by_name(skeleton, &format!("clavicle_{side}")).ok_or_else(|| invalid(format!("own arms: no clavicle_{side}")))?;
+    if skeleton.parents[clavicle] < 0 {
+        return Err(invalid(format!("own arms: clavicle_{side} has no parent")));
+    }
+    let mut x = skeleton.parents[upper];
+    while x >= 0 && x as usize != clavicle {
+        x = skeleton.parents[x as usize];
+    }
+    if x < 0 {
+        return Err(invalid(format!("own arms: arm_upper_{side} does not hang from clavicle_{side}")));
+    }
+    Ok(ArmBones { clavicle, upper, lower, hand, middle: by_name(skeleton, &format!("finger_middle_0_{side}")) })
+}
+
+/// The hero's body roles (role → bone) the own arms find the arm bones by: the
+/// roles chosen in `options` (`target_roles`) completed by the usual guess
+/// (`automap::hero_roles`, also for names behind one word); empty when the
+/// guess fails (the usual names are used then).
+pub fn hero_roles(target: &[deadlock_skeleton::transforms::PreparedBone], options: &deadlock_project::PreparationOptions) -> BTreeMap<String, String> {
+    let chosen: BTreeMap<String, String> = options.values.get("target_roles").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+    let bones: Vec<crate::algorithms::Bone> = target.iter().map(crate::algorithms::Bone::from).collect();
+    crate::automap::hero_roles(&bones, &chosen).map(|found| found.roles).unwrap_or_default()
+}
+
 /// The hero bones the elbow fit reads in each pose: per side the clavicle's
 /// parent, the bones from the clavicle down to the upper arm, the forearm and
-/// the hand.
-pub fn pose_bones(skeleton: &Skeleton) -> Vec<String> {
-    let index: BTreeMap<&str, usize> = skeleton.names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
+/// the hand (`arm_bones`; a side whose bones are not found reads none).
+pub fn pose_bones(skeleton: &Skeleton, roles: &BTreeMap<String, String>) -> Vec<String> {
     let mut out = BTreeSet::new();
     for side in ["L", "R"] {
-        let (Some(&clav), Some(&upper)) = (index.get(format!("clavicle_{side}").as_str()), index.get(format!("arm_upper_{side}").as_str())) else { continue };
-        if skeleton.parents[clav] >= 0 {
-            out.insert(skeleton.names[skeleton.parents[clav] as usize].clone());
-        }
-        let mut x = upper as i32;
+        let Ok(arm) = arm_bones(skeleton, roles, side) else { continue };
+        out.insert(skeleton.names[skeleton.parents[arm.clavicle] as usize].clone());
+        let mut x = arm.upper as i32;
         while x >= 0 {
             out.insert(skeleton.names[x as usize].clone());
-            if x as usize == clav {
+            if x as usize == arm.clavicle {
                 break;
             }
             x = skeleton.parents[x as usize];
         }
-        for name in [format!("arm_lower_{side}"), format!("hand_{side}")] {
-            if index.contains_key(name.as_str()) {
-                out.insert(name);
-            }
-        }
+        out.insert(skeleton.names[arm.lower].clone());
+        out.insert(skeleton.names[arm.hand].clone());
     }
     out.into_iter().collect()
 }
@@ -379,10 +508,9 @@ struct ArmPose {
     forearm: (V, Q),
 }
 #[allow(clippy::too_many_arguments)]
-fn arm_poses(side: &str, skeleton: &Skeleton, index: &BTreeMap<String, usize>, twin_of: &BTreeMap<usize, usize>,
+fn arm_poses(side: &str, skeleton: &Skeleton, arm: ArmBones, twin_of: &BTreeMap<usize, usize>,
              own_world: &BTreeMap<usize, (V, Q)>, off: V, poses: &HeroPoses) -> Result<(Vec<ArmPose>, f64, f64)> {
-    let at = |name: &str| index.get(name).copied().ok_or_else(|| invalid(format!("own arms: no {name}")));
-    let (clav, upper, lower, hand) = (at(&format!("clavicle_{side}"))?, at(&format!("arm_upper_{side}"))?, at(&format!("arm_lower_{side}"))?, at(&format!("hand_{side}"))?);
+    let ArmBones { clavicle: clav, upper, lower, hand, .. } = arm;
     let u = len(sub(own_world[&lower].0, own_world[&upper].0));
     let f = len(sub(own_world[&hand].0, own_world[&lower].0));
     // The chain of hero bones from the clavicle down to the upper arm.
@@ -444,6 +572,25 @@ pub struct WristGap {
     pub over_1: f64,
     pub over_2: f64,
 }
+/// The largest median wrist gap the own arms are made with (inches): a hand
+/// further from the end of its own forearm in half of the hero's poses would
+/// hold the gun that far from the hand, so the arms are fitted to the hero instead.
+pub const REACH_LIMIT_INCHES: f64 = 4.;
+/// Refuses own arms whose median wrist gap is over `REACH_LIMIT_INCHES` on
+/// either side; the error says both sides' medians. Hands without poses pass.
+pub fn check_reach(hands: &[Hand]) -> Result<()> {
+    let medians: Vec<(String, f64)> = hands.iter().filter_map(|h| h.gap.as_ref().map(|g| (if h.side == "L" { "left" } else { "right" }.to_string(), g.median))).collect();
+    if medians.iter().all(|(_, m)| *m <= REACH_LIMIT_INCHES) {
+        return Ok(());
+    }
+    let sides: Vec<String> = medians.iter().map(|(side, m)| format!("{side} {m:.1} in")).collect();
+    Err(invalid(format!("{OUT_OF_REACH} Median distance from the hero's hand: {}.", sides.join(", "))))
+}
+/// Why making the own arms after Blender failed: `Reach` for `check_reach`'s
+/// refusal, `Failed` for every other error.
+pub fn failure_reason(error: &str) -> Fallback {
+    if error.contains(OUT_OF_REACH) { Fallback::Reach } else { Fallback::Failed }
+}
 fn wrist_gap(arms: &[ArmPose], u: f64, f: f64, elbow: V) -> WristGap {
     let mut gaps: Vec<f64> = arms
         .iter()
@@ -470,8 +617,9 @@ fn wrist_gap(arms: &[ArmPose], u: f64, f: f64, elbow: V) -> WristGap {
 /// gun bones (their skin neither makes a twin nor moves); `anchors` the hero
 /// bones kept moving parts hang from (not those on a fitted gun): one inside an
 /// arm gets a twin even without skin of its own, so the part can hang from it
-/// (`rehang`).
-pub fn apply(skeleton: &mut Skeleton, meshes: &mut [PreparedMesh], fit: &Value, poses: &HeroPoses, guns: &BTreeSet<String>, anchors: &BTreeSet<String>) -> Result<Plan> {
+/// (`rehang`). `roles` are the hero's body roles the arm bones are found by
+/// (`arm_bones`).
+pub fn apply(skeleton: &mut Skeleton, meshes: &mut [PreparedMesh], fit: &Value, poses: &HeroPoses, guns: &BTreeSet<String>, anchors: &BTreeSet<String>, roles: &BTreeMap<String, String>) -> Result<Plan> {
     let (form_override, elbow_override) = overrides();
     let form = form_override.unwrap_or(FORM);
     if poses.policy != POSES_POLICY && elbow_override.is_empty() {
@@ -530,10 +678,8 @@ pub fn apply(skeleton: &mut Skeleton, meshes: &mut [PreparedMesh], fit: &Value, 
         skeleton.names.len() - 1
     };
     for side in ["L", "R"] {
-        let clav = *index.get(&format!("clavicle_{side}")).ok_or_else(|| invalid(format!("own arms: no clavicle_{side}")))?;
-        if skeleton.parents[clav] < 0 {
-            return Err(invalid(format!("own arms: clavicle_{side} has no parent")));
-        }
+        let arm = arm_bones(skeleton, roles, side)?;
+        let clav = arm.clavicle;
         // The clavicle's subtree of hero bones, parents first (skeleton order);
         // kept moving-part bones hanging in it stay as they are (`rehang`).
         let mut inside = BTreeSet::from([clav]);
@@ -546,7 +692,7 @@ pub fn apply(skeleton: &mut Skeleton, meshes: &mut [PreparedMesh], fit: &Value, 
         // Bones below the hand without skin are what the hand holds (gun seats,
         // attachments): they stay the hero's, whatever hangs from them.
         let below_hand = |k: usize| {
-            let Some(&hand) = index.get(&format!("hand_{side}")) else { return false };
+            let hand = arm.hand;
             let mut p = skeleton.parents[k];
             while p >= 0 {
                 if p as usize == hand {
@@ -627,15 +773,13 @@ pub fn apply(skeleton: &mut Skeleton, meshes: &mut [PreparedMesh], fit: &Value, 
             plan.constraints.push(Constraint::plain("orient", format!("{PREFIX}{name}"), name.clone(), position, hero_rot));
         }
         let mut side_start = plan.constraints.len() - keep.len();
-        let hand = *index.get(&format!("hand_{side}")).ok_or_else(|| invalid(format!("own arms: no hand_{side}")))?;
-        let upper = *index.get(&format!("arm_upper_{side}")).ok_or_else(|| invalid(format!("own arms: no arm_upper_{side}")))?;
-        let lower = *index.get(&format!("arm_lower_{side}")).ok_or_else(|| invalid(format!("own arms: no arm_lower_{side}")))?;
+        let (hand, upper, lower) = (arm.hand, arm.upper, arm.lower);
         for k in [upper, lower, hand] {
             if !twin_of.contains_key(&k) {
                 return Err(invalid(format!("own arms: {} carries none of the model's skin", skeleton.names[k])));
             }
         }
-        let palm = index.get(&format!("finger_middle_0_{side}")).copied();
+        let palm = arm.middle;
         let palm_ratio = match palm.and_then(|f| own_pos.get(&f).map(|&p| (f, p))) {
             Some((f, p)) => len(sub(p, own_world[&hand].0)) / len(sub(hero_world[f].0, hero_world[hand].0)),
             None => {
@@ -674,7 +818,7 @@ pub fn apply(skeleton: &mut Skeleton, meshes: &mut [PreparedMesh], fit: &Value, 
         };
         let off = scale(o, 1. - palm_ratio);
         plan.notes.push(format!("hands follow {side}: hand target {:.2} in from hand_{side} ({from} at {:.2} in x (1 - palm ratio {palm_ratio:.3}))", len(off), len(o)));
-        let (arms, u, f) = arm_poses(side, skeleton, &index, &twin_of, &own_world, off, poses)?;
+        let (arms, u, f) = arm_poses(side, skeleton, arm, &twin_of, &own_world, off, poses)?;
         let elbow = match elbow_override.get(side) {
             Some(&e) => e,
             None => fit_elbow(&arms, u, f)?,
@@ -793,6 +937,7 @@ pub fn apply(skeleton: &mut Skeleton, meshes: &mut [PreparedMesh], fit: &Value, 
             .map_or(plan.constraints.len(), |i| side_start + i + 1);
         plan.constraints.insert(at, Constraint::plain("point", format!("{PREFIX}hand_{side}"), hand_target, own_hand, hero_world[hand].1));
     }
+    check_reach(&plan.hands)?;
     // The skin of twinned hero bones moves to the twins.
     let renamed: BTreeMap<String, String> = twin_of.keys().map(|&k| (skeleton.names[k].clone(), format!("{PREFIX}{}", skeleton.names[k]))).collect();
     for mesh in meshes.iter_mut().filter(|m| !guns.contains(&m.name)) {
@@ -816,11 +961,13 @@ pub fn apply(skeleton: &mut Skeleton, meshes: &mut [PreparedMesh], fit: &Value, 
 /// The limits of a hero with extreme proportions; must equal `retarget.py
 /// LONG_ARM, ARM_ASYMMETRY, SHORT_LEGS`.
 pub const EXTREME_LIMITS: (f64, f64, f64) = (1.05, 0.10, 1.45);
-/// Whether the hero has proportions far outside ordinary humans (a long or
-/// uneven arm, or short legs), as `retarget.py hero_extremes` decides it from
-/// the hero's joints (`target`) and its reviewed body roles (role → bone), so
-/// the own arms can be refused before Blender runs. False when a role is missing
-/// (the worker then decides, with the same refusal).
+/// Whether the hero has an arm far outside ordinary humans (a long or uneven
+/// arm), as `retarget.py hero_extremes` decides it from the hero's joints
+/// (`target`) and its body roles (role → bone), so the model's own arms are
+/// known before Blender runs not to be made for it. Short legs do not count:
+/// with the own arms such a hero is fitted as an ordinary one and the model
+/// keeps its own lengths (`retarget.py proportion_maps own_arms`). False when a
+/// role is missing (the worker then decides, with the same refusal).
 pub fn extreme_hero(target: &[deadlock_skeleton::transforms::PreparedBone], roles: &BTreeMap<String, String>) -> bool {
     let at: BTreeMap<&str, V> = target.iter().map(|b| (b.name.as_str(), b.position)).collect();
     let p = |role: &str| roles.get(role).and_then(|name| at.get(name.as_str()).copied());
@@ -833,9 +980,10 @@ pub fn extreme_hero(target: &[deadlock_skeleton::transforms::PreparedBone], role
         let arm = |s: &str| -> Option<f64> { Some((length(&format!("upperarm_{s}"), &format!("forearm_{s}"))? + length(&format!("forearm_{s}"), &format!("hand_{s}"))?) / torso) };
         let leg = |s: &str| -> Option<f64> { Some(length(&format!("thigh_{s}"), &format!("shin_{s}"))? + length(&format!("shin_{s}"), &format!("foot_{s}"))?) };
         let (left, right) = (arm("L")?, arm("R")?);
-        let legs = (leg("L")? + leg("R")?) / (2. * torso);
-        let (long_arm, asymmetry, short_legs) = EXTREME_LIMITS;
-        Some(left.max(right) > long_arm || (left - right).abs() / left.min(right).max(1e-6) > asymmetry || legs < short_legs)
+        // The legs are measured as the worker measures them (every role needed), not judged.
+        let _legs = (leg("L")? + leg("R")?) / (2. * torso);
+        let (long_arm, asymmetry, _) = EXTREME_LIMITS;
+        Some(left.max(right) > long_arm || (left - right).abs() / left.min(right).max(1e-6) > asymmetry)
     };
     measure().unwrap_or(false)
 }
@@ -843,6 +991,133 @@ pub fn extreme_hero(target: &[deadlock_skeleton::transforms::PreparedBone], role
 /// The hero bones the plan twins, by name: the arm bones whose skin moved.
 pub fn twinned(plan: &Plan) -> BTreeSet<String> {
     plan.twins.iter().map(|t| t.hero.clone()).collect()
+}
+
+/// An empty plan for a model prepared without its own arms that gets its own
+/// ankles (`add_own_ankles`): no form, no hands.
+pub fn ankles_only() -> Plan {
+    Plan { policy: POLICY.into(), ..Default::default() }
+}
+
+/// The model's own ankles (Feet on the floor → Shorten the shins,
+/// `fitting::SHINS`): the shins were shortened so the soles stand on the
+/// floor, and the feet moved up with them, so the model's ankle no longer sits
+/// on the hero's ankle joint. Per side, a twin of `ankle_<side>` hangs from the
+/// hero's `leg_lower_<side>` at the model's own ankle after the fit (the fit
+/// file's place of the source bone matched to the ankle), and the bones below
+/// the ankle that carry skin or a kept moving part are twinned at the same
+/// shift; each twin takes its hero bone's turn (orient), so the foot turns
+/// about the model's own ankle while the shin and the clips stay the hero's.
+/// The skin on the twinned hero bones moves to the twins, weights unchanged.
+/// Added to `plan` after anything already in it (the own arms).
+pub fn add_own_ankles(skeleton: &mut Skeleton, meshes: &mut [PreparedMesh], fit: &Value, guns: &BTreeSet<String>, anchors: &BTreeSet<String>, plan: &mut Plan) -> Result<()> {
+    let no_fit = || invalid(crate::fitting::SHINS_NO_FIT_FILE);
+    let maps = fit.get("maps").and_then(Value::as_object).ok_or_else(no_fit)?;
+    let source = fit.get("source").and_then(Value::as_object).ok_or_else(no_fit)?;
+    let mapping = fit.get("mapping").and_then(Value::as_object).ok_or_else(no_fit)?;
+    let parents = fit.get("parents").and_then(Value::as_object).ok_or_else(no_fit)?;
+    // The source bone matched to a hero bone that sits highest in the source hierarchy (as `apply`).
+    let depth = |s: &str| {
+        let mut d = 0;
+        let mut x = parents.get(s).and_then(Value::as_str);
+        while let Some(p) = x {
+            d += 1;
+            if d > 4096 {
+                break;
+            }
+            x = parents.get(p).and_then(Value::as_str);
+        }
+        d
+    };
+    let primary = |hero: &str| -> Option<String> {
+        mapping
+            .iter()
+            .filter(|(src, h)| h.as_str() == Some(hero) && maps.contains_key(*src) && source.contains_key(*src))
+            .map(|(src, _)| src.clone())
+            .min_by(|a, b| depth(a).cmp(&depth(b)).then(a.cmp(b)))
+    };
+    let own_place = |src: &str| -> Option<V> { mat_point(maps.get(src)?, translation(source.get(src)?)?) };
+    let hero_count = skeleton.names.len();
+    let hero_world = world(skeleton);
+    let index: BTreeMap<String, usize> = skeleton.names.iter().enumerate().map(|(i, n)| (n.clone(), i)).collect();
+    let weighted: BTreeSet<String> = meshes.iter().filter(|m| !guns.contains(&m.name)).flat_map(|m| m.weights.iter().flatten().filter(|(_, w)| *w > 0.).map(|(n, _)| n.clone())).collect();
+    let mut sides = vec![];
+    for side in ["L", "R"] {
+        let ankle_name = format!("ankle_{side}");
+        let (Some(&ankle), Some(&lower)) = (index.get(&ankle_name), index.get(&format!("leg_lower_{side}"))) else {
+            return Err(invalid(format!("own ankles: the hero has no {ankle_name} under leg_lower_{side}")));
+        };
+        if skeleton.parents[ankle] != lower as i32 {
+            return Err(invalid(format!("own ankles: {ankle_name} does not hang from leg_lower_{side}")));
+        }
+        let src = primary(&ankle_name).ok_or_else(|| invalid(format!("own ankles: no bone of the model is matched to {ankle_name}")))?;
+        let own = own_place(&src).ok_or_else(no_fit)?;
+        sides.push((side, ankle, lower, src, own));
+    }
+    let mut twin_of: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut own_world: BTreeMap<usize, (V, Q)> = BTreeMap::new();
+    for (side, ankle, lower, src, own) in sides {
+        let shift = sub(own, hero_world[ankle].0);
+        // The ankle's subtree of hero bones; kept moving-part bones in it stay as they are (`rehang`).
+        let mut inside = BTreeSet::from([ankle]);
+        for k in 0..hero_count {
+            let p = skeleton.parents[k];
+            if p >= 0 && inside.contains(&(p as usize)) && !skeleton.names[k].starts_with(crate::secondary_bones::PREFIX) {
+                inside.insert(k);
+            }
+        }
+        let mut keep: BTreeSet<usize> = inside.iter().copied().filter(|&k| weighted.contains(&skeleton.names[k]) || anchors.contains(&skeleton.names[k])).collect();
+        for k in keep.clone() {
+            let mut x = k;
+            while x != ankle {
+                x = skeleton.parents[x] as usize;
+                keep.insert(x);
+            }
+        }
+        keep.insert(ankle);
+        for &k in &keep {
+            let name = skeleton.names[k].clone();
+            let (hero_pos, hero_rot) = hero_world[k];
+            let position = add(hero_pos, shift);
+            let (parent_index, parent_world, parent_name) = if k == ankle {
+                (lower, hero_world[lower], skeleton.names[lower].clone())
+            } else {
+                let p = skeleton.parents[k] as usize;
+                (twin_of[&p], own_world[&p], format!("{PREFIX}{}", skeleton.names[p]))
+            };
+            let twin = format!("{PREFIX}{name}");
+            skeleton.names.push(twin.clone());
+            skeleton.parents.push(parent_index as i32);
+            skeleton.positions.push(qrot(qinv(parent_world.1), sub(position, parent_world.0)));
+            skeleton.rotations.push(qmul(qinv(parent_world.1), hero_rot));
+            skeleton.scales.push(1.);
+            skeleton.flags.push(0x40);
+            twin_of.insert(k, skeleton.names.len() - 1);
+            own_world.insert(k, (position, hero_rot));
+            let matched = if k == ankle { Some(src.clone()) } else { primary(&name) };
+            plan.twins.push(Twin { hero: name.clone(), twin: twin.clone(), parent: parent_name, source: matched, own_position: position, hero_position: hero_pos, moved_inches: len(shift) });
+            plan.constraints.push(Constraint::plain("orient", twin, name, position, hero_rot));
+        }
+        plan.notes.push(format!("own ankle {side}: the foot turns about the model's ankle, {:.2} in from ankle_{side}", len(shift)));
+    }
+    // The skin of the twinned hero bones moves to the twins (the own arms, when
+    // made first, already counted every weight).
+    let count_all = plan.total_skin_weight == 0.;
+    let renamed: BTreeMap<String, String> = twin_of.keys().map(|&k| (skeleton.names[k].clone(), format!("{PREFIX}{}", skeleton.names[k]))).collect();
+    for mesh in meshes.iter_mut().filter(|m| !guns.contains(&m.name)) {
+        for vertex in mesh.weights.iter_mut() {
+            for (name, w) in vertex.iter_mut() {
+                if count_all {
+                    plan.total_skin_weight += *w;
+                }
+                if let Some(new) = renamed.get(name) {
+                    plan.moved_skin_weight += *w;
+                    *name = new.clone();
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// One kept moving part that hangs from a twin instead of its hero arm bone.

@@ -73,7 +73,7 @@ impl Application {
                 .ok_or_else(|| {
                     AppError::validation(
                         "Blender is not configured",
-                        "No Blender path is selected and no local installation was found automatically. Open Settings → Advanced configuration → Blender executable, select blender.exe, then click Save settings.",
+                        "No Blender path is selected and no local installation was found automatically. Open Settings → Folders and tools, choose blender.exe as Blender executable, then click Save settings.",
                     )
                 })?;
             let validated = self.step(clock, "Launch Blender and inspect version", || {

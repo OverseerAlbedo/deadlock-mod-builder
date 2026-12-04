@@ -29,10 +29,23 @@ export type MadeClip = {
   in_place?: boolean;
   /** Default 'all'. */
   bones?: ClipBones;
+  /** How it plays on a menu screen (as a taken clip's `way`): the whole animation at its own speed in
+   * a loop or once, or one moment held. Absent: the game's length. Not with `part_start_seconds`; a
+   * loop blend only with 'loop'. */
+  way?: import('./takenTypes').TakenWay;
+  /** With 'hold' only (0 to MAX_PART_START; seconds into the animation). */
+  hold_seconds?: number;
+  /** On a held menu pose: what stands where the hero's own pose has it. Absent: the head. */
+  pose_height?: PoseHeight;
+  /** On a held menu pose: inches it is then moved up (negative: down), at most MAX_HEIGHT_OFFSET either way. Absent: 0. */
+  height_offset_inches?: number;
 };
 export const MAX_ACTION_CHARS = 256;
 export const MAX_PART_START = 3600;
 export const MAX_LOOP_BLEND = 10;
+/** The most a held menu pose is moved higher or lower (inches; Rust `made_clip::MAX_HEIGHT_OFFSET`). */
+export const MAX_HEIGHT_OFFSET = 48;
+export type PoseHeight = 'feet' | 'head';
 /** The files a clip is made from (Rust `made_clip::SOURCE_SUFFIXES`). */
 export const ANIMATION_FILE_SUFFIXES = ["blend", "fbx", "glb", "gltf"] as const;
 
@@ -68,6 +81,11 @@ export interface MadeClipCheck {
   refusal: string | null;
   /** NEEDS_PREPARED or NO_FIT when the prepared model cannot be used yet; READY_MADE_MODEL or UNRIGGED_MODEL when this project's model can never be used (no rigged preparation). */
   fit_error: string | null;
+  /** Where the game plays this clip on a menu screen and the ways it may play there (`way`); absent
+   * while the app does not offer them (`made_clips::MENU_WAYS` off). */
+  places?: import('./takenTypes').MenuPlace[]; ways?: import('./takenTypes').TakenWay[];
+  /** Whether the height of a held menu pose may be set (`made_clips::height_offered`); absent while the app does not offer it. */
+  pose_height?: boolean;
 }
 /** The switches every made clip uses (one place in Rust: `clip_making::SWITCHES`). */
 export interface MadeSwitches {
@@ -167,6 +185,14 @@ export interface MadeHeldPose {
   head_bone: string;
   /** The lowest point of the feet on the last frame against the hero's own pose there (inches; positive is above). */
   feet_inches: number;
+  /** The turn about the vertical axis the clip holds (degrees, positive to the left); absent without one. */
+  turned_degrees?: number;
+  /** Why a turn that was asked for did not run (absent otherwise). */
+  turn_skipped?: string;
+  /** The height went by the feet instead of the head (absent otherwise). */
+  by_feet?: boolean;
+  /** Why the feet rule that was asked for did not run (absent otherwise). */
+  height_skipped?: string;
 }
 /** `make_clip`'s answer. */
 export interface MadeClipAnswer {
@@ -181,13 +207,14 @@ export const NO_FIT = "This character was prepared before clips could be made fr
 export const READY_MADE_MODEL = "This project uses a ready-made DMX model. A clip is made from an animation of a rigged character that the app prepared: prepare your rigged character file on Prepare model, then make the clip";
 export const UNRIGGED_MODEL = "This model was prepared without a skeleton of its own (Unrigged humanoid), so there is no animation of it to make a clip from. A clip is made from an animation of a rigged character that the app prepared: prepare a rigged character file on Prepare model, then make the clip";
 export const NOT_MADE = "This clip is not made from its animation yet, or the animation file, the animation or the prepared model changed since. Make the clip again on the Motion page";
+export const SOURCE_MISSING = "Your animation file was not found";
 export const ONLY_ANIMATION_FILES = "A clip is made from an animation in a Blender, FBX or glTF file (.blend, .fbx, .glb or .gltf)";
 export const GLTF_TOO_LONG = "This glTF file's path is too long for Blender to open";
 export const CHANGED_WHILE_MAKING = "The animation file or the prepared model changed while the clip was being made. Make the clip again.";
 export const ADDITIVE = "This clip cannot be made from an animation. The game adds it on top of other clips (a lean, not a full pose), and the app can only make full poses. A compiled clip file can still replace it.";
 export const MODEL_SPACE = "This clip cannot be made from an animation. The game samples some of its bones in the model's space, which the app does not write. A compiled clip file can still replace it.";
 export const SINGLE_POSE = "This clip cannot be made from an animation. It holds a single pose, not a motion. A compiled clip file can still replace it.";
-export const SCALED = "This clip cannot be made from an animation. Some of its bones change size, which the app does not write. A compiled clip file can still replace it.";
+export const SCALED = "This clip cannot be made from an animation. Some of its bones change size while it plays, which the app does not write. A compiled clip file can still replace it.";
 export const SKELETON_DIFFERS = "This file's skeleton differs from your prepared character";
 export const SKELETON_ADVICE = "Animate the file you prepared, or a copy of it.";
 export const NO_RIG = "This file has no armature with the bones of your prepared character.";

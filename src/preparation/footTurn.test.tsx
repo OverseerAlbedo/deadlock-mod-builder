@@ -48,7 +48,7 @@ describe('Turn the feet toward the hero’s',()=>{
   });
   it('is shown disabled for a model without a skeleton, keeping its saved value',()=>{
     const noop=()=>undefined,later=async()=>undefined;
-    const props={hero:'Hero',weaponOnly:false,busy:false,changeOptions:vi.fn(),floorChoices:FLOOR_CHOICES,setFloorReset:noop,legsOnJoints:false,floorConflict:false,floorReset:false,preserving:true,legJoints:'pelvis' as const,changeLegJoints:noop,legMeasured:null,analysis,expert:false,followingCount:0,reviewed:false,savePreset:later,savedPreset:'',presetKey:'',result:null,review:later,prepareModel:later,group:'feet' as const,setGroup:noop};
+    const props={hero:'Hero',weaponOnly:false,busy:false,changeOptions:vi.fn(),changeExpression:noop,floorChoices:FLOOR_CHOICES,floor:'ankles' as const,floorDefaultWay:'ankles' as const,setFloorReset:noop,legsOnJoints:false,floorConflict:false,floorReset:false,preserving:true,legJoints:'pelvis' as const,changeLegJoints:noop,legMeasured:null,analysis,expert:false,followingCount:0,reviewed:false,savePreset:later,savedPreset:'',presetKey:'',result:null,review:later,prepareModel:later,group:'feet' as const,setGroup:noop};
     const {unmount}=render(<FitPanel {...props} options={{fit_mode:'preserve_proportions',fit_foot_turn:false}} project={{...initial,model_input_mode:'unrigged_humanoid'} as Project}/>);
     const box=screen.getByLabelText(tick);
     expect(box).toBeDisabled();

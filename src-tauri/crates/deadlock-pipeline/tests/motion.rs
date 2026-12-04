@@ -393,3 +393,92 @@ fn current_game_models_pass_the_independent_reader() {
         assert_eq!(runner.calls.load(Ordering::SeqCst), 2, "{}", model.display());
     }
 }
+/// A build manifest keeps the generated motion audit, whose mesh remap records
+/// hold 128-bit whole numbers, inside the `mode`-tagged motion records. A tagged
+/// record is read through a buffer, so every such number must read back from
+/// there: installing a package built earlier reads the manifest again.
+#[test]
+fn generated_motion_audit_with_meshes_reads_back_from_the_manifest() {
+    let secondary = |name: &str| fixture(&format!("secondary/{name}"));
+    let source: SourceBinding = serde_json::from_slice(&secondary("source.json")).unwrap();
+    let selected: std::collections::BTreeSet<String> = serde_json::from_slice(&secondary("groups.json")).unwrap();
+    let (_, mut audit) =
+        deadlock_cloth::generated::apply(&secondary("original.vmdl_c"), &secondary("native.vmdl_c"), &source, &selected, &selected).unwrap();
+    let evidence = &mut audit.capacity.mesh_remapping.evidence;
+    assert!(!evidence.meshes.is_empty(), "the audit lists meshes");
+    assert!(evidence.maximum_stored_start.is_some());
+    // A mismatch record too, so all three 128-bit fields are written.
+    evidence.meshes[0].mismatch_examples.push(deadlock_cloth::capacity::Mismatch {
+        mesh_bone_index: 0,
+        expected_name: "bone_a".into(),
+        stored_model_index: Some(7),
+        actual_name: Some("bone_b".into()),
+    });
+    let independent = deadlock_pipeline::motion::IndependentAudit {
+        schema: 1,
+        resource_sha256: audit.resource_sha256.clone(),
+        reader: deadlock_tools::cloth_reader::ReaderIdentity {
+            executable: "reader.exe".into(),
+            version: "1".into(),
+            format: "f".into(),
+            platform: "windows-x64".into(),
+            manifest_sha256: "m".into(),
+            executable_sha256: "e".into(),
+        },
+        blocks: BTreeMap::new(),
+        processes: Vec::new(),
+        stdout_sha256: BTreeMap::new(),
+        numeric_tolerance_applied: false,
+        in_game_motion_tested: false,
+    };
+    let motion = ValidatedMotion::Generated { audit: audit.clone(), independent };
+    let restoration = Restoration::Generated { audit, native_model_backup: "backup.vmdl_c".into() };
+    // What is written: plain JSON whole numbers, as earlier versions wrote them.
+    let written = serde_json::to_string(&motion).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&written).unwrap();
+    let evidence = &value["audit"]["capacity"]["mesh_remapping"]["evidence"];
+    assert!(evidence["maximum_stored_start"].is_i64());
+    assert!(evidence["meshes"][0]["stored_start"].is_i64());
+    assert_eq!(evidence["meshes"][0]["mismatch_examples"][0]["stored_model_index"], 7);
+    // Read back, as the manifest's optional fields.
+    let read: Option<ValidatedMotion> = serde_json::from_str(&written).unwrap();
+    let ValidatedMotion::Generated { audit, .. } = read.unwrap() else { panic!("generated") };
+    let back = &audit.capacity.mesh_remapping.evidence;
+    assert_eq!(back.meshes[0].mismatch_examples[0].stored_model_index, Some(7));
+    assert_eq!(back.maximum_stored_start, motion_evidence(&value).0);
+    assert_eq!(back.meshes[0].stored_start, motion_evidence(&value).1);
+    let read: Option<Restoration> = serde_json::from_str(&serde_json::to_string(&restoration).unwrap()).unwrap();
+    assert!(matches!(read, Some(Restoration::Generated { .. })));
+}
+fn motion_evidence(value: &serde_json::Value) -> (Option<i128>, i128) {
+    let evidence = &value["audit"]["capacity"]["mesh_remapping"]["evidence"];
+    (evidence["maximum_stored_start"].as_i64().map(i128::from), evidence["meshes"][0]["stored_start"].as_i64().unwrap().into())
+}
+/// A mesh remap record without a mismatch number and without a largest start
+/// reads through a tagged record, and with them through a flattened one.
+#[test]
+fn mesh_remap_record_reads_through_a_tagged_or_flattened_record() {
+    #[derive(serde::Deserialize)]
+    #[serde(tag = "mode")]
+    enum Tagged {
+        Generated { evidence: deadlock_cloth::capacity::RemapEvidence },
+    }
+    let raw = r#"{"mode":"Generated","evidence":{"compiler_arrays_modified":false,"start_offset_storage":"uint16","maximum_representable_start":65535,"aggregate_table_length_alone_is_not_a_failure":true,"padding_length_assumed":false,"model_bone_count":3,"aggregate_remapping_entries":2,"mesh_count":1,"maximum_stored_start":null,"slice_boundaries_valid":true,"out_of_range_remap_index_count":0,"misbound_mesh_count":0,"meshes_with_uint16_wrap_evidence":0,"meshes":[{"name":null,"mesh_index":0,"stored_start":0,"mesh_bone_count":2,"stored_slice_long_enough":true,"identity_mismatch_count":1,"mismatch_examples":[{"mesh_bone_index":1,"expected_name":"a","stored_model_index":null,"actual_name":null}],"matching_larger_offsets_modulo_uint16":[]}]}}"#;
+    let Tagged::Generated { evidence } = serde_json::from_str(raw).unwrap();
+    assert_eq!(evidence.maximum_stored_start, None);
+    assert_eq!(evidence.meshes[0].stored_start, 0);
+    assert_eq!(evidence.meshes[0].mismatch_examples[0].stored_model_index, None);
+    // A flattened record (the tested contract's selection flattens the record that holds it) reads the same way.
+    #[derive(serde::Deserialize)]
+    struct Inner {
+        evidence: deadlock_cloth::capacity::RemapEvidence,
+    }
+    #[derive(serde::Deserialize)]
+    struct Flat {
+        #[serde(flatten)]
+        inner: Inner,
+    }
+    let flat: Flat = serde_json::from_str(&raw.replace(r#""mode":"Generated","#, "").replace(r#""maximum_stored_start":null"#, r#""maximum_stored_start":40"#)).unwrap();
+    assert_eq!(flat.inner.evidence.maximum_stored_start, Some(40));
+    assert_eq!(flat.inner.evidence.meshes[0].stored_start, 0);
+}

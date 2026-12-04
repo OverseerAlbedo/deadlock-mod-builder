@@ -84,7 +84,7 @@ export function keepDetectedGroups(groups:PhysicsGroup[],options:PreparationOpti
   const detected=groups.map(g=>g.root),kept=(options.physics_roots??[]).filter(root=>detected.includes(root));
   return {physics_roots:kept.length?kept:detected,physics_offered:detected,reviewed:false};
 }
-/** The Physics page's own choices (`customization.secondary_motion`: its roots, and the profiles and part types per root)
+/** The Physics page's own choices (`customization.secondary_motion`: its roots, and the profiles, part types and left-out bones per root)
  * without the roots the preparation no longer keeps (a part unticked on Prepare model). Every kept root stays, in its
  * order; a list or map left empty by this is removed (with no roots list, every kept part moves). With Keep existing
  * physics bones off nothing is kept to compare with, so nothing changes. Returns the same object when nothing changes,
@@ -95,7 +95,7 @@ export function motionForKept(customization:Customization,options:PreparationOpt
   if(!choice||options.preserve_physics_bones!==true)return customization;
   const kept=new Set(options.physics_roots??[]),next:SecondaryMotionChoices={...choice};let changed=false;
   if(choice.roots){const roots=choice.roots.filter(r=>kept.has(r));if(roots.length!==choice.roots.length){changed=true;if(roots.length)next.roots=roots;else delete next.roots;}}
-  for(const key of ['profiles','part_kinds'] as const){
+  for(const key of ['profiles','part_kinds','left_out_bones'] as const){
     const map=choice[key];if(!map)continue;
     const entries=Object.entries(map).filter(([root])=>kept.has(root));
     if(entries.length===Object.keys(map).length)continue;

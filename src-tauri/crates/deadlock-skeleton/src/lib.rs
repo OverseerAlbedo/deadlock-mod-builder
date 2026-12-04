@@ -273,6 +273,12 @@ pub fn skeleton_identity(actual: &Skeleton, reference: &Skeleton) -> Result<Iden
         max_rotation_error_degrees: max_rotation,
     })
 }
+/// A bone the compiler placed past the limit for putting the hero's own cloth
+/// back (`bone` as the prepared model names it; shown as the user's model names it).
+pub fn transfer_moved(bone: &str) -> String {
+    let shown = bone.strip_prefix(aliases::KEPT_PREFIX).unwrap_or(bone);
+    format!("The bone {shown} came out of the model compiler slightly away from where it was prepared, so the hero's own cloth cannot be put back beside it.")
+}
 pub fn check_transfer(actual: &Skeleton, reference: &Skeleton) -> Result<IdentityAudit> {
     for s in [actual, reference] {
         s.validate(true)?;
@@ -292,10 +298,7 @@ pub fn check_transfer(actual: &Skeleton, reference: &Skeleton) -> Result<Identit
             .fold(0., f64::max);
         let q = quaternion_component_delta(&actual.rotations[j], &reference.rotations[i]);
         if p >= 0.001 || q >= 0.0001 {
-            return Err(invalid(format!(
-                "Bind transform outside original-physics transfer budget: {}",
-                reference.names[i]
-            )));
+            return Err(invalid(transfer_moved(&reference.names[i])));
         }
     }
     Ok(audit)

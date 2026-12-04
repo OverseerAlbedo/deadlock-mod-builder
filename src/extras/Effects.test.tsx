@@ -7,6 +7,7 @@ import { ExtrasWorkspace } from "./ExtrasPage";
 import { clearExtraMediaCache } from "./media";
 import { forgetTrees } from "./effectTreesLoad";
 import { EFFECTS_NOT_LOADED } from "./effectTypes";
+import { effectBadge, effectUsersAreHeroes } from "./Effects";
 import { BOMB, CORE, DEBRIS, OLD_LEAP, RED, SMOKE, TRACER, effectTrees, effectTreesWithOtherFiles, previewAll } from "./effectFixtures";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
 
@@ -101,7 +102,7 @@ describe("Extras → Effects", () => {
     expect(view.getByText("Draws nothing itself; holds the parts below")).toBeVisible();
     expect(view.getByText("Size, Brightness and Opacity do not reach it: a 3D model has no such setting.")).toBeVisible();
     expect(view.getByText("Opacity does not reach it: the game sets it while the effect plays.")).toBeVisible();
-    expect(list.getByRole("option", { name: /Explode/ })).toHaveTextContent("Also used");
+    expect(list.getByRole("option", { name: /Explode/ }).querySelector('[data-reach="also-used"]')?.getAttribute("title")).toBe("The game uses this file for other heroes too, so they show your change. Also used by: Another ability (Other hero)");
     expect(screen.getByText("One effect file could not be read.")).toBeInTheDocument();
     // Nothing to preview yet: an unchanged effect is drawn from the trees alone.
     expect(native.effectPreview).not.toHaveBeenCalled();
@@ -196,13 +197,17 @@ describe("Extras → Effects", () => {
     expect("effect_edits" in saved().customization).toBe(false);
   });
 
-  it("shows a failure as one alert line with Try again, and a cancel as no failure", async () => {
-    const refused = { message: "Load this character's assets first.", help: { cause: "x", steps: ["Press Reload assets."], action: null } };
+  it("shows a failure as its title, then its help as the error notice does, with Try again, and a cancel as no failure", async () => {
+    const refused = { message: "Load this character's assets first.", help: { cause: "The assets were not loaded.", steps: ["Press Reload assets."], action: null } };
     // Refused before and after the discovery it leads to.
     native.effectTrees.mockRejectedValueOnce(refused).mockRejectedValueOnce(refused);
     render(<Harness />);
     fireEvent.click(screen.getByRole("tab", { name: /Effects/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("The effects could not be read. Load this character's assets first. Press Reload assets.");
+    const alert = await screen.findByRole("alert");
+    expect(alert.querySelector(".effects-error-line")).toHaveTextContent(/^The effects could not be read\. Load this character's assets first\.$/);
+    expect(alert.querySelector(".effects-error-cause")).toHaveTextContent(/^The assets were not loaded\.$/);
+    expect(alert.querySelector(".effects-error-title")).toHaveTextContent(/^What to do$/);
+    expect(within(alert).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Press Reload assets."]);
     const list = within(screen.getByRole("region", { name: "Effects" }));
     expect(list.getByRole("button", { name: "Reload assets" })).toBeVisible();
     fireEvent.click(list.getByRole("button", { name: "Try again" }));
@@ -260,6 +265,20 @@ describe("Extras → Effects", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("The game archive could not be read.");
     expect(native.effectTrees).toHaveBeenCalledTimes(2);
     expect(native.discoverExtras).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failure whose title and steps come without stops is shown in closed sentences, never run together", async () => {
+    // A project the backend does not accept: its title has no stop, nor has a step of its help.
+    const refused = { message: "Select a valid character project", details: "Choose the other hero (its model, .vmdl) and one of its clips (.vnmclip_c) for the clip taken from another hero.",
+      help: { cause: "A clip taken from a game animation is saved with a choice the app does not accept", steps: ["Select the clip where it is listed", "Build again."], action: { label: "Open Motion", page: "motion" } } };
+    native.effectTrees.mockRejectedValue(refused);
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("tab", { name: /Effects/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.querySelector(".effects-error-line")).toHaveTextContent(/^The effects could not be read\. Select a valid character project\.$/);
+    expect(alert.querySelector(".effects-error-cause")).toHaveTextContent(/^A clip taken from a game animation is saved with a choice the app does not accept\.$/);
+    expect(within(alert).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Select the clip where it is listed.", "Build again."]);
+    expect(alert).not.toHaveTextContent("project Select the clip");
   });
 
   it("reloads the trees and previews again when the backend lost its effect index", async () => {
@@ -394,5 +413,25 @@ describe("Extras → Effects", () => {
     expect(box().getAllByRole("option").map((o) => o.textContent)).toEqual([expect.stringContaining("Old leap")]);
     // The saved row is untouched by folding.
     expect(saved().customization.effect_edits).toEqual([{ target: OLD_LEAP, edit: { hue: 30 } }]);
+  });
+});
+
+describe("the badge of an effect", () => {
+  const record = (kind: "hero" | "every_hero") => ({ kind, record: "r", name: "R", text: "R", parts: [] });
+  it("is Every hero when the game's data names a record every hero uses, Also used for other users, none otherwise", () => {
+    expect(effectBadge({ also_used_by: undefined })).toBeNull();
+    expect(effectBadge({ also_used_by: { records: [record("hero")], effects: [], note: "Also used by: R" } })).toBe("also-used");
+    expect(effectBadge({ also_used_by: { records: [], effects: [{ path: "p", label: "P", parts: [] }], note: "Also used by: P (effect)" } })).toBe("also-used");
+    expect(effectBadge({ also_used_by: { records: [record("hero"), record("every_hero")], effects: [], note: "Also used by: R, R (every hero)" } })).toBe("every-hero");
+  });
+  it("speaks of other heroes only where another hero's ability is among the users", () => {
+    const users = (records: ("hero" | "every_hero" | "item" | "other")[], effects = 0) => ({ also_used_by: { records: records.map((kind) => ({ kind, record: "r", name: "R", text: "R", parts: [] })), effects: Array.from({ length: effects }, () => ({ path: "p", label: "P", parts: [] })), note: "Also used by: R" } });
+    expect(effectUsersAreHeroes(users(["hero"]))).toBe(true);
+    expect(effectUsersAreHeroes(users(["item", "hero"], 1))).toBe(true);
+    expect(effectUsersAreHeroes(users(["item"]))).toBe(false);
+    expect(effectUsersAreHeroes(users(["other"]))).toBe(false);
+    expect(effectUsersAreHeroes(users([], 2))).toBe(false);
+    expect(effectUsersAreHeroes(users(["item"], 1))).toBe(false);
+    expect(effectUsersAreHeroes({ also_used_by: undefined })).toBe(false);
   });
 });

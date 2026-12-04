@@ -38,6 +38,7 @@ pub(crate) fn plan(
     sk: &Skeleton,
     state: &BindState,
     length: &HairLengthAdjustment,
+    root_released: bool,
 ) -> Result<JumpProtection> {
     let lookup = sk.indices();
     let pos = |name: &str| std::array::from_fn(|r| state.world[lookup[name]][r][3]);
@@ -70,8 +71,14 @@ pub(crate) fn plan(
         let free_travel = part.chain_length_inches * coordinates[name] * 0.8
             + length.short_hair_limit_inches * 0.03;
         let height_travel = ceiling - dot(sub(pos(name), reference), up) - radius;
-        // The root is held on the head (`secondary_auto::HELD_ROOT_TRAVEL`).
-        let travel = if coordinates[name] == 0. {
+        // The root is held on the head (`secondary_auto::HELD_ROOT_TRAVEL`),
+        // unless it is released (`secondary_auto::hair_root_released`): then
+        // it travels `HAIR_TAIL_ROOT_TRAVEL` × the short-hair limit (the
+        // free travel at the root), never so little that the shortest Swing
+        // range (×0.25) takes it under the held root's.
+        let travel = if coordinates[name] == 0. && root_released {
+            (length.short_hair_limit_inches * crate::secondary_auto::HAIR_TAIL_ROOT_TRAVEL).min(height_travel).max(crate::secondary_auto::HELD_ROOT_TRAVEL / 0.25)
+        } else if coordinates[name] == 0. {
             crate::secondary_auto::HELD_ROOT_TRAVEL
         } else {
             free_travel.min(height_travel)

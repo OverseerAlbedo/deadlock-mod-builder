@@ -1,12 +1,13 @@
 //! Two rules for a long cloak, and what this version does with them. In
-//! [`SWITCHES`] the chest anchor is on and the chest gate is off; with a rule
-//! off every detection, plan and prepared output is what it was without it.
+//! [`SWITCHES`] both are on; with a rule off every detection, plan and
+//! prepared output is what it was without it.
 //!
 //! - The chest gate (`deadlock-cloth-authoring long_skirt.rs`): a group anchored
 //!   on a body bone that carries the arms (on the head-to-pelvis chain, below
 //!   the neck) may start up to its anchor's height plus [`CHEST_GATE_MARGIN`]
 //!   torso lengths and still be a long skirt, so a cloak hanging from the chest
-//!   far below the hips gets a long skirt's values instead of plain cloth's.
+//!   far below the hips gets a long skirt's values instead of plain cloth's;
+//!   such a panel always gets a flared panel's travel.
 //! - The chest anchor (the moving-part detectors, `secondary_bones.rs`,
 //!   `secondary_bones.py` and `src/preparation/secondary-bones.ts`): a group
 //!   whose root lies in the upper half of the upper arm, hangs within
@@ -31,7 +32,7 @@ impl Switches {
 }
 /// The switches of the app. Keep `chest_anchor` equal to `CHEST_ANCHOR` in
 /// secondary_bones.py and src/preparation/secondary-bones.ts.
-pub const SWITCHES: Switches = Switches { chest_gate: false, chest_anchor: true };
+pub const SWITCHES: Switches = Switches { chest_gate: true, chest_anchor: true };
 #[cfg(feature = "cloak-test-switches")]
 static TEST_SWITCHES: std::sync::Mutex<Option<Switches>> = std::sync::Mutex::new(None);
 /// Other switches for an end-to-end test only (feature `cloak-test-switches`,

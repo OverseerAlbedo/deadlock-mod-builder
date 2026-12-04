@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { ColorMaterialList, stateLine, visibleGroups, yourColor } from "./ColorMaterialList";
+import { ColorMaterialList, rowLine, stateLine, visibleGroups, yourColor } from "./ColorMaterialList";
+import { ALSO_USED_BY_MODELS } from "../components/ReachBadge";
 import type { ColorMaterial } from "./colorAdapter";
 
 const material = (id: string, group: string, values: Partial<ColorMaterial> = {}): ColorMaterial => ({
@@ -65,5 +66,26 @@ describe("Colors material list", () => {
     expect(screen.queryByRole("radio", { name: /^Weapon/ })).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "All 80" })).toHaveAttribute("aria-checked", "true");
     expect(within(screen.getByRole("listbox", { name: "Materials" })).getAllByRole("option")).toHaveLength(80);
+  });
+  it("gives a material other models use its whole first line for the name and the Also used badge to the second line, said once", () => {
+    const shared = material("a_gun", "g", { state: "shared", sharedWith: ["x", "y"] });
+    const changed = material("a_coat", "g", { state: "changed", sharedWith: ["x"], values: { saturation: 1.2 } });
+    // The badge says it: the row's second line has no sentence of its own beside it.
+    expect(rowLine(shared, "hero")).toBe("");
+    expect(rowLine(changed, "hero")).toBe(stateLine(changed, "hero"));
+    expect(rowLine(material("b", "g"), "hero")).toBe("Game colors");
+    render(<ColorMaterialList materials={[shared, changed]} mode="hero" selected="" select={vi.fn()} filter="all" setFilter={vi.fn()} query="" setQuery={vi.fn()} thumbnails={{}} seen={vi.fn()} />);
+    const list = screen.getByRole("listbox", { name: "Materials" });
+    for (const [row, users] of [[within(list).getByRole("option", { name: /a_gun/ }), "x, y"], [within(list).getByRole("option", { name: /a_coat/ }), "x"]] as const) {
+      const text = row.querySelector(".color-row-text")!;
+      expect(text.firstElementChild?.tagName).toBe("STRONG");
+      const badge = text.querySelector(".color-row-line [data-reach=also-used]");
+      expect(badge).not.toBeNull();
+      expect(row.querySelector(".color-row-marks [data-reach]")).toBeNull();
+      expect(badge!.getAttribute("title")).toBe(`${ALSO_USED_BY_MODELS} Also used by: ${users}.`);
+      expect(row.querySelectorAll("[data-reach]")).toHaveLength(1);
+      expect([...row.querySelectorAll("small")].map((s) => s.textContent).join(" ")).not.toMatch(/Also used/);
+    }
+    expect(within(list).getByRole("option", { name: /a_coat/ }).querySelector(".color-row-line small")).toHaveTextContent("Saturation");
   });
 });

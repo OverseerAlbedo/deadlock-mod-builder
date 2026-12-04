@@ -48,7 +48,7 @@ export interface ClipEditorProps {
 }
 
 /** One selected clip edited the Motion page's way: its fit check, the player and the card with the
- * three ways (a compiled clip file, made from the user's animation, another hero's animation). The
+ * three ways (a compiled clip file, made from the user's animation, a game animation). The
  * Motion page and the Select screen page both use it, so neither has a copy of this logic. The rows
  * stay `customization.animations`; nothing here writes on selection. */
 export function useClipEditor(props: ClipEditorProps & {item: ClipItem | null; catalog: ComponentCatalog | null; heroName: string; nothingReplaced: boolean}) {
@@ -138,13 +138,16 @@ export function useClipEditor(props: ClipEditorProps & {item: ClipItem | null; c
     update(written);
   }
   const busy = disabled || localBusy;
-  const player: ReactNode = <ClipPlayer project={project} entry={item?.entry ?? null} source={source} made={madePreview ?? takenPreview} preview={preview} load={load} autoLoad={autoLoad} previewCurrent={previewCurrent} busy={busy}/>;
+  // A card's strip scrubs the player (`ClipPlayer` fills it).
+  const seekTo = useRef<((seconds: number) => void) | null>(null);
+  const scrub = useCallback((seconds: number) => seekTo.current?.(seconds), []);
+  const player: ReactNode = <ClipPlayer project={project} entry={item?.entry ?? null} source={source} made={madePreview ?? takenPreview} preview={preview} load={load} autoLoad={autoLoad} previewCurrent={previewCurrent} busy={busy} seekTo={seekTo}/>;
   const card: ReactNode = <ClipCard item={item} state={item ? clipState(project, item, fits) : 'original'} fit={key ? fits.get(key) : undefined} nothingReplaced={nothingReplaced} disabled={busy} fail={fail}
-    choose={choose} remove={remove} include={enabled => edit({enabled})} share={allow_shared => edit({allow_shared})} next={next}
+    choose={choose} remove={remove} include={enabled => edit({enabled})} next={next}
     route={route} setRoute={setRoute}
     takenPanel={item && route === 'taken' ? <TakeClip key={item.entry.target} project={project} entry={item.entry} entries={catalog?.animations ?? []} heroName={heroName} row={item.row} disabled={busy}
-      write={writeRow} writeRows={writeRows} remove={remove} useCompiled={() => setRoute('file')} fail={fail} named={setTakenName}/> : null}
+      write={writeRow} writeRows={writeRows} remove={remove} useCompiled={() => setRoute('file')} fail={fail} named={setTakenName} scrub={scrub}/> : null}
     makePanel={item && route === 'make' ? <MakeClip key={item.entry.target} project={project} entry={item.entry} row={item.row} disabled={busy} revision={revision}
-      write={writeRow} remove={remove} operate={run} made={() => { if (mounted.current) setRevision(r => r + 1); }} useCompiled={() => setRoute('file')} openPreparation={openPreparation}/> : null}/>;
+      write={writeRow} remove={remove} operate={run} made={() => { if (mounted.current) setRevision(r => r + 1); }} useCompiled={() => setRoute('file')} openPreparation={openPreparation} scrub={scrub}/> : null}/>;
   return {fits, busy, player, card};
 }

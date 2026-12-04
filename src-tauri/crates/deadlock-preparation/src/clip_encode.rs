@@ -450,6 +450,71 @@ pub fn reencode_with(raw: &[u8], frames: &[Vec<Local>], ranges: Ranges, statics:
     Ok((out, report))
 }
 
+/// The compiled clip made `count` frames and `duration` seconds long (the
+/// template of an animation that plays at another clip's own speed and
+/// length): a longer clip repeats its last pose and root-motion transform, a
+/// shorter one ends early; `m_nNumFrames`, `m_flDuration`, the pose offsets,
+/// the root motion's frame count (and its transforms, when stored per frame)
+/// follow, and its average velocities are scaled to the new length. Events
+/// and sync marks are stored as fractions of the clip, so they keep their
+/// place in it; a per-frame root motion cut short keeps the game's total
+/// travel. Every other key and block stays byte for byte. Re-encoded with
+/// `Ranges::Keep` and `Statics::Rewrite`.
+pub fn retime(raw: &[u8], count: usize, duration: f64) -> Result<Vec<u8>> {
+    let layout = container::layout(raw).map_err(|e| e.to_string())?;
+    let block = container::unique(&layout.blocks, "DATA").map_err(|e| e.to_string())?;
+    let mut doc = binary::decode(container::payload(raw, block).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    retime_value(&mut doc.root, count, duration)?;
+    let bytes = binary::encode(&doc.root, doc.format_guid).map_err(|e| e.to_string())?;
+    if !binary::decode(&bytes).map_err(|e| e.to_string())?.root.canonical_eq(&doc.root) {
+        return Err("KV3 round trip changed the data".into());
+    }
+    container::rebuild(raw, &BTreeMap::from([("DATA".to_string(), bytes)])).map_err(|e| e.to_string())
+}
+
+/// `retime` on a decoded DATA root.
+pub fn retime_value(root: &mut Value, count: usize, duration: f64) -> Result<()> {
+    let clip = Clip::from_value(root)?;
+    let n = clip.frames.len();
+    if n == 0 || count < 2 || !duration.is_finite() || duration <= 0. {
+        return Err(format!("cannot make a clip of {n} frames {count} frames and {duration} s long"));
+    }
+    let old_duration = clip.duration;
+    let frames: Vec<Vec<Local>> = (0..count).map(|f| clip.frames[f.min(n - 1)].clone()).collect();
+    put(field_mut(root, "m_nNumFrames")?, count as f64)?;
+    put(field_mut(root, "m_flDuration")?, duration)?;
+    {
+        let Kind::Array(offsets) = &mut field_mut(root, "m_compressedPoseOffsets")?.kind else {
+            return Err("pose offsets are not an array".into());
+        };
+        let first = offsets.first().cloned().ok_or("no pose offsets")?;
+        offsets.resize(count, first);
+    }
+    if let Some(motion) = root.get_mut("m_rootMotion") {
+        if let Some(v) = motion.get_mut("m_nNumFrames") {
+            put(v, count as f64)?;
+        }
+        if let Some(Kind::Array(rows)) = motion.get_mut("m_transforms").map(|t| &mut t.kind) {
+            if rows.len() == n && n > 1 {
+                let last = rows[n - 1].clone();
+                rows.resize(count, last);
+            } else if rows.len() > 1 {
+                return Err(format!("root motion has {} transforms for {n} frames", rows.len()));
+            }
+        }
+        for key in ["m_flAverageLinearVelocity", "m_flAverageAngularVelocityRadians"] {
+            if let Some(v) = motion.get_mut(key) {
+                let x = num(v)?;
+                if x != 0. && old_duration > 0. {
+                    put(v, x * old_duration / duration)?;
+                }
+            }
+        }
+    }
+    encode_with(root, &frames, Ranges::Keep, Statics::Rewrite)?;
+    Ok(())
+}
+
 /// Per track, whether the clip stores its rotation and its translation as
 /// static (fixed values).
 pub fn static_tracks(clip: &Value) -> Result<Vec<(bool, bool)>> {
@@ -539,6 +604,35 @@ mod tests {
     }
     fn turned(z: f64) -> [f64; 4] {
         [0., 0., (z / 2.).sin(), (z / 2.).cos()]
+    }
+
+    #[test]
+    fn a_clip_is_retimed_longer_or_shorter_repeating_or_cutting_its_end() {
+        let moving = |k: usize| vec![Local { position: [0., 0., 5.], rotation: [0., 0., 0., 1.], scale: 1. }, Local { position: [k as f64, 0., 0.], rotation: turned(0.1 * k as f64), scale: 1. }];
+        let mut v = clip_value(4);
+        encode_with(&mut v, &(0..4).map(moving).collect::<Vec<_>>(), Ranges::Fresh, Statics::Rewrite).unwrap();
+        // Longer: the last pose repeats.
+        let mut long = v.clone();
+        retime_value(&mut long, 7, 2.).unwrap();
+        let c = Clip::from_value(&long).unwrap();
+        assert_eq!((c.frames.len(), c.duration), (7, 2.));
+        assert_eq!(field(&long, "m_compressedPoseOffsets").unwrap().array().unwrap().len(), 7);
+        for f in 3..7 {
+            assert!((c.frames[f][1].position[0] - 3.).abs() < 0.01 && angle(c.frames[f][1].rotation, turned(0.3)) < 1e-3, "{f}");
+        }
+        assert!((c.frames[1][1].position[0] - 1.).abs() < 0.01);
+        // Shorter: the end is cut.
+        let mut short = v.clone();
+        retime_value(&mut short, 2, 0.5).unwrap();
+        let c = Clip::from_value(&short).unwrap();
+        assert_eq!((c.frames.len(), c.duration), (2, 0.5));
+        assert!((c.frames[1][1].position[0] - 1.).abs() < 0.01);
+        // Nothing else of the clip changes.
+        for key in ["m_skeleton", "m_bIsAdditive"] {
+            assert!(field(&short, key).unwrap().canonical_eq(field(&v, key).unwrap()), "{key}");
+        }
+        assert!(retime_value(&mut v.clone(), 1, 1.).is_err());
+        assert!(retime_value(&mut v.clone(), 3, 0.).is_err());
     }
 
     #[test]

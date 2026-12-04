@@ -7,10 +7,11 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type WheelEvent } from "react";
 // i18n-area: effects
 import { api, isDesktop } from "../api";
-import { m, t, tp, useT, type Values } from "../i18n";
-import { sentences } from "../build/words";
+import { m, t, tc, tp, useT, type Values } from "../i18n";
+import { closed, nameList, sentences } from "../build/words";
 import type { Project } from "../models";
 import { EFFECTS_NOT_LOADED, type EffectEdit, type EffectTree } from "./effectTypes";
+import { shownTreeName } from "./effectTexts";
 import {
   DEFAULT_VIEW,
   PLAYER_BACKGROUNDS,
@@ -97,6 +98,9 @@ type Line = string | { text: string; values?: Values };
 /** A line as drawn. The backend's "list not loaded" message (recognised by its constant, which stays
  * as it is) is drawn as the page's own sentence, so it reads as one with the sentence after it. */
 const lineText = (line: Line) => (typeof line === "string" ? (line === EFFECTS_NOT_LOADED ? t("The effect list is not loaded. Open Extras → Effects again") : line) : t(line.text, line.values));
+/** A line followed by the page's sentence: a backend message without its final stop gets one, so the two read as
+ * two sentences (an English message ends with "."; the page's own sentence, which may end in it, in its language). */
+const lineSentence = (line: Line) => (typeof line === "string" ? closed(lineText(line)) : closed(lineText(line), tc("sentence end", ".")));
 /** The backgrounds' accessible names, whole per background. */
 const BACKGROUND_NAMES: Record<string, string> = { Black: m("Black background"), Slate: m("Slate background") };
 type Status = "starting" | "loading" | "playing" | "paused" | "finished" | "unavailable" | "failed";
@@ -121,7 +125,7 @@ export function playerNotes(loaded: PlayerLoaded | null, compare: boolean): stri
   const n = loaded?.notes;
   const short = (path: string) => path.split("/").pop()?.replace(/\.vpcf_c$/, "").replace(/_/g, " ") ?? path;
   if (n?.untintedModels?.parts.length) {
-    notes.push(t("3D model parts ({parts}) are drawn without their colors here; in the game they keep their own colors.", { parts: n.untintedModels.parts.map(short).join(", ") }));
+    notes.push(t("3D model parts ({parts}) are drawn without their colors here; in the game they keep their own colors.", { parts: nameList(n.untintedModels.parts.map(short)) }));
   }
   if (n?.decals?.parts.length) {
     notes.push(n.decals.surface === "floor" ? t("Decals are shown on a flat floor; in the game they also land on walls and slopes.") : t("Decals have no surface to land on here and are not shown."));
@@ -481,18 +485,18 @@ export function EffectPlayer({ project, tree, edit, bridge }: EffectPlayerProps)
     run();
   };
 
-  const name = tree.name || tree.label;
+  const name = shownTreeName(tree);
   if (status === "unavailable") {
     return (
       <p className="effects-player-off" role="note">
-        {sentences(lineText(line), t("The color strips below show your edit."))}
+        {sentences(lineSentence(line), t("The color strips below show your edit."))}
       </p>
     );
   }
   if (status === "failed") {
     return (
       <div className="effects-player-off" role="alert">
-        <span>{sentences(line ? lineText(line) : t("The moving preview stopped."), t("The color strips below still show your edit."))}</span>
+        <span>{sentences(line ? lineSentence(line) : t("The moving preview stopped."), t("The color strips below still show your edit."))}</span>
         <button type="button" className="extra-secondary small" onClick={() => setAttempt((a) => a + 1)}>{t("Try again")}</button>
       </div>
     );

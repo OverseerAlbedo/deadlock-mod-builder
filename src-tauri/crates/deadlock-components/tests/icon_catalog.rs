@@ -73,6 +73,26 @@ fn the_select_screen_pictures_come_from_the_hero_definition_fields() {
 }
 
 #[test]
+fn an_abilitys_own_picture_is_marked_for_the_select_screen_and_what_else_it_reaches_is_not() {
+    let temp=tempfile::tempdir().unwrap();
+    let hd=json!({"hero_future":{"m_strModelName":"models/heroes/future/body.vmdl","m_strTopBarVertical":"file://{images}/heroes/future_vertical.psd",
+        "m_mapBoundAbilities":{"ESlot_Signature_2":"ability_future_trick","ESlot_Weapon_Primary":"weapon_future"}}});
+    let ad=json!({"ability_future_trick":{"m_strAbilityImage":"file://{images}/hud/abilities/future_trick.psd","buff":"file://{images}/hud/modifiers/future_trick_buff.psd"},
+        "weapon_future":{"m_strAbilityImage":"file://{images}/hud/abilities/future_weapon.psd"}});
+    let texture=fs::read(fixture("embedded.vtex_c")).unwrap();
+    let mut files=vec![("scripts/heroes.vdata_c".into(),definition(&hd)),("scripts/abilities.vdata_c".into(),definition(&ad))];
+    for p in ["panorama/images/heroes/future_vertical_psd.vtex_c","panorama/images/hud/abilities/future_trick_psd.vtex_c",
+        "panorama/images/hud/modifiers/future_trick_buff_psd.vtex_c","panorama/images/hud/abilities/future_weapon_psd.vtex_c"] {files.push((p.to_string(),texture.clone()));}
+    let pak=archive(temp.path(),files);
+    let (rows,_)=icons::discover_with_warnings(&pak,"models/heroes/future/body.vmdl",&CancellationToken::new()).unwrap();
+    let mark=|end:&str| serde_json::to_value(rows.iter().find(|r|r.target.ends_with(end)).unwrap_or_else(||panic!("{end}"))).unwrap().get("select_screen").cloned();
+    assert_eq!(mark("future_trick_psd.vtex_c"),Some(json!("ability")));
+    assert_eq!(mark("future_trick_buff_psd.vtex_c"),None,"another picture the ability reaches stays an ordinary Icons row");
+    assert_eq!(mark("future_weapon_psd.vtex_c"),None,"the weapon's picture is not an ability picture");
+    assert_eq!(mark("future_vertical_psd.vtex_c"),Some(json!("roster")));
+}
+
+#[test]
 fn legacy_portrait_aliases_are_owned_and_other_heroes_are_excluded() {
     for (model,token) in [("models/heroes_wip/abrams/abrams.vmdl","bull"),("models/heroes_wip/geist/geist.vmdl","spectre"),("models/heroes_wip/dynamo/dynamo.vmdl","sumo"),("models/heroes_staging/viper/viper.vmdl","kali")] {
         let p=format!("panorama/images/heroes/{token}_sm_psd.vtex_c");
@@ -167,6 +187,13 @@ fn pictures_are_labelled_from_the_definition_fields_and_the_bound_abilities() {
     assert_eq!(get("panorama/images/heroes/future_card_psd_1234abcd.vtex_c").label.as_deref(),Some("Hero card"));
     assert!(icon_catalog::use_of(&uses,"panorama/images/heroes/future_unnamed_psd.vtex_c").is_none());
     // Within each group the list order follows the table and the places.
+    // The records those names come from, for showing them in the interface language.
+    let records=|path:&str| { let u=get(path); (u.name_record.clone(),u.place_record.clone()) };
+    assert_eq!(records("panorama/images/hud/abilities/future_first_psd.vtex_c"),(Some("ability_first".into()),None));
+    assert_eq!(records("panorama/images/hud/abilities/future_first_extra_psd.vtex_c"),(None,Some("ability_first".into())));
+    assert_eq!(records("panorama/images/hud/icons/run.vsvg_c"),(None,Some("ability_run".into())));
+    assert_eq!(records("panorama/images/hud/abilities/weapon_damage_psd.vtex_c"),(None,None));
+    assert_eq!(records("panorama/images/heroes/future_card_psd.vtex_c"),(None,None));
     assert!(get("panorama/images/hud/abilities/future_first_psd.vtex_c").order<get("panorama/images/hud/abilities/future_second_psd.vtex_c").order);
 }
 
@@ -187,7 +214,7 @@ fn discovered_rows_carry_their_label_and_use() {
     assert_eq!(row("future_trick_psd.vtex_c").label,"Future trick");
     assert_eq!(row("future_trick_psd.vtex_c").picture.as_ref().unwrap().slot,Some(3));
     let json=serde_json::to_value(row("future_trick_psd.vtex_c")).unwrap();
-    assert_eq!(json["picture"],json!({"group":"ability","slot":3,"order":3,"place":"Ability 3 in the ability bar"}));
+    assert_eq!(json["picture"],json!({"group":"ability","slot":3,"order":3,"place":"Ability 3 in the ability bar","name_record":"ability_future_trick"}));
     // A picture the data does not name keeps the label from its file name and no use.
     assert_eq!(row("future_extra_psd.vtex_c").label,"future extra");
     assert!(serde_json::to_value(row("future_extra_psd.vtex_c")).unwrap().get("picture").is_none());

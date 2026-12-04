@@ -1,4 +1,4 @@
-import type { PreparationAnalysis, PreparationOptions, Vec3 } from './models';
+import { OWN_ARMS_EXTREME_LIMITS, ownArmsBlocked, ownArmsExtremeHero, type PreparationAnalysis, type PreparationOptions, type Vec3 } from './models';
 import type { Project } from '../models';
 
 /** Preserve source proportions places the body by the pelvis role bone (Leg joints "pelvis", the
@@ -34,4 +34,30 @@ export function pelvisSuggestion(analysis:PreparationAnalysis|null|undefined,pro
   if((options.fit_leg_joints??'pelvis')!=='pelvis')return null;
   const share=pelvisAway(analysis,options);
   return share!==null&&share>PELVIS_AWAY_SHARE?share:null;
+}
+
+/** Whether the hero's legs are short for its body as the fit measures them (`retarget.py hero_extremes`
+ * 'legs', Rust `own_arms::extreme_hero`): both legs (thigh to shin to foot joint) over twice the torso
+ * (pelvis to head) below the third of `OWN_ARMS_EXTREME_LIMITS`; false when a role or a bone is missing. */
+export function shortLegsHero(target:readonly {name:string;position:Vec3}[],roles:Partial<Record<string,string>>|undefined):boolean{
+  const at=new Map(target.map(bone=>[bone.name,bone.position] as const));
+  const p=(role:string)=>{const name=roles?.[role];return name===undefined?undefined:at.get(name);};
+  const length=(a:string,b:string)=>{const u=p(a),v=p(b);return u&&v?distance(u,v):undefined;};
+  const torso=length('pelvis','head');
+  const legs=['L','R'].map(s=>{const a=length(`thigh_${s}`,`shin_${s}`),b=length(`shin_${s}`,`foot_${s}`);return a===undefined||b===undefined?undefined:a+b;});
+  if(torso===undefined||torso<1e-6||legs.some(leg=>leg===undefined))return false;
+  return (legs[0]!+legs[1]!)/(2*torso)<OWN_ARMS_EXTREME_LIMITS[2];
+}
+
+/** With the model's own arms, a hero whose only unusual proportion is short legs is fitted as an ordinary
+ * hero (`retarget.py proportion_maps`, `own_lengths_kept`): the model keeps its own leg lengths, so its
+ * knees sit off the hero's knee joints. The check results then suggest Leg joints "joints" (knees on the
+ * hero's joints; Feet on the floor's default shortens the shins), only while neither Leg joints nor Feet on
+ * the floor was ever chosen. Nothing is chosen by itself. */
+export function shortLegsSuggestion(analysis:PreparationAnalysis|null|undefined,project:Project,options:PreparationOptions):boolean{
+  if(!analysis||project.model_input_mode!=='rigged_humanoid'||options.fit_mode!=='preserve_proportions')return false;
+  if(options.fit_own_arms!==true||options.fit_leg_joints!==undefined||options.fit_floor!==undefined)return false;
+  const roles=options.target_roles;
+  if(ownArmsBlocked(project,ownArmsExtremeHero(analysis.target,roles))!==null)return false;
+  return shortLegsHero(analysis.target,roles);
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ActionInfo, MadeReport } from './makeTypes';
-import { MAX_LOOP_BLEND, MAX_PART_START } from './makeTypes';
+import { MAX_HEIGHT_OFFSET, MAX_LOOP_BLEND, MAX_PART_START } from './makeTypes';
 import {
   actionFrames, actionLabel, cleanMade, defaultBones, feetLine, gapWords, isAnimationFile, isMessage, latestPartStart, loopBlend, madeOf, madeRow,
   liftLine, makesLines, needsBlender, partStart, readableBone, someBones, speedWords, withMade, withoutMade,
@@ -14,6 +14,35 @@ const TARGET = 'models/heroes_wip/sample/clips/stand_idle.vnmclip_c';
 const FILE = 'C:\\anims\\my_character_moves.blend';
 
 describe('made rows', () => {
+  it('keeps the height of a menu pose only when it differs from the default, within its limit', () => {
+    const row = madeRow(TARGET, FILE, action('Wave', 40), { driving_bones: 40 });
+    const feet = withMade(row, { pose_height: 'feet' });
+    expect(feet.made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'all', pose_height: 'feet' });
+    const lower = withMade(feet, { height_offset_inches: -12.345 });
+    expect(lower.made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'all', pose_height: 'feet', height_offset_inches: -12.3 });
+    // The head and no offset are the defaults: written as nothing.
+    expect(withMade(withMade(lower, { pose_height: 'head' }), { height_offset_inches: 0 }).made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'all' });
+    expect(withMade(row, { height_offset_inches: 500 }).made?.height_offset_inches).toBe(MAX_HEIGHT_OFFSET);
+    // Choosing another animation keeps the height.
+    expect(madeRow(TARGET, FILE, action('Bow', 40), { driving_bones: 40 }, lower).made).toMatchObject({ pose_height: 'feet', height_offset_inches: -12.3 });
+  });
+
+  it('keeps a way on a menu screen only as the saved format allows it, in its order', () => {
+    const row = madeRow(TARGET, FILE, action('Wave', 40), { driving_bones: 40 });
+    const once = withMade(withMade(row, { part_start_seconds: 0.5, loop_blend_seconds: 0.25 }), { way: 'once' });
+    // A way plays the whole animation at its own speed: no part, and only a loop eases into its start.
+    expect(once.made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'all', way: 'once' });
+    expect(Object.keys(once.made!)).toEqual(['action', 'mode', 'bones', 'way']);
+    const looped = withMade(withMade(row, { loop_blend_seconds: 0.25 }), { way: 'loop' });
+    expect(looped.made).toEqual({ action: 'Wave', mode: 'as_it_looks', loop_blend_seconds: 0.25, bones: 'all', way: 'loop' });
+    const held = withMade(withMade(row, { way: 'hold' }), { hold_seconds: 1.23456 });
+    expect(held.made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'all', way: 'hold', hold_seconds: 1.235 });
+    expect(withMade(held, { way: null }).made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'all' });
+    expect(cleanMade({ action: 'Wave', hold_seconds: 1 })).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'all' });
+    // Choosing another animation keeps the way; a held moment starts again from the beginning.
+    expect(madeRow(TARGET, FILE, action('Bow', 40), { driving_bones: 40 }, held).made).toEqual({ action: 'Bow', mode: 'as_it_looks', bones: 'all', way: 'hold', hold_seconds: 0 });
+  });
+
   it('writes exactly the saved format’s keys: mode and bones always, the others only when they differ from the defaults', () => {
     expect(madeRow(TARGET, FILE, action('Wave', 3), { driving_bones: 40 })).toEqual({
       enabled: true, source: FILE, target: TARGET, allow_shared: false, made: { action: 'Wave', mode: 'as_it_looks', bones: 'keyed' },
@@ -124,6 +153,18 @@ describe('made report words', () => {
     expect(feetLine({ feet_lowest_inches: -0.2 })).toBeNull();
     expect(feetLine({ feet_lowest_inches: 0.6 })).toBe('In this clip the feet end 0.6 in above the floor');
     expect(feetLine({ feet_lowest_inches: null })).toBeNull();
+  });
+  it('measures a held menu pose’s feet against the hero’s own pose, as the chosen height puts them', () => {
+    const held = (feet_inches: number) => report({ feet_lowest_inches: 30.8, held_pose: { moved_inches: [0, 0, 2], head_bone: 'head', feet_inches } });
+    const feet = (r: MadeReport) => makesLines(r, 'Haze').filter(l => l.id === 'feet').map(l => l.text);
+    // Head where the hero's is: the feet hang 30.8 in above the hero's own.
+    expect(feet(held(30.8))).toEqual(['The feet end 31 in above where Haze’s own pose has them: the pose may look seated or floating']);
+    // Feet where the hero's are: nothing to say; 11 in higher: the line says so.
+    expect(feet(held(0.2))).toEqual([]);
+    expect(feet(held(11.2))).toEqual(['The feet end 11 in above where Haze’s own pose has them: the pose may look seated or floating']);
+    expect(feet(held(-9))).toEqual(['The feet end 9 in below where Haze’s own pose has them: they may go through the floor']);
+    // Never "above the floor" for a held pose: the floor is not what it is measured against.
+    expect(makesLines(held(30.8), 'Haze').some(l => /the floor$/.test(l.text))).toBe(false);
   });
   it('says how the speed changes', () => {
     const r = report();

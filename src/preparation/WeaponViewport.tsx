@@ -1,6 +1,7 @@
 // i18n-area: prepare
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { m, tc, useT } from '../i18n';
+import { useViewColors, useViewStage, ViewLookButton } from '../theme/ViewBackdrop';
 import { Canvas, useThree } from '@react-three/fiber';
 import { Box3, BufferAttribute, BufferGeometry, DoubleSide, Matrix4, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -60,11 +61,12 @@ function Arrow({from,direction,length,color}:{from:Vec3;direction:Vec3;length:nu
 /** Where shots go: from the original muzzle (white), and from your gun's muzzle (its colour);
  * `hand` carries both into the holding pose. */
 function FireArrows({fit,color,hand}:{fit:WeaponFit;color:string;hand?:number[][]}){
+  const view=useViewColors();
   const length=Math.max(fit.target.length*.5,1e-3);
   const place=(p:Vec3)=>hand?transform(hand,p):p,forward=hand?turn(hand,fit.target.forward):fit.target.forward;
   return <>
-    <Arrow from={place(fit.target.muzzle)} direction={forward} length={length} color="#eef3f6"/>
-    <Arrow from={place(transform(fit.matrix,fit.source.muzzle))} direction={forward} length={length*.7} color={color}/>
+    <Arrow from={place(fit.target.muzzle)} direction={forward} length={length} color={view.ink('#eef3f6')}/>
+    <Arrow from={place(transform(fit.matrix,fit.source.muzzle))} direction={forward} length={length*.7} color={view.ink(color)}/>
   </>;
 }
 /** The hands to draw: both hands of a dual-wield hero, otherwise the one gun. */
@@ -76,7 +78,7 @@ function handsOf(preview:WeaponPreview):WeaponHandPreview[]{
  * inspection has no shapes. With a holding pose, everything is shown as the hero holds
  * the gun in game (each gun moves with its hand); Rest shows the hero's rest pose. */
 export default function WeaponViewport({preview,shapes,focus='right'}:{preview:WeaponPreview;shapes?:PreviewShapes;focus?:Hand|'both'}){
-  const t=useT();
+  const t=useT(),look=useViewColors(),stage=useViewStage();
   const hands=handsOf(preview),dual=hands.length>1;
   const [view,setView]=useState<View>('angle'),[zoom,setZoom]=useState<Zoom>('hand');
   const stance=shapes?.stance,[pose,setPose]=useState<Pose>('held'),held=Boolean(stance)&&pose==='held';
@@ -111,24 +113,24 @@ export default function WeaponViewport({preview,shapes,focus='right'}:{preview:W
       <span>{tc('camera', 'View')}</span>{VIEWS.map(([key,label])=><button key={key} type="button" aria-pressed={view===key} onClick={()=>setView(key)}>{t(label)}</button>)}
       <span>{t('Show')}</span>{zooms.map(([key,label])=><button key={key} type="button" aria-pressed={zoom===key} onClick={()=>setZoom(key)}>{label}</button>)}
       {stance&&<><span>{t('Pose')}</span>{([['held',m('Holding')],['rest',m('Rest')]] as [Pose,string][]).map(([key,label])=><button key={key} type="button" aria-pressed={pose===key} title={key==='held'?t('The hero standing with the gun ready, as in game'):t('The hero\'s rest pose the fit is measured in')} onClick={()=>setPose(key)}>{t(label)}</button>)}</>}
+      <ViewLookButton/>
     </div>
-    <div className="prep-weapon-canvas">
+    <div className="prep-weapon-canvas" {...stage}>
       <Canvas frameloop="demand" camera={{fov:40}} dpr={[1,2]}>
-        <color attach="background" args={['#12171b']}/>
-        <hemisphereLight args={['#f4f7f9','#20272c',1.5]}/>
+        <hemisphereLight args={['#f4f7f9',look.ground,1.5]}/>
         <directionalLight position={[2,-1.2,3]} intensity={1.8}/>
         <directionalLight position={[-2,1.5,-1]} intensity={.5}/>
         <Controls bounds={bounds} view={view} mirror={zoom==='hand'&&focus==='left'} frame={`${zoom}|${focus}|${held}`}/>
         {scene.body&&(scene.body.solid
           ?<mesh geometry={scene.body.geometry}><meshStandardMaterial color="#7d8b95" roughness={.9} transparent opacity={.38} depthWrite={false}/></mesh>
-          :<points geometry={scene.body.geometry}><pointsMaterial color="#5c6b75" size={span*.004} sizeAttenuation transparent opacity={.45}/></points>)}
+          :<points geometry={scene.body.geometry}><pointsMaterial color={look.ink('#5c6b75')} size={span*.004} sizeAttenuation transparent opacity={.45}/></points>)}
         {scene.guns.map(g=><group key={g.side}>
           {g.original.solid
             ?<mesh geometry={g.original.geometry}><meshStandardMaterial color="#b4c6d4" roughness={.6} transparent opacity={.3} depthWrite={false} side={DoubleSide}/></mesh>
-            :<points geometry={g.original.geometry}><pointsMaterial color="#8fa3b3" size={span*.006} sizeAttenuation transparent opacity={.75}/></points>}
+            :<points geometry={g.original.geometry}><pointsMaterial color={look.ink('#8fa3b3')} size={span*.006} sizeAttenuation transparent opacity={.75}/></points>}
           {g.gun&&(g.gun.solid
             ?<mesh geometry={g.gun.geometry}><meshStandardMaterial color={COLORS[g.side]} roughness={.55} metalness={.05} flatShading side={DoubleSide}/></mesh>
-            :<points geometry={g.gun.geometry}><pointsMaterial color={COLORS[g.side]} size={span*.008} sizeAttenuation/></points>)}
+            :<points geometry={g.gun.geometry}><pointsMaterial color={look.ink(COLORS[g.side])} size={span*.008} sizeAttenuation/></points>)}
           {g.fit&&<FireArrows fit={g.fit} color={COLORS[g.side]} hand={g.carry}/>}
         </group>)}
       </Canvas>

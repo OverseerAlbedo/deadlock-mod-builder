@@ -55,10 +55,10 @@ Rules:
 
 - Translate only where text is drawn. Anything that is also an identifier stays English where it is used: labels given to `run` / `operate`, `fail()` titles, option values, theme names, React keys, values that are compared.
 - What the app saves, sends or logs stays English or as the user typed it: project and settings files hold no translated text.
-- Text from the Rust side (error messages and help, check notes, names made from file names) is shown as it comes. Never match it by its English wording in TypeScript. Message constants that a Rust test compares with a TypeScript file keep their exact lines.
+- Text from the Rust side stays English in what is saved, logged and copied. An error's help, and its title where the title is a fixed text, carry their other languages from `src-tauri/src/troubleshooting.zh-CN.json`; a first line the engine words itself stays English; other lines (check notes, reasons) are shown in the interface language only through `src/i18n/backendText.ts`, which lists their English templates and is tested against the Rust files that write them. A line that matches nothing, and names made from file names, are shown as they come. Do not match Rust text by its English wording anywhere else in TypeScript. Message constants that a Rust test compares with a TypeScript file keep their exact lines.
 - File, bone, material and product names, paths, keys and versions are never translated: `t('Undo ({keys})', {keys: 'Ctrl+Z'})`.
 - A local variable named `t` hides the module's `t`: rename it.
-- Hero and item names come from the game's own text through `src/i18n/gameNames.ts`; identity (what is saved, compared and sent) stays the English roster name.
+- Hero, item and ability names and the hero tag placeholders come from the game's own text through `src/i18n/gameNames.ts` (abilities by their record, tags by their text key, both from the game's hero text); identity (what is saved, compared and sent) stays the English roster name, the token or the record.
 
 `node scripts/i18n-check.mjs` reads `src/` and the catalogs and reports unused entries, a key translated two ways, placeholder or markup mismatches, calls built from pieces, and translated text that is compared, used as a key or passed to an operation or the back end. `--update` adds missing keys, empty, to the right area file; `--release` also fails on missing entries. The plain check runs in `node scripts/check-repository.mjs` and in the UI suite, so `npm test` runs it.
 

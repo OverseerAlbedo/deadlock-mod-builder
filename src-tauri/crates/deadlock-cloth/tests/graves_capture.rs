@@ -59,7 +59,8 @@ fn captured_graves_rest_transforms_pass_complete_secondary_validation() {
         if let Some(alias) = qualified.compiler_aliases.get(name) { *name = alias.clone(); }
     }
     let before = deadlock_skeleton::extensions::source_binding(&actual, &original_sk, &raw_source, &source.original_sha256).unwrap_err();
-    assert_eq!(before.to_string(), "Bind transform outside original-physics transfer budget: dmb_secondary_maozi_a1_M");
+    assert_eq!(before.to_string(), deadlock_skeleton::transfer_moved("dmb_secondary_maozi_a1_M"));
+    assert!(before.to_string().starts_with("The bone maozi_a1_M came out of the model compiler"), "{before}");
     println!("Unconverted source comparison reproduces: {before}");
     let (output, audit) = generated::apply_with_roll_lock(
         &original, &native, &source, &selected, &weighted, &chains,

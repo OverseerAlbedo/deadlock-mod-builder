@@ -145,3 +145,81 @@ def equivalent_chains(bones, roles):
                     if all(distance(x, y) <= length * .005 for x, y in zip(chain, selected)):
                         result.update((x['name'], y['name']) for x, y in zip(chain, selected) if x['name'] != y['name'])
     return result
+
+
+ARM_TWIN_ALONG = (0.1, 0.9)
+ARM_TWIN_OFF = 0.25
+
+
+def arm_twins(bones, roles, weighted):
+    """Twins of the arm bones (twin -> the arm bone it stands for): a weighted
+    deforming bone that is no role itself, starts where the upper arm (or
+    forearm) starts (within 0.5% of the arm's length), hangs beside that arm
+    bone rather than below it (its parent is above the arm bone, or is itself
+    a twin of a bone above it), whose skin centre lies along that arm segment
+    and that carries more skin (weight sum) than the arm bone itself. A bone
+    with moving physics bodies is never a twin.
+    Keep in sync with leg_chains.rs arm_twins."""
+    names = {b['name']: b for b in bones}
+    weighted = set(weighted)
+    role_bones = set(roles.values())
+
+    def ancestor(parent, child):
+        seen = set()
+        while child is not None and child not in seen:
+            if child == parent:
+                return True
+            seen.add(child)
+            child = names[child].get('parent') if child in names else None
+        return False
+
+    def distance(a, b):
+        return float(np.linalg.norm(np.asarray(a, dtype=float) - np.asarray(b, dtype=float)))
+
+    def along(bone, start, end):
+        centre = (bone.get('skin') or {}).get('centroid')
+        if not isinstance(centre, (list, tuple)) or len(centre) != 3:
+            return False
+        axis = np.asarray(end, dtype=float) - np.asarray(start, dtype=float)
+        length2 = float(axis @ axis)
+        if not np.isfinite(length2) or length2 < 1e-12:
+            return False
+        offset = np.asarray(centre, dtype=float) - np.asarray(start, dtype=float)
+        t = float(offset @ axis) / length2
+        off = float(np.linalg.norm(offset - axis * t)) / np.sqrt(length2)
+        return bool(np.isfinite(t) and ARM_TWIN_ALONG[0] <= t <= ARM_TWIN_ALONG[1] and off <= ARM_TWIN_OFF)
+
+    def skin_weight(bone):
+        value = (bone.get('skin') or {}).get('weight_sum')
+        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and np.isfinite(value) else 0.
+
+    def moving_physics(bone):
+        physics = bone.get('physics')
+        return isinstance(physics, dict) and bool(physics.get('dynamic_bodies'))
+
+    result = {}
+    for side in ('L', 'R'):
+        joints = [names.get(roles.get(p + '_' + side)) for p in ('upperarm', 'forearm', 'hand')]
+        if any(b is None for b in joints):
+            continue
+        upper, lower, hand = joints
+        if not ancestor(upper['name'], lower['name']) or not ancestor(lower['name'], hand['name']):
+            continue
+        length = distance(upper['position'], lower['position']) + distance(lower['position'], hand['position'])
+        if not np.isfinite(length) or length < 1e-7:
+            continue
+        for joint, after in ((upper, lower), (lower, hand)):
+            found = [b['name'] for b in bones
+                     if b['name'] != joint['name'] and b['name'] in weighted and b['name'] not in role_bones
+                     and b.get('deform', True) is not False and not moving_physics(b)
+                     and np.isfinite(np.asarray(b['position'], dtype=float)).all()
+                     and distance(b['position'], joint['position']) <= length * .005
+                     and not ancestor(joint['name'], b['name'])
+                     and b.get('parent') is not None
+                     and (ancestor(b['parent'], joint['name'])
+                          or (b['parent'] in result and ancestor(result[b['parent']], joint['name'])))
+                     and along(b, joint['position'], after['position'])
+                     and skin_weight(b) > skin_weight(joint)]
+            for name in found:
+                result[name] = joint['name']
+    return result

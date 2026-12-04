@@ -11,6 +11,19 @@ import { PrepCard, PrepCardHeading } from './PrepCard';
 export const MATCH_PAGE=30;
 /** The row of a weighted bone. */
 export const matchRowId=(name:string)=>`prep-match-${Array.from(name).map(c=>/[A-Za-z0-9_-]/.test(c)?c:`-${c.codePointAt(0)!.toString(16)}`).join('')}`;
+/** The line under a bone's match: what the suggestion found. For a twin of an arm bone it says what
+ * is: that it takes the arm bone's hero bone while it does, else that it should, naming that bone. */
+const TWIN_TAKES=m('Twin of the arm bone {bone}: starts at its joint and carries the arm’s skin beside it, so it takes the same hero bone');
+const TWIN_SHOULD=m('Twin of the arm bone {bone}: it carries the arm’s skin beside it, so it should take the same hero bone, {target}.');
+const TWIN_SHOULD_UNSET=m('Twin of the arm bone {bone}: it carries the arm’s skin beside it, so it should take the same hero bone as {bone}.');
+export function matchReason(entry:MappingEntry,mapping:Record<string,string>|undefined,translate:(text:string,values?:Record<string,string|number>)=>string):string{
+  // An analysis saved before the field existed names the arm bone only in its reason.
+  const bone=entry.twin??/^Twin of the arm bone (.+): starts at its joint and carries the arm['’]s skin beside it, so it takes the same hero bone$/.exec(entry.reason)?.[1];
+  if(!bone)return entry.reason;
+  const own=mapping?.[bone];
+  if(own&&mapping?.[entry.source]===own)return translate(TWIN_TAKES,{bone});
+  return own?translate(TWIN_SHOULD,{bone,target:own}):translate(TWIN_SHOULD_UNSET,{bone});
+}
 /** A quick fix as a card: the whole card is the button; its name stays the action's full name. */
 function QuickFix({name,title,text,count,disabled,onClick}:{name:string;title:string;text:string;count:number;disabled:boolean;onClick:()=>void}){
   const t=useT();
@@ -21,7 +34,8 @@ function QuickFix({name,title,text,count,disabled,onClick}:{name:string;title:st
 /** The Joint matches tab: quick fixes as cards, the refresh prompt after role changes, offset
  * protection, the remaining groups, the filters, the bulk tools and one row per weighted bone.
  * Bone, group and target names and the reasons of each row come from the suggestions (Rust) and are shown as they come. */
-export function MappingPanel({staleMatches=0,unmapped,busy,pelvisFollowing,changeOptions,options,allFollowing,rolesChanged,suggestions,roleProblems,showPanel,followingCount,offsetUpgrades,proposalGroups,proposed,setSearch,setPage,setGroup,setFilter,setSelectedBone,filter,group,groups,search,selectedBones,visible,setSelectedBones,kept,batchTarget,setBatchTarget,analysis,currentPage,pageCount,selectedBone='',total}:{/** Body-following matches the last check found stale (shows the refresh button). */staleMatches?:number;unmapped:number;busy:boolean;pelvisFollowing:MappingEntry[];changeOptions:(values:Partial<PreparationOptions>)=>void;options:PreparationOptions;allFollowing:MappingEntry[];rolesChanged:boolean;suggestions:(resetRoles?:boolean)=>Promise<void>;roleProblems:string[];showPanel:(next:PrepPanel)=>void;followingCount:number;offsetUpgrades:MappingEntry[];proposalGroups:string[];proposed:MappingEntry[];setSearch:Dispatch<SetStateAction<string>>;setPage:Dispatch<SetStateAction<number>>;setGroup:Dispatch<SetStateAction<string>>;setFilter:Dispatch<SetStateAction<string>>;setSelectedBone:Dispatch<SetStateAction<string>>;filter:string;group:string;groups:string[];search:string;selectedBones:Set<string>;visible:MappingEntry[];setSelectedBones:Dispatch<SetStateAction<Set<string>>>;kept:Set<string>;batchTarget:string;setBatchTarget:Dispatch<SetStateAction<string>>;analysis:PreparationAnalysis;currentPage:number;pageCount:number;
+export function MappingPanel({staleMatches=0,armTwins=0,unmapped,busy,pelvisFollowing,changeOptions,options,allFollowing,rolesChanged,suggestions,roleProblems,showPanel,followingCount,offsetUpgrades,proposalGroups,proposed,setSearch,setPage,setGroup,setFilter,setSelectedBone,filter,group,groups,search,selectedBones,visible,setSelectedBones,kept,batchTarget,setBatchTarget,analysis,currentPage,pageCount,selectedBone='',total}:{/** Body-following matches the last check found stale (shows the refresh button). */staleMatches?:number;
+  /** Twins of the arm bones the last check found on another joint (`arm_twins`; shows the refresh button). */armTwins?:number;unmapped:number;busy:boolean;pelvisFollowing:MappingEntry[];changeOptions:(values:Partial<PreparationOptions>)=>void;options:PreparationOptions;allFollowing:MappingEntry[];rolesChanged:boolean;suggestions:(resetRoles?:boolean)=>Promise<void>;roleProblems:string[];showPanel:(next:PrepPanel)=>void;followingCount:number;offsetUpgrades:MappingEntry[];proposalGroups:string[];proposed:MappingEntry[];setSearch:Dispatch<SetStateAction<string>>;setPage:Dispatch<SetStateAction<number>>;setGroup:Dispatch<SetStateAction<string>>;setFilter:Dispatch<SetStateAction<string>>;setSelectedBone:Dispatch<SetStateAction<string>>;filter:string;group:string;groups:string[];search:string;selectedBones:Set<string>;visible:MappingEntry[];setSelectedBones:Dispatch<SetStateAction<Set<string>>>;kept:Set<string>;batchTarget:string;setBatchTarget:Dispatch<SetStateAction<string>>;analysis:PreparationAnalysis;currentPage:number;pageCount:number;
   /** Optional: the bone shown in the Joint check view (its row is marked). */selectedBone?:string;
   /** Optional: every weighted bone (the All filter's count). */total?:number}){
   const t=useT();
@@ -40,6 +54,7 @@ export function MappingPanel({staleMatches=0,unmapped,busy,pelvisFollowing,chang
       {rolesChanged?<div className="prep-callout warn" role="status"><p>{t('Body roles changed. Refresh suggestions to use your current choices.')}</p>{refresh}</div>
         :roleProblems.length>0?<div className="prep-callout warn" role="status"><p>{t('Follow suggestions are waiting for valid body roles.')}</p><ul>{roleProblems.map((problem,index)=><li key={index}>{problem}</li>)}</ul><div className="prep-callout-actions"><button type="button" onClick={()=>showPanel('roles')}>{t('Review body roles')}</button>{refresh}</div></div>
         :staleMatches>0?<div className="prep-callout warn" role="status"><p>{nextSentence(stale,t('Refresh suggestions to update them.'))}</p>{refresh}</div>
+        :armTwins>0?<div className="prep-callout warn" role="status"><p>{nextSentence(tp(armTwins,{one:'{count} bone carries the skin of the arms but follows another joint, such as the shoulder.',other:'{count} bones carry the skin of the arms but follow another joint, such as the shoulder.'}),t('Refresh suggestions so they follow the arms.'))}</p>{refresh}</div>
         :allFollowing.length===0?<p className="studio-note">{unmapped?t('No remaining bones have a verified body joint to follow. Review their targets below or preserve eligible moving parts on the {tab} tab.',{tab:t(TAB_NAMES.physics)}):t('All weighted bones already have a target or are kept as independent bones.')}</p>:null}
       {followingCount>0&&<p className="studio-note">{tp(followingCount,{other:'{count} mappings preserve offsets while following a body joint. Their original independent movement is not reproduced.'})}</p>}
       {offsetUpgrades.length>0&&<div className="prep-callout ok"><p>{tp(offsetUpgrades.length,{other:'{count} existing helper mappings share a body joint without offset protection.'})}</p><button type="button" disabled={busy} onClick={()=>changeOptions(applyFollowing(options,offsetUpgrades,true))}>{tp(offsetUpgrades.length,{other:'Preserve offsets for {count} existing helper mappings'})}</button><p className="studio-note">{t('Keeps your chosen targets and prevents these helpers from pulling the rest geometry toward a shared joint. Review the converted shape afterward.')}</p></div>}
@@ -71,7 +86,7 @@ export function MappingPanel({staleMatches=0,unmapped,busy,pelvisFollowing,chang
             {!mapped&&entry.target&&<button type="button" disabled={busy} onClick={()=>changeOptions(assignTargets(options,[entry.source],entry.target!))}>{t('Use proposed {target}',{target:entry.target})}</button>}
             {!mapped&&entry.follow&&<button type="button" disabled={busy||rolesChanged||options.mapping?.[entry.follow.anchor]!==entry.follow.target} onClick={()=>changeOptions(applyFollowing(options,[entry]))}>{t('Follow {target}, keep offset',{target:entry.follow.target})}</button>}
           </div>
-          <small className="studio-note">{options.mapping_anchors?.[entry.source]?t('Follows {anchor} with rest offset preserved. Independent source motion is not transferred.',{anchor:options.mapping_anchors[entry.source]}):entry.reason}</small></>}
+          <small className="studio-note">{options.mapping_anchors?.[entry.source]?t('Follows {anchor} with rest offset preserved. Independent source motion is not transferred.',{anchor:options.mapping_anchors[entry.source]}):matchReason(entry,options.mapping,t)}</small></>}
         </div>
       </div>;})}</div>
       {!visible.length&&<p className="quiet-empty">{t('No bones match this filter.')}</p>}

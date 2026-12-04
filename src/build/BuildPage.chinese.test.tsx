@@ -85,8 +85,9 @@ describe('Build & install in Chinese', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Compiler stopped');
     const row = await notices().findByRole('button',{name:/构建失败/});
     expect(row.querySelector('.sr-only')?.textContent).toBe('错误');
-    expect(notices().getByRole('button',{name:'Open Logs'})).toBeInTheDocument();
-    fireEvent.click(notices().getByRole('button',{name:'显示完整详情'}));
+    // The newest notice opens after its row is drawn, so its buttons are waited for.
+    expect(await notices().findByRole('button',{name:'Open Logs'})).toBeInTheDocument();
+    fireEvent.click(await notices().findByRole('button',{name:'显示完整详情'}));
     expect(within(screen.getByRole('alert')).getByText('A material could not be compiled.')).toBeInTheDocument();
     // The page stays usable for the next try.
     await waitFor(() => expect(screen.getByRole('button',{name:'构建模组'})).toBeEnabled());

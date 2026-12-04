@@ -523,5 +523,8 @@ fn kept_bones_the_compiler_would_merge_get_distinct_names() {
     assert!(deadlock_skeleton::aliases::compiled_name_collision(out.values()).is_none());
     let merged = ["dmb_secondary_侧裙_0_0".to_string(), "dmb_secondary_前裙_0_0".to_string()];
     let (first, second) = deadlock_skeleton::aliases::compiled_name_collision(&merged).unwrap();
-    assert!(deadlock_skeleton::aliases::compiled_name_error(&first, &second).contains("Prepare the model again"));
+    let error = deadlock_skeleton::aliases::compiled_name_error(&first, &second);
+    assert!(error.contains("click Prepare model again"), "{error}");
+    // The bones are named as the model names them, without the prefix of kept bones.
+    assert!(!error.contains(secondary::PREFIX) && error.contains("Bones 侧裙_0_0 and 前裙_0_0 "), "{error}");
 }

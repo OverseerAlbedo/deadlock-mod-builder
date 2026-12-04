@@ -14,8 +14,10 @@ const DROP_ONE = m("Drop one replacement file onto the selected asset.");
 /** Whole sentences per kind of asset. */
 const DROP_HERE: Record<ExtraKind, string> = { icons: m("Drop your icon here"), audio: m("Drop your sound here"), effects: m("Drop your effect here") };
 const DIALOG_TITLE: Record<ExtraKind, string> = { icons: m("Choose replacement icon"), audio: m("Choose replacement sound"), effects: m("Choose replacement effect") };
-/** The hero's name picture (Select screen): one SVG file. */
-const VECTOR = { sourceKind: "vector_picture", formats: "SVG", extensions: ["svg"], dropHere: m("Drop your SVG here"), title: m("Choose the name picture") } as const;
+/** The hero's name picture (Select screen): one SVG file, or a PNG the backend traces into one. */
+const VECTOR = { sourceKind: "vector_picture", formats: "SVG · PNG", extensions: ["svg", "png"], dropHere: m("Drop your SVG or PNG here"), title: m("Choose the name picture") } as const;
+/** Said under the name picture's drop zone when a large PNG was traced at a smaller size. */
+const TRACED_SMALLER = m("The PNG is {from} pixels: it was traced at {to} pixels.");
 
 export function ExtraDropzone({
   kind,
@@ -36,7 +38,8 @@ export function ExtraDropzone({
     mounted = useRef(true),
     busy = useRef(false);
   const [checking, setChecking] = useState(false),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState<{ from: string; to: string } | null>(null);
   const latest = useRef({ disabled, change });
   latest.current = { disabled, change };
   const spec = vector ? VECTOR : specs[kind];
@@ -58,8 +61,16 @@ export function ExtraDropzone({
     busy.current = true;
     setChecking(true);
     setError("");
+    setNotice(null);
     try {
-      const path = await api.validateAssetPath(paths[0], spec.sourceKind);
+      let path = await api.validateAssetPath(paths[0], spec.sourceKind);
+      // A PNG name picture is traced once into an SVG the backend keeps; an SVG is taken as it is.
+      if (vector && /\.png$/i.test(path)) {
+        const traced = await api.namePictureSource(path);
+        path = traced.source;
+        if (mounted.current && traced.shrunk_from && traced.size)
+          setNotice({ from: traced.shrunk_from.join(" × "), to: traced.size.join(" × ") });
+      }
       if (mounted.current && !latest.current.disabled)
         latest.current.change(path);
     } catch (e) {
@@ -113,6 +124,7 @@ export function ExtraDropzone({
         <ExtraIcon name="folder" size={16} />
         {source ? t("Change file") : t("Choose file")}
       </button>
+      {notice && !error && <p className="hint extra-notice">{t(TRACED_SMALLER, notice)}</p>}
       {error && (
         <p className="extra-error" role="alert">
           {error === DROP_ONE ? t(DROP_ONE) : error}

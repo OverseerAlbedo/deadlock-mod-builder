@@ -20,6 +20,10 @@ pub struct MappingEntry {
     pub automatic: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub follow: Option<crate::following::Proposal>,
+    /// For a twin of an arm bone (`leg_chains::arm_twins`): that arm bone, whose hero bone the twin
+    /// takes. The page says from it whether the twin's current match is that hero bone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub twin: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct Assistance {
@@ -33,6 +37,9 @@ pub struct Assistance {
     pub arm_deformation: BTreeMap<String, crate::arm_helpers::Match>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<String>,
+    /// "Face follows the hero" (`face.rs`): only while that choice is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub face: Option<crate::face::FaceReport>,
 }
 
 fn compact(name: &str) -> String {
@@ -238,6 +245,79 @@ pub fn roles(
     Ok(named)
 }
 
+/// A hero bone `<word>_<name>` read as `<name>` (with its word), when no
+/// bone of the hero is called `<name>`.
+pub(crate) fn unprefixed<'a>(name: &'a str, names: &BTreeSet<&str>) -> Option<(&'a str, &'a str)> {
+    let (word, rest) = name.split_once('_')?;
+    (!word.is_empty() && !rest.is_empty() && !names.contains(rest)).then_some((word, rest))
+}
+
+/// The hero's body roles. Some hero skeletons name part of the body behind
+/// one word (`<word>_spine_1`, `<word>_arm_upper_L`) beside plainly named
+/// bones. When the plain names leave a body role without a bone, the bones
+/// `<word>_<name>` are read as `<name>` wherever no bone is called `<name>`,
+/// for a word whose renamed bones include at least one body name, and the
+/// usual guess runs again on those names. Its roles are kept only when exactly
+/// one such word gives a whole body that `identify` accepts and that keeps
+/// every role the plain names found; they fill the missing roles only.
+pub fn hero_roles(target: &[Bone], overrides: &BTreeMap<String, String>) -> Result<Identification> {
+    let plain = roles(target, &[], overrides)?;
+    if plain.missing.is_empty() {
+        return Ok(plain);
+    }
+    let names: BTreeSet<&str> = target.iter().map(|b| b.name.as_str()).collect();
+    let renamed = |word: &str| -> BTreeMap<String, String> {
+        target
+            .iter()
+            .filter_map(|b| {
+                let (w, rest) = unprefixed(&b.name, &names)?;
+                (w == word).then(|| (b.name.clone(), rest.to_string()))
+            })
+            .collect()
+    };
+    let words: BTreeSet<&str> = target
+        .iter()
+        .filter_map(|b| b.name.split_once('_').map(|(w, _)| w))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let mut found = vec![];
+    for word in words {
+        let rename = renamed(word);
+        if !rename.values().any(|n| algorithms::name_role(n).is_some()) {
+            continue;
+        }
+        let new_name = |n: &str| rename.get(n).cloned().unwrap_or_else(|| n.to_string());
+        let bones: Vec<Bone> = target
+            .iter()
+            .map(|b| Bone { name: new_name(&b.name), parent: b.parent.as_deref().map(new_name), ..b.clone() })
+            .collect();
+        let chosen = overrides.iter().map(|(r, n)| (r.clone(), new_name(n))).collect();
+        let back: BTreeMap<&String, &String> = rename.iter().map(|(a, b)| (b, a)).collect();
+        let Ok(guess) = roles(&bones, &[], &chosen) else { continue };
+        if !guess.errors.is_empty() {
+            continue;
+        }
+        let merged: BTreeMap<String, String> = guess
+            .roles
+            .into_iter()
+            .map(|(r, n)| {
+                let n = back.get(&n).map(|n| (*n).clone()).unwrap_or(n);
+                (r, n)
+            })
+            .collect();
+        if plain.roles.iter().all(|(r, n)| merged.get(r) == Some(n)) {
+            found.push(merged);
+        }
+    }
+    if found.len() != 1 {
+        return Ok(plain);
+    }
+    Ok(match algorithms::identify(target, &found[0]) {
+        Ok(whole) if whole.errors.is_empty() => whole,
+        _ => plain,
+    })
+}
+
 fn skin_weight(bone: &Bone) -> f64 {
     let skin = bone.details.get("skin");
     skin.and_then(|s| s.get("weight_sum")).and_then(|v| v.as_f64())
@@ -441,6 +521,37 @@ fn primary_ancestor<'a>(
     }
     None
 }
+/// The fingers besides the thumb.
+const FINGERS: [&str; 4] = ["index", "middle", "ring", "pinky"];
+/// The finger chains `suggest` matches and labels.
+const FINGER_CHAINS: [&str; 5] = ["thumb", "index", "middle", "ring", "pinky"];
+/// The label the mapping assistance gives the bone that carries a body role ("upperarm L").
+fn role_label(role: &str) -> String {
+    role.replace('_', " ")
+}
+/// The label the mapping assistance gives a finger bone ("Left thumb").
+fn finger_label(side: char, kind: &str) -> String {
+    format!("{} {kind}", if side == 'L' { "Left" } else { "Right" })
+}
+/// Every label the mapping assistance can give a bone (`MappingAssistance::labels`). The
+/// page shows each in the interface language (`BONE_LABELS` in `src/preparation/mapping.ts`;
+/// `tests/bone_labels.rs` keeps the two equal).
+pub fn bone_labels() -> Vec<String> {
+    let roles = crate::algorithms::ROLES.iter().map(|role| role_label(role));
+    let fingers = ['L', 'R'].into_iter().flat_map(|side| FINGER_CHAINS.iter().map(move |kind| finger_label(side, kind)));
+    roles.chain(fingers).collect()
+}
+/// Whether `name` can follow `anchor` as a finger beside it (`suggest`, a hero
+/// hand with one finger chain): two fingers of the same hand besides the
+/// thumb, at the same joint.
+pub fn finger_sibling(name: &str, anchor: &str) -> bool {
+    match (finger(name), finger(anchor)) {
+        (Some((kind, side, level)), Some((other, other_side, other_level))) => {
+            kind != other && side == other_side && level == other_level && FINGERS.contains(&kind) && FINGERS.contains(&other)
+        }
+        _ => false,
+    }
+}
 fn finger(name: &str) -> Option<(&'static str, char, u32)> {
     // Autodesk's Biped template: Finger0/01/02 = thumb, Finger1/11/12 =
     // index, through Finger4/41/42 = pinky. Full-name matching is essential:
@@ -557,7 +668,7 @@ pub fn suggest(
     } else {
         Some(roles(source, weighted, &map("source_roles")?)?)
     };
-    let tr = roles(target, &[], &map("target_roles")?)?;
+    let tr = hero_roles(target, &map("target_roles")?)?;
     let mut mapping = map("mapping")?;
     let targets: BTreeSet<_> = target.iter().map(|b| b.name.as_str()).collect();
     mapping.retain(|n, t| source.iter().any(|b| b.name == *n) && targets.contains(t.as_str()));
@@ -583,7 +694,7 @@ pub fn suggest(
     for (role, name) in &sr.roles {
         assistance
             .labels
-            .insert(name.clone(), role.replace('_', " "));
+            .insert(name.clone(), role_label(role));
         if let Some(dest) = tr.roles.get(role) {
             mapping.insert(name.clone(), dest.clone()); // keep roles and skin mapping consistent, even for unweighted controls
             automatic.insert(name.clone(), "Corresponding humanoid role".into());
@@ -616,28 +727,29 @@ pub fn suggest(
     }
     // Match finger chains only when both rigs have the same number of joints,
     // ordered digits form an ancestor chain, and each chain is below its hand.
+    let collect = |bones: &[Bone], side: char, kind: &str| {
+        let mut v: Vec<_> = bones
+            .iter()
+            .filter_map(|b| {
+                finger(&b.name)
+                    .filter(|(k, s, _)| *k == kind && *s == side)
+                    .map(|(_, _, i)| (i, b.name.clone()))
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    let valid = |bones: &[Bone], list: &[(u32, String)], hand: Option<&String>| {
+        hand.is_some_and(|h| list.iter().all(|(_, n)| is_ancestor(bones, h, n)))
+            && list
+                .windows(2)
+                .all(|w| w[0].0 != w[1].0 && is_ancestor(bones, &w[0].1, &w[1].1))
+    };
+    let mut matched_chains = BTreeSet::new();
     for side in ['L', 'R'] {
-        for kind in ["thumb", "index", "middle", "ring", "pinky"] {
-            let collect = |bones: &[Bone]| {
-                let mut v: Vec<_> = bones
-                    .iter()
-                    .filter_map(|b| {
-                        finger(&b.name)
-                            .filter(|(k, s, _)| *k == kind && *s == side)
-                            .map(|(_, _, i)| (i, b.name.clone()))
-                    })
-                    .collect();
-                v.sort();
-                v
-            };
-            let a = collect(source);
-            let b = collect(target);
-            let valid = |bones: &[Bone], list: &[(u32, String)], hand: Option<&String>| {
-                hand.is_some_and(|h| list.iter().all(|(_, n)| is_ancestor(bones, h, n)))
-                    && list
-                        .windows(2)
-                        .all(|w| w[0].0 != w[1].0 && is_ancestor(bones, &w[0].1, &w[1].1))
-            };
+        for kind in FINGER_CHAINS {
+            let a = collect(source, side, kind);
+            let b = collect(target, side, kind);
             if !(2..=4).contains(&a.len())
                 || a.len() != b.len()
                 || !valid(source, &a, sr.roles.get(&format!("hand_{side}")))
@@ -645,11 +757,9 @@ pub fn suggest(
             {
                 continue;
             }
+            matched_chains.insert((side, kind));
             for ((_, n), (_, t)) in a.iter().zip(&b) {
-                assistance.labels.insert(
-                    n.clone(),
-                    format!("{} {kind}", if side == 'L' { "Left" } else { "Right" }),
-                );
+                assistance.labels.insert(n.clone(), finger_label(side, kind));
                 if !mapping.contains_key(n) {
                     mapping.insert(n.clone(), t.clone());
                     automatic.insert(
@@ -660,9 +770,40 @@ pub fn suggest(
             }
         }
     }
+    // A hero hand with one finger chain besides the thumb carries the skin of
+    // every finger on it. The model's fingers the hero has no bones for follow
+    // the model's finger on that chain joint by joint (`finger_siblings`, kept
+    // as body-following matches): they take the hero finger's motion and keep
+    // their own place beside it. The thumb is left as it is.
+    let mut siblings = BTreeMap::new();
+    for side in ['L', 'R'] {
+        let held: Vec<&str> = FINGERS.iter().copied().filter(|k| !collect(target, side, k).is_empty()).collect();
+        let [one] = held[..] else { continue };
+        if !matched_chains.contains(&(side, one)) {
+            continue;
+        }
+        let (own, hero) = (collect(source, side, one), collect(target, side, one));
+        for kind in FINGERS.iter().copied().filter(|k| *k != one) {
+            let a = collect(source, side, kind);
+            if a.len() != own.len() || !valid(source, &a, sr.roles.get(&format!("hand_{side}"))) {
+                continue;
+            }
+            for (((_, n), (_, anchor)), (_, t)) in a.iter().zip(&own).zip(&hero) {
+                // A choice of another finger bone is kept; the hand (what such a finger
+                // followed before) is replaced.
+                if mapping.get(n).is_some_and(|m| m != t && Some(m) != tr.roles.get(&format!("hand_{side}"))) {
+                    continue;
+                }
+                assistance.labels.insert(n.clone(), finger_label(side, kind));
+                mapping.insert(n.clone(), t.clone());
+                automatic.insert(n.clone(), format!("The hero's hand has one finger chain: follows {anchor} on {t}, beside it, as the hero's own fingers do"));
+                siblings.insert(n.clone(), anchor.clone());
+            }
+        }
+    }
     // Both chains can carry real skin weights. Map proven parallel joints to
     // the same limb, including stale ancestor-follow choices from old projects.
-    let equivalents = crate::leg_chains::equivalents(source, weighted, &sr.roles);
+    let mut equivalents = crate::leg_chains::equivalents(source, weighted, &sr.roles);
     let chains = crate::leg_chains::equivalent_chains(source, &sr.roles);
     for (name, primary) in &equivalents {
         if let Some(dest) = mapping.get(primary).cloned() {
@@ -674,7 +815,19 @@ pub fn suggest(
             });
         }
     }
+    // A twin of an arm bone carrying the arm's skin beside it takes that arm
+    // bone's hero bone, also over an earlier choice (it followed the shoulder).
+    let mut twins = BTreeMap::new();
+    for (name, primary) in crate::leg_chains::arm_twins(source, weighted, &sr.roles) {
+        if let Some(dest) = mapping.get(&primary).cloned() {
+            mapping.insert(name.clone(), dest);
+            automatic.insert(name.clone(), format!("Twin of the arm bone {primary}: starts at its joint and carries the arm's skin beside it, so it takes the same hero bone"));
+            twins.insert(name.clone(), primary.clone());
+            equivalents.insert(name, primary);
+        }
+    }
     let mut anchors = map("mapping_anchors")?;
+    anchors.extend(siblings.iter().map(|(n, a)| (n.clone(), a.clone())));
     if sr.errors.is_empty() && tr.errors.is_empty() {
         for (name, matched) in crate::arm_helpers::detect(source,target,&sr.roles,&tr.roles) {
             if !mapping.contains_key(&name) || anchors.contains_key(&name) || mapping.get(&name)==Some(&matched.target) {
@@ -691,6 +844,16 @@ pub fn suggest(
             && crate::following::valid_anchor(source, &sr.roles, anchor, name)
             && !sr.roles.values().any(|n| n == name)
     });
+    // Face follows the hero (off unless chosen): the model's jaw, eyes and
+    // upper lids drive the hero's own face bones, over any earlier choice
+    // for them (complete mappings saved them on the head).
+    let face = crate::face::plan(source, weighted, &sr.roles, target, options);
+    let face_map = face.as_ref().map(|f| f.1.clone()).unwrap_or_default();
+    for (name, dest) in &face_map {
+        mapping.insert(name.clone(), dest.clone());
+        anchors.remove(name);
+        automatic.insert(name.clone(), format!("Face follows the hero: drives the hero's {dest}, so this part of the face moves where the hero's own animations move it"));
+    }
     // Never let invalid reviewed roles authorize secondary-bone adaptation.
     let follows = if sr.errors.is_empty() && tr.errors.is_empty() {
         crate::following::proposals(source, weighted, &sr.roles, &mapping, &anchors)
@@ -701,8 +864,16 @@ pub fn suggest(
     // bone follows its proposed body joint with its rest offset kept. The
     // review still lists these and the user can change any of them.
     let complete = options.values.get("complete_mapping").and_then(|v| v.as_bool()) == Some(true);
+    let head_target = tr.roles.get("head");
     for (name, proposal) in &follows {
-        if ((proposal.automatic || complete) && !mapping.contains_key(name)) || anchors.contains_key(name) {
+        if siblings.contains_key(name) {
+            continue;
+        }
+        // Below a face bone that follows the hero (teeth under the jaw): with it,
+        // unless the user put it somewhere other than the head.
+        let with_face = face_map.contains_key(&proposal.anchor) && !face_map.contains_key(name)
+            && mapping.get(name).is_none_or(|t| Some(t) == head_target);
+        if ((proposal.automatic || complete) && !mapping.contains_key(name)) || anchors.contains_key(name) || with_face {
             mapping.insert(name.clone(), proposal.target.clone());
             anchors.insert(name.clone(), proposal.anchor.clone());
             automatic.insert(name.clone(), proposal.reason.clone());
@@ -710,6 +881,7 @@ pub fn suggest(
     }
     anchors.retain(|n, a| mapping.get(n) == mapping.get(a));
     assistance.anchors = anchors;
+    assistance.face = face.map(|f| f.0);
     for name in weighted {
         let g = group(name, source, &sr.roles);
         let (target, reason, auto) = if let Some(t) = mapping.get(name) {
@@ -754,6 +926,7 @@ pub fn suggest(
             reason,
             automatic: auto,
             follow: follows.get(name).cloned(),
+            twin: twins.get(name).cloned(),
         });
     }
     Ok(Suggestions {

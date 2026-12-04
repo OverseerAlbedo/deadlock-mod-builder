@@ -61,7 +61,8 @@ describe('Prepare model in Chinese',()=>{
     fireEvent.click(screen.getAllByRole('button',{name:'准备模型'}).at(-1)!);
     await vi.waitFor(()=>expect(next).toHaveBeenCalledOnce());
     expect(operate).toHaveBeenLastCalledWith('Your model could not be prepared',expect.any(Function),true);
-    expect(native.preparationConvert.mock.calls.at(-1)![2]).toMatchObject({fit_mode:'preserve_proportions',fit_floor:'lift',fit_leg_joints:'joints',reviewed:true});
+    expect(native.preparationConvert.mock.calls.at(-1)![2]).toMatchObject({fit_mode:'preserve_proportions',fit_leg_joints:'joints',reviewed:true});
+    expect(native.preparationConvert.mock.calls.at(-1)![2].fit_floor).toBeUndefined();
     expect(await screen.findByText('正在使用你准备好的模型')).toBeVisible();
   });
   it('changes a body role by its Chinese name and saves the bone name as it is',async()=>{

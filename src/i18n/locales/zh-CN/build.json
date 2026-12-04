@@ -77,7 +77,7 @@
   "Not packaged": "未打包",
   "Installation": "安装",
   "Not installed": "未安装",
-  "Receipt": "回执",
+  "Receipt": "构建清单",
   "No package manifest": "无包清单",
   "Prepared workspace": "已准备的工作区",
   "Validate and install this VPK": "验证并安装此 VPK",
@@ -112,6 +112,9 @@
   "#|{count} item names": {
     "other": "{count} 个物品名称"
   },
+  "#|{count} materials recolored where other models use them": {
+    "other": "{count} 个材质已在其他模型也使用的地方改色"
+  },
   "#analysis counts|{count} animations": {
     "other": "{count} 个动画"
   },
@@ -136,6 +139,8 @@
   "Customize build": "自定义构建",
   "Output settings": "输出设置",
   "Slot {slot} · compilation, packaging and installation": "槽位 {slot} · 编译、打包和安装",
+  "Slot {slot} · compilation and packaging": "槽位 {slot} · 编译和打包",
+  "Slot {slot} · {output}": "槽位 {slot} · {output}",
   "VPK slot": "VPK 槽位",
   "Choose free slot": "选择空闲槽位",
   "The game’s addons folder is checked again every time the slot changes, you come back to the app or the project is analyzed, so a VPK you deleted frees its slot at once.": "每次更改槽位、返回本应用或分析项目时，都会重新检查游戏的 addons 文件夹，因此你删除的 VPK 会立即空出其槽位。",
@@ -292,6 +297,7 @@
   "Contents": "内容",
   "Not readable as a VPK: {reason}": "无法作为 VPK 读取：{reason}",
   "Ability objects": "技能物体",
+  "Reload door": "换弹时的小门",
   "{name} ({users})": "{name}（{users}）",
   "every hero": "所有英雄",
   "no hero the game data names": "游戏数据未指明任何英雄",
@@ -408,6 +414,7 @@
   "Rebuild needed": "需要重新构建",
   "Left alone": "未做处理",
   "Not checked: no character model": "未检查：没有英雄模型",
+  "Holds no game file: this project’s changes are in the app’s own files": "不含任何游戏文件：此项目的更改都在本应用自己的文件中",
   "keep original": "保留原样",
   "disable": "停用",
   "Map source meshes to each original render node. A render node can use several source meshes; tick every mesh it should show. Saved mappings are rechecked during preparation.": "将源网格映射到每个原版渲染节点。一个渲染节点可以使用多个源网格；请勾选它应显示的每个网格。已保存的映射会在准备时重新检查。",
@@ -446,6 +453,7 @@
   "Configure materials": "配置材质",
   "Review the detail-level strategy and acknowledge its appearance and performance tradeoffs.": "请检查细节层级策略，并确认其在外观和性能上的取舍。",
   "Configure detail levels": "配置细节层级",
+  "I have reviewed the detail levels": "我已检查细节层级",
   "Review meshes without skin weights in Model processing.": "请在“模型处理”中检查没有蒙皮权重的网格。",
   "Choose the character you want to replace.": "请选择你要替换的英雄。",
   "Choose character": "选择英雄",
@@ -558,5 +566,305 @@
   "Hero materials": "英雄材质",
   "Effect edits": "特效编辑",
   "{first} {second}": "{first}{second}",
-  "count separator|, ": "，"
+  "count separator|, ": "，",
+  "Size": "大小",
+  "#|{count} hero tags": {
+    "other": "{count} 个英雄标签"
+  },
+  "#|{count} name pictures": {
+    "other": "{count} 张名称图片"
+  },
+  "Needs a choice": "需要选择",
+  "#|{count} parts of the hero need a choice": {
+    "other": "英雄的 {count} 个部分需要选择"
+  },
+  "#|{count} parts of the hero set": {
+    "other": "英雄的 {count} 个部分已设置"
+  },
+  "on step 4, Mesh mapping": "在第 4 步“网格映射”中",
+  "Open Mesh mapping": "打开“网格映射”",
+  "VPK slot, compile, package and install": "VPK 槽位、编译、打包和安装",
+  "Finger joints": "手指关节",
+  "Foot direction": "脚的朝向",
+  "Hero tags": "英雄标签",
+  "Tag and icon colors": "标签与图标颜色",
+  "Name picture": "名称图片",
+  "Name area": "名称区域",
+  "The hero tags file is up to date.": "英雄标签文件已是最新。",
+  "{mod} ({heroes})": "{mod}（{heroes}）",
+  "The hero tags file is switched off": "英雄标签文件已被停用",
+  "The hero tags file is missing or was changed": "英雄标签文件缺失或已被更改",
+  "The hero tags file is out of date": "英雄标签文件已过期",
+  "Deadlock was updated after this file was written. Until you rebuild it, the file hides the game’s new hero text (for example a changed hero description).": "此文件写入后 Deadlock 已更新。在你重新生成它之前，此文件会挡住游戏新的英雄文字（例如修改过的英雄介绍）。",
+  "#|{mods} were removed or switched off, but their tag words are still in the file, so they still show in the game until you rebuild it.": {
+    "other": "{mods} 已被移除或停用，但它们的标签文字仍在文件中，因此在你重新生成文件之前，它们仍会在游戏中显示。"
+  },
+  "The hero tags file is not in the addons folder, or something other than this app changed it. Your mods’ tag words may not show until you rebuild it.": "英雄标签文件不在 addons 文件夹中，或被本应用以外的程序更改过。在你重新生成它之前，你的模组的标签文字可能不会显示。",
+  "#|{mods} are installed, but their tag words are not in the file yet (an install stopped before the file was written, or the mods were switched on again). They do not show until you rebuild it.": {
+    "other": "{mods} 已安装，但它们的标签文字还不在文件中（安装在写入文件前被中止，或这些模组被重新启用）。在你重新生成文件之前，它们不会显示。"
+  },
+  "An install was stopped before the hero tags file was written. Rebuild it so it holds the tag words of your installed mods.": "安装在写入英雄标签文件之前被中止。请重新生成它，使其包含你已安装模组的标签文字。",
+  "It is switched off in your mod manager. Tag words from your mods do not show in the game until you switch it on again; the app leaves the file alone.": "它已在你的模组管理器中被停用。在你重新启用它之前，你的模组的标签文字不会在游戏中显示；本应用不会改动这个文件。",
+  "The app checks this when it starts and when Installed mods opens. It never rewrites the file by itself.": "本应用会在启动时以及打开“已安装的模组”时检查这一点。它从不自行重写这个文件。",
+  "The hero tags file is switched off in your mod manager: tag words do not show in the game until it is switched on again.": "英雄标签文件已在你的模组管理器中被停用：在重新启用之前，标签文字不会在游戏中显示。",
+  "The hero tags file is missing or was changed.": "英雄标签文件缺失或已被更改。",
+  "The hero tags file is out of date: the game was updated.": "英雄标签文件已过期：游戏已更新。",
+  "The hero tags file is out of date: a removed mod’s tag words still show.": "英雄标签文件已过期：已移除模组的标签文字仍在显示。",
+  "The hero tags file is out of date: a mod’s tag words are not in it yet.": "英雄标签文件已过期：某个模组的标签文字还不在其中。",
+  "Missing or changed": "缺失或已更改",
+  "Out of date": "已过期",
+  "Switched off in a mod manager": "已在模组管理器中停用",
+  "Rebuild the tags file": "重新生成标签文件",
+  "The hero tags file could not be checked: {reason}": "无法检查英雄标签文件：{reason}",
+  "Rebuilding…": "正在重新生成…",
+  "Hero tags file missing": "英雄标签文件缺失",
+  "Rebuild hero tags": "重新生成英雄标签",
+  "Open Installed mods": "打开“已安装的模组”",
+  "Hero tags: one file now": "英雄标签：现在合为一个文件",
+  "No number is free in front of {file}, so the new file cannot go before it. Build {mod} again and install it over {file}; then the tag words of every mod show.": "{file} 之前没有空闲的编号，因此新文件无法排在它前面。请重新构建 {mod} 并安装以覆盖 {file}；之后每个模组的标签文字都会显示。",
+  "Its own copy keeps showing its tag words, and nothing changes. To show the tag words of another hero as well, build {mod} again first.": "它自带的副本会继续显示它的标签文字，不会有任何变化。如果还想显示其他英雄的标签文字，请先重新构建 {mod}。",
+  "Another mod with the hero text has a lower number, so the new file cannot go before it and these tag words do not show.": "另一个带有英雄文字的模组编号更小，因此新文件无法排在它前面，这些标签文字不会显示。",
+  "The tag words of {mods} do not show today, because the game reads only one copy. Their tag words go into the new file when it is written.": "{mods} 的标签文字目前不会显示，因为游戏只读取一份副本。写入新文件时，它们的标签文字会放进去。",
+  "Their tag words go into the new file when it is written.": "写入新文件时，它们的标签文字会放进去。",
+  "This version keeps the hero tags of all your mods in one file, so the tag words of every mod show at once.": "此版本把你所有模组的英雄标签放在一个文件中，因此每个模组的标签文字都能同时显示。",
+  "#|{count} mods from an earlier version carry their own copy: {mods}.": {
+    "other": "{count} 个早期版本的模组带有自己的副本：{mods}。"
+  },
+  "Nothing in the addons folder changes until you click, or until your next install.": "在你点击或下次安装之前，addons 文件夹中的内容不会有任何变化。",
+  "#|{count} tag and icon colors": {
+    "other": "{count} 个标签与图标颜色"
+  },
+  "#|{count} name areas": {
+    "other": "{count} 个名称区域"
+  },
+  "Its hero text does not show while this app’s hero tags file is installed (both change the same game file; the app’s file comes first).": "安装本应用的英雄标签文件期间，它的英雄文字不会显示（两者修改同一个游戏文件；本应用的文件优先）。",
+  "Switched off by a mod manager": "已被模组管理器停用",
+  "Not found in the addons folder": "在 addons 文件夹中未找到",
+  "This app’s own file": "本应用自己的文件",
+  "Tag words: {heroes}": "标签文字：{heroes}",
+  "Tag and icon colors: {heroes}": "标签与图标颜色：{heroes}",
+  "Name area: {heroes}": "名称区域：{heroes}",
+  "Tag words": "标签文字",
+  "Nothing from your mods now": "目前没有来自你的模组的内容",
+  "sentence end|.": "。",
+  "Written by this app at every install": "每次安装时由本应用写入",
+  "hero tags file|Rebuild": "重新生成",
+  "What it holds": "包含的内容",
+  "What all your mods from this app change in the files every hero shares.": "你用本应用制作的所有模组在所有英雄共用的文件中所做的更改。",
+  "Game files": "游戏文件",
+  "Beyond this hero": "不止影响这位英雄",
+  "Of two installed mods that rename items, only one mod’s names show.": "如果两个已安装的模组都给物品改了名，只会显示其中一个模组的名称。",
+  "Number": "编号",
+  "{file}: the lowest free number, so the game reads it before any other mod that changes hero text.": "{file}：最小的空闲编号，因此游戏会先于其他任何修改英雄文字的模组读取它。",
+  "Good to know": "须知",
+  "Several mods can change hero tags; the game would show only one of them. This one file holds the tag words of every mod this app installed, so all of them show.": "多个模组都可以修改英雄标签，但游戏只会显示其中一个。这一个文件包含本应用安装的每个模组的标签文字，因此它们都会显示。",
+  "While it is switched off, the app does not write it, not even at an install.": "它被停用期间，本应用不会写入它，安装时也不会。",
+  "The app writes it again at every install. Rebuild writes it now, from your installed mods and the game’s current text.": "本应用会在每次安装时重新写入它。“重新生成”会立即根据你已安装的模组和游戏当前的文本写入它。",
+  "No Update: it holds no hero model. Deleting it by hand is harmless: your tag words stop showing until the next install or Rebuild writes it again.": "没有“更新”：它不含英雄模型。手动删除它没有害处：在下次安装或“重新生成”再次写入它之前，你的标签文字不会显示。",
+  "#|{count} hero text files": {
+    "other": "{count} 个英雄文本文件"
+  },
+  "Kept from the hero beside your meshes: {pieces}.": "在你的网格旁保留的英雄自身部件：{pieces}。",
+  "The hero’s own pieces in this part": "此部分中的英雄自身部件",
+  "{kept} of {count} kept beside your meshes": "已在你的网格旁保留 {kept} / {count} 个",
+  "The hero’s own pieces in {node}": "{node} 中的英雄自身部件",
+  "Keep {piece}": "保留 {piece}",
+  "weapon": "武器",
+  "held": "手持",
+  "#|{count} faces": {
+    "other": "{count} 个面"
+  },
+  "Off by default: your fitted gun follows the same bones.": "默认关闭：你适配的枪械跟随相同的骨骼。",
+  "Largest files": "最大的文件",
+  "Pixels": "像素",
+  "What takes the space": "空间占用",
+  "{name} {size}": "{name} {size}",
+  "{name} {size} ({percent}%)": "{name} {size}（{percent}%）",
+  "Hide the large textures": "隐藏大贴图",
+  "Show the large textures": "显示大贴图",
+  "Large textures": "大贴图",
+  "mod size|none": "无",
+  "under 1 MB": "不到 1 MB",
+  "mod size|Textures": "贴图",
+  "mod size|Model": "模型",
+  "mod size|Sounds": "声音",
+  "mod size|Animations": "动画",
+  "mod size|Other": "其他",
+  "mod size, in a sentence|textures": "贴图",
+  "mod size, in a sentence|model": "模型",
+  "mod size, in a sentence|sounds": "声音",
+  "mod size, in a sentence|animations": "动画",
+  "mod size, in a sentence|other": "其他",
+  "{group} {size}": "{group} {size}",
+  "{total}: {parts}": "{total}：{parts}",
+  "{width} × {height} px": "{width} × {height} px",
+  "Textures are {percent}% of this mod": "贴图占此模组的 {percent}%",
+  "#|{count} of its textures are larger than the hero’s own textures in the game ({side} px): {size} together.": {
+    "other": "其中 {count} 张贴图比游戏中英雄自带的贴图（{side} px）更大：共 {size}。"
+  },
+  "To make it smaller: save those images with their longer side at {side} px in your model’s folder, then prepare the model again and build. That takes about {saving} off the mod.": "要减小体积：在你的模型文件夹中把这些图片的长边保存为 {side} px，然后重新准备模型并构建。这样模组大约能减小 {saving}。",
+  "#|{count} textures are larger than the hero’s own ({side} px).": {
+    "other": "{count} 张贴图比英雄自带的（{side} px）更大。"
+  },
+  "Preparation blend": "准备用的 Blender 文件",
+  "Source root": "源文件夹",
+  "Mesh template": "网格模板",
+  "Not in this mod file. Apply item changes, or installing it, puts them into the app’s items file.": "不在此模组文件中。“应用物品更改”或安装它时，会把它们放进本应用的物品文件。",
+  "The items file is up to date.": "物品文件已是最新。",
+  "The items file is switched off": "物品文件已被关闭",
+  "The items file is missing or was changed": "物品文件缺失或已被更改",
+  "The items file is out of date": "物品文件已过期",
+  "Deadlock was updated after the items file was written. It holds the game’s item names as they were then, so items the game added or renamed show without their new names; a picture whose item the game changed is left out. Apply item changes writes it again from the game as it is now.": "物品文件写入后，Deadlock 已更新。它包含的是当时游戏的物品名称，因此游戏新增或改名的物品不会显示新名称；游戏更改过其物品的图片会被略过。“应用物品更改”会根据游戏当前的状态重新写入它。",
+  "#|Changes of {projects} were taken back, but they are still in the file, so they still show in the game until you apply the item changes.": {
+    "other": "{projects} 的更改已撤回，但它们仍在文件中，因此在你应用物品更改之前，它们仍会在游戏中显示。"
+  },
+  "The items file is not in the addons folder, or something other than this app changed it. Your item changes may not show until you apply them.": "物品文件不在 addons 文件夹中，或者被本应用以外的程序更改过。在你应用之前，你的物品更改可能不会显示。",
+  "#|Item changes of {projects} are applied, but not in the file yet (a write stopped). They do not show until you apply the item changes.": {
+    "other": "{projects} 的物品更改已应用，但尚未写入文件（写入被中断）。在你应用物品更改之前，它们不会显示。"
+  },
+  "A write of the items file was stopped. Apply the item changes so it holds every applied change.": "物品文件的写入被中断。请应用物品更改，使它包含所有已应用的更改。",
+  "It is switched off in your mod manager. Your item changes do not show in the game until you switch it on again; the app leaves the file alone.": "它已在你的模组管理器中被关闭。在你重新启用之前，你的物品更改不会在游戏中显示；本应用不会改动该文件。",
+  "Apply item changes": "应用物品更改",
+  "The items file could not be checked: {reason}": "无法检查物品文件：{reason}",
+  "Applying…": "正在应用…",
+  "Items file missing": "物品文件缺失",
+  "The app’s items file": "本应用的物品文件",
+  "Reset all to default…": "全部重置为默认…",
+  "Make an item pack…": "制作物品包…",
+  "Back to the game’s own": "恢复为游戏原版",
+  "Packs every item change applied on this PC into one mod file to give away. Its names files hold the game’s whole item list as it is now: after a game update that adds items, the new items show without a name there until you make the pack again.": "把这台电脑上已应用的所有物品更改打包成一个可发给别人的模组文件。其中的名称文件包含游戏当前的完整物品列表：游戏更新加入新物品后，在你重新制作物品包之前，那里的新物品会显示为没有名称。",
+  "Packs the item pictures applied on this PC into one mod file to give away, without any names file, so nothing in it falls behind after a game update.": "把这台电脑上已应用的物品图片打包成一个可发给别人的模组文件，不含任何名称文件，因此游戏更新后其中的内容不会过时。",
+  "On another PC it is an ordinary mod: the app there never changes or removes it.": "在另一台电脑上它是普通模组：那里的本应用绝不会更改或删除它。",
+  "The game loads only files named pakNN_dir.vpk with a two-digit number; whoever gets it may change the number, not the rest of the name.": "游戏只加载名为 pakNN_dir.vpk（两位数字）的文件；收到它的人可以更改数字，但不能更改名称的其余部分。",
+  "No item change is applied now": "目前没有应用任何物品更改",
+  "#|{count} item pictures": {
+    "other": "{count} 张物品图片"
+  },
+  "#|{what} from {count} projects": {
+    "other": "来自 {count} 个项目的{what}"
+  },
+  "{pictures} and {names}": "{pictures}和{names}",
+  "{project} · project not found": "{project} · 找不到项目",
+  "item pictures and the item names": "物品图片和物品名称",
+  "the item names": "物品名称",
+  "item pictures": "物品图片",
+  "{file} (an earlier build of {project} by this app) holds the same files as the items file: {what}.": "{file}（本应用早期为 {project} 构建的）与物品文件含有相同的文件：{what}。",
+  "{file} (not made by this app) holds the same files as the items file: {what}.": "{file}（不是本应用制作的）与物品文件含有相同的文件：{what}。",
+  "Written by this app when item changes are applied": "应用物品更改时由本应用写入",
+  "Writes the items file again from the item changes applied on this PC and the game as it is now.": "根据这台电脑上已应用的物品更改和游戏当前的状态重新写入物品文件。",
+  "Every item picture and item name applied on this PC goes back to the game’s own, and the app removes its items file. Your projects keep their item changes, marked as taken back: each can be applied again from its Items page.": "这台电脑上已应用的所有物品图片和物品名称都会恢复为游戏原版，本应用会删除它的物品文件。你的项目会保留它们的物品更改，并标记为已撤回：每一项都可以在其“物品”页面再次应用。",
+  "Reset all to default": "全部重置为默认",
+  "Save the item pack": "保存物品包",
+  "VPK archive": "VPK 文件",
+  "#|The item pack was saved as {path} ({count} files).": {
+    "other": "物品包已保存为 {path}（{count} 个文件）。"
+  },
+  "What the pack holds": "物品包包含的内容",
+  "Pictures and names": "图片和名称",
+  "Pictures only": "仅图片",
+  "Save the pack…": "保存物品包…",
+  "Cancel": "取消",
+  "Item": "物品",
+  "Project": "项目",
+  "In the game": "游戏中",
+  "Actions": "操作",
+  "picture": "图片",
+  "name “{name}”": "名称“{name}”",
+  "Shows now (applied later)": "当前显示（较晚应用）",
+  "Shows": "显示",
+  "Not shown: {project}’s picture shows": "未显示：显示的是 {project} 的图片",
+  "Not shown: {project}’s name shows": "未显示：显示的是 {project} 的名称",
+  "{action}: {item}, {change}": "{action}：{item}，{change}",
+  "each row: panorama/images/items/…vtex_c, or the item’s token in citadel_gc_mod_names_*.txt (every language)": "每一行：panorama/images/items/…vtex_c，或 citadel_gc_mod_names_*.txt（每种语言）中该物品的标识",
+  "Your item changes stay in your projects. A project’s changes are written into this file when you click Apply item changes on its Items page or install its mod; when two projects change the same item, the one applied later shows.": "你的物品更改保存在你的项目中。在项目的“物品”页面点击“应用物品更改”或安装该项目的模组时，它的更改会写入这个文件；两个项目更改同一物品时，显示较晚应用的那个。",
+  "Back to the game’s own takes one change back at once; its project keeps it, marked as taken back, and applies it again only when you ask on its Items page.": "“恢复为游戏原版”会立即撤回一项更改；它的项目会保留该更改并标记为已撤回，只有当你在其“物品”页面要求时才会再次应用。",
+  "After a game update: a changed picture keeps replacing its item as long as the game keeps that item’s picture; an item the game adds shows the game’s own picture; a picture whose item is gone no longer shows anywhere.": "游戏更新后：只要游戏保留该物品的图片，更改过的图片会继续替换它；游戏新增的物品显示游戏自己的图片；物品已被移除的图片不会再显示在任何地方。",
+  "The item names here are the game’s whole item list as it was when the file was written, so after an update that adds or renames items it is behind: the app notices it and says so here, and Apply item changes brings it up to date.": "这里的物品名称是写入文件时游戏的完整物品列表，因此在新增或重命名物品的更新之后它会过时：本应用会发现并在这里说明，“应用物品更改”会让它恢复为最新。",
+  "An item pack you gave away cannot bring itself up to date: make it again after a game update.": "你发给别人的物品包无法自行更新：游戏更新后请重新制作。",
+  "The map textures file is up to date.": "地图纹理文件已是最新。",
+  "Apply map texture changes": "应用地图纹理更改",
+  "The map textures file is switched off": "地图纹理文件已被关闭",
+  "The map textures file is missing or was changed": "地图纹理文件缺失或已被更改",
+  "The map textures file is out of date": "地图纹理文件已过时",
+  "#|Deadlock was updated and changed {count} picture sheets the map textures file holds. This version of the app does not know where their pictures are now: Apply map texture changes writes the file again without them, and their pictures show the game’s own.": {
+    "other": "Deadlock 已更新，并更改了地图纹理文件中的 {count} 张图集。此版本的应用不知道其中的图片现在在哪里：“应用地图纹理更改”会重新写入该文件但不含这些图集，它们的图片会显示游戏原版。"
+  },
+  "#|Changes of {projects} were taken back, but they are still in the file, so they still show in the game until you apply the map texture changes.": {
+    "other": "{projects} 的更改已撤回，但它们仍在文件中，因此在你应用地图纹理更改之前，它们仍会在游戏中显示。"
+  },
+  "The map textures file is not in the addons folder, or something other than this app changed it. Your map texture changes may not show until you apply them.": "地图纹理文件不在 addons 文件夹中，或被本应用以外的程序更改过。在你应用之前，你的地图纹理更改可能不会显示。",
+  "#|Map texture changes of {projects} are applied, but not in the file yet (a write stopped). They do not show until you apply the map texture changes.": {
+    "other": "{projects} 的地图纹理更改已应用，但尚未写入文件（一次写入中断了）。在你应用地图纹理更改之前，它们不会显示。"
+  },
+  "A write of the map textures file was stopped. Apply the map texture changes so it holds every applied change.": "地图纹理文件的一次写入中断了。请应用地图纹理更改，让它包含所有已应用的更改。",
+  "It is switched off in your mod manager. Your map texture changes do not show in the game until you switch it on again; the app leaves the file alone.": "它已在你的模组管理器中被关闭。在你重新开启它之前，你的地图纹理更改不会在游戏中显示；本应用不会动这个文件。",
+  "The map textures file could not be checked: {reason}": "无法检查地图纹理文件：{reason}",
+  "Map textures file missing": "地图纹理文件缺失",
+  "The app’s map textures file": "本应用的地图纹理文件",
+  "Make a map texture pack…": "制作地图纹理包…",
+  "Use the game’s own": "使用游戏原版",
+  "Stored uncompressed, about four times the game’s size": "以未压缩方式存储，约为游戏原版大小的四倍",
+  "no picture compiler is set up": "未设置图片编译器",
+  "the picture compiler failed (Logs hold its output)": "图片编译器失败（日志中有它的输出）",
+  "No map texture change is applied now": "目前没有已应用的地图纹理更改",
+  "#|{count} map pictures": {
+    "other": "{count} 张地图图片"
+  },
+  "Written by this app when map texture changes are applied": "应用地图纹理更改时由本应用写入",
+  "Writes the map textures file again from the map texture changes applied on this PC and the game as it is now.": "根据这台电脑上已应用的地图纹理更改和游戏当前的状态，重新写入地图纹理文件。",
+  "Every changed picture goes back to the game’s own, in every match and in the hideout, and the app removes its map textures file. Your projects keep their map texture changes, marked as taken back: each can be applied again from its Map textures tab.": "所有已更改的图片都会恢复为游戏原版，包括每一场对局和藏身处，本应用会删除它的地图纹理文件。你的项目会保留它们的地图纹理更改，并标记为已撤回：每项都可以在其“地图纹理”页中重新应用。",
+  "Save the map texture pack": "保存地图纹理包",
+  "#|The map texture pack was saved as {path} ({count} files).": {
+    "other": "地图纹理包已保存为 {path}（{count} 个文件）。"
+  },
+  "Packs every map texture change applied on this PC into one mod file to give away: about {size}, as large as the app’s map textures file.": "把这台电脑上已应用的所有地图纹理更改打包成一个可发给别人的模组文件：约 {size}，与本应用的地图纹理文件一样大。",
+  "+0 MB (same sheet)": "+0 MB（同一图集）",
+  "{size} (its sheet)": "{size}（它的图集）",
+  "Picture": "图片",
+  "Where": "位置",
+  "Two projects changed pictures of one sheet: the app paints both into the one sheet it writes.": "两个项目更改了同一张图集中的图片：本应用会把两者都画进它写入的那一张图集。",
+  "{file} (not made by this app) changes some of the same map pictures as the map textures file.": "{file}（不是本应用制作的）更改了部分与地图纹理文件相同的地图图片。",
+  "each row: the sheet’s texture (materials/… or models/hideout/materials/…, .vtex_c) and the picture’s rectangle; one sheet is written once with every project’s pictures painted in": "每一行：图集的贴图（materials/… 或 models/hideout/materials/…，.vtex_c）和图片的矩形；一张图集只写入一次，所有项目的图片都画在里面",
+  "Your map texture changes stay in your projects. A project’s changes are written into this file when you click Apply map texture changes on its Map textures tab or install its mod; when two projects change the same picture, the one applied later shows.": "你的地图纹理更改保存在你的项目中。当你在项目的“地图纹理”页点击“应用地图纹理更改”或安装该项目的模组时，它的更改会写入这个文件；两个项目更改同一张图片时，显示较晚应用的那个。",
+  "Use the game’s own takes one change back at once; its project keeps it, marked as taken back, and applies it again only when you ask on its Map textures tab.": "“使用游戏原版”会立即撤回一项更改；它的项目会保留这项更改并标记为已撤回，只有当你在其“地图纹理”页要求时才会重新应用。",
+  "After a game update that changes a picture sheet, the app leaves that sheet out of its file: its pictures show the game’s own until a version of the app knows the new sheet.": "游戏更新更改了某张图集后，本应用会把这张图集排除在它的文件之外：在新版本的应用认识新图集之前，其中的图片显示游戏原版。",
+  "A map texture pack you gave away cannot bring itself up to date: make it again after a game update.": "你发给别人的地图纹理包无法自行更新：游戏更新后请重新制作。",
+  "Map textures": "地图纹理",
+  "Not in this mod file. Apply map texture changes, or installing it, puts them into the app’s map textures file.": "它不在此模组文件中：点击“应用地图纹理更改”或安装此模组时，会写入本应用的地图纹理文件。",
+  "Reset all to default: are you sure?": "全部重置为默认：确定吗？",
+  "This install applies none of them: changes taken back stay out until you apply them again.": "此次安装不会应用其中任何一项：已撤回的更改在你重新应用之前不会放回。",
+  "#|{count} item changes taken back on Installed mods": {
+    "other": "{count} 项物品更改已在“已安装的模组”中撤回"
+  },
+  "#|{count} map pictures taken back on Installed mods": {
+    "other": "{count} 张地图图片已在“已安装的模组”中撤回"
+  },
+  "#|Are you sure? {what} go back to the game’s own.": {
+    "other": "确定吗？{what}将恢复为游戏原版。"
+  },
+  "The app’s hero tags file": "本应用的英雄标签文件",
+  "Nothing is applied now, so there is nothing to pack.": "目前没有已应用的更改，因此没有可打包的内容。",
+  "#|The tag words and colors of {count} mods go back to the game’s on this PC. Your projects keep them; a mod’s tags and colors come back when you install it again.": {
+    "other": "{count} 个模组的标签文字和颜色将在这台电脑上恢复为游戏原版。你的项目会保留它们；重新安装某个模组时，它的标签和颜色会回来。"
+  },
+  "#|{count} mods built by an earlier version of the app keep their tag words until they are built again or removed.": {
+    "other": "{count} 个由早期版本应用构建的模组会保留自己的标签文字，直到重新构建或移除它们。"
+  },
+  "#|Are you sure? The tag words and colors of {count} mods go back to the game’s.": {
+    "other": "确定吗？{count} 个模组的标签文字和颜色将恢复为游戏原版。"
+  },
+  "The tag words and colors of your mods are the game’s again on this PC.": "你的模组的标签文字和颜色在这台电脑上已恢复为游戏原版。",
+  "#|Taken back: the tags and colors of {mods} are the game’s on this PC. Installing one of them again brings its own back.": {
+    "other": "已撤回：{mods} 的标签和颜色在这台电脑上为游戏原版。重新安装其中某个模组，即可让它的标签和颜色回来。"
+  },
+  "#|{mods} were reset to the game’s, but the reset could not finish and the file still holds their tags or colors. Rebuild takes them out.": {
+    "other": "{mods} 已重置为游戏原版，但重置未能完成，文件中仍有它们的标签或颜色。重新生成会将其移除。"
+  },
+  "The hero tags file is out of date: a reset could not finish.": "英雄标签文件已过期：一次重置未能完成。",
+  "This mod’s tags and colors were taken back on Installed mods, so the game shows its own. Installing the mod again applies them.": "此模组的标签和颜色已在“已安装的模组”中撤回，因此游戏显示原版。重新安装此模组即可应用它们。",
+  "Taken back": "已撤回",
+  "Another task is running: wait until it finishes.": "另一项任务正在进行：请等它完成。",
+  "The hero tags file is not checked yet.": "英雄标签文件尚未检查。",
+  "No mod of this app has tag words or colors in force now, so there is nothing to reset.": "目前没有本应用的模组的标签文字或颜色在生效，因此没有可重置的内容。",
+  "The file is missing or was changed: {rebuild} writes it again.": "文件缺失或已被更改：“{rebuild}”会重新写入它。"
 }

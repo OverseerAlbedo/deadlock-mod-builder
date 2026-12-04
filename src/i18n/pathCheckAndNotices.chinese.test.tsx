@@ -53,7 +53,7 @@ describe('The path check and the notifications in Chinese', () => {
     await startIn(chinese, 'zh-CN');
     mocks.detectSettings.mockResolvedValue(chinese);
     mocks.setupStatus.mockResolvedValue(status);
-    fireEvent.click(sidebar().getByRole('button',{name:'设置'}));
+    fireEvent.click(sidebar().getByRole('button',{name:'设置'})); fireEvent.click(within(screen.getByRole('navigation',{name:'设置分区'})).getByRole('button',{name:'文件夹与工具'}));
     fireEvent.click(screen.getAllByRole('button',{name:'检测工具'})[0]);
     expect(await screen.findByRole('heading',{name:'路径检查'})).toBeInTheDocument();
     expect(pathNames()).toEqual(expect.arrayContaining(['社区 SDK', 'Deadlock 安装位置', 'Deadlock 游戏资源包', '资源编译器', 'Source 2 Viewer CLI']));
@@ -63,7 +63,7 @@ describe('The path check and the notifications in Chinese', () => {
   it('the notifications’ summary joins its counts with a full-width comma; Dismiss is 移除 and the error panel’s Close stays 关闭', async () => {
     await startIn(chinese, 'zh-CN');
     mocks.testSetup.mockResolvedValueOnce({passed:true,steps:[{name:'Paths',passed:true,detail:'Every path was found.'}]}).mockRejectedValueOnce(failure);
-    fireEvent.click(sidebar().getByRole('button',{name:'设置'}));
+    fireEvent.click(sidebar().getByRole('button',{name:'设置'})); fireEvent.click(within(screen.getByRole('navigation',{name:'设置分区'})).getByRole('button',{name:'文件夹与工具'}));
     fireEvent.click(screen.getByRole('button',{name:'测试我的设置'}));
     await notices().findByRole('button',{name:/设置测试通过/});
     fireEvent.click(await screen.findByRole('button',{name:'再次测试'}));

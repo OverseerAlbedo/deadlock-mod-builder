@@ -9,7 +9,9 @@ import { useVisible } from "./media";
 import { changeSummary, type ColorMaterial, type ColorMode, type Rgb } from "./colorAdapter";
 import { cssColor } from "./colorMath";
 import { rangeSwatches } from "./ColorRangeCard";
-import { m, t, tp, useT } from "../i18n";
+import { m, t, tc, tp, useT } from "../i18n";
+import { ReachBadge } from "../components/ReachBadge";
+import { rowBadge } from "../components/reach";
 // i18n-area: colors
 
 export type ListFilter = "all" | "changed" | "weapon";
@@ -19,9 +21,14 @@ export interface WeaponMaterials { weapon: ReadonlySet<string>; body: ReadonlySe
 /** The line a material used by both the weapon and the body shows. */
 export const WEAPON_AND_BODY = m("Used by the weapon and the body");
 export const onWeaponAndBody = (id: string, weapon?: WeaponMaterials) => Boolean(weapon?.weapon.has(id) && weapon.body.has(id));
+/** The state pills; a material other models use shows the "Also used" badge instead (`MATERIAL_BADGE`). */
 export const STATE_PILLS: Record<ColorMaterial["state"], string> = {
-  changed: m("Changed"), paused: m("Paused"), shared: m("Shared"), "view-only": m("View only"), missing: m("Unavailable"), original: "",
+  changed: m("Changed"), paused: m("Paused"), shared: "", "view-only": m("View only"), missing: m("Unavailable"), original: "",
 };
+/** The badge of a material the game's data names for other models (reach table, `hero_materials`). */
+export const MATERIAL_BADGE = rowBadge("hero_materials", "proven");
+/** Whether the material's row and editor show `MATERIAL_BADGE`. */
+export const materialAlsoUsed = (material: ColorMaterial) => material.sharedWith.length > 0 && !material.missing;
 /** The second line of a row: what changed, or the material's state (in the language shown). */
 export function stateLine(material: ColorMaterial, mode: ColorMode): string {
   if (material.values) return changeSummary(material.values);
@@ -30,6 +37,15 @@ export function stateLine(material: ColorMaterial, mode: ColorMode): string {
   if (material.sharedWith.length) return tp(material.sharedWith.length, { one: "Also used by {count} other model", other: "Also used by {count} other models" });
   return mode === "hero" ? t("Game colors") : t("Original colors");
 }
+/** The second line as a row writes it beside the "Also used" badge: the badge says what the shared state's line
+ * would, so that line is left out (the badge's hover names the other models). */
+export function rowLine(material: ColorMaterial, mode: ColorMode): string {
+  const line = stateLine(material, mode);
+  return materialAlsoUsed(material) && MATERIAL_BADGE && !material.values && material.state !== "view-only" ? "" : line;
+}
+const MATERIAL_USERS = m("Also used by: {models}.");
+/** "Also used by: …" with the other models' names (the editor's line and the badge's hover). */
+export const materialUsers = (material: ColorMaterial) => t(MATERIAL_USERS, { models: material.sharedWith.join(tc("list separator", ", ")) });
 /** The color the small dot shows: your tint, else what your first color range turns its color into. */
 export function yourColor(material: ColorMaterial): Rgb | null {
   if (!material.values) return null;
@@ -156,10 +172,18 @@ export function ColorMaterialList({ materials, mode, selected, select, filter: c
                     <div className="color-row-text" title={`${material.label}\n${stateLine(material, mode)}`}>
                       {/* A name the column cuts: its full name, and its file to tell two of one name apart. */}
                       <strong title={material.id && material.id !== material.label ? `${material.label}\n${material.id}` : material.label}>{material.label}</strong>
-                      <small>{stateLine(material, mode)}</small>
+                      {/* The name has the first line to itself; the "Also used" badge sits on the second. */}
+                      <div className="color-row-line">
+                        {rowLine(material, mode) && <small>{rowLine(material, mode)}</small>}
+                        {materialAlsoUsed(material) && MATERIAL_BADGE && <ReachBadge kind={MATERIAL_BADGE} models users={materialUsers(material)} />}
+                      </div>
                       {onWeaponAndBody(material.id, weapon) && <small>{t(WEAPON_AND_BODY)}</small>}
                     </div>
-                    {pill && <span className={`color-pill ${material.state}`}>{t(pill)}</span>}
+                    {pill && (
+                      <span className="color-row-marks">
+                        <span className={`color-pill ${material.state}`}>{t(pill)}</span>
+                      </span>
+                    )}
                   </div>
                 );
               })}

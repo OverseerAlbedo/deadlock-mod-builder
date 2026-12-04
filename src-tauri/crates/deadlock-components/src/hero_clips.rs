@@ -36,7 +36,7 @@ use deadlock_preparation::clip_decode::{normalize, product, Clip, Local, Skeleto
 use deadlock_preparation::clip_making::{self, MadeReport, Switches, SWITCHES};
 use deadlock_project::customization::ResourceReplacement;
 use deadlock_project::made_clip::MadeClip;
-use deadlock_project::taken_clip::{TakenArms, TakenClip};
+use deadlock_project::taken_clip::{TakenArms, TakenClip, TakenTurn, TakenWay};
 use deadlock_vpk::Vpk;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,37 +52,134 @@ pub const HELD_MENU_POLICY: &str = "hero-clip-as-it-looks-held-menu-v1";
 
 /// The menu clips the game plays once and then holds (main menu,
 /// matchmaking, hero select, hero reveal, and the pose some heroes use for
-/// them), by the clip's file name. The game's data cannot tell this here:
-/// the hero's menu graph picks its state from a value the game's code sets,
-/// and the Motion catalog reads only which clips a graph names. The looping
+/// them), by the clip's file name: how a taken row WITHOUT a `way` is placed
+/// and which policy it carries (unchanged since it was made). The looping
 /// menu clips (shop, hero info) are not in the list and stay on the floor.
+/// A row WITH a way goes by the places the hero's menu graph plays the clip
+/// on instead (`motion::ClipDetails::menu_places`, `way_places`).
 pub const HELD_MENU_CLIPS: &[&str] = &["ui_hero_select", "ui_main_menu", "ui_matchmaking", "ui_hero_reveal", "ui_hero_pose"];
 
+fn clip_stem(target: &str) -> String {
+    let file = target.rsplit(['/', '\\']).next().unwrap_or(target).to_ascii_lowercase();
+    file.trim_end_matches("_c").trim_end_matches(".vnmclip").to_string()
+}
 /// Whether this hero's clip `target` (a game path) is a held menu clip: the
 /// one place that decides it.
 pub fn is_held_menu_clip(target: &str) -> bool {
-    let file = target.rsplit(['/', '\\']).next().unwrap_or(target).to_ascii_lowercase();
-    let stem = file.trim_end_matches("_c").trim_end_matches(".vnmclip");
-    HELD_MENU_CLIPS.contains(&stem)
+    HELD_MENU_CLIPS.contains(&clip_stem(target).as_str())
 }
 
 /// The retarget version a taken clip of this hero's clip `target` is built
-/// with (what a receipt must carry).
+/// with (what a receipt must carry), for a row without a `way` carried from
+/// another skeleton.
 pub fn policy_for(target: &str) -> &'static str {
     if is_held_menu_clip(target) { HELD_MENU_POLICY } else { POLICY }
 }
 
+/// A row of the same skeleton written bone for bone (`TakenSwitches::same_skeleton`).
+pub const COPIED_POLICY: &str = "hero-clip-copied-v1";
+/// The same, on a held menu clip (placed where the hero's own held pose stands).
+pub const COPIED_HELD_MENU_POLICY: &str = "hero-clip-copied-held-menu-v1";
+/// Rows with a `way` (carried from another skeleton / copied from the same):
+/// one version per way, so changing only the way asks for a new build.
+/// Version 2: the ways and the held move go by the places the hero's menu
+/// graph plays the clip on, no longer by the clip's file name.
+pub const WAY_POLICIES: [(TakenWay, &str, &str); 3] = [
+    (TakenWay::Loop, "hero-clip-as-it-looks-menu-loop-v2", "hero-clip-copied-menu-loop-v2"),
+    (TakenWay::Once, "hero-clip-as-it-looks-menu-once-v2", "hero-clip-copied-menu-once-v2"),
+    (TakenWay::Hold, "hero-clip-as-it-looks-menu-hold-v2", "hero-clip-copied-menu-hold-v2"),
+];
+/// The same for a row turned towards the camera (`TakenClip::turn`): only
+/// once and hold can be turned.
+pub const CAMERA_WAY_POLICIES: [(TakenWay, &str, &str); 2] = [
+    (TakenWay::Once, "hero-clip-as-it-looks-menu-once-camera-v1", "hero-clip-copied-menu-once-camera-v1"),
+    (TakenWay::Hold, "hero-clip-as-it-looks-menu-hold-camera-v1", "hero-clip-copied-menu-hold-camera-v1"),
+];
+
+/// The version a taken row is built with: `policy_for` for a row without a
+/// way carried from another skeleton (exactly as before), else the policy of
+/// its way, and of a copy when `copied` (both clips name the same skeleton and
+/// `TakenSwitches::same_skeleton` is on).
+pub fn policy_of(target: &str, taken: &TakenClip, copied: bool) -> &'static str {
+    match (taken.way, copied) {
+        (None, false) => policy_for(target),
+        (None, true) => {
+            if is_held_menu_clip(target) { COPIED_HELD_MENU_POLICY } else { COPIED_POLICY }
+        }
+        (Some(way), copied) => {
+            let turned = taken.turn == Some(TakenTurn::Camera);
+            let row = if turned { CAMERA_WAY_POLICIES.iter().find(|p| p.0 == way) } else { None }.or_else(|| WAY_POLICIES.iter().find(|p| p.0 == way)).expect("every way has a policy");
+            if copied { row.2 } else { row.1 }
+        }
+    }
+}
+/// Whether a receipt's entry was written as a copy (the same skeleton file on
+/// both sides, with the switch on and the whole body from the animation).
+fn copied_entry(kept: &TakenEntry, opened: TakenSwitches) -> bool {
+    opened.same_skeleton && kept.taken.arms == TakenArms::Source && casefold(&kept.source_skeleton) == casefold(&kept.target_skeleton) && kept.source_skeleton_sha256 == kept.target_skeleton_sha256
+}
+
 /// What taking a clip may do beyond the made-clip `Switches`. One place:
 /// the build, the install check and the page use `TAKEN_SWITCHES`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TakenSwitches {
     /// A held menu clip the game stores as a single frame (a pose, not a
     /// motion) may be taken from another hero: it holds the other hero's
-    /// last pose. Off: such a clip is refused (`TARGET_NOT_FULL`).
+    /// last pose. Off: such a clip is refused (`TARGET_SINGLE_POSE`).
     pub one_frame_menu_poses: bool,
+    /// How a held menu pose taken from another hero is turned about the
+    /// vertical axis (`clip_author::Facing`). `AsMade`: not turned, the pose
+    /// faces as the other hero's does in its own space. A set that turns
+    /// needs its own `HELD_MENU_POLICY`, because the clips it gives differ.
+    pub held_facing: clip_author::Facing,
+    /// At what height a held menu pose taken from another hero stands
+    /// (`clip_author::HeldHeight`). `Head`: the head where the hero's own
+    /// pose has it. A set that goes by the feet needs its own
+    /// `HELD_MENU_POLICY` (and way policies), because the clips it gives differ.
+    pub held_height: clip_author::HeldHeight,
+    /// A row may ask (`TakenClip::turn` camera) for its pose held while the
+    /// hero is hovered (a `way` that plays on the hero selection screen) to
+    /// be turned so its chest faces that screen's camera, read from the
+    /// hero's selection map beside the game archive
+    /// (`motion::selection_camera_of`; `clip_author::Facing::Toward`), in
+    /// place of `held_facing`, under `CAMERA_WAY_POLICIES`. Without the map
+    /// it is not turned and says why. Off: such a row is refused (`TURN_OFF`).
+    pub held_toward_camera: bool,
+    /// A taken animation on a menu screen may play as its row's `way` says
+    /// (loop, once, or hold one moment). Off: a row with a way is refused
+    /// (`WAYS_OFF`); rows without one are built as before either way.
+    pub menu_ways: bool,
+    /// Once or a loop may be played on a menu pose the game stores as a
+    /// single frame (the written animation is longer than the game's).
+    /// Off: refused (`WAY_ONE_FRAME`); holding one moment is not affected.
+    pub ways_on_one_frame: bool,
+    /// When the animation taken and this hero's clip name the SAME skeleton
+    /// file (the hero's own animations), every bone is written as the
+    /// animation has it (`clip_author::copy`: fingers, weapon and helper
+    /// bones too; no body bones needed) instead of carrying the body. Off:
+    /// the body is carried as from another hero. On, such rows have their
+    /// own policies (`COPIED_POLICY`, …).
+    pub same_skeleton: bool,
 }
 /// The app's set. Change it only together with the test below.
-pub const TAKEN_SWITCHES: TakenSwitches = TakenSwitches { one_frame_menu_poses: true };
+pub const TAKEN_SWITCHES: TakenSwitches = TakenSwitches { one_frame_menu_poses: true, held_facing: clip_author::Facing::AsMade, held_height: clip_author::HeldHeight::Head, held_toward_camera: true, menu_ways: true, ways_on_one_frame: false, same_skeleton: false };
+#[cfg(feature = "taken-clip-test-switches")]
+static TEST_SWITCHES: std::sync::Mutex<Option<TakenSwitches>> = std::sync::Mutex::new(None);
+/// Other taken-clip switches for a test or a local test package only
+/// (feature `taken-clip-test-switches`, never enabled by the app's own build).
+#[cfg(feature = "taken-clip-test-switches")]
+pub fn open_for_test(switches: Option<TakenSwitches>) {
+    *TEST_SWITCHES.lock().unwrap_or_else(|e| e.into_inner()) = switches;
+}
+/// The taken-clip switches in force: `TAKEN_SWITCHES` (or a test's own, see
+/// `open_for_test`). The build, the install check and the page read this.
+pub fn taken_switches() -> TakenSwitches {
+    #[cfg(feature = "taken-clip-test-switches")]
+    if let Some(test) = *TEST_SWITCHES.lock().unwrap_or_else(|e| e.into_inner()) {
+        return test;
+    }
+    TAKEN_SWITCHES
+}
 
 /// The body bones a clip is carried on. Both heroes need every one of them.
 pub const BODY: &[&str] = &[
@@ -95,8 +192,16 @@ pub const ARMS: &[&str] = &["clavicle_L", "arm_upper_L", "arm_lower_L", "hand_L"
 // Refusals (the page and troubleshooting compare them; TS `takenTypes.ts`).
 /// This hero's clip is a layer: nothing can be taken onto it.
 pub const TARGET_ADDITIVE: &str = "This clip cannot be taken from another hero. The game adds it on top of other clips (a lean or a layer, not a full pose), and only full poses can be taken. A compiled clip file can still replace it.";
-/// This hero's clip holds a single pose, model-space bones or scaled bones.
-pub const TARGET_NOT_FULL: &str = "This clip cannot be taken from another hero. The game stores it in a way the app does not write (a single pose, bones sampled in the model's space, or bones that change size). A compiled clip file can still replace it.";
+/// This hero's clip holds a single pose (and is not a held menu pose).
+pub const TARGET_SINGLE_POSE: &str = "This clip cannot be taken from another hero. It holds a single pose, not a motion. A compiled clip file can still replace it.";
+/// This hero's clip samples bones in the model's space.
+pub const TARGET_MODEL_SPACE: &str = "This clip cannot be taken from another hero. The game stores some of its bones measured from the model instead of from their parent bone, which the app does not write. A compiled clip file can still replace it.";
+/// This hero's clip has a bone whose size changes over the clip, or a body
+/// bone that is sized or hangs below a sized bone (`refused`).
+pub const TARGET_SCALED: &str = "This clip cannot be taken from another hero. Some of its bones change size while it plays, or a bone of the body changes size or hangs below one that does, which the app does not write. A compiled clip file can still replace it.";
+/// This hero's clip is refused for a reason without a sentence of its own
+/// (none today: `target_sentence` names every reason `clip_making` gives).
+pub const TARGET_NOT_FULL: &str = "This clip cannot be taken from another hero. The game stores it in a way the app does not write. A compiled clip file can still replace it.";
 /// The other hero's clip is a layer.
 pub const SOURCE_ADDITIVE: &str = "That clip of the other hero cannot be used. The game adds it on top of other clips (a lean or a layer, not a full pose): choose one of that hero's full-pose clips.";
 /// The other hero's clip samples bones in the model's space.
@@ -105,8 +210,6 @@ pub const SOURCE_MODEL_SPACE: &str = "That clip of the other hero cannot be used
 pub const NO_SOURCE_HERO: &str = "The hero this clip is taken from is not in the game any more. Choose another hero for the clip on the Motion page";
 /// Followed by ": " and the clip's path.
 pub const NO_SOURCE_CLIP: &str = "The other hero's clip this clip is taken from is not in the game any more. Choose another of that hero's clips on the Motion page";
-/// A clip taken from the project's own hero.
-pub const SAME_HERO: &str = "A clip is taken from another hero, not from this hero itself. Choose another hero for the clip on the Motion page.";
 /// Followed by " (" the bones ")." (which hero lacks which bones, or which bone hangs differently).
 pub const BODY_NOT_CARRIED: &str = "These two heroes do not share the body a clip is carried on";
 /// Followed by ": " and the decoder's words.
@@ -117,6 +220,82 @@ pub const PART_TOO_LONG: &str = "The part of the other hero's clip that plays do
 pub const GAME_CHANGED: &str = "The other hero's clip or a hero's skeleton changed in the game since this build. Rebuild before installing.";
 /// The install check, when a taken row differs from the build.
 pub const CHANGED_SINCE_BUILD: &str = "A clip taken from another hero changed since this build. Rebuild before installing.";
+// The ways to play a taken animation on a menu screen (`TakenClip::way`).
+pub const WAYS_OFF: &str = "This version of the app cannot yet play a taken animation in a loop, once, or held at one moment. Remove that choice from the clip on the Motion page.";
+pub const WAY_NOT_MENU: &str = "A taken animation can be played in a loop, once, or held at one moment only where the game shows the hero on the hero selection screen or in the shop during a match. This clip plays elsewhere, where the game moves on when an animation ends or nothing of it is seen, so it keeps the game's length.";
+pub const WAY_LOOP_HELD: &str = "On the hero selection screen the game plays this animation once and keeps its last pose, so a taken animation cannot loop there. Choose to play it once.";
+pub const WAY_ONCE_LOOPING: &str = "In the shop during a match the game repeats this animation, so a taken animation cannot play once and stop there. Choose to play it in a loop.";
+pub const WAY_HOLD_NOT_OFFERED: &str = "Holding one moment is offered only for the animation of the hero hovered on the hero selection screen, not for the moment the hero is picked or the shop during a match. Choose another way for this clip.";
+pub const WAY_NO_SHARED: &str = "This animation plays in the shop during a match, where the game repeats it, and also on the hero selection screen, where the game plays it once, so no way of playing a taken animation suits every place it plays. It keeps the game's length.";
+
+/// The ways a taken animation may play on `place`, from what the game does
+/// there: the hovered hero's clip plays once and keeps its last pose (once,
+/// or one moment held); the moment of the pick plays once (a held moment
+/// there is not offered yet); the shop repeats its clip (a loop).
+pub fn ways_at(place: motion::MenuPlace) -> &'static [TakenWay] {
+    match place {
+        motion::MenuPlace::Hover => &[TakenWay::Once, TakenWay::Hold],
+        motion::MenuPlace::Click => &[TakenWay::Once],
+        motion::MenuPlace::Shop => &[TakenWay::Loop],
+    }
+}
+/// Why `way` cannot play on a clip the game plays on `places` (the menu
+/// graph's, `motion::ClipDetails::menu_places`), as the sentence, or None. A
+/// file on several places allows only the ways every place allows; a file on
+/// no place allows none.
+pub fn way_refusal_at(places: &[motion::MenuPlace], way: TakenWay) -> Option<&'static str> {
+    if places.is_empty() {
+        return Some(WAY_NOT_MENU);
+    }
+    let shop = places.contains(&motion::MenuPlace::Shop);
+    if shop && places.iter().any(|&p| p != motion::MenuPlace::Shop) {
+        // The shop repeats, the hero selection screen plays once: no shared way.
+        return Some(WAY_NO_SHARED);
+    }
+    // The place that refuses the way says why.
+    let refusing = places.iter().find(|&&p| !ways_at(p).contains(&way))?;
+    Some(match (refusing, way) {
+        (_, TakenWay::Loop) => WAY_LOOP_HELD,
+        (motion::MenuPlace::Shop, TakenWay::Once) => WAY_ONCE_LOOPING,
+        _ => WAY_HOLD_NOT_OFFERED,
+    })
+}
+pub const TURN_OFF: &str = "This version of the app cannot yet turn a taken animation towards the camera. Choose As the animation is made for this clip on the Motion page.";
+pub const TURN_NOT_HOVERED: &str = "A taken animation is turned towards the camera only while the hero is hovered on the hero selection screen. This clip plays elsewhere, so choose As the animation is made for it.";
+
+/// What the Motion page may offer for this hero's clip (`menu_offer`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct MenuOffer {
+    /// The places the game plays the clip on (its menu graph's states).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<motion::MenuPlace>,
+    /// The ways a taken animation may play there (`way_places`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ways: Vec<TakenWay>,
+    /// Whether a row may ask for the turn towards the camera: its switch is
+    /// on, the clip plays while the hero is hovered, and the camera is known.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub turn: bool,
+}
+/// The ways and the turn the switches `opened` allow for this hero's clip
+/// `target`, read as the build reads them; nothing while the ways are off.
+pub fn menu_offer(archive: &Vpk, target_model: &str, target: &str, opened: TakenSwitches, cancel: &CancellationToken) -> Result<MenuOffer> {
+    if !opened.menu_ways {
+        return Ok(MenuOffer::default());
+    }
+    let frames = Clip::decode(&crate::read(archive, &compiled(target)?)?).map_err(fail)?.frames.len();
+    let mut offer = MenuOffer::default();
+    for way in [TakenWay::Loop, TakenWay::Once, TakenWay::Hold] {
+        if let Ok(places) = way_places(archive, target_model, target, way, frames, opened, cancel)? {
+            offer.places = places;
+            offer.ways.push(way);
+        }
+    }
+    offer.turn = opened.held_toward_camera && offer.places.contains(&motion::MenuPlace::Hover) && offer.ways.iter().any(|w| matches!(w, TakenWay::Once | TakenWay::Hold)) && motion::selection_camera_of(archive, target_model).is_some();
+    Ok(offer)
+}
+pub const WAY_ONE_FRAME: &str = "This menu pose is a single frame in the game, so a taken animation cannot play on it once or in a loop yet. Hold one moment instead.";
+pub const HOLD_PAST_END: &str = "The moment to hold is past the end of the taken animation. Choose a moment within its length.";
 
 static OTHER_HERO_READS: AtomicUsize = AtomicUsize::new(0);
 /// How many times another hero's files were read for a taken clip (tests:
@@ -431,7 +610,12 @@ pub struct TakenEntry {
 /// the author's report and what the receipt keeps.
 pub struct Taken {
     pub bytes: Vec<u8>,
+    /// The game's clip, as the game has it.
     pub original: Vec<u8>,
+    /// The clip the new one was written over and checked against: the
+    /// game's, or for a `way` the game's made as long as the animation
+    /// (`once`, `loop`) or holding its last pose in every frame (`hold`).
+    pub template: Vec<u8>,
     pub report: MadeReport,
     pub entry: TakenEntry,
     /// This hero's leg length over the other hero's.
@@ -455,18 +639,22 @@ pub fn hero_name(model: &str) -> String {
     roster_hero(model).ok().flatten().map(|h| h.name).unwrap_or_else(|| model.rsplit('/').next().unwrap_or(model).trim_end_matches("_c").trim_end_matches(".vmdl").to_string())
 }
 
-/// The clip `target` of `target_model` taken from `taken` with `SWITCHES`.
+/// The made clips' switches a taken clip is written with: `SWITCHES` less the
+/// held menu pose, which places only a clip made from an animation (a taken
+/// clip has its own placement), so a taken receipt keeps its switch set.
+pub const TAKING: Switches = Switches { held_menu_pose: false, ..SWITCHES };
+
+/// The clip `target` of `target_model` taken from `taken` with `TAKING`.
 pub fn author_row(archive: &Vpk, target_model: &str, target: &str, taken: &TakenClip, cancel: &CancellationToken) -> Result<Taken> {
-    author_with(archive, target_model, target, taken, SWITCHES, cancel)
+    author_with(archive, target_model, target, taken, TAKING, cancel)
 }
 
-/// Checks the other hero and its clip: in the roster, not this hero, in the
-/// game, one of that hero's clips (as the Motion page lists them), a full pose.
+/// Checks the source hero and its clip: in the roster, in the game, one of
+/// that hero's clips (as the Motion page lists them), a full pose. The source
+/// hero may be this hero itself (`target_model`): both clips then name the
+/// same skeleton, so the carry has no correction and a size of 1.
 /// Returns the clip's bytes and decode.
-fn source_clip(archive: &Vpk, target_model: &str, taken: &TakenClip, cancel: &CancellationToken) -> Result<(Vec<u8>, Clip)> {
-    if casefold(&compiled(&taken.hero)?) == casefold(&compiled(target_model)?) {
-        return Err(fail(SAME_HERO));
-    }
+fn source_clip(archive: &Vpk, taken: &TakenClip, cancel: &CancellationToken) -> Result<(Vec<u8>, Clip)> {
     let hero = roster_hero(&taken.hero)?;
     let model = compiled(&taken.hero)?;
     if hero.is_none() || !archive.entries.contains_key(&casefold(&model)) {
@@ -489,54 +677,205 @@ fn source_clip(archive: &Vpk, target_model: &str, taken: &TakenClip, cancel: &Ca
 
 /// How this hero's clip `target` is placed with the taken-clip switches
 /// `opened`: held menu clips stand where the hero's own held pose does, and
-/// one of a single frame is accepted only while `one_frame_menu_poses` is on.
+/// one of a single frame is accepted only while `one_frame_menu_poses` is on;
+/// only a held menu clip is turned (`held_facing`).
 fn placement(target: &str, opened: TakenSwitches) -> clip_making::Placement {
     let held = is_held_menu_clip(target);
-    clip_making::Placement { held_pose: held, one_frame: held && opened.one_frame_menu_poses }
+    clip_making::Placement { held_pose: held, one_frame: held && opened.one_frame_menu_poses, facing: if held { opened.held_facing } else { clip_author::Facing::AsMade }, held_height: if held { opened.held_height } else { clip_author::HeldHeight::Head }, ..Default::default() }
+}
+/// `placement` for a row: a row without a way is placed exactly as before
+/// (by the clip's name). With a `way` the clip is placed by the `places` the
+/// game plays it on: where the hero is hovered (a clip played once and held)
+/// it stands where the hero's own pose does and may be turned; at the moment
+/// of the pick and in the shop it stands on the floor. `hold` holds its
+/// moment in every frame, and a helper bone on a still template follows the
+/// nearest changed bone (`clip_author::Options::still_leaders`).
+fn placement_of(target: &str, taken: &TakenClip, opened: TakenSwitches, places: &[motion::MenuPlace]) -> clip_making::Placement {
+    match taken.way {
+        None => placement(target, opened),
+        Some(_) => {
+            let held = places.contains(&motion::MenuPlace::Hover);
+            clip_making::Placement {
+                held_pose: held,
+                one_frame: held && opened.one_frame_menu_poses,
+                facing: if held { opened.held_facing } else { clip_author::Facing::AsMade },
+                held_height: if held { opened.held_height } else { clip_author::HeldHeight::Head },
+                held_offset: 0.,
+                hold_at: taken.held_at(),
+                still_leaders: true,
+            }
+        }
+    }
+}
+
+/// The places the game plays this hero's clip `target` on (its menu graph's
+/// states, `motion::ClipDetails::menu_places`), when `way` may be played
+/// there, or the sentence why not. Only a clip of the menu graph that no
+/// other graph of the hero names (during play the game moves on when an
+/// animation ends) and that plays on a place (`way_refusal_at`). `frames`:
+/// the game clip's frame count (a single frame plays once or loops only with
+/// `TakenSwitches::ways_on_one_frame`).
+fn way_places(archive: &Vpk, target_model: &str, target: &str, way: TakenWay, frames: usize, opened: TakenSwitches, cancel: &CancellationToken) -> Result<std::result::Result<Vec<motion::MenuPlace>, &'static str>> {
+    if !opened.menu_ways {
+        return Ok(Err(WAYS_OFF));
+    }
+    let places = menu_places(archive, target_model, target, cancel)?;
+    if let Some(reason) = way_refusal_at(&places, way) {
+        return Ok(Err(reason));
+    }
+    if way != TakenWay::Hold && frames < 2 && !opened.ways_on_one_frame {
+        return Ok(Err(WAY_ONE_FRAME));
+    }
+    Ok(Ok(places))
+}
+/// The places the game plays this hero's clip `target` on: its menu graph's
+/// states (`motion::ClipDetails::menu_places`), none for a clip off the menu
+/// screens. Shared with clips made from an animation (`made_clips`).
+pub fn menu_places(archive: &Vpk, target_model: &str, target: &str, cancel: &CancellationToken) -> Result<Vec<motion::MenuPlace>> {
+    let wanted = casefold(&compiled(target)?);
+    let listed = motion::catalog(archive, target_model, cancel, |_| {})?;
+    Ok(listed.iter().find(|c| casefold(&c.row.target) == wanted && c.details.menu_screen.is_some()).map(|c| c.details.menu_places.clone()).unwrap_or_default())
+}
+
+/// The frame count and length a `once` or `loop` row is written with: the
+/// animation's own (at least two frames).
+fn way_shape(src: &Clip) -> (usize, f64) {
+    let n = src.frames.len().max(2);
+    (n, if src.duration > 0. { src.duration } else { (n - 1) as f64 / 30. })
+}
+
+/// The clip a taken row is written over and checked against (`Taken::template`):
+/// the game's clip `original` itself without a way; for `once` and `loop` the
+/// game's clip made as long as the animation `src` (`clip_encode::retime`);
+/// for `hold` the game's clip with its last (held) frame in every frame, so
+/// that bones the take does not write hold still too.
+fn template_for(original: &[u8], taken: &TakenClip, src: &Clip) -> Result<Vec<u8>> {
+    match taken.way {
+        None => Ok(original.to_vec()),
+        Some(way) => way_template(original, way, way_shape(src)),
+    }
+}
+/// `template_for` with a way: for `once` and `loop` the game's clip
+/// `original` made `shape` long (frames, seconds); for `hold` its last frame
+/// in every frame. Shared with clips made from an animation (`made_clips`).
+pub fn way_template(original: &[u8], way: TakenWay, shape: (usize, f64)) -> Result<Vec<u8>> {
+    match way {
+        TakenWay::Once | TakenWay::Loop => deadlock_preparation::clip_encode::retime(original, shape.0, shape.1).map_err(fail),
+        TakenWay::Hold => {
+            let game = Clip::decode(original).map_err(fail)?;
+            let last = game.frames.last().cloned().ok_or_else(|| fail("The game's clip has no frames."))?;
+            let frames = vec![last; game.frames.len()];
+            deadlock_preparation::clip_encode::reencode_with(original, &frames, deadlock_preparation::clip_encode::Ranges::Keep, deadlock_preparation::clip_encode::Statics::Rewrite).map(|r| r.0).map_err(fail)
+        }
+    }
+}
+
+/// The clip the install check compares a staged taken clip with: the game's
+/// clip `original`, made as long as the animation the receipt's entry names
+/// for `once` and `loop` (read from the game, never from the staged file).
+pub fn compared_clip(archive: &Vpk, kept: &TakenEntry, original: &[u8]) -> Result<Vec<u8>> {
+    match kept.taken.way {
+        Some(TakenWay::Once | TakenWay::Loop) => {
+            let src = Clip::decode(&read_other(archive, &kept.taken.clip)?).map_err(|e| fail(format!("{SOURCE_UNREADABLE}: {e}")))?;
+            let (count, seconds) = way_shape(&src);
+            deadlock_preparation::clip_encode::retime(original, count, seconds).map_err(fail)
+        }
+        _ => Ok(original.to_vec()),
+    }
+}
+
+/// The taken-clip sentence for the one reason a clip cannot be written
+/// (`clip_making::refusal_with`): the reason that applies, never a list.
+fn target_sentence(reason: &str) -> &'static str {
+    match reason {
+        clip_making::ADDITIVE => TARGET_ADDITIVE,
+        clip_making::SINGLE_POSE => TARGET_SINGLE_POSE,
+        clip_making::MODEL_SPACE => TARGET_MODEL_SPACE,
+        clip_making::SCALED => TARGET_SCALED,
+        _ => TARGET_NOT_FULL,
+    }
 }
 
 /// Why this hero's clip (its bytes) cannot be taken, as the taken-clip sentence.
-fn refused(original: &[u8], target: &str, opened: TakenSwitches) -> Result<Option<&'static str>> {
-    Ok(match clip_making::refusal_with(original, placement(target, opened).one_frame).map_err(fail)? {
-        Some(clip_making::ADDITIVE) => Some(TARGET_ADDITIVE),
-        Some(_) => Some(TARGET_NOT_FULL),
-        None => None,
-    })
+/// A bone size the same in every frame is carried as the game's, unless a
+/// `BODY` bone (the bones a taken clip writes) is sized or hangs below a sized
+/// bone: then `TARGET_SCALED` (the author's world maths has no size). The
+/// clip's skeleton is read only when the clip has a sized bone.
+/// `one_frame`: a clip of a single frame may be taken (`Placement::one_frame`).
+fn refused(archive: &Vpk, original: &[u8], one_frame: bool) -> Result<Option<&'static str>> {
+    if let Some(reason) = clip_making::refusal_with(original, one_frame).map_err(fail)? {
+        return Ok(Some(target_sentence(reason)));
+    }
+    let sized = clip_author::sized_tracks(&Clip::decode(original).map_err(fail)?);
+    if sized.iter().any(|s| *s) {
+        let skeleton = made_clips::clip_skeleton(archive, original)?;
+        let at = |names: &[&str]| -> BTreeSet<usize> { (0..skeleton.names.len()).filter(|&i| names.contains(&skeleton.names[i].as_str())).collect() };
+        let feet: Vec<usize> = at(&["ankle_L", "ankle_R"]).into_iter().collect();
+        if clip_author::size_needed(&skeleton, &sized, &at(BODY), &feet).is_some() {
+            return Ok(Some(TARGET_SCALED));
+        }
+    }
+    Ok(None)
 }
 
-/// This hero's clip, refused with the taken-clip sentences.
-fn target_clip(archive: &Vpk, target: &str, opened: TakenSwitches) -> Result<Vec<u8>> {
+/// This hero's clip, refused with the taken-clip sentences, placed as `place`.
+fn target_clip(archive: &Vpk, target: &str, place: clip_making::Placement) -> Result<Vec<u8>> {
     let original = crate::read(archive, &compiled(target)?)?;
-    match refused(&original, target, opened)? {
+    match refused(archive, &original, place.one_frame)? {
         Some(reason) => Err(fail(reason)),
         None => Ok(original),
     }
 }
 
 /// Why this hero's clip `target` cannot be taken from another hero
-/// (`TARGET_ADDITIVE` or `TARGET_NOT_FULL`, the sentences `author_row` refuses
+/// (`TARGET_ADDITIVE`, `TARGET_SINGLE_POSE`, `TARGET_MODEL_SPACE` or
+/// `TARGET_SCALED`, the sentences `author_row` refuses
 /// it with), or None when it can: what the Motion page says before any row is
 /// written.
 pub fn target_refusal(archive: &Vpk, target: &str) -> Result<Option<&'static str>> {
     let original = crate::read(archive, &compiled(target)?)?;
-    refused(&original, target, TAKEN_SWITCHES)
+    refused(archive, &original, placement(target, taken_switches()).one_frame)
 }
 
 /// `author_row` with other switches (tests and comparisons only).
 pub fn author_with(archive: &Vpk, target_model: &str, target: &str, taken: &TakenClip, switches: Switches, cancel: &CancellationToken) -> Result<Taken> {
-    author_opened(archive, target_model, target, taken, switches, TAKEN_SWITCHES, cancel)
+    author_opened(archive, target_model, target, taken, switches, taken_switches(), cancel)
 }
 
 /// `author_with` with other taken-clip switches (tests and comparisons only).
 pub fn author_opened(archive: &Vpk, target_model: &str, target: &str, taken: &TakenClip, switches: Switches, opened: TakenSwitches, cancel: &CancellationToken) -> Result<Taken> {
     taken.validate().map_err(fail)?;
-    let original = target_clip(archive, target, opened)?;
-    let (source_raw, src) = source_clip(archive, target_model, taken, cancel)?;
+    let places = match taken.way {
+        Some(way) => {
+            let raw = crate::read(archive, &compiled(target)?)?;
+            let frames = Clip::decode(&raw).map_err(fail)?.frames.len();
+            way_places(archive, target_model, target, way, frames, opened, cancel)?.map_err(fail)?
+        }
+        None => vec![],
+    };
+    let mut place = placement_of(target, taken, opened, &places);
+    if taken.turn == Some(TakenTurn::Camera) {
+        if !opened.held_toward_camera {
+            return Err(fail(TURN_OFF));
+        }
+        if !place.held_pose {
+            return Err(fail(TURN_NOT_HOVERED));
+        }
+        place.facing = clip_author::Facing::Toward(motion::selection_camera_of(archive, target_model));
+    }
+    let original = target_clip(archive, target, place)?;
+    let (source_raw, src) = source_clip(archive, taken, cancel)?;
     cancel.check()?;
+    if let Some(at) = taken.held_at() {
+        if at > src.duration + 1e-6 {
+            return Err(fail(format!("{HOLD_PAST_END} (at {at:.3} s, the animation has {:.3} s)", src.duration)));
+        }
+    }
+    let template = template_for(&original, taken, &src)?;
     let source_skeleton = skeleton_path(&src.skeleton);
     let source_bytes = read_other(archive, &source_skeleton)?;
     let a = Body::new(Skeleton::decode(&source_bytes).map_err(|e| fail(format!("{SOURCE_UNREADABLE}: {e}")))?, sha(&source_bytes));
-    let game = Clip::decode(&original).map_err(fail)?;
+    let game = Clip::decode(&template).map_err(fail)?;
     if let Some(start) = taken.part_start() {
         if start + game.duration > src.duration + 1e-6 {
             return Err(fail(format!("{PART_TOO_LONG} (from {start:.3} s this clip needs {:.3} s, the other hero's clip has {:.3} s)", game.duration, src.duration)));
@@ -546,49 +885,63 @@ pub fn author_opened(archive: &Vpk, target_model: &str, target: &str, taken: &Ta
     let target_bytes = crate::read(archive, &target_skeleton)?;
     let b = Body::new(Skeleton::decode(&target_bytes).map_err(fail)?, sha(&target_bytes));
     let names = (hero_name(&taken.hero), hero_name(target_model));
-    if let Some(why) = body_mismatch(&a, &b, (&names.0, &names.1)) {
-        return Err(fail(format!("{BODY_NOT_CARRIED} ({why}).")));
-    }
     let stem = taken.clip.rsplit('/').next().unwrap_or(&taken.clip).trim_end_matches(".vnmclip_c");
     let label = format!("{} {stem}", names.0);
-    let (packet, size) = export(&a, &b, &src, taken.arms, &label).map_err(|e| fail(format!("{SOURCE_UNREADABLE}: {e}")))?;
     let made = made_for(taken, &label);
-    cancel.check()?;
-    let (bytes, report) = clip_making::author_placed(&original, &b.skeleton, &packet, &made, switches, placement(target, opened)).map_err(fail)?;
-    motion::validate_clip(&original, &bytes, cancel)?;
-    let driven = packet.bones.iter().map(|r| r.hero.clone()).collect();
-    let own = if taken.arms == TakenArms::Own { ARMS.iter().filter(|n| b.at(n).is_some() && a.at(n).is_some()).map(|n| n.to_string()).collect() } else { vec![] };
+    // The same skeleton file on both sides: every bone as the animation has it.
+    let copied = opened.same_skeleton && taken.arms == TakenArms::Source && casefold(&source_skeleton) == casefold(&target_skeleton) && a.skeleton_sha256 == b.skeleton_sha256;
+    let (bytes, report, size, driven, own) = if copied {
+        cancel.check()?;
+        let (bytes, report) = clip_making::author_copied(&template, &b.skeleton, &src, &made.action, &made, switches, place).map_err(fail)?;
+        let driven = BODY.iter().filter(|n| b.at(n).is_some()).map(|n| n.to_string()).collect();
+        (bytes, report, 1., driven, vec![])
+    } else {
+        if let Some(why) = body_mismatch(&a, &b, (&names.0, &names.1)) {
+            return Err(fail(format!("{BODY_NOT_CARRIED} ({why}).")));
+        }
+        let (packet, size) = export(&a, &b, &src, taken.arms, &label).map_err(|e| fail(format!("{SOURCE_UNREADABLE}: {e}")))?;
+        cancel.check()?;
+        let (bytes, report) = clip_making::author_placed(&template, &b.skeleton, &packet, &made, switches, place).map_err(fail)?;
+        let driven = packet.bones.iter().map(|r| r.hero.clone()).collect();
+        let own = if taken.arms == TakenArms::Own { ARMS.iter().filter(|n| b.at(n).is_some() && a.at(n).is_some()).map(|n| n.to_string()).collect() } else { vec![] };
+        (bytes, report, size, driven, own)
+    };
+    motion::validate_clip(&template, &bytes, cancel)?;
     let entry = TakenEntry {
         taken: taken.clone(),
         switches,
-        policy: policy_for(target).into(),
+        policy: policy_of(target, taken, copied).into(),
         source_clip_sha256: sha(&source_raw),
         source_skeleton,
         source_skeleton_sha256: a.skeleton_sha256.clone(),
         target_skeleton,
         target_skeleton_sha256: b.skeleton_sha256.clone(),
     };
-    Ok(Taken { bytes, original, report, entry, size, driven, own })
+    Ok(Taken { bytes, original, template, report, entry, size, driven, own })
 }
 
 /// Whether the rows' taken clips are the ones a receipt's entries were built
-/// from (rows matched by target, case-blind). Rows and entries without
-/// `taken` always agree here.
+/// from (rows matched by target, case-blind): the same choice (way and held
+/// moment included), switches and policy. Rows and entries without `taken`
+/// always agree here.
 pub fn same_rows(rows: &[ResourceReplacement], entries: &[motion::AnimationEntry]) -> bool {
+    let opened = taken_switches();
     rows.iter().all(|row| {
         let target = casefold(row.target.as_deref().unwrap_or_default());
         let entry = entries.iter().find(|e| casefold(&e.target) == target || casefold(&e.target) == format!("{target}_c"));
         match (&row.taken, entry.and_then(|e| e.taken.as_ref())) {
             (None, None) => true,
-            (Some(taken), Some(kept)) => *taken == kept.taken && kept.switches == SWITCHES && kept.policy == policy_for(&target),
+            (Some(taken), Some(kept)) => *taken == kept.taken && kept.switches == TAKING && kept.policy == policy_of(&target, taken, copied_entry(kept, opened)),
             _ => false,
         }
     })
 }
 
 /// The install check: the other hero's clip and both skeletons are the ones
-/// the build read (only read when there are taken entries).
+/// the build read (only read when there are taken entries), and the policy is
+/// the one this version writes for the entry.
 pub fn verify_entries(archive: &Vpk, entries: &[motion::AnimationEntry], cancel: &CancellationToken) -> Result<()> {
+    let opened = taken_switches();
     for entry in entries {
         let Some(kept) = &entry.taken else { continue };
         cancel.check()?;
@@ -596,7 +949,7 @@ pub fn verify_entries(archive: &Vpk, entries: &[motion::AnimationEntry], cancel:
             let raw = if other { read_other(archive, path) } else { crate::read(archive, path) };
             raw.ok().map(|r| sha(&r))
         };
-        if kept.policy != policy_for(&entry.target)
+        if kept.policy != policy_of(&entry.target, &kept.taken, copied_entry(kept, opened))
             || digest(&kept.taken.clip, true).as_deref() != Some(kept.source_clip_sha256.as_str())
             || digest(&kept.source_skeleton, true).as_deref() != Some(kept.source_skeleton_sha256.as_str())
             || digest(&kept.target_skeleton, false).as_deref() != Some(kept.target_skeleton_sha256.as_str())
@@ -681,6 +1034,9 @@ pub struct SourceClip {
     pub usable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// A clip of the hero's menu screens (the catalog's `menu_screen`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub menu_screen: Option<motion::MenuScreen>,
 }
 
 /// The other hero's clips for this hero's clip `target`, the same name first,
@@ -713,11 +1069,28 @@ pub fn source_clips(target: &motion::CatalogClip, other: &[motion::CatalogClip])
                 rank,
                 usable: reason.is_none(),
                 reason,
+                menu_screen: c.details.menu_screen,
             }
         })
         .collect();
     out.sort_by(|a, b| (a.rank, casefold(&a.label)).cmp(&(b.rank, casefold(&b.label))));
     out
+}
+
+/// The clips offered for this hero's clip `target` and its set: another
+/// hero's clips (`other`) as `source_clips` and `clip_set` give them, or with
+/// `other` None this hero's own clips (`own`): every full pose but `target`
+/// itself (layers and derived copies left out), and no set (each member
+/// would be taken from itself).
+pub fn sources_for(target: &motion::CatalogClip, own: &[motion::CatalogClip], other: Option<&[motion::CatalogClip]>) -> (Vec<SourceClip>, Option<ClipSet>) {
+    match other {
+        Some(other) => (source_clips(target, other), clip_set(&target.row.label, own, other)),
+        None => {
+            let replaced = casefold(&target.row.target);
+            let clips = source_clips(target, own).into_iter().filter(|c| c.usable && casefold(&c.clip) != replaced).collect();
+            (clips, None)
+        }
+    }
 }
 
 /// Clips that belong together: taking one of them from another hero usually
@@ -807,6 +1180,7 @@ pub fn report(archive: &Vpk, taken: &TakenClip, made: &Taken) -> Result<TakenRep
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::motion::MenuPlace::{self, Click, Hover, Shop};
 
     fn turn(axis: usize, angle: f64) -> Q {
         let mut q = [0., 0., 0., (angle / 2.).cos()];
@@ -951,7 +1325,7 @@ mod tests {
                 label: label.into(),
                 summary: motion::Summary { skeleton: "s".into(), frames: 31, duration: 1., tracks: 3, events: 0, additive },
             },
-            details: motion::ClipDetails { name: label.into(), group, direction, graph_named: true, derived_from: None, ends_where_starts: false, menu_screen: None },
+            details: motion::ClipDetails { name: label.into(), group, direction, graph_named: true, derived_from: None, ends_where_starts: false, menu_screen: None, menu_places: vec![] },
         }
     }
 
@@ -974,6 +1348,31 @@ mod tests {
         assert_eq!(order, [("Dash_Ground", 0, true), ("lean_forward", 1, false), ("weapon_run_n", 1, true), ("run_back", 2, true), ("zz_emote", 3, true)]);
         assert_eq!(clips[1].reason.as_deref(), Some(SOURCE_ADDITIVE));
         assert_eq!((clips[0].seconds, clips[0].frames), (1., 31));
+    }
+
+    #[test]
+    fn the_hero_s_own_list_leaves_out_the_replaced_clip_layers_and_copies_and_has_no_set() {
+        use crate::clip_names::{Direction::*, Group::*};
+        let target = listed("dash_ground", Movement, Some(Forward), false);
+        let mut derived = listed("melee.vnmclip+non_additive", Weapon, None, false);
+        derived.details.derived_from = Some("x".into());
+        let mut menu = listed("ui_hero_select", Other, None, false);
+        menu.details.menu_screen = Some(motion::MenuScreen::Held);
+        let mut upper = listed("DASH_GROUND", Movement, Some(Forward), false);
+        upper.row.target = target.row.target.to_uppercase();
+        let own = vec![upper, listed("dash_air_back", Movement, Some(Backward), false), listed("lean_forward", Movement, Some(Forward), true), listed("melee", Weapon, None, false), derived, menu];
+        let (clips, set) = sources_for(&target, &own, None);
+        let shown: Vec<(&str, bool)> = clips.iter().map(|c| (c.label.as_str(), c.usable)).collect();
+        assert_eq!(shown, [("dash_air_back", true), ("melee", true), ("ui_hero_select", true)]);
+        assert_eq!(clips[2].menu_screen, Some(motion::MenuScreen::Held));
+        assert_eq!(clips[0].menu_screen, None);
+        assert!(set.is_none(), "a set taken from itself changes nothing");
+        // Another hero: the list and the set as before.
+        let other: Vec<_> = ["dash_ground", "dash_air_back"].iter().map(|l| listed(l, Movement, None, false)).collect();
+        let (clips, set) = sources_for(&target, &own, Some(&other));
+        assert_eq!(clips, source_clips(&target, &other));
+        assert_eq!(set, clip_set("dash_ground", &own, &other));
+        assert!(set.is_some());
     }
 
     #[test]
@@ -1000,7 +1399,7 @@ mod tests {
         for target in ["models/heroes/a/clips/ui_shop.vnmclip_c", "models/heroes/a/clips/ui_hero_info.vnmclip_c", "models/heroes/a/clips/ui_pose.vnmclip_c", "models/heroes/a/clips/ui_hero_select_alt1.vnmclip_c", "models/heroes/a/clips/weapon_run_n.vnmclip_c"] {
             assert!(!is_held_menu_clip(target), "{target}");
             assert_eq!(policy_for(target), POLICY, "gameplay clips keep their version");
-            assert_eq!(placement(target, TakenSwitches { one_frame_menu_poses: true }), clip_making::Placement::default());
+            assert_eq!(placement(target, TakenSwitches { one_frame_menu_poses: true, held_facing: clip_author::Facing::AsGame, ..TAKEN_SWITCHES }), clip_making::Placement::default());
         }
         assert_ne!(POLICY, HELD_MENU_POLICY);
     }
@@ -1017,7 +1416,7 @@ mod tests {
             made: None,
             taken: Some(TakenEntry {
                 taken: TakenClip::new("models/heroes/b/b.vmdl", "models/heroes/b/clips/ui_hero_select.vnmclip_c"),
-                switches: SWITCHES,
+                switches: TAKING,
                 policy: policy.into(),
                 source_clip_sha256: String::new(),
                 source_skeleton: String::new(),
@@ -1025,6 +1424,7 @@ mod tests {
                 target_skeleton: String::new(),
                 target_skeleton_sha256: String::new(),
             }),
+            face: None,
         };
         let row = |target: &str| ResourceReplacement { enabled: Some(true), target: Some(target.into()), taken: Some(TakenClip::new("models/heroes/b/b.vmdl", "models/heroes/b/clips/ui_hero_select.vnmclip_c")), ..Default::default() };
         let (menu, run) = ("models/heroes/a/clips/ui_hero_select.vnmclip_c", "models/heroes/a/clips/weapon_run_n.vnmclip_c");
@@ -1034,12 +1434,135 @@ mod tests {
         assert!(!same_rows(&[row(run)], &[entry(run, HELD_MENU_POLICY)]));
     }
 
+    /// A refused clip is told the one reason that applies: every reason the
+    /// clip writer gives has its own sentence, and none of them is a list.
+    #[test]
+    fn a_clip_that_cannot_be_taken_is_told_the_one_reason_that_applies() {
+        let told = [
+            (clip_making::ADDITIVE, TARGET_ADDITIVE, "on top of other clips"),
+            (clip_making::SINGLE_POSE, TARGET_SINGLE_POSE, "a single pose"),
+            (clip_making::MODEL_SPACE, TARGET_MODEL_SPACE, "measured from the model"),
+            (clip_making::SCALED, TARGET_SCALED, "change size"),
+        ];
+        for (reason, sentence, words) in told {
+            assert_eq!(target_sentence(reason), sentence);
+            assert!(sentence.starts_with("This clip cannot be taken from another hero. ") && sentence.contains(words), "{sentence}");
+            assert_ne!(sentence, TARGET_NOT_FULL);
+            // No other reason's words in this reason's sentence.
+            for (_, _, other) in told.iter().filter(|(r, _, _)| *r != reason) {
+                assert!(!sentence.contains(other), "{sentence} also says {other}");
+            }
+        }
+        assert_eq!(target_sentence("a reason added later"), TARGET_NOT_FULL);
+    }
+
+    #[test]
+    fn a_way_has_its_own_policy_and_a_row_without_one_keeps_its_own() {
+        let select = "models/heroes/a/clips/ui_hero_select.vnmclip_c";
+        let info = "models/heroes/a/clips/UI_Hero_Info.vnmclip_c";
+        let run = "models/heroes/a/clips/weapon_run_n.vnmclip_c";
+        let mut taken = TakenClip::new("models/heroes/b/b.vmdl", "models/heroes/b/clips/melee.vnmclip_c");
+        // Without a way and carried: exactly the policies before.
+        assert_eq!((policy_of(select, &taken, false), policy_of(run, &taken, false)), (HELD_MENU_POLICY, POLICY));
+        // The same skeleton written bone for bone: its own policies.
+        assert_eq!((policy_of(select, &taken, true), policy_of(run, &taken, true)), (COPIED_HELD_MENU_POLICY, COPIED_POLICY));
+        let mut seen = BTreeSet::from([POLICY, HELD_MENU_POLICY, COPIED_POLICY, COPIED_HELD_MENU_POLICY]);
+        for way in [TakenWay::Loop, TakenWay::Once, TakenWay::Hold] {
+            taken.way = Some(way);
+            for copied in [false, true] {
+                let p = policy_of(select, &taken, copied);
+                assert!(p.contains(way.name()) && seen.insert(p), "{p}");
+                assert!(p.ends_with("-v2"), "{p}: the ways go by the place since v2");
+                assert_eq!(policy_of(info, &taken, copied), p, "the screen does not change a way's policy");
+            }
+        }
+        // A row with a way: hold holds its moment, and helper bones on a still clip follow the nearest bone.
+        taken.way = Some(TakenWay::Hold);
+        taken.hold_seconds = Some(0.4);
+        let held = placement_of(select, &taken, TAKEN_SWITCHES, &[Hover]);
+        assert_eq!((held.hold_at, held.still_leaders, held.held_pose), (Some(0.4), true, true));
+        taken.way = None;
+        taken.hold_seconds = None;
+        assert_eq!(placement_of(select, &taken, TAKEN_SWITCHES, &[]), placement(select, TAKEN_SWITCHES), "a row without a way is placed as before");
+    }
+
+    /// The ways each place allows, from what the game does there: the
+    /// hovered hero plays once and holds (played once or held), the moment
+    /// of the pick plays once, the shop repeats.
+    #[test]
+    fn each_place_allows_its_own_ways_and_a_file_on_several_only_the_ways_all_allow() {
+        use TakenWay::{Hold, Loop, Once};
+        assert_eq!(ways_at(Hover), [Once, Hold]);
+        assert_eq!(ways_at(Click), [Once]);
+        assert_eq!(ways_at(Shop), [Loop]);
+        let table: [(&[MenuPlace], TakenWay, Option<&str>); 15] = [
+            (&[Hover], Once, None),
+            (&[Hover], Hold, None),
+            (&[Hover], Loop, Some(WAY_LOOP_HELD)),
+            (&[Click], Once, None),
+            (&[Click], Loop, Some(WAY_LOOP_HELD)),
+            (&[Click], Hold, Some(WAY_HOLD_NOT_OFFERED)),
+            (&[Shop], Loop, None),
+            (&[Shop], Once, Some(WAY_ONCE_LOOPING)),
+            (&[Shop], Hold, Some(WAY_HOLD_NOT_OFFERED)),
+            // One file hovered and picked: once only.
+            (&[Hover, Click], Once, None),
+            (&[Hover, Click], Hold, Some(WAY_HOLD_NOT_OFFERED)),
+            (&[Hover, Click], Loop, Some(WAY_LOOP_HELD)),
+            // One file in the shop and on the selection screen: no way suits both.
+            (&[Click, Shop], Loop, Some(WAY_NO_SHARED)),
+            (&[Hover, Shop], Once, Some(WAY_NO_SHARED)),
+            // No place a player sees.
+            (&[], Once, Some(WAY_NOT_MENU)),
+        ];
+        for (places, way, refusal) in table {
+            assert_eq!(way_refusal_at(places, way), refusal, "{places:?} {way:?}");
+        }
+    }
+
+    /// With a way, the held move (and its turn) goes by the place: only the
+    /// hovered hero's clip, which the game plays once and holds, stands where
+    /// the hero's own pose does; the moment of the pick and the shop stand on
+    /// the floor, whatever the file's name.
+    #[test]
+    fn with_a_way_the_held_move_goes_by_the_place_not_the_name() {
+        let mut taken = TakenClip::new("models/heroes/a/a.vmdl", "models/heroes/a/clips/run.vnmclip_c");
+        taken.way = Some(TakenWay::Once);
+        let turned = TakenSwitches { held_facing: clip_author::Facing::AsGame, ..TAKEN_SWITCHES };
+        let select = "models/heroes/a/clips/ui_hero_select.vnmclip_c";
+        let shop = "models/heroes/a/clips/ui_shop_idle.vnmclip_c";
+        let on = |target: &str, places: &[MenuPlace]| placement_of(target, &taken, turned, places);
+        assert!(on(shop, &[Hover]).held_pose && on(shop, &[Hover]).facing == clip_author::Facing::AsGame, "a shop idle the hovered state plays");
+        assert!(on(select, &[Hover, Click]).held_pose);
+        for places in [&[Click][..], &[Shop], &[Click, Shop]] {
+            let p = on(select, places);
+            assert!(!p.held_pose && p.facing == clip_author::Facing::AsMade, "{places:?}: on the floor, not turned");
+        }
+    }
+
     #[test]
     fn the_app_s_taken_switches_are_the_enabled_kinds() {
-        assert_eq!(TAKEN_SWITCHES, TakenSwitches { one_frame_menu_poses: true });
+        assert_eq!(TAKEN_SWITCHES, TakenSwitches { one_frame_menu_poses: true, held_facing: clip_author::Facing::AsMade, held_height: clip_author::HeldHeight::Head, held_toward_camera: true, menu_ways: true, ways_on_one_frame: false, same_skeleton: false });
+        // A taken clip is made with the made clips' switches less the held menu pose, which places only a
+        // clip made from an animation: a taken receipt keeps its switch set.
+        assert_eq!(TAKING, clip_making::Switches { held_menu_pose: false, ..SWITCHES });
+        assert!(!serde_json::to_string(&TAKING).unwrap().contains("held_menu_pose"));
+        // The app's set keeps a held pose's head at the hero's own head height; a set that goes by the feet does so for held menu clips only.
+        let feet = TakenSwitches { held_height: clip_author::HeldHeight::Feet, ..TAKEN_SWITCHES };
+        assert_eq!(placement("models/heroes/a/clips/ui_hero_pose.vnmclip_c", TAKEN_SWITCHES).held_height, clip_author::HeldHeight::Head);
+        assert_eq!(placement("models/heroes/a/clips/ui_hero_pose.vnmclip_c", feet).held_height, clip_author::HeldHeight::Feet);
+        assert_eq!(placement("models/heroes/a/clips/weapon_stand_idle.vnmclip_c", feet).held_height, clip_author::HeldHeight::Head);
+        let mut hovered = TakenClip::new("models/heroes/a/a.vmdl", "models/heroes/a/clips/run.vnmclip_c");
+        hovered.way = Some(TakenWay::Hold);
+        hovered.hold_seconds = Some(0.);
+        assert_eq!(placement_of("models/heroes/a/clips/x.vnmclip_c", &hovered, feet, &[Hover]).held_height, clip_author::HeldHeight::Feet);
+        assert_eq!(placement_of("models/heroes/a/clips/ui_hero_select.vnmclip_c", &hovered, feet, &[Click]).held_height, clip_author::HeldHeight::Head);
         let menu = "models/heroes/a/clips/ui_hero_pose.vnmclip_c";
         assert!(placement(menu, TAKEN_SWITCHES).one_frame);
-        assert!(!placement(menu, TakenSwitches { one_frame_menu_poses: false }).one_frame);
+        assert!(!placement(menu, TakenSwitches { one_frame_menu_poses: false, ..TAKEN_SWITCHES }).one_frame);
+        // The app's set does not turn a held pose; a set that does turns held menu clips only.
+        assert_eq!(placement(menu, TAKEN_SWITCHES).facing, clip_author::Facing::AsMade);
+        assert_eq!(placement(menu, TakenSwitches { held_facing: clip_author::Facing::AsGame, ..TAKEN_SWITCHES }).facing, clip_author::Facing::AsGame);
         // Only held menu clips: a one-frame gameplay clip stays refused.
         assert!(!placement("models/heroes/a/clips/weapon_stand_idle.vnmclip_c", TAKEN_SWITCHES).one_frame);
     }

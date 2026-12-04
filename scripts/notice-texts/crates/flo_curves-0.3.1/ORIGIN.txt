@@ -1,0 +1,4 @@
+flo_curves 0.3.1 is published without a license file; its Cargo.toml declares
+"Apache-2.0". The repository (https://github.com/Logicalshift/flo_curves) added
+its LICENSE file, the Apache License 2.0 text, after that release. This is that
+file, copied unchanged from the published flo_curves 0.8.1 crate.

@@ -51,6 +51,13 @@ pub const READY_MADE_MODEL: &str = "This project uses a ready-made DMX model. A 
 /// A model prepared as Unrigged humanoid: it has no skeleton of its own to animate.
 pub const UNRIGGED_MODEL: &str = "This model was prepared without a skeleton of its own (Unrigged humanoid), so there is no animation of it to make a clip from. A clip is made from an animation of a rigged character that the app prepared: prepare a rigged character file on Prepare model, then make the clip";
 pub const NOT_MADE: &str = "This clip is not made from its animation yet, or the animation file, the animation or the prepared model changed since. Make the clip again on the Motion page";
+/// The animation file a clip is made from is not there any more (moved, renamed or deleted).
+/// A title: the file is the error's details.
+pub const SOURCE_MISSING: &str = "Your animation file was not found";
+/// Whether nothing is at `source` (`SOURCE_MISSING`); a file that is there but cannot be read is not this.
+pub fn source_missing(source: &Path) -> bool {
+    matches!(fs::metadata(source), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+}
 /// Followed by ": " and the file.
 pub const ONLY_ANIMATION_FILES: &str = "A clip is made from an animation in a Blender, FBX or glTF file (.blend, .fbx, .glb or .gltf)";
 /// A .gltf names its data and images beside it, so it is never copied to a
@@ -60,7 +67,11 @@ pub const CHANGED_WHILE_MAKING: &str = "The animation file or the prepared model
 pub const ADDITIVE: &str = "This clip cannot be made from an animation. The game adds it on top of other clips (a lean, not a full pose), and the app can only make full poses. A compiled clip file can still replace it.";
 pub const MODEL_SPACE: &str = "This clip cannot be made from an animation. The game samples some of its bones in the model's space, which the app does not write. A compiled clip file can still replace it.";
 pub const SINGLE_POSE: &str = "This clip cannot be made from an animation. It holds a single pose, not a motion. A compiled clip file can still replace it.";
-pub const SCALED: &str = "This clip cannot be made from an animation. Some of its bones change size, which the app does not write. A compiled clip file can still replace it.";
+/// A bone's size changes over the clip (a size that stays the same is carried).
+pub const SCALED: &str = "This clip cannot be made from an animation. Some of its bones change size while it plays, which the app does not write. A compiled clip file can still replace it.";
+/// `clip_author::author`: a bone it places is sized or hangs below a sized
+/// bone. Followed by " (" the bone ")."
+pub const SCALED_BONE: &str = "This clip cannot be made from an animation. A bone your animation moves changes size in the game's clip, or hangs below a bone that does, which the app does not write. A compiled clip file can still replace it";
 /// The start of the sentence `animation_export.py` gives for another skeleton
 /// (then " (the bone X is missing). " or " (the bone X is not where it was
 /// when you prepared). " and `SKELETON_ADVICE`).
@@ -95,14 +106,24 @@ pub struct Switches {
     /// in the app; left out while off.
     #[serde(default, skip_serializing_if = "is_off")]
     pub off_hand: bool,
+    /// A clip made onto a held menu clip (the hero selection screen's pose
+    /// and its kin, `hero_clips::is_held_menu_clip`) stands where the hero's
+    /// own held pose does (`Placement::held_pose`: the pelvis over the game's
+    /// pelvis, the head at the game's head height) in place of the floor
+    /// lift, which lets an animation whose own pose holds the feet up float.
+    /// On in the app; left out of saved JSON while off, so a receipt written
+    /// before it was on reads as built with other switches.
+    #[serde(default, skip_serializing_if = "is_off")]
+    pub held_menu_pose: bool,
 }
 fn is_off(on: &bool) -> bool {
     !*on
 }
 /// The defaults: the first three on (a still track may get a new fixed value
-/// or start moving, and a range may be re-fitted) and the floor lift on; the
-/// off hand off. Change them only together with the test below.
-pub const SWITCHES: Switches = Switches { new_fixed_values: true, refit_ranges: true, still_to_moving: true, floor_lift: true, off_hand: false };
+/// or start moving, and a range may be re-fitted), the floor lift and the held
+/// menu pose on; the off hand off. Change them only together with the test
+/// below.
+pub const SWITCHES: Switches = Switches { new_fixed_values: true, refit_ranges: true, still_to_moving: true, floor_lift: true, off_hand: false, held_menu_pose: true };
 
 /// One action of the user's file.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -182,6 +203,8 @@ pub fn fit_path(project: &Project) -> Result<PathBuf> {
     let head: Option<Head> = fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok());
     match head {
         Some(h) if h.policy == FIT_POLICY => Ok(path),
+        // The prepared model's folder is gone: it must be prepared again, not "prepared before clips could be made".
+        _ if never.is_none() && report.parent().is_some_and(|folder| !folder.is_dir()) => Err(invalid(NEEDS_PREPARED)),
         _ => Err(invalid(never.unwrap_or(NO_FIT))),
     }
 }
@@ -409,7 +432,10 @@ pub fn refusal_with(raw_clip: &[u8], one_frame: bool) -> Result<Option<&'static 
         Some(MODEL_SPACE)
     } else if clip.frames.is_empty() || (clip.frames.len() < 2 && !one_frame) {
         Some(SINGLE_POSE)
-    } else if clip.frames.iter().flatten().any(|l| (l.scale - 1.).abs() > 1e-6) {
+    } else if clip_author::size_changes(&clip) {
+        // A size the same in every frame is carried as the game's; whether a
+        // bone the clip moves sits below one is decided where the bones are
+        // known (`clip_author::author`, `hero_clips`).
         Some(SCALED)
     } else {
         None
@@ -479,17 +505,34 @@ pub struct MadeReport {
     pub held_pose: Option<clip_author::HeldPose>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_pose_skipped: Option<String>,
+    /// The blink keyed into the clip (`MadeClip::blink`; absent without one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blink: Option<crate::blink::BlinkReport>,
+    /// The jaw was put at its reference pose (`MadeClip::jaw_at_rest`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub jaw_rested: bool,
 }
 
 /// Where and how a clip taken from another hero is placed, beside the
 /// `Switches` (clips made from the user's animation always use the default:
 /// the floor lift, and no clip of one frame).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Placement {
     /// `clip_author::Options::held_pose`.
     pub held_pose: bool,
     /// `clip_author::Options::one_frame`.
     pub one_frame: bool,
+    /// `clip_author::Options::facing` (a held pose only).
+    pub facing: clip_author::Facing,
+    /// `clip_author::Options::held_height` (a held pose only).
+    pub held_height: clip_author::HeldHeight,
+    /// `clip_author::Options::held_offset` (a held pose only; inches up).
+    pub held_offset: f64,
+    /// `clip_author::Timing::Hold`: every frame holds the pose at this second
+    /// of the action (instead of `made`'s timing).
+    pub hold_at: Option<f64>,
+    /// `clip_author::Options::still_leaders`.
+    pub still_leaders: bool,
 }
 
 fn kind_of(name: &str) -> &'static str {
@@ -518,6 +561,23 @@ pub fn author(raw_clip: &[u8], skeleton: &Skeleton, export: &Export, made: &Made
 
 /// `author` with a `Placement` (clips taken from another hero).
 pub fn author_placed(raw_clip: &[u8], skeleton: &Skeleton, export: &Export, made: &MadeClip, switches: Switches, placement: Placement) -> Result<(Vec<u8>, MadeReport)> {
+    author_from(raw_clip, skeleton, Poses::Packet(export), made, switches, placement)
+}
+
+/// `author_placed` from another clip of the SAME skeleton (`source`, named
+/// `action` in the report): every bone but the root as the source has it
+/// (`clip_author::copy`).
+pub fn author_copied(raw_clip: &[u8], skeleton: &Skeleton, source: &Clip, action: &str, made: &MadeClip, switches: Switches, placement: Placement) -> Result<(Vec<u8>, MadeReport)> {
+    author_from(raw_clip, skeleton, Poses::Same(source, action), made, switches, placement)
+}
+
+/// Where the new poses come from.
+enum Poses<'a> {
+    Packet(&'a Export),
+    Same(&'a Clip, &'a str),
+}
+
+fn author_from(raw_clip: &[u8], skeleton: &Skeleton, from: Poses, made: &MadeClip, switches: Switches, placement: Placement) -> Result<(Vec<u8>, MadeReport)> {
     made.validate()?;
     if let Some(reason) = refusal_with(raw_clip, placement.one_frame)? {
         return Err(invalid(reason));
@@ -527,7 +587,10 @@ pub fn author_placed(raw_clip: &[u8], skeleton: &Skeleton, export: &Export, made
     let clip = Clip::from_value(value).map_err(invalid)?;
     let still = clip_encode::static_tracks(value).map_err(invalid)?;
     let options = Options {
-        timing: made.part_start_seconds.map_or(Timing::Stretch, |start| Timing::Part { start }),
+        timing: match placement.hold_at {
+            Some(at) => Timing::Hold { at },
+            None => made.part_start_seconds.map_or(Timing::Stretch, |start| Timing::Part { start }),
+        },
         loop_blend: made.loop_blend_seconds,
         bones: if made.bones == ClipBones::Keyed { Bones::Keyed } else { Bones::All },
         in_place: made.in_place,
@@ -536,11 +599,37 @@ pub fn author_placed(raw_clip: &[u8], skeleton: &Skeleton, export: &Export, made
         floor_lift: switches.floor_lift,
         off_hand: switches.off_hand,
         held_pose: placement.held_pose,
+        facing: placement.facing,
+        held_height: placement.held_height,
+        held_offset: placement.held_offset,
         one_frame: placement.one_frame,
+        still_leaders: placement.still_leaders,
     };
-    let (frames, authored) = clip_author::author(skeleton, &clip, export, &still, options).map_err(invalid)?;
+    let (mut frames, authored, action, action_seconds) = match from {
+        Poses::Packet(export) => {
+            let (frames, authored) = clip_author::author(skeleton, &clip, export, &still, options).map_err(invalid)?;
+            (frames, authored, export.action.clone(), export.length)
+        }
+        Poses::Same(source, action) => {
+            let (frames, authored) = clip_author::copy(skeleton, &clip, source, options).map_err(invalid)?;
+            (frames, authored, action.to_string(), source.duration)
+        }
+    };
+    // The blink, on top of the poses (only when the row asks for one).
+    let blink = match &made.blink {
+        Some(blink) => Some(crate::blink::apply(skeleton, &mut frames, clip.duration, blink).map_err(invalid)?),
+        None => None,
+    };
+    // The jaw at its closed mouth where the action leaves it to the game's clip (`MadeClip::jaw_at_rest`).
+    let jaw = skeleton.names.iter().position(|n| n == "jaw" || n == "jaw_0").filter(|&j| authored.kept.contains(&skeleton.names[j]));
+    let jaw_rested = made.jaw_at_rest && jaw.is_some() && crate::face_track::rest_jaw(skeleton, &mut frames);
     let ranges = if switches.refit_ranges { Ranges::Keep } else { Ranges::Never };
-    let (bytes, encoded) = clip_encode::reencode_with(raw_clip, &frames, ranges, Statics::Rewrite).map_err(invalid)?;
+    let (bytes, mut encoded) = clip_encode::reencode_with(raw_clip, &frames, ranges, Statics::Rewrite).map_err(invalid)?;
+    if jaw_rested {
+        // The jaw's new fixed value is the rest's, not authoring's.
+        encoded.rotation_constant_rewritten.retain(|&i| Some(i) != jaw);
+        encoded.translation_constant_rewritten.retain(|&i| Some(i) != jaw);
+    }
     // The switches hold whatever authoring did.
     if !switches.still_to_moving && encoded.promoted_any() {
         return Err(invalid("A still track would start moving although that is switched off."));
@@ -569,12 +658,12 @@ pub fn author_placed(raw_clip: &[u8], skeleton: &Skeleton, export: &Export, made
     }
     let n = clip.frames.len();
     let report = MadeReport {
-        action: export.action.clone(),
+        action,
         mode: made.mode.name().into(),
         switches: Some(switches),
         clip_frames: n,
         clip_seconds: clip.duration,
-        action_seconds: export.length,
+        action_seconds,
         plays_from: authored.source_span.0,
         plays_to: authored.source_span.1,
         stretch: authored.stretch,
@@ -603,6 +692,8 @@ pub fn author_placed(raw_clip: &[u8], skeleton: &Skeleton, export: &Export, made
         off_hand_skipped: authored.off_hand_skipped.clone(),
         held_pose: authored.held_pose.clone(),
         held_pose_skipped: authored.held_pose_skipped.clone(),
+        blink,
+        jaw_rested,
     };
     Ok((bytes, report))
 }
@@ -651,7 +742,18 @@ mod tests {
 
     #[test]
     fn the_switches_live_here_with_their_defaults() {
-        assert_eq!(SWITCHES, Switches { new_fixed_values: true, refit_ranges: true, still_to_moving: true, floor_lift: true, off_hand: false });
+        assert_eq!(SWITCHES, Switches { new_fixed_values: true, refit_ranges: true, still_to_moving: true, floor_lift: true, off_hand: false, held_menu_pose: true });
+    }
+
+    #[test]
+    fn the_held_menu_pose_is_left_out_of_saved_json_while_off() {
+        let off = Switches { held_menu_pose: false, ..SWITCHES };
+        assert!(!serde_json::to_string(&off).unwrap().contains("held_menu_pose"));
+        assert!(serde_json::to_string(&SWITCHES).unwrap().ends_with(r#""floor_lift":true,"held_menu_pose":true}"#));
+        let read: Switches = serde_json::from_str(&serde_json::to_string(&SWITCHES).unwrap()).unwrap();
+        assert_eq!(read, SWITCHES);
+        let before: Switches = serde_json::from_str(&serde_json::to_string(&off).unwrap()).unwrap();
+        assert_ne!(before, SWITCHES, "a receipt built with it off does not match the app's switches");
     }
 
     #[test]
@@ -659,8 +761,8 @@ mod tests {
         // A switch that is off is left out of the receipt's choices digest and
         // the report's `switches`: the off hand is absent, the floor lift (on)
         // is written, and a set with both off keeps its earlier bytes.
-        assert_eq!(serde_json::to_string(&SWITCHES).unwrap(), r#"{"new_fixed_values":true,"refit_ranges":true,"still_to_moving":true,"floor_lift":true}"#);
-        let both_off = Switches { floor_lift: false, off_hand: false, ..SWITCHES };
+        assert_eq!(serde_json::to_string(&SWITCHES).unwrap(), r#"{"new_fixed_values":true,"refit_ranges":true,"still_to_moving":true,"floor_lift":true,"held_menu_pose":true}"#);
+        let both_off = Switches { floor_lift: false, off_hand: false, held_menu_pose: false, ..SWITCHES };
         assert_eq!(serde_json::to_string(&both_off).unwrap(), r#"{"new_fixed_values":true,"refit_ranges":true,"still_to_moving":true}"#);
         let old: Switches = serde_json::from_str(r#"{"new_fixed_values":true,"refit_ranges":true,"still_to_moving":true}"#).unwrap();
         assert_eq!(old, both_off);
@@ -726,6 +828,22 @@ mod tests {
             fs::write(&other, b"data").unwrap();
             assert!(check_source(&other).unwrap_err().to_string().starts_with(ONLY_ANIMATION_FILES), "{name}");
         }
+    }
+
+    #[test]
+    fn a_missing_animation_file_or_prepared_model_is_called_missing() {
+        let temp = tempfile::tempdir().unwrap();
+        let blend = temp.path().join("moves.blend");
+        assert!(source_missing(&blend));
+        assert!(source_missing(&temp.path().join("gone").join("moves.blend")), "its folder is gone too");
+        fs::write(&blend, b"blend").unwrap();
+        assert!(!source_missing(&blend));
+        // The prepared model's folder deleted: prepare again (not "prepared before clips could be made").
+        let mut project = Project::default();
+        project.model_input_mode = deadlock_project::ModelInputMode::RiggedHumanoid;
+        project.preparation_report = temp.path().join("prepared-gone").join("preparation-report.json").to_string_lossy().into_owned();
+        project.dmx = temp.path().join("prepared-gone").join("prepared.dmx").to_string_lossy().into_owned();
+        assert_eq!(fit_path(&project).unwrap_err().to_string(), NEEDS_PREPARED);
     }
 
     #[test]

@@ -69,16 +69,16 @@ describe('Game hero names', () => {
     expect(mocks.gameNames).toHaveBeenCalledWith('zh-CN');
     fireEvent.click(screen.getAllByRole('button',{name:'选择英雄…'})[0]);
     await waitFor(() => expect(results()).toHaveLength(2));
-    // Sorted on the English labels as before; a label with a suffix keeps its suffix.
+    // Sorted on the English labels as before; a label with a suffix keeps it, the roster's suffix in Chinese.
     expect(results()[0]).toMatch(/^海兹Haze/);
-    expect(results()[1]).toMatch(/^希瓦Shiv · Shiv Ult/);
+    expect(results()[1]).toMatch(/^希瓦Shiv · 终极技能模型/);
     fireEvent.change(search(), {target:{value:'海兹'}});
     expect(results()).toHaveLength(1);
     expect(results()[0]).toMatch(/^海兹Haze/);
     fireEvent.change(search(), {target:{value:'haze'}});
     expect(results()).toHaveLength(1);
     fireEvent.change(search(), {target:{value:'希瓦'}});
-    expect(results()).toEqual([expect.stringMatching(/^希瓦Shiv · Shiv Ult/)]);
+    expect(results()).toEqual([expect.stringMatching(/^希瓦Shiv · 终极技能模型/)]);
     fireEvent.change(search(), {target:{value:'海兹'}});
     mocks.selectHero.mockImplementation(async (project: Project) => ({...project, original_model:haze.path, hero_name:'Haze'}));
     fireEvent.click(within(screen.getByRole('list',{name:'可用的英雄'})).getByRole('button'));
@@ -158,7 +158,7 @@ describe('Game hero names', () => {
     await waitFor(() => expect(mocks.gameNames).toHaveBeenCalledTimes(1));
     mocks.detectSettings.mockResolvedValue({...chinese, pak:'D:\\Deadlock\\game\\citadel\\pak01_dir.vpk'});
     mocks.setupStatus.mockResolvedValue({files_found:{},model_files_found:false,model_status:'',fields:[]});
-    fireEvent.click(sidebar().getByRole('button',{name:'设置'}));
+    fireEvent.click(sidebar().getByRole('button',{name:'设置'})); fireEvent.click(within(screen.getByRole('navigation',{name:'设置分区'})).getByRole('button',{name:'文件夹与工具'}));
     fireEvent.click(screen.getAllByRole('button',{name:'检测工具'})[0]);
     await waitFor(() => expect(mocks.detectSettings).toHaveBeenCalled());
     // Detected paths are only a draft: nothing is asked until they are saved.

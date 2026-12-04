@@ -20,8 +20,14 @@
 //!   (mesh mapping, confirmed materials, reviewed LODs) are carried over when
 //!   they still apply.
 //! - `DMB_E2E_CLOAK_RULES` (optional, `1`): opens every cloak rule
-//!   (`deadlock_preparation::cloak_rules`, the switched-off chest gate too)
+//!   (`deadlock_preparation::cloak_rules`, also any switched off)
 //!   for this run.
+//! - `DMB_E2E_SHEETS` (optional, `1`): switches the flat-sheet detection on
+//!   (`deadlock_preparation::sheets`, off in this version) for this run.
+//! - `DMB_E2E_ITEMS_FILE` (optional, `1`): switches the items file on
+//!   (`deadlock_components::items_file`, off in this version) for this run.
+//! - `DMB_E2E_SUGGEST` (optional, `1`, with `DMB_E2E_PREPARE`): a project
+//!   without target joint matches takes the hero's suggested matches.
 //!
 //! The copy gets a new project ID, so its compiler folders are new
 //! `dmb_<id>` folders next to (never replacing) the user's own. Its prepared
@@ -121,6 +127,12 @@ fn a_project_copy_builds_end_to_end_with_the_chosen_tools() {
     };
     if std::env::var("DMB_E2E_CLOAK_RULES").as_deref() == Ok("1") {
         deadlock_preparation::cloak_rules::open_for_test(Some(deadlock_preparation::cloak_rules::Switches::ALL));
+    }
+    if std::env::var("DMB_E2E_SHEETS").as_deref() == Ok("1") {
+        deadlock_preparation::sheets::open_for_test(Some(true));
+    }
+    if std::env::var("DMB_E2E_ITEMS_FILE").as_deref() == Ok("1") {
+        deadlock_components::items_file::open_for_test(Some(true));
     }
     let scratch = PathBuf::from(scratch);
     let original: Settings = serde_json::from_str(&fs::read_to_string(&settings_file).unwrap()).unwrap();
@@ -241,6 +253,17 @@ fn a_project_copy_builds_end_to_end_with_the_chosen_tools() {
                 .unwrap_or([0.0; 3]);
             let analysis = app.preparation_inspect(project.clone(), source, rotation).map_err(|e| format!("prepare (import): {e}"))?;
             let mut options = project.preparation_options.clone();
+            // A copy without joint matches takes the hero's suggestions, as the
+            // page's "Use the suggestions" does.
+            if std::env::var("DMB_E2E_SUGGEST").as_deref() == Ok("1")
+                && !options.values.get("target_roles").and_then(Value::as_object).is_some_and(|m| !m.is_empty())
+            {
+                let suggested = serde_json::to_value(&analysis.suggestions).unwrap();
+                options.values.insert("mapping".into(), suggested["mapping"].clone());
+                options.values.insert("mapping_anchors".into(), suggested["assistance"]["anchors"].as_object().cloned().unwrap_or_default().into());
+                options.values.insert("source_roles".into(), suggested["source"]["roles"].as_object().cloned().unwrap_or_default().into());
+                options.values.insert("target_roles".into(), suggested["target"]["roles"].clone());
+            }
             options.values.insert("reviewed".into(), true.into());
             if options.values.get("mapping_anchors").and_then(Value::as_object).is_some_and(|m| !m.is_empty()) {
                 options.values.insert("follow_motion_reviewed".into(), true.into());
@@ -278,6 +301,12 @@ fn a_project_copy_builds_end_to_end_with_the_chosen_tools() {
             }
             project.save(&copy_path).unwrap();
             println!("prepared in {:.0} s", step.elapsed().as_secs_f64());
+        }
+        // An own object in the reload prop's place: prepared as the Objects page does.
+        let own_door = project.customization.reload_door.as_ref().filter(|d| d.show == deadlock_project::reload_door::ReloadDoorShow::Own && !d.source.is_empty()).map(|d| d.source.clone());
+        if let Some(source) = own_door {
+            let prepared = app.prepare_reload_door(project.clone(), source).map_err(|e| format!("prepare the reload door object: {e}"))?;
+            println!("reload door object prepared: {:?}", prepared.prepared.counts);
         }
         let step = Instant::now();
         let inspection = app.inspect_project(project.clone()).map_err(|e| format!("Analyze: {e}"))?;

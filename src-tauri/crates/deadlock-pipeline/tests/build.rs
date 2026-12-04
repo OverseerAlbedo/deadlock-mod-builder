@@ -248,6 +248,10 @@ impl ToolExecutor for CompilerAndReader {
                 .expect("Material compilation must select the SDK game explicitly");
             assert_eq!(Path::new(&selected_game[1]), sdk_game);
             assert!(spec.args.iter().any(|arg| arg == "-nop4"));
+            // A material forces only itself: a texture an earlier material of
+            // the same build already made is not made again.
+            assert!(spec.args.iter().any(|arg| arg == "-fshallow"), "{:?}", spec.args);
+            assert!(!spec.args.iter().any(|arg| arg == "-f"), "{:?}", spec.args);
             self.materials.fetch_add(1, Ordering::SeqCst);
             write(&self.material_output, empty_resource());
             "Material fixture compiled"

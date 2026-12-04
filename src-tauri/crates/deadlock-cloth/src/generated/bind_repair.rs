@@ -39,7 +39,7 @@ pub(super) fn prepare(
     let original_sk = original_identity(original, &actual)?;
     let (mapped, _) = mapped_source(&actual, &original_sk, source)?;
     let (mapped, _) = rotation_import::reference(&actual, &original_sk, &mapped, &decoded.animations)?;
-    reconcile(original, native, decoded, &actual, &original_sk, &mapped, Bones::Generated, &BTreeSet::new())
+    reconcile(original, native, decoded, &actual, &original_sk, &mapped, Bones::Generated, &BTreeSet::new(), &BTreeMap::new())
 }
 /// Preserve original physics with kept source bones: the compiler stores
 /// their model-skeleton locals with rounding that grows down long chains
@@ -56,10 +56,34 @@ pub(crate) fn prepare_kept(
 ) -> Result<(Vec<u8>, Proof)> {
     let decoded = Decoded::read(native)?;
     let actual = skeleton(&decoded.data.root)?;
-    let original_sk = original_identity(original, &actual)?;
+    // A hero whose own cloth bones the compiler respelled (`$name` written as
+    // `_name`): they are compared under their original names here; the alias
+    // repair that follows renames them in the model.
+    let layout = container::layout(original)?;
+    let solver = layout.blocks.iter().any(|b| b.name == "PHYS")
+        && decode_unique(original, &layout.blocks, "PHYS")?.root.get("m_pFeModel").is_some();
+    let aliases = if solver {
+        let original_data = decode_unique(original, &layout.blocks, "DATA")?;
+        deadlock_skeleton::aliases::original_cloth_aliases(&skeleton(&original_data.root)?, &actual)
+    } else {
+        BTreeMap::new()
+    };
+    let canonical = renamed(&actual, &aliases);
+    let original_sk = original_identity(original, &canonical)?;
     // The compiler's spelling of source names (aliases are repaired afterwards).
-    let (mapped, _) = mapped_source(&actual, &original_sk, source)?;
-    reconcile(original, native, decoded, &actual, &original_sk, &mapped, Bones::Kept, constrained)
+    let (mapped, _) = mapped_source(&canonical, &original_sk, source)?;
+    reconcile(original, native, decoded, &actual, &original_sk, &mapped, Bones::Kept, constrained, &aliases)
+}
+/// The skeleton with the compiler's spellings of original bones (`aliases`:
+/// compiled spelling to original name) under their original names.
+pub(crate) fn renamed(skeleton: &Skeleton, aliases: &BTreeMap<String, String>) -> Skeleton {
+    let mut out = skeleton.clone();
+    for name in &mut out.names {
+        if let Some(original) = aliases.get(name) {
+            *name = original.clone();
+        }
+    }
+    out
 }
 /// The original skeleton, after checking the compiled original bones keep it exactly.
 fn original_identity(original: &[u8], actual: &Skeleton) -> Result<Skeleton> {
@@ -80,8 +104,9 @@ fn reconcile(
     mapped: &SourceBinding,
     kind: Bones,
     constrained: &BTreeSet<String>,
+    aliases: &BTreeMap<String, String>,
 ) -> Result<(Vec<u8>, Proof)> {
-    if extensions::source_binding(actual, original_sk, mapped, &hash(original)).is_ok() {
+    if extensions::source_binding(&renamed(actual, aliases), original_sk, mapped, &hash(original)).is_ok() {
         return Ok((native.to_vec(), Proof::default()));
     }
 
@@ -115,9 +140,10 @@ fn reconcile(
     };
     // Do not replace the array, bone order, parent table, flags, or any other
     // DATA field. Each replacement is copied from the immutable AGRP snapshot.
+    let original_bone = |name: &String| original_names.contains(aliases.get(name).unwrap_or(name));
     let table = field_mut(&mut decoded.data.root, "m_modelSkeleton")?;
     for (i, name) in actual.names.iter().enumerate() {
-        if original_names.contains(name) {
+        if original_bone(name) {
             continue;
         }
         if !custom.contains(name) {
@@ -145,7 +171,7 @@ fn reconcile(
         }
     }
     let corrected = skeleton(&decoded.data.root)?;
-    let binding = extensions::source_binding(&corrected, &original_sk, &mapped, &hash(original))?;
+    let binding = extensions::source_binding(&renamed(&corrected, aliases), &original_sk, &mapped, &hash(original))?;
     let custom = binding.source_bones_checked.iter().cloned().collect();
     // This checks complete CTRL/mesh palettes, both inverse-bind multiplication
     // orders, animation parents/channels/rest, and inherited scale. All tables
@@ -198,7 +224,7 @@ fn reconcile(
         }
     }
     for (i, name) in actual.names.iter().enumerate() {
-        if original_names.contains(name) {
+        if original_bone(name) {
             continue;
         }
         proof.max_scale_correction = proof

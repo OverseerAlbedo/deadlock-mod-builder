@@ -1,0 +1,16 @@
+/* The layer behind the pages (ThemeBackdrop.tsx): under the whole app frame, never taking a click. */
+.theme-backdrop { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.theme-backdrop canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* While it is drawn the workspace lets it show through. The big studio frame keeps 72 % of its own
+   fill (FRAME_FILL in backdrop.ts); the cards, lists, inputs and buttons inside it stay solid. */
+.app-shell.backdrop-on .workspace { background: transparent; }
+.app-shell.backdrop-on .studio-frame { background: color-mix(in srgb, var(--studio-card, var(--surface-secondary)) 72%, transparent); }
+/* Text that sits straight on the workspace (QUIET_AREAS in ThemeBackdrop.tsx): the pattern stays
+   out of these places and they get the studio frame's fill, so their text reads as in the frame. */
+.app-shell.backdrop-on .settings-nav, .app-shell.backdrop-on .mapping-start, .app-shell.backdrop-on .extras-bottom-bar, .app-shell.backdrop-on .onboarding-footer { background: color-mix(in srgb, var(--studio-card, var(--surface-secondary)) 72%, transparent); border-radius: 10px; }
+/* Boxes straight on the workspace whose only fill is a faint status tint: the same tint over a card
+   surface, so their text does not sit on the pattern. */
+.app-shell.backdrop-on .error-line { background: linear-gradient(rgba(var(--problem-rgb), .1), rgba(var(--problem-rgb), .1)), var(--surface-secondary); }
+.app-shell.backdrop-on .items-file-panel > .tags-notice { background: linear-gradient(rgba(var(--warn-rgb), .07), rgba(var(--warn-rgb), .07)), var(--surface-secondary); }
+.app-shell.backdrop-on .items-older-build { background: linear-gradient(rgba(var(--warn-rgb), 0.08), rgba(var(--warn-rgb), 0.08)), var(--surface-secondary); }
+.app-shell.backdrop-on .map-large { background: linear-gradient(rgba(var(--warn-rgb), .08), rgba(var(--warn-rgb), .08)), var(--surface-secondary); }

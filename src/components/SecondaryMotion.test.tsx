@@ -90,6 +90,12 @@ describe('Generated secondary motion',()=>{
    rerender(<PhysicsPage {...props} fresh={false}/>);
    expect(screen.queryByText(/Twist protection planned for/)).not.toBeInTheDocument();
    expect(screen.queryByText(/Branching rig needs review/)).not.toBeInTheDocument();
+   // The app passes the last report of the same prepared model: Moving parts keeps each part's detected type and
+   // reason from it, while what the last Analyze recorded is still not shown as current.
+   rerender(<PhysicsPage {...props} fresh={false} lastReport={report as never}/>);
+   expect(screen.getByText(/Branching rig needs review/)).toBeVisible();
+   tab('Physics mode');
+   expect(screen.queryByText(/Twist protection planned for/)).not.toBeInTheDocument();
  });
  it('keeps selected physics groups pending until mesh mapping is complete',()=>{
    const project={...original,preparation_options:{preserve_physics_bones:true,physics_roots:['hair','tail']},customization:{enabled:true,secondary_motion:{enabled:true}}};
@@ -145,7 +151,7 @@ describe('Breast motion on the Physics tab',()=>{
    expect(screen.getByText(/胸上2.L, 胸上2.R carry a longer part \(a cape or garment\) and move with it/)).toBeVisible();
    expect(screen.queryByText(/no breast bones that can move yet/)).not.toBeInTheDocument();
  });
- it('asks Model preparation for breast bones when the prepared model has none',()=>{
+ it('asks Prepare model for breast bones when the prepared model has none',()=>{
    const project={...base,preparation_options:{preserve_physics_bones:true,physics_roots:['hair']}} as unknown as Project;
    const preparation=vi.fn(),openPreparation=vi.fn();
    const {rerender}=render(<SecondaryMotion project={project} update={vi.fn()} preparation={preparation} openPreparation={openPreparation} disabled={false} report={null} fresh={false}/>);
@@ -155,7 +161,8 @@ describe('Breast motion on the Physics tab',()=>{
    const wanted={...project,preparation_options:{...project.preparation_options,breast_motion:true}} as unknown as Project;
    rerender(<SecondaryMotion project={wanted} update={vi.fn()} preparation={preparation} openPreparation={openPreparation} disabled={false} report={null} fresh={false}/>);
    expect(screen.getByText(/no breast bones that can move yet/)).toBeVisible();
-   fireEvent.click(screen.getByRole('button',{name:'Open Model preparation'}));
+   expect(screen.getByText(/On Prepare model, inspect again .*, then click Prepare model again\./)).toBeVisible();
+   fireEvent.click(screen.getByRole('button',{name:'Open Prepare model'}));
    expect(openPreparation).toHaveBeenCalled();
  });
 });
@@ -362,5 +369,23 @@ describe('The character preview beside the motion controls',()=>{
    fireEvent.click(screen.getByRole('button',{name:'Use Automatic secondary motion'}));
    expect(saved().customization.secondary_motion?.enabled).toBe(true);
    expect(screen.getByLabelText('Part type for hair')).toBeVisible();
+ });
+});
+describe('Sheets on the Physics tab',()=>{
+ const part=(root:string,kind:string)=>({root,kind,reason:'',weighted_chain:[],chain_length_inches:1,shape_radii_inches:[1,1,1],roll_locked:false,review_recommended:false});
+ const project={...original,preparation_options:{preserve_physics_bones:true,physics_roots:['column_1','panel'],physics_kinds:{}},customization:{enabled:true,secondary_motion:{enabled:true}}} as unknown as Project;
+ const report=(kinds:[string,string][])=>({...inspected,secondary_motion:{preset:'automatic',source_sha256:'s',proxy_sha256:'p',proxy_positions:4,groups:[],parts:kinds.map(([root,kind])=>part(root,kind))}}) as never;
+ const options=(root:string)=>[...(screen.getByLabelText(`Part type for ${root}`) as HTMLSelectElement).options].map(o=>o.value);
+ it('offers Sheets and the Sheet part type only where the last Analyze found a sheet',()=>{
+   const {rerender}=render(<SecondaryMotion project={project} update={vi.fn()} disabled={false} report={null} fresh={false}/>);
+   expect(screen.queryByRole('tab',{name:/^Sheets/})).toBeNull();
+   expect(options('column_1')).not.toContain('sheet');
+   rerender(<SecondaryMotion project={project} update={vi.fn()} disabled={false} report={report([['column_1','sheet'],['panel','cloth']])} fresh/>);
+   chip('Sheets');
+   expect(screen.getByText(/Cloth made of many bones side by side/)).toBeVisible();
+   expect(screen.getAllByRole('slider').map(s=>s.getAttribute('aria-label'))).toEqual(['Sheets stiffness','Sheets damping','Sheets gravity']);
+   expect(options('column_1')).toContain('sheet');
+   expect(options('panel')).not.toContain('sheet');
+   expect(screen.getByRole('option',{name:'Sheet (cloth of many bones)'})).toBeInTheDocument();
  });
 });

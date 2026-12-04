@@ -36,7 +36,7 @@ fn analysis(gun_meshes: bool) -> Analysis {
                "weights": vec![vec![("hand_R", 1.0)]; points.len()], "bones": ["hand_R"]})
     } else {
         json!({"policy": weapon::POLICY, "source": "skeleton", "separate_model": false, "model_meshes": ["hero_body"],
-               "notes": ["This hero model has no gun mesh of its own; its gun is a separate model."]})
+               "notes": ["This hero model has no gun mesh of its own."]})
     };
     serde_json::from_value(json!({
         "source": "C:/workspace/source.blend", "source_sha256": "a".repeat(64), "source_original": "C:/source.blend",
@@ -95,6 +95,12 @@ fn separate_hero_guns_point_to_a_weapon_project() {
     let analysis = analysis(false);
     let hero = project(ModelInputMode::RiggedHumanoid);
     assert_eq!(service::weapon_suggestion(&hero, &analysis).unwrap().action, "remove");
+    // A weapon inside the body mesh is no gun to replace either: your gun is left out.
+    let mut in_body = analysis.clone();
+    let reference = in_body.weapon_reference.as_mut().unwrap();
+    reference.gun_in_body = true;
+    reference.notes.clear();
+    assert_eq!(service::weapon_suggestion(&hero, &in_body).unwrap().action, "remove");
     let replace = options(&analysis, json!({"enabled": true, "action": "replace", "objects": ["Pistol"]}));
     assert!(weapon_issues(&hero, &analysis, &replace)[0].contains("Weapon model"));
     let remove = options(&analysis, json!({"enabled": true, "action": "remove", "objects": ["Pistol"]}));

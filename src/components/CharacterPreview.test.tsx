@@ -8,12 +8,12 @@ const mocks = vi.hoisted(() => ({motionPreview: vi.fn(), previewImage: vi.fn(), 
 vi.mock('../api', () => ({api: mocks, basename: (s: string) => s}));
 vi.mock('@tauri-apps/plugin-dialog', () => ({open: vi.fn()}));
 // WebGL cannot run here: the views show what they are given.
-type Shared = {shading?: string; onShading?: (mode: string) => void; shared?: {status: string; textures: Record<string, unknown>}; cloth?: {proxy_sha256: string} | null; clothNote?: {text: string} | null};
-const stub = (id: string) => ({default: ({shading, onShading, shared, cloth, clothNote}: Shared) => <div data-testid={id}><span data-testid={`${id}-look`}>{shading}</span> {shared?.status} {Object.keys(shared?.textures ?? {}).join(',')}<button onClick={() => onShading?.('solid')}>pick solid</button><button onClick={() => onShading?.('textured')}>pick textured</button>{cloth && <span data-testid={`${id}-cloth`}>{cloth.proxy_sha256}</span>}{clothNote && <span data-testid={`${id}-cloth-note`}>{clothNote.text}</span>}</div>});
+type Shared = {shading?: string; onShading?: (mode: string) => void; shared?: {status: string; textures: Record<string, unknown>}; cloth?: {proxy_sha256: string} | null; clothNote?: {text: string} | null; showLabels?: boolean; onShowLabels?: (shown: boolean) => void};
+const stub = (id: string) => ({default: ({shading, onShading, shared, cloth, clothNote, showLabels, onShowLabels}: Shared) => <div data-testid={id}><span data-testid={`${id}-look`}>{shading}</span> {shared?.status} {Object.keys(shared?.textures ?? {}).join(',')}<button onClick={() => onShading?.('solid')}>pick solid</button><button onClick={() => onShading?.('textured')}>pick textured</button>{cloth && <span data-testid={`${id}-cloth`}>{cloth.proxy_sha256}</span>}{clothNote && <span data-testid={`${id}-cloth-note`}>{clothNote.text}</span>}<span data-testid={`${id}-labels`}>{String(showLabels)}</span><button onClick={() => onShowLabels?.(!showLabels)}>switch labels</button></div>});
 vi.mock('../preview/Viewport', () => stub('still'));
 vi.mock('../preview/MovementViewport', () => stub('movement'));
 import { CharacterPreview } from './CharacterPreview';
-import { PhysicsPage } from './CustomizationPages';
+import { openPhysicsTab, PhysicsPage } from './CustomizationPages';
 import { inspected } from '../build/testFixtures';
 import type { ProjectInspection } from '../build/models';
 import { textureStore } from '../preview/textures';
@@ -194,6 +194,24 @@ describe('Returning to the character preview', () => {
     expect(await screen.findByTestId('movement-look')).toHaveTextContent(/^solid$/);
     expect(mocks.motionPreview).not.toHaveBeenCalled();
   });
+  it('holds one labels choice for Still and Movement, kept when the page is left', async () => {
+    mocks.motionPreview.mockResolvedValue(packet());
+    const first = render(<CharacterPreview project={plain} preview={scene} load={vi.fn()} busy={false}/>);
+    expect(await screen.findByTestId('still-labels')).toHaveTextContent(/^true$/);
+    fireEvent.click(screen.getByRole('button', {name: 'switch labels'}));
+    expect(screen.getByTestId('still-labels')).toHaveTextContent(/^false$/);
+    // Hidden in Still stays hidden in Movement, and back.
+    fireEvent.click(screen.getByRole('radio', {name: 'Movement'}));
+    expect(await screen.findByTestId('movement-labels')).toHaveTextContent(/^false$/);
+    fireEvent.click(screen.getByRole('button', {name: 'switch labels'}));
+    expect(screen.getByTestId('movement-labels')).toHaveTextContent(/^true$/);
+    fireEvent.click(screen.getByRole('button', {name: 'switch labels'}));
+    fireEvent.click(screen.getByRole('radio', {name: 'Still'}));
+    expect(await screen.findByTestId('still-labels')).toHaveTextContent(/^false$/);
+    first.unmount();
+    render(<CharacterPreview project={plain} preview={scene} load={vi.fn()} busy={false}/>);
+    expect(await screen.findByTestId('still-labels')).toHaveTextContent(/^false$/);
+  });
   it('keeps Still and the chosen look', async () => {
     const first = render(<CharacterPreview project={plain} preview={scene} load={vi.fn()} busy={false}/>);
     expect(await screen.findByTestId('still-look')).toHaveTextContent(/^solid$/);
@@ -303,6 +321,23 @@ describe('The line above the Fine-tune sliders, with the real preview', () => {
     // Back on Still the line asks again; nothing switches by itself.
     fireEvent.click(screen.getByRole('radio', {name: 'Still'}));
     expect(await screen.findByRole('button', {name: 'See it move'})).toBeVisible();
+  });
+  it('opens its Moving parts tab when a help button asks for it', async () => {
+    const automatic = {...project, preparation_options: {preserve_physics_bones: true, physics_roots: ['hair']}, customization: {enabled: true, secondary_motion: {enabled: true}}} as unknown as Project;
+    render(<PhysicsPage project={automatic} update={vi.fn()} disabled={false} fail={vi.fn()} summary={null} fresh={false} report={null}/>);
+    const parts = screen.getByRole('tab', {name: /Moving parts/});
+    expect(parts).toHaveAttribute('aria-selected', 'false');
+    act(() => { openPhysicsTab('parts'); });
+    expect(screen.getByRole('tab', {name: /Moving parts/})).toHaveAttribute('aria-selected', 'true');
+  });
+  it('opens on the Moving parts tab when the help button asked for it before the page was shown, once', () => {
+    const automatic = {...project, preparation_options: {preserve_physics_bones: true, physics_roots: ['hair']}, customization: {enabled: true, secondary_motion: {enabled: true}}} as unknown as Project;
+    openPhysicsTab('parts');
+    const first = render(<PhysicsPage project={automatic} update={vi.fn()} disabled={false} fail={vi.fn()} summary={null} fresh={false} report={null}/>);
+    expect(screen.getByRole('tab', {name: /Moving parts/})).toHaveAttribute('aria-selected', 'true');
+    first.unmount();
+    render(<PhysicsPage project={automatic} update={vi.fn()} disabled={false} fail={vi.fn()} summary={null} fresh={false} report={null}/>);
+    expect(screen.getByRole('tab', {name: /Moving parts/})).toHaveAttribute('aria-selected', 'false');
   });
   it('says that the last Analyze stopped before the moving parts while mesh mappings need a choice, starting nothing', async () => {
     mocks.motionPreview.mockResolvedValue(packet());

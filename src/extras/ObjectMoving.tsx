@@ -7,10 +7,12 @@
 // i18n-area: objects
 import { useEffect, useRef, useState } from "react";
 import { m, t, tp, useT } from "../i18n";
-import { sentences } from "../build/words";
+import { nameList, sentences } from "../build/words";
+import { shownAbility } from "../i18n/gameNames";
 import type { ObjectMotion } from "./ObjectScene";
 import type { ObjectClip, ObjectFollow, ObjectFollowWay, ObjectMotionHeader, ObjectMovingView, ObjectRow } from "./objectTypes";
-import { OBJECT_MOTION_KEPT, OBJECT_MOTION_NOT_READ } from "./objectTypes";
+import { OBJECT_MOTION_NOT_READ } from "./objectTypes";
+import { showMotionNote } from "./objectKindTexts";
 import { cleanFollow, withPartBone } from "./objectRows";
 
 export const WAYS: { way: ObjectFollowWay; title: string; text: string }[] = [
@@ -98,7 +100,7 @@ export function MovingPanel({ entry, follow, view, clips, setFollow }: {
       {clips.length > 0 && (
         // How the game's graph plays each animation, under "Stays the game's" item one.
         <ul className="objects-clips" aria-label={t("Its animations")}>
-          {clips.map((c) => <li key={c.file}>{clipLine(c, entry.ability_name)}</li>)}
+          {clips.map((c) => <li key={c.file}>{clipLine(c, entry.ability_name ? shownAbility(entry.ability, entry.ability_name) : entry.ability_name)}</li>)}
         </ul>
       )}
     </section>
@@ -107,7 +109,7 @@ export function MovingPanel({ entry, follow, view, clips, setFollow }: {
 
 /** "3 separate objects found in the file: Body, Cap, Liquid." */
 export function partsLine(parts: string[]): string {
-  return tp(parts.length, { one: "{count} separate object found in the file: {names}.", other: "{count} separate objects found in the file: {names}." }, { names: parts.join(", ") });
+  return tp(parts.length, { one: "{count} separate object found in the file: {names}.", other: "{count} separate objects found in the file: {names}." }, { names: nameList(parts) });
 }
 
 /** Parses a motion answer: `[u32 header length][JSON {mime_type, details}][data]`. */
@@ -169,7 +171,7 @@ export function ObjectPlayer({ target, load, onMotion, onFrame, onClips, keptAni
     return () => cancelAnimationFrame(id);
   }, [playing, frames]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!header) return null;
-  if (!frames) return <p className="objects-view-line" role="status">{keptAnimation ? OBJECT_MOTION_KEPT : header.note ?? OBJECT_MOTION_NOT_READ}</p>;
+  if (!frames) return <p className="objects-view-line" role="status">{keptAnimation ? t(OBJECT_MOTION_KEPT) : showMotionNote(header.note ?? OBJECT_MOTION_NOT_READ)}</p>;
   const play = () => {
     if (!playing && !loops && time >= frames - 1) { setTime(0); onFrame(0); }
     setPlaying(!playing);
@@ -206,6 +208,9 @@ export function clipLine(clip: ObjectClip, ability: string | undefined): string 
   return plays ? twoSentences(line, plays) : line;
 }
 
+/** The player's line for an object whose animation the build keeps as the game's own (shown instead of
+ * the note). It holds whether the view shows the game's object or your own file. */
+export const OBJECT_MOTION_KEPT = m("Your build keeps the game's own animation of this object unchanged. It cannot be played here, so the object is shown at rest.");
 /** Under the player when the fit view could not bind your model (shown at rest, the game's object moves). */
 export const STILL_LINE = m("Your model is shown at rest here: its lighter preview copy could not be matched to its parts. The build is not affected.");
 export const PLAYER_LINE = m("The game's own animations of this object, played on your model, so you can see each part move before you build.");

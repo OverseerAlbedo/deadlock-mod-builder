@@ -135,6 +135,38 @@ fn hero_gun_meshes_are_read_from_the_original_model_with_import_filters_and_lods
 }
 
 #[test]
+fn a_weapon_inside_the_body_mesh_is_told_apart_from_a_hero_without_a_gun() {
+    let Some((skeleton, target)) = hero() else { return };
+    let bones = bones(&target);
+    let (grip, f, u) = hero_gun_frame(&bones);
+    let torso: (Vec<V>, String) = (cuboid([0., 0., 60.], [1., 0., 0.], [0., 0., 1.], [10., 30., 10.]), "pelvis".into());
+    // Five boxes fully on the weapon bone, in the body's own mesh (40 vertices).
+    let mut parts = vec![torso.clone()];
+    for i in 0..5 {
+        parts.push((cuboid(add(grip, mul(f, 2. * i as f64)), f, u, [1.5, 1., 1.]), "weapon".into()));
+    }
+    let vmdl = r#"<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc29:version{3cec427c-1b0e-4d48-a90a-0436f33a6041} -->
+{ rootNode = { _class = "RootNode" children = [ { _class = "RenderMeshList" children = [
+  { _class = "RenderMeshFile" name = "test_body" filename = "models/heroes_wip/test/test_model.dmx" } ] } ] } }"#;
+    let read = |parts: &[(Vec<V>, String)]| {
+        let report: PreparedReport = serde_json::from_value(json!({"meshes": [mesh("body", parts)]})).unwrap();
+        let base = tempfile::tempdir().unwrap();
+        let file = base.path().join("models/heroes_wip/test/test_model.dmx");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        export_dmx(&report, &skeleton, &file).unwrap();
+        weapon::reference_from_sources(base.path(), vmdl, &target, false, &deadlock_core::CancellationToken::new()).unwrap()
+    };
+    let built_in = read(&parts);
+    assert!(built_in.meshes.is_empty(), "the body is not a gun mesh");
+    assert!(built_in.gun_in_body);
+    assert!(built_in.notes.iter().any(|n| n.contains("part of its body mesh")), "{:?}", built_in.notes);
+    // No gun anywhere in the model.
+    let none = read(&[torso]);
+    assert!(!none.gun_in_body);
+    assert!(none.notes.iter().any(|n| n == "This hero model has no gun mesh of its own."), "{:?}", none.notes);
+}
+
+#[test]
 fn a_differently_shaped_gun_in_the_hand_is_fitted_onto_the_hero_gun() {
     let Some((_, target)) = hero() else { return };
     let bones = bones(&target);

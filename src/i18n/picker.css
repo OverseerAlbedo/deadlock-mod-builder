@@ -1,7 +1,7 @@
 /* The language pickers. Only theme variables: accents through --accent*, surfaces
    and text through the shared tokens. */
 
-/* Settings → Appearance → Language. */
+/* Settings → General → Language. */
 .lang-row { margin: 4px 0 18px; padding: 0 0 16px; border-bottom: 1px solid var(--border-subtle); max-width: 920px; }
 .lang-field { margin: 0 0 8px; max-width: 560px; }
 .lang-field select { width: 260px; max-width: 100%; }

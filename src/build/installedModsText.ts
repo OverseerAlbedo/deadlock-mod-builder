@@ -3,9 +3,9 @@
 // mod_update.rs and vpk_contents.rs). Nothing here decides a hero or a kind:
 // those come from the backend's path rules. The words come in the interface
 // language and are only drawn (the search also reads the hero column as shown).
-import type { InstalledMod, VpkContents, VpkKind } from '../models';
-import { t, tc, tp } from '../i18n';
-import { shownHero } from '../i18n/gameNames';
+import type { InstalledMod, TagsCheck, VpkContents, VpkKind } from '../models';
+import { m, t, tc, tp } from '../i18n';
+import { heroMatches, shownHero } from '../i18n/gameNames';
 import { nameList } from './words';
 
 /** A kind with its count ("3 textures"). */
@@ -51,10 +51,20 @@ const count = (c: VpkContents, kind: VpkKind) => c.kinds[kind] ?? 0;
 /** `models/abilities/sleep_dagger.vmdl_c` → "sleep dagger". */
 export const readableStem = (path: string) => (path.split('/').pop() ?? path).replace(/\.vmdl(_c)?$/i, '').replace(/[_-]+/g, ' ').trim();
 
+/** A mod of this app that holds nothing but its project's note (`resource/deadlock_mod_builder/<id>.txt`):
+ * every change of its project lives in the app's own files. */
+export function noteOnly(mod: InstalledMod): boolean {
+  const c = mod.contents;
+  return !mod.unreadable && Boolean(c) && c!.files === 1 && /^resource\/deadlock_mod_builder\/[^/]+\.txt$/i.test((c!.samples.text ?? [])[0] ?? '');
+}
+export const NOTE_ONLY = m('Holds no game file: this project’s changes are in the app’s own files');
+
 /** The hero column: every hero named by the scan, "Every hero" for item pictures and files
- * every hero uses, "No hero" otherwise. Several heroes are listed, the first three by name. */
+ * every hero uses, "No hero" otherwise. Several heroes are listed, the first three by name. A mod
+ * holding only its project's note names the hero its install record knows. */
 export function heroText(mod: InstalledMod): string {
   if (mod.unreadable) return t('Could not be read');
+  if (noteOnly(mod) && mod.made?.hero) return shownHero(mod.made.hero);
   const c = contentsOf(mod), names = heroNames(mod);
   if (!names.length) return c.every_hero > 0 ? t('Every hero') : t('No hero');
   // Many heroes with a file or two each in a large file (menus with hero pictures): not a hero mod.
@@ -81,6 +91,7 @@ export function itemNamesText(c: VpkContents): string {
 /** The short "what it changes" line. */
 export function summary(mod: InstalledMod): string {
   if (mod.unreadable) return t('Not readable as a VPK');
+  if (noteOnly(mod)) return t(NOTE_ONLY);
   const c = contentsOf(mod);
   if (!c.files) return t('No files');
   const kinds = KIND_ORDER.filter(k => count(c, k) > 0);
@@ -119,6 +130,50 @@ export function contentsText(mod: InstalledMod): string {
   return `${nameList(parts)} · ${files(c.files)}`;
 }
 
+/** The app's own file (Rust `shared_package`): what it is called on its row and in its details. */
+export const OWN_FILE = m('This app’s own file');
+/** The hero tags file's row title: named by what it is, as "The app's items file" and "The app's map textures file". */
+export const TAGS_FILE_NAME = m('The app’s hero tags file');
+type Held = TagsCheck['holds'][number];
+/** The three things the app's own file holds per hero and mod, in the page's order. */
+export type HeldKind = 'words' | 'colors' | 'area';
+const HELD_ORDER: HeldKind[] = ['words', 'colors', 'area'];
+/** The row's line per kind ({heroes}: the heroes, as shown). */
+export const HELD_LINES: Record<HeldKind, string> = {
+  words: m('Tag words: {heroes}'),
+  colors: m('Tag and icon colors: {heroes}'),
+  area: m('Name area: {heroes}'),
+};
+/** The details' title per kind. */
+export const HELD_TITLES: Record<HeldKind, string> = {
+  words: m('Tag words'),
+  colors: m('Tag and icon colors'),
+  area: m('Name area'),
+};
+/** The game files the app's own file holds (Expert), and the two more of a name area. */
+export const OWN_FILES = ['citadel_heroes_*.txt', 'citadel_hero_tags.vcss_c', 'citadel_hero_abilities.vcss_c'];
+export const AREA_FILES = ['citadel_hero_logo.vcss_c', 'citadel_popup_roster_select.vcss_c'];
+/** What a hold brings; a reply without the kinds (an older backend) held tag words only. */
+const brings = (h: Held, kind: HeldKind) => kind === 'words' ? (h.words ?? !(h.colors || h.area)) : Boolean(h[kind]);
+/** Per kind the file holds, the holds that bring it (kinds with none are left out). */
+export function heldKinds(check: TagsCheck | null): [HeldKind, Held[]][] {
+  const holds = check?.holds ?? [];
+  return HELD_ORDER.map(kind => [kind, holds.filter(h => brings(h, kind))] as [HeldKind, Held[]]).filter(([, list]) => list.length > 0);
+}
+/** The heroes of some holds, each once, as shown. */
+export const heroesOf = (holds: Held[]) => [...new Set(holds.map(h => h.hero))].map(shownHero);
+
+/** The reach badges of an installed mod (the reach of what it holds): "Every hero" for files the game
+ * uses for every hero, "Also used" for an ability object the game data names for several heroes. */
+export function modBadges(mod: InstalledMod): ('every-hero' | 'also-used')[] {
+  if (mod.unreadable) return [];
+  const c = contentsOf(mod);
+  const out: ('every-hero' | 'also-used')[] = [];
+  if (c.every_hero > 0) out.push('every-hero');
+  if (c.ability_objects.some(o => !o.every_hero && o.heroes.length > 1)) out.push('also-used');
+  return out;
+}
+
 /** Where the file comes from: this app's project when certain, else "Not made by this app". */
 export function fromText(mod: InstalledMod): string {
   const made = mod.made;
@@ -141,6 +196,7 @@ export function sharedText(mod: InstalledMod): string | null {
 export type StateTone = 'ready' | 'attention' | 'error' | 'neutral';
 export function stateOf(mod: InstalledMod): { label: string; tone: StateTone } {
   if (mod.unreadable) return { label: t('Could not be read'), tone: 'error' };
+  if (noteOnly(mod)) return { label: '', tone: 'neutral' };
   switch (mod.status) {
     case 'up_to_date': return { label: t('Up to date'), tone: 'ready' };
     case 'needs_update': return { label: t('Needs an update for the current game'), tone: 'attention' };
@@ -169,6 +225,6 @@ export const matchesMade = (mod: InstalledMod, filter: MadeFilter) => filter ===
 export function matchesSearch(mod: InstalledMod, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  // The English roster names and the names as shown (the game's own in the interface language).
-  return [mod.file, mod.label ?? '', mod.made?.project_name ?? '', ...heroNames(mod), ...heroNames(mod).map(shownHero), heroText(mod)].some(text => text.toLowerCase().includes(q));
+  // A hero by `heroMatches` (English roster name, the name as shown, the game's search words).
+  return [mod.file, mod.label ?? '', mod.made?.project_name ?? '', heroText(mod)].some(text => text.toLowerCase().includes(q)) || heroNames(mod).some(name => heroMatches(name, q));
 }

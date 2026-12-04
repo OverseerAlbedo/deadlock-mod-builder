@@ -124,9 +124,7 @@
   "Load your character's assets": "加载英雄资源",
   "Connect your game to get started": "连接游戏以开始使用",
   "The hero's effects come from your game files. Your saved effect colors are kept.": "英雄的特效来自你的游戏文件。你保存的特效颜色会保留。",
-  "Choose the original game VPK in Setup, then return here.": "请在“设置”中选择原版游戏 VPK，然后回到这里。",
   "Load character assets": "加载英雄资源",
-  "Open Setup": "打开设置",
   "Reading {hero}'s effects…": "正在读取 {hero} 的特效…",
   "The first time, every effect and its parts are read from your game files; this takes a few seconds.": "首次会从你的游戏文件中读取每个特效及其部件，需要几秒钟。",
   "Cancel": "取消",
@@ -209,7 +207,6 @@
   "#|{count} parts": {
     "other": "{count} 个部件"
   },
-  "Also used": "共用",
   "#|Show {count} more effects": {
     "other": "再显示 {count} 个特效"
   },
@@ -315,5 +312,18 @@
     "other": "（{count} 个其他英雄也使用的部件已排除）"
   },
   "The effect list is not loaded. Open Extras → Effects again": "特效列表尚未加载，请重新打开“附加内容 → 特效”。",
-  "{value} s": "{value} 秒"
+  "{value} s": "{value} 秒",
+  "Choose the original game VPK in Settings, then return here.": "请在“设置”中选择 Deadlock 游戏资源包，然后回到这里。",
+  "Open Settings": "打开“设置”",
+  "{effect} (at {places})": "{effect}（位于 {places}）",
+  "#|{count} effect parts that hung from parts of {hero} your replacement model leaves out are hidden: {effects}.": {
+    "other": "已隐藏 {count} 个特效部件，它们原本挂在 {hero} 身上你的替换模型所缺少的部位：{effects}。"
+  },
+  "#|Your replacement model leaves out the parts of {hero} that {count} effect parts hang from, so they would float where those parts were: {effects}.": {
+    "other": "你的替换模型缺少 {hero} 身上挂着 {count} 个特效部件的部位，因此这些部件会悬浮在原部位所在的位置：{effects}。"
+  },
+  "Show them again": "重新显示它们",
+  "Hide them": "隐藏它们",
+  "What to do": "解决方法",
+  "sentence end|.": "。"
 }

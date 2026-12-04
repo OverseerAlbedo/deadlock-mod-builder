@@ -63,7 +63,7 @@ fn too_long(material: &str, path: &Path, length: usize) -> String {
     let fix = if readable >= PREPARED_NAME_CHARS + over {
         "Prepare the model again (step 2, Prepare again): this version gives materials shorter names, and your material choices are kept."
     } else {
-        "Move the Community SDK folder to a shorter path (for example C:\\CSDK13) and choose it again in Setup, or give the material a shorter name in Blender and prepare the model again."
+        "Move the Community SDK folder to a shorter path (for example C:\\CSDK13) and choose it again in Settings, or give the material a shorter name in Blender and prepare the model again."
     };
     format!(
         "The compiler would write a texture of {material} at a path {length} characters long, but Windows tools stop at {NATIVE_PATH_LIMIT} ({over} too many): {shown}. {fix}"

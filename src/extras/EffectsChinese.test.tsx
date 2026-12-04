@@ -102,11 +102,17 @@ describe("Extras → Effects in Chinese", () => {
   });
 
   it("a failed load keeps its message and help from the backend under the Chinese title", async () => {
-    const refused = { message: "Load this character's assets first.", help: { cause: "x", steps: ["Press Reload assets."], action: null } };
+    const refused = { message: "Load this character's assets first.", help: { cause: "x", steps: ["Press Reload assets."], action: null },
+      translations: { "zh-CN": { message: "请先加载此角色的资源", help: { cause: "资源未加载", steps: ["点击“重新加载资源”"], action: null } } } };
     native.effectTrees.mockRejectedValueOnce(refused).mockRejectedValueOnce(refused);
     render(<Harness />);
     fireEvent.click(screen.getByRole("tab", { name: /^特效/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("无法读取特效。 Load this character's assets first. Press Reload assets.");
+    // The backend's Chinese, each sentence closed with the Chinese stop.
+    const alert = await screen.findByRole("alert");
+    expect(alert.querySelector(".effects-error-line")).toHaveTextContent(/^无法读取特效。 ?请先加载此角色的资源。$/);
+    expect(alert.querySelector(".effects-error-cause")).toHaveTextContent(/^资源未加载。$/);
+    expect(alert).toHaveTextContent("解决方法");
+    expect(within(alert).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["点击“重新加载资源”。"]);
     const list = within(screen.getByRole("region", { name: "特效" }));
     fireEvent.click(list.getByRole("button", { name: "重试" }));
     await screen.findByRole("option", { name: /Explode/ });

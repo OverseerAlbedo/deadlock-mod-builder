@@ -1,0 +1,5 @@
+vtracer 1.0.0 is published without a license file. Its Cargo.toml declares
+"MIT OR Apache-2.0"; its repository (https://github.com/visioncortex/vtracer)
+holds one license file, LICENSE, with the MIT text. That file is copied here
+unchanged from the repository's master branch; the MIT choice of the declared
+license applies.

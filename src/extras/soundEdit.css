@@ -77,10 +77,10 @@
 .sound-wave.game .sound-wave-area { bottom: 10px; }
 .sound-wave-bars { position: absolute; inset: 0; width: 100%; height: 100%; }
 .sound-wave-bars path { fill: none; }
-.sound-wave-bars.dim path { stroke: hsl(calc(var(--hue) + 0) 12% 42%); }
+.sound-wave-bars.dim path { stroke: hsl(calc(var(--hue) + 0) 12% calc(var(--shade-flip) + var(--shade-sign) * 42%)); }
 .sound-wave-bars.lit path { stroke: var(--accent); }
 .sound-wave-bars.result path { stroke: var(--ok); }
-.sound-wave-bars.game path { stroke: hsl(calc(var(--hue) + 0) 10% 58%); }
+.sound-wave-bars.game path { stroke: hsl(calc(var(--hue) + 0) 10% calc(var(--shade-flip) + var(--shade-sign) * 58%)); }
 .sound-wave-lit { position: absolute; inset: 0; pointer-events: none; }
 .sound-frame {
   position: absolute;

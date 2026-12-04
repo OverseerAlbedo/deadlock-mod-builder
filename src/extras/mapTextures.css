@@ -1,0 +1,72 @@
+/* Extras → Map textures (MapTextures.tsx): theme tokens only. */
+.map-layout { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 14px; align-items: start; }
+.map-library { display: grid; gap: 8px; min-width: 0; }
+.map-filter { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.map-filter input[type="search"] { flex: 1 1 220px; min-width: 0; }
+.map-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.map-chip { padding: 2px 10px; border-radius: 999px; font-size: 12px; }
+.map-chip[aria-pressed="true"] { background: var(--accent-selected); color: var(--accent-selected-text); border-color: var(--accent); }
+.map-group h3 { display: flex; gap: 8px; align-items: baseline; margin: 6px 0 4px; padding-bottom: 3px; border-bottom: 1px solid var(--border-subtle); font-size: 13px; color: var(--text); }
+.map-group h3 small { color: var(--muted); font-weight: 400; font-size: 12px; }
+.map-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+/* An entry as drawn: a fixed picture column (the game's picture; changed: the game's → yours), the words
+   left-aligned beside it, the note in its own box under them, the size above the buttons at the right. */
+.map-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 3px; align-items: center; padding: 4px 8px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); min-width: 0; }
+.map-row.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.map-row.locked { opacity: .7; }
+/* Stronger than the page's button rules (button, .studio-workspace button): the words wrap, left-aligned. */
+.map-row .map-row-pick { grid-column: 1 / 3; grid-row: 1; display: grid; grid-template-columns: 84px minmax(0, 1fr); column-gap: 8px; justify-content: start; justify-items: start; align-items: center; min-width: 0; min-height: 0; width: 100%; padding: 0; border: 0; border-radius: 6px; background: none; color: inherit; text-align: left; white-space: normal; font-weight: 400; cursor: pointer; }
+.map-row .map-row-pick:hover:not(:disabled) { background: none; }
+.map-row-text { display: grid; min-width: 0; justify-items: start; }
+.map-row-text b { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.map-row-text small { color: var(--secondary); font-size: 12px; overflow-wrap: anywhere; }
+.map-row-text .map-locked { color: var(--warn-text); }
+.map-entry-note { grid-column: 2; grid-row: 2; justify-self: start; max-width: 100%; margin: 0 0 2px; padding: 3px 7px; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--surface-secondary); color: var(--secondary); font-size: 11.5px; font-weight: 400; line-height: 1.35; overflow-wrap: anywhere; }
+.map-changed-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 5px; vertical-align: 1px; }
+.map-row .map-thumbs { width: 84px; display: flex; gap: 3px; align-items: center; justify-content: flex-start; }
+.map-arrow { color: var(--muted); font-size: 11px; }
+.map-thumb { width: 36px; height: 36px; border-radius: 5px; border: 1px solid var(--border-subtle); background: var(--surface-secondary); display: grid; place-items: center; overflow: hidden; flex: none; }
+.map-thumb img { max-width: 100%; max-height: 100%; display: block; }
+.map-thumb.yours { border-color: var(--accent-soft-border); background: var(--accent-soft); }
+.map-row-side { grid-column: 3; grid-row: 1 / span 2; align-self: center; display: grid; justify-items: end; gap: 3px; min-width: 0; }
+.map-size { color: var(--secondary); font-size: 11.5px; white-space: nowrap; }
+.map-row-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.map-row-buttons button { padding: 2px 8px; font-size: 12px; }
+.map-more { font-size: 12.5px; color: var(--secondary); padding: 6px 10px; border: 1px dashed var(--border); border-radius: 9px; background: var(--surface); }
+.map-more summary { cursor: pointer; }
+.map-more p { margin: 4px 0 0; }
+.map-inspector { container: map-inspector / inline-size; position: sticky; top: 8px; min-width: 0; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); }
+.map-chosen { display: grid; gap: 8px; }
+.map-chosen-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.map-chosen h2 { margin: 0; font-size: 15px; }
+.map-box { margin: 0; padding: 7px 9px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface-secondary); font-size: 12.5px; color: var(--text); }
+.map-box p { margin: 0; }
+.map-box .map-note, p.map-note { color: var(--secondary); margin-top: 4px; }
+/* Two equal boxes at every width: a picture is scaled down into its box, never widens it. */
+.map-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.map-pair figure { min-width: 0; margin: 0; display: grid; justify-items: center; gap: 4px; padding: 6px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface-secondary); }
+.map-pair figcaption { font-size: 11.5px; color: var(--muted); }
+.map-frame { width: 100%; min-width: 0; aspect-ratio: 1; display: grid; place-items: center; overflow: hidden; }
+.map-frame img { min-width: 0; max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.map-fits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.map-fit-drawing { flex: none; border-radius: 2px; }
+.map-fits label { display: flex; gap: 5px; align-items: center; padding: 5px 7px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); cursor: pointer; min-width: 0; }
+.map-fits label.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.map-fits b { display: block; font-size: 12.5px; }
+.map-fits small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 400; overflow-wrap: break-word; }
+/* A narrow panel (1280 px windows): the drawing above the words, so no word is broken; very narrow: one card a row. */
+@container map-inspector (max-width: 560px) {
+  .map-fits label { flex-direction: column; align-items: flex-start; }
+}
+@container map-inspector (max-width: 300px) {
+  .map-fits { grid-template-columns: minmax(0, 1fr); }
+}
+.map-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.map-expert { margin: 0; font-size: 11px; overflow-wrap: anywhere; }
+.map-pick { margin: 0; }
+.map-large { margin: 0; padding: 8px 12px; border: 1px solid rgba(var(--warn-rgb), .55); border-radius: 10px; background: rgba(var(--warn-rgb), .08); font-size: 12.5px; }
+@media (max-width: 1000px) {
+  .map-layout { grid-template-columns: minmax(0, 1fr); }
+  .map-inspector { position: static; }
+  .map-fits { grid-template-columns: minmax(0, 1fr); }
+}

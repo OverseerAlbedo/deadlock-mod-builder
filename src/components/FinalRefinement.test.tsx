@@ -103,7 +103,7 @@ describe('Compact workflow and honest build decisions',()=>{
     expect(screen.getByRole('checkbox',{name:'Automatically split oversized meshes'})).toBeVisible();
     // The link to Model preparation is in the Model menu.
     fireEvent.click(screen.getByRole('button',{name:/^Model/}));
-    fireEvent.click(screen.getByRole('button',{name:'Open Model preparation →'}));expect(openPreparation).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button',{name:'Open Prepare model →'}));expect(openPreparation).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('button',{name:/^Mesh options/}));
     view.rerender(<Appearance {...props} report={{...inspected,needs_review:true,vertex_preflight:{...inspected.vertex_preflight,errors:['Native mesh exceeds capacity']}}} fresh/>);
     expect(screen.getByText('Mesh processing needs attention').closest('.state-label')).toHaveClass('state-attention');

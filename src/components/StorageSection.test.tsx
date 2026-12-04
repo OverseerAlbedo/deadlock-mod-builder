@@ -1,8 +1,10 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Project, Settings, StorageReport } from '../models';
+import type { Project, Settings, StorageProject, StorageReport } from '../models';
+import { setLanguage } from '../i18n';
+import { forgetGameNames, loadGameNames } from '../i18n/gameNames';
 
-const mocks = vi.hoisted(() => ({storageReport: vi.fn(), storageClear: vi.fn(), storageFindProjects: vi.fn(), ask: vi.fn(), open: vi.fn()}));
+const mocks = vi.hoisted(() => ({storageReport: vi.fn(), storageClear: vi.fn(), storageFindProjects: vi.fn(), gameNames: vi.fn(), ask: vi.fn(), open: vi.fn()}));
 vi.mock('../api', async original => ({...await original<typeof import('../api')>(), api: mocks}));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ask: mocks.ask, open: mocks.open}));
 import { StorageSection, formatBytes } from './StorageSection';
@@ -53,6 +55,139 @@ describe('Storage settings', () => {
     await screen.findByText('Removed 1.00 GB.');
     fireEvent.click(screen.getByRole('button', {name: 'Remove unused'}));
     await waitFor(() => expect(mocks.storageClear).toHaveBeenLastCalledWith({unused_shared: true}, open));
+  });
+  it('names the hero as the game does in the interface language; the project name stays as it is', async () => {
+    mocks.gameNames.mockResolvedValue({language: 'zh-CN', heroes: {'Lady Geist': '盖斯特夫人'}, items: {}, missing: []});
+    await act(() => setLanguage('zh-CN'));
+    await act(() => loadGameNames('zh-CN'));
+    try {
+      render(<StorageSection settings={settings} update={vi.fn()} project={open} busy={false} dirty={false} operate={operate}/>);
+      fireEvent.click(screen.getByRole('button', {name: '统计存储空间'}));
+      expect(await screen.findByText('Sample · 盖斯特夫人')).toBeVisible();
+      expect(screen.getByRole('checkbox', {name: '选中“Sample · 盖斯特夫人”'})).toBeInTheDocument();
+    } finally {
+      await act(() => setLanguage('en'));
+      forgetGameNames();
+    }
+  });
+  describe('removing several projects', () => {
+    const GB = 1024 ** 3;
+    const entry = (letter: string, extra: Partial<StorageProject> = {}): StorageProject => ({id: letter.repeat(32), name: '', hero: '', project_file: `C:\\Projects\\${letter}.dmb.json`, open: false, locked: false,
+      workspace: `C:\\Work\\${letter}`, modified: null, bytes: GB, reclaimable: 0, usage: [], ...extra});
+    const many = (projects: StorageProject[]): StorageReport => ({...report, shared: [], projects});
+    const mixed = many([entry('a', {open: true}), entry('b', {project_file: null}), entry('c', {locked: true}), entry('d', {bytes: 2 * GB})]);
+    const box = (name: string) => screen.getByRole('checkbox', {name: `Select “${name}”`});
+    const all = () => screen.getByRole('checkbox', {name: 'Select all projects that can be removed'});
+    const measured = async (operation = operate) => {
+      render(<StorageSection settings={settings} update={vi.fn()} project={null} busy={false} dirty={false} operate={operation}/>);
+      fireEvent.click(screen.getByRole('button', {name: 'Measure storage'}));
+      await screen.findByText('Project dddddddd');
+    };
+    beforeEach(() => mocks.storageReport.mockResolvedValue(mixed));
+
+    it('ticks rows by name, ticks all that can be removed from the head, and never the open or locked project', async () => {
+      await measured();
+      expect(box('Project aaaaaaaa')).toBeDisabled();
+      expect(box('Project aaaaaaaa')).toHaveAttribute('title', 'Open another project first');
+      expect(box('Project cccccccc')).toBeDisabled();
+      expect(box('Project cccccccc')).toHaveAttribute('title', 'Close any running build first');
+      expect(screen.getByRole('button', {name: 'Remove selected…'})).toBeDisabled();
+      fireEvent.click(box('Project dddddddd'));
+      expect(box('Project dddddddd')).toBeChecked();
+      expect(screen.getByRole('button', {name: 'Remove selected: 1 (2.00 GB)…'})).toBeEnabled();
+      expect(all()).not.toBeChecked();
+      expect((all() as HTMLInputElement).indeterminate).toBe(true);
+      fireEvent.click(all());
+      expect(box('Project bbbbbbbb')).toBeChecked();
+      expect(box('Project aaaaaaaa')).not.toBeChecked();
+      expect(box('Project cccccccc')).not.toBeChecked();
+      expect(all()).toBeChecked();
+      expect(screen.getByRole('button', {name: 'Remove selected: 2 (3.00 GB)…'})).toBeEnabled();
+      fireEvent.click(all());
+      expect(box('Project bbbbbbbb')).not.toBeChecked();
+      expect(box('Project dddddddd')).not.toBeChecked();
+    });
+
+    it('asks one counted question and removes every ticked project in one operation', async () => {
+      const labels: string[] = [];
+      const operation = async <T,>(label: string, work: () => Promise<T>) => { labels.push(label); return work(); };
+      const after = many([entry('a', {open: true}), entry('c', {locked: true})]);
+      mocks.storageClear.mockResolvedValue({result: {removed_bytes: 3 * GB, removed: ['x', 'y'], skipped: [], projects_removed: ['b'.repeat(32), 'd'.repeat(32)], projects_kept: [], cancelled: false}, report: after});
+      await measured(operation);
+      fireEvent.click(all());
+      fireEvent.click(screen.getByRole('button', {name: 'Remove selected: 2 (3.00 GB)…'}));
+      await waitFor(() => expect(mocks.storageClear).toHaveBeenCalledTimes(1));
+      expect(mocks.ask).toHaveBeenCalledTimes(1);
+      const question = mocks.ask.mock.calls[0][0] as string;
+      expect(question).toContain('Remove all stored data of 2 projects (3.00 GB), including their built VPKs and compiler folders?');
+      expect(question).toContain('Project bbbbbbbb\nProject dddddddd');
+      expect(question).toContain('No saved project file is known for 1 of them.');
+      expect(question).toContain('Saved project files stay, but these projects must be prepared and built again.\nInstalled mods in Deadlock are not touched.');
+      expect(mocks.storageClear).toHaveBeenCalledWith({projects: ['b'.repeat(32), 'd'.repeat(32)]}, null);
+      expect(labels.filter(label => label === 'Could not clear stored data')).toHaveLength(1);
+      await screen.findByText('Removed 2 projects (3.00 GB).');
+      expect(screen.queryByText('Project dddddddd')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', {name: 'Remove selected…'})).toBeDisabled();
+    });
+
+    it('cuts a long list of names in the question', async () => {
+      mocks.storageReport.mockResolvedValue(many(['d', 'e', 'f', 'g', 'h', 'i', 'j'].map(letter => entry(letter))));
+      mocks.ask.mockResolvedValue(false);
+      await measured();
+      fireEvent.click(all());
+      fireEvent.click(screen.getByRole('button', {name: 'Remove selected: 7 (7.00 GB)…'}));
+      await waitFor(() => expect(mocks.ask).toHaveBeenCalled());
+      const question = mocks.ask.mock.calls[0][0] as string;
+      expect(question).toContain('Project hhhhhhhh\nand 2 more');
+      expect(question).not.toContain('Project iiiiiiii');
+      expect(question).not.toContain('No saved project file');
+      expect(mocks.storageClear).not.toHaveBeenCalled();
+    });
+
+    it('says truly how many were removed after a partial removal', async () => {
+      mocks.storageClear.mockResolvedValue({result: {removed_bytes: GB, removed: ['x'], skipped: ['d: in use'], projects_removed: ['b'.repeat(32)], projects_kept: ['d'.repeat(32)], cancelled: false}, report: mixed});
+      await measured();
+      fireEvent.click(all());
+      fireEvent.click(screen.getByRole('button', {name: 'Remove selected: 2 (3.00 GB)…'}));
+      await screen.findByText('Removed 1 of 2 projects (1.00 GB); 1 could not be removed (see Logs).');
+      expect(box('Project dddddddd')).not.toBeChecked();
+    });
+
+    it('after a cancel keeps what was removed in the line and measures again', async () => {
+      const after = many([entry('a', {open: true}), entry('c', {locked: true}), entry('d', {bytes: 2 * GB})]);
+      mocks.storageClear.mockResolvedValue({result: {removed_bytes: GB, removed: ['x'], skipped: [], projects_removed: ['b'.repeat(32)], projects_kept: [], cancelled: true}, report: null});
+      await measured();
+      mocks.storageReport.mockResolvedValue(after);
+      fireEvent.click(all());
+      fireEvent.click(screen.getByRole('button', {name: 'Remove selected: 2 (3.00 GB)…'}));
+      await screen.findByText('Stopped by the cancel: removed 1 of 2 projects (1.00 GB).');
+      await waitFor(() => expect(screen.queryByText('Project bbbbbbbb')).not.toBeInTheDocument());
+      expect(mocks.storageReport).toHaveBeenCalledTimes(2);
+      expect(screen.getByText('Stopped by the cancel: removed 1 of 2 projects (1.00 GB).')).toBeInTheDocument();
+    });
+
+    it('drops the tick of a project that is gone after Measure again', async () => {
+      await measured();
+      fireEvent.click(box('Project dddddddd'));
+      mocks.storageReport.mockResolvedValue(many([entry('a', {open: true}), entry('b', {project_file: null})]));
+      fireEvent.click(screen.getByRole('button', {name: 'Measure again'}));
+      await waitFor(() => expect(screen.queryByText('Project dddddddd')).not.toBeInTheDocument());
+      expect(screen.getByRole('button', {name: 'Remove selected…'})).toBeDisabled();
+      mocks.storageReport.mockResolvedValue(mixed);
+      fireEvent.click(screen.getByRole('button', {name: 'Measure again'}));
+      await screen.findByText('Project dddddddd');
+      expect(box('Project dddddddd')).not.toBeChecked();
+    });
+
+    it('marks Measure and Clean up as main actions and Remove selected as a removing one', async () => {
+      mocks.storageReport.mockResolvedValue({...mixed, reclaimable: GB});
+      await measured();
+      expect(screen.getByRole('button', {name: 'Measure again'})).toHaveClass('primary');
+      expect(screen.getByRole('button', {name: 'Clean up all projects…'})).toHaveClass('primary');
+      const remove = screen.getByRole('button', {name: 'Remove selected…'});
+      expect(remove).not.toHaveClass('primary');
+      expect(remove).toHaveClass('storage-remove-selected');
+    });
   });
   it('does nothing when a removal is not confirmed', async () => {
     mocks.ask.mockResolvedValue(false);

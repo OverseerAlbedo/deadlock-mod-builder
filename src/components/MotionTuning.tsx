@@ -5,10 +5,10 @@ import type { MotionTuning, PhysicsPreset, SecondaryMotionChoices } from '../mod
 import { m, t, tc, useT } from '../i18n';
 type Tuning = Record<string, Record<string, number>>;
 
-export type TuningKind = 'hair'|'streamer'|'tail'|'ear'|'cloth'|'long_skirt'|'accessory'|'breast'|'butt'|'charm';
+export type TuningKind = 'hair'|'streamer'|'tail'|'ear'|'cloth'|'long_skirt'|'sheet'|'accessory'|'breast'|'butt'|'charm';
 /** The part types' names (English; shown with `kindName`). The keys are the saved part kinds. */
 export const KIND_LABELS: Record<TuningKind, string> = {
-  hair: m('Hair'), streamer: m('Streamers and ribbons'), tail: m('Tails'), ear: m('Ears'), cloth: m('Cloth'), long_skirt: m('Long skirts'),
+  hair: m('Hair'), streamer: m('Streamers and ribbons'), tail: m('Tails'), ear: m('Ears'), cloth: m('Cloth'), long_skirt: m('Long skirts'), sheet: m('Sheets'),
   accessory: m('Accessories'), breast: m('Breasts'), butt: m('Butt'), charm: m('Gun charms'),
 };
 /** A part type's shown name (a kind the table lacks shows as it is). */
@@ -117,7 +117,8 @@ export function TuningSliders({kind, cfg, update, disabled}: {kind: TuningKind; 
   const t = useT();
   const values: MotionTuning = cfg.tuning?.[kind] ?? {};
   return <fieldset className="tune-sliders" aria-label={t('Fine-tune {kind}', {kind: kindName(kind)})}>
-    {SETTINGS.map(([key, label, hint]) => <TuningSlider key={key} kind={kind} label={t(label)} hint={t(hint)} value={values[key] ?? 0} disabled={disabled}
+    {/* A sheet's travel is its own (sheets.rs): no Swing range. */}
+    {SETTINGS.filter(([key]) => kind !== 'sheet' || key !== 'swing').map(([key, label, hint]) => <TuningSlider key={key} kind={kind} label={t(label)} hint={t(hint)} value={values[key] ?? 0} disabled={disabled}
       onChange={pct => update({tuning: withTuning(cfg.tuning, kind, {...values, [key]: pct / 100})})}/>)}
   </fieldset>;
 }

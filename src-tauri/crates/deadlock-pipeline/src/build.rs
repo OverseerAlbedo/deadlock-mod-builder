@@ -11,6 +11,21 @@ use deadlock_core::{safety, CancellationToken, CoreError, Result, TimingRecorder
 use deadlock_project::{Ag2Mode, Project};
 use deadlock_vpk::{Hashes, Vpk};
 use serde::{Deserialize, Serialize};
+/// The last sentence of every message that the built mod no longer matches the project or
+/// the game: the one fix is a new build (the help has one rule for it).
+pub const BUILD_AGAIN: &str = "Build the mod again on Build & install, then install it.";
+/// The project's extras are not the ones the mod was built with.
+const EXTRAS_CHANGED: &str = "The extras changed since this mod was built. Build the mod again on Build & install, then install it.";
+
+/// Two switched-on extras replace one game file (`target`, as the game names it).
+fn same_target(target: &str) -> String {
+    format!("Two extras that are switched on replace the same game file ({target}). On Extras, switch one of them off, then build again.")
+}
+/// A switched-on replacement on `place` with no game file chosen (`source`: the user's file, if any).
+fn no_target(place: &str, source: &str) -> String {
+    let name = std::path::Path::new(source).file_name().map(|n| format!(" ({})", n.to_string_lossy())).unwrap_or_default();
+    format!("A replacement on {place} that is switched on{name} has no game file chosen to replace. Choose what it replaces there or switch it off, then build again.")
+}
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -22,6 +37,10 @@ pub struct BuildResult {
     pub vpk: Option<PathBuf>,
     pub installed: Option<PathBuf>,
     pub manifest: Option<PathBuf>,
+    /// How large the package is and what takes the space (`mod_size`); absent
+    /// without a package, or when it could not be measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<deadlock_components::mod_size::ModSize>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BuildManifest {
@@ -92,14 +111,14 @@ impl BuildService<'_> {
             other => invalid(other.to_string()),
         })?;
         if p.build_vpk && !p.compile_model && p.customization.model_enabled() {
-            return Err(invalid("Enable Compile model when Build VPK is selected; stale compiled files are never packaged."));
+            return Err(invalid("Package a VPK after validation is on but Compile replacement model is off, so the mod would hold an old compiled model. Switch on Compile replacement model under Build & install → Customize build → Output settings, then build again."));
         }
         let output = root
             .join("output")
             .join(format!("pak{:02}_dir.vpk", p.vpk_number));
         if p.build_vpk && output.exists() && !overwrite_output {
             return Err(invalid(format!(
-                "Confirm replacement of the existing output before building: {}",
+                "This project's output folder already holds {}, and the build was not allowed to replace it. Click Build mod on Build & install again: it replaces the project's own output.",
                 output.display()
             )));
         }
@@ -130,7 +149,7 @@ impl BuildService<'_> {
                 let model=safety::inside(&prepared.content,p.source_model())?;
                 let proxy=safety::inside(&prepared.content,&format!("{}/dmx/dmb_secondary_proxy.dmx",p.hero_root()))?;
                 let proxy_sha=safety::digest_with_cancel(&proxy,cancel)?;
-                if proxy_sha!=setup.proxy_sha256{return Err(invalid("Generated proxy changed before compilation."));}
+                if proxy_sha!=setup.proxy_sha256{return Err(CoreError::inner("compiling the model", "Generated proxy changed before compilation."));}
                 Some((model.clone(),safety::digest_with_cancel(&model,cancel)?,proxy,proxy_sha))
             } else {None};
             if !p.compile_model {
@@ -143,6 +162,7 @@ impl BuildService<'_> {
                     vpk: None,
                     installed: None,
                     manifest: None,
+                    size: None,
                 });
             }
             support =
@@ -157,6 +177,20 @@ impl BuildService<'_> {
             for material in inspection.materials.keys() {
                 if safety::inside(&prepared.content, material)?.is_file() {
                     targets.insert(material.clone());
+                }
+            }
+            // A mod over one mod file's limit stops here, before the long
+            // compile: the pictures' sizes are known from their headers.
+            if p.build_vpk {
+                let floor = clock.measure("Check that the pictures fit in one mod file", None, |_| {
+                    deadlock_materials::compiled_texture_floor(&prepared.content, &targets.iter().cloned().collect::<Vec<_>>(), cancel)
+                        .map_err(|e| match e {
+                            deadlock_materials::Error::Core(e) => e,
+                            other => invalid(other.to_string()),
+                        })
+                })?;
+                if let Some(message) = crate::mod_fit::before_compiling(&floor) {
+                    return Err(invalid(message));
                 }
             }
             let compiler = CompilerService {
@@ -200,7 +234,7 @@ impl BuildService<'_> {
                 )?;
             }
             if let Some((model,model_sha,proxy,proxy_sha))=&secondary_sources {
-                if safety::digest_with_cancel(model,cancel)?!=*model_sha||safety::digest_with_cancel(proxy,cancel)?!=*proxy_sha{return Err(invalid("Secondary source changed during native compilation. Rebuild without editing its managed sources."));}
+                if safety::digest_with_cancel(model,cancel)?!=*model_sha||safety::digest_with_cancel(proxy,cancel)?!=*proxy_sha{return Err(invalid("A file the build made for the model changed while the model compiled (another program wrote into the workspace folder). Build again, and leave the workspace folder alone until the build ends."));}
             }
             if inspection.original.compiled_available || p.build_vpk {
                 let original = inspection.original.compiled_bytes(cancel)?;
@@ -278,6 +312,7 @@ impl BuildService<'_> {
                 vpk: None,
                 installed: None,
                 manifest: None,
+                size: None,
             });
         }
         let gate = BuildGate {
@@ -342,12 +377,15 @@ impl BuildService<'_> {
             clock.skip_step("Install", None, "Installation is disabled")?;
             None
         };
+        // Measured after the install: read only, and never a reason to fail the build.
+        let size = crate::mod_size::of_package(&manifest.package.path, self.model.settings, &p.original_model, cancel);
         Ok(BuildResult {
             prepared: Some(content),
             compiled,
             vpk: Some(manifest.package.path),
             installed,
             manifest: Some(manifest_path),
+            size,
         })
     }
     pub fn read_manifest(&self, p: &Project) -> Result<BuildManifest> {
@@ -362,7 +400,7 @@ impl BuildService<'_> {
             || manifest.project.original_model != p.original_model
             || manifest.project.customization != p.customization
         {
-            return Err(invalid("This package's saved project or component selection differs from the current project. Rebuild first."));
+            return Err(invalid(format!("The project changed since this mod was built (its hero, its model or its extras), or the mod was built by an older version of the app. {BUILD_AGAIN}")));
         }
         validate_component_receipt(p, manifest.customization.as_ref(), &manifest.package.files)?;
         Ok(manifest)
@@ -397,7 +435,7 @@ impl BuildService<'_> {
         if let Some(report) = &mut report {
             report.generated_contract=manifest.generated_contract.clone();
             if manifest.original_model_sha256 != report.original.compiled_sha256 {
-                return Err(invalid("This VPK was built against a different original game model. Rebuild against the current game before installing."));
+                return Err(invalid(format!("The game's hero model changed since this mod was built (Deadlock was updated). {BUILD_AGAIN}")));
             }
         }
         let gate = BuildGate {
@@ -438,30 +476,29 @@ impl ResourceValidator for BuildGate<'_, '_> {
             let path = format!("{}_c", p.source_model());
             let expected = files
                 .get(&path)
-                .ok_or_else(|| invalid("Replacement model is absent from frozen package."))?;
+                .ok_or_else(|| CoreError::inner("checking the mod's files", "Replacement model is absent from frozen package."))?;
             let validated =
                 self.service
                     .model
                     .validate_compiled(p, &safety::inside(root, &path)?, report)?;
             if &validated.compiled_sha256 != expected {
-                return Err(invalid(
-                    "Frozen model differs from validated package bytes.",
-                ));
+                return Err(CoreError::inner("checking the mod's files", "Frozen model differs from validated package bytes."));
             }
         } else if p.customization.model_enabled() {
-            return Err(invalid(
-                "Model package requires a fresh original and source contract.",
-            ));
+            return Err(CoreError::inner("checking the mod's files", "Model package requires a fresh original and source contract."));
         }
         if let Some(extras) = self.extras {
             self.service.components().verify_snapshot(p, extras, root)?;
         }
         for (path, hash) in files {
             if safety::digest_with_cancel(&safety::inside(root, path)?, cancel)? != *hash {
-                return Err(invalid("Frozen package changed during validation."));
+                return Err(CoreError::inner("checking the mod's files", "Frozen package changed during validation."));
             }
         }
         Ok(())
+    }
+    fn tag_values(&self) -> Vec<crate::shared_package::HeroValues> {
+        crate::shared_package::hero_values(self.extras.map(|r| (r.hero_path.as_str(), &r.hero_tags)))
     }
     fn validate_install(
         &self,
@@ -473,13 +510,11 @@ impl ResourceValidator for BuildGate<'_, '_> {
         clock: &TimingRecorder,
     ) -> Result<()> {
         let expected = self.expected_package.ok_or_else(|| {
-            invalid("Installation requires a verified build manifest. Rebuild this project first.")
+            CoreError::inner("installing the mod", "Installation requires a verified build manifest.")
         })?;
         validate_component_receipt(p, self.extras, &expected.files)?;
         if expected.sha256 != sha {
-            return Err(invalid(
-                "Selected archive differs from the verified build manifest. Rebuild first.",
-            ));
+            return Err(invalid(format!("The chosen VPK is not the last build of this project, or it changed since this mod was built. {BUILD_AGAIN}")));
         }
         let mut check = || cancel.check().map_err(|_| deadlock_vpk::Error::Cancelled);
         candidate
@@ -503,7 +538,7 @@ impl ResourceValidator for BuildGate<'_, '_> {
             if report.original.compiled_sha256.as_deref()
                 != Some(crate::inspect::hash(&original).as_str())
             {
-                return Err(invalid("Current game model changed since this build's authority was inspected. Rebuild against the current game."));
+                return Err(invalid(format!("The game's hero model changed while the mod was being installed (Deadlock was updated meanwhile). {BUILD_AGAIN}")));
             }
         }
         self.validate_frozen(p, directory.path(), &expected.files, cancel, clock)?;
@@ -538,8 +573,8 @@ fn is_component_path(path: &str, model_enabled: bool, hero_model: &str, colors_f
         || deadlock_components::ability_objects::own_file(path)
         // Renamed items: the game's names files (text, the same in both modes).
         || deadlock_components::item_names::is_names_file(path)
-        // Hero tags: the game's heroes text files (text, the same in both modes).
-        || deadlock_components::hero_tags::is_text_file(path)
+        // Hero tags: an older build's heroes text files or the marker (the same in both modes).
+        || deadlock_components::hero_tags::is_packaged_file(path)
         // The hero's name picture and its twin (the same in both modes).
         || deadlock_project::name_pictures::is_name_picture(path)
 }
@@ -564,10 +599,10 @@ mod component_path_tests {
         let weapon = "models/weapons/sample_gun.vmdl_c";
         assert!(!super::is_component_path(weapon, true, weapon, colors));
     }
-    /// An asset-only package of renamed items: its names files must be exactly the
-    /// receipt's, for exactly the project's enabled rows.
+    /// An asset-only package of renamed items built by an earlier version: with
+    /// the items file on, installing it again asks for a new build.
     #[test]
-    fn a_names_only_package_is_bound_to_its_receipt_and_rows() {
+    fn a_names_only_package_of_an_earlier_version_asks_for_a_new_build() {
         let english = "resource/localization/citadel_gc_mod_names/citadel_gc_mod_names_english.txt";
         let hero = "models/heroes_staging/haze/haze.vmdl";
         let receipt: deadlock_components::service::ComponentReceipt = serde_json::from_value(serde_json::json!({
@@ -588,16 +623,9 @@ mod component_path_tests {
         project.customization.model_enabled = Some(false);
         project.customization.item_names = Some(vec![deadlock_project::item_names::ItemNameRow { item: "upgrade_sample".into(), enabled: true, name: "New Name".into() }]);
         let files: deadlock_vpk::Hashes = [(english.to_owned(), "b".to_owned())].into_iter().collect();
-        super::validate_component_receipt(&project, Some(&receipt), &files).unwrap();
-        // Another name since the build.
-        let mut renamed = project.clone();
-        renamed.customization.item_names.as_mut().unwrap()[0].name = "Other".into();
-        let message = super::validate_component_receipt(&renamed, Some(&receipt), &files).unwrap_err().to_string();
-        assert!(message.contains(deadlock_components::item_names::ITEM_NAMES_CHANGED), "{message}");
-        // No receipt, or a package with another names file.
+        let message = super::validate_component_receipt(&project, Some(&receipt), &files).unwrap_err().to_string();
+        assert!(message.contains(deadlock_components::items_file::OLD_BUILD), "{message}");
         assert!(super::validate_component_receipt(&project, None, &files).is_err());
-        let other: deadlock_vpk::Hashes = [(english.replace("english", "german"), "b".to_owned())].into_iter().collect();
-        assert!(super::validate_component_receipt(&project, Some(&receipt), &other).is_err());
     }
     #[test]
     fn item_names_files_count_as_extras_in_both_modes_and_other_text_does_not() {
@@ -608,6 +636,44 @@ mod component_path_tests {
             assert!(!super::is_component_path("resource/localization/citadel_mods/citadel_mods_english.txt", model_enabled, hero, colors));
             assert!(!super::is_component_path("resource/localization/citadel_gc_mod_names/notes.txt", model_enabled, hero, colors));
         }
+    }
+    #[test]
+    fn the_face_movement_clips_are_extras_bound_to_the_face_choice() {
+        let hero = "models/heroes_wip/abrams/abrams.vmdl";
+        let clip = "models/heroes_wip/abrams/animation/clips/idle.vnmclip_c";
+        let moves = serde_json::json!({"eyes_degrees": 10.0});
+        // With the face following the hero the jaw is put at rest too.
+        let built = serde_json::json!({"eyes_degrees": 10.0, "jaw_at_rest": true});
+        let receipt: deadlock_components::service::ComponentReceipt = serde_json::from_value(serde_json::json!({
+            "schema": 1, "hero_path": hero, "model_enabled": true,
+            "icons": {"version": 1, "entries": [], "native_validated": false, "in_game_validated": false},
+            "animations": {"files": [clip], "compile_sources": [], "replacements": [{"target": clip, "source": "face-track-v1",
+                "source_sha256": "a", "original_sha256": "a", "output_sha256": "b", "status": "verified",
+                "face": {"policy": "face-track-v1", "moves": built, "report": {"glances": 1, "mouth": 0, "blinks": 0}}}]},
+            "effects": {"schema": 1, "kind": "effects", "hero_path": hero, "entries": [], "native_validated": false, "in_game_validated": false},
+            "audio": {"schema": 1, "kind": "audio", "hero_path": hero, "entries": [], "native_validated": false, "in_game_validated": false},
+            "files": {clip: "b"}, "original_resources": {}, "prepared_content": "", "clothing": null,
+            "native_validated": false, "in_game_validated": false
+        }))
+        .unwrap();
+        let mut project = deadlock_project::Project::default();
+        project.original_model = hero.into();
+        project.customization.model_enabled = Some(true);
+        project.preparation_options.values.insert("face_follows_hero".into(), true.into());
+        project.preparation_options.values.insert("face_motion".into(), moves.clone());
+        let files: deadlock_vpk::Hashes = [(clip.to_owned(), "b".to_owned())].into_iter().collect();
+        // With no other extra, the clips are the receipt's.
+        super::validate_component_receipt(&project, Some(&receipt), &files).unwrap();
+        assert!(super::validate_component_receipt(&project, None, &files).is_err());
+        let mut changed = project.clone();
+        changed.preparation_options.values.insert("face_motion".into(), serde_json::json!({"eyes_degrees": 12.0}));
+        let message = super::validate_component_receipt(&changed, Some(&receipt), &files).unwrap_err().to_string();
+        assert!(message.contains(deadlock_components::face_clips::CHANGED_SINCE_BUILD), "{message}");
+        // Off: no clip of the face may be packaged.
+        let mut off = project.clone();
+        off.preparation_options.values.remove("face_follows_hero");
+        assert!(super::validate_component_receipt(&off, Some(&receipt), &files).is_err());
+        assert!(super::validate_component_receipt(&off, None, &deadlock_vpk::Hashes::default()).is_ok());
     }
     #[test]
     fn hero_text_files_count_as_extras_in_both_modes_and_bind_to_their_rows() {
@@ -656,15 +722,24 @@ fn validate_component_receipt(
 ) -> Result<()> {
     use deadlock_core::text::casefold;
     let choices = &project.customization;
+    // The items file on: item changes are never in the mod (an older build that carries them is built again).
+    let items_file = deadlock_components::items_file::on();
+    if items_file && receipt.is_some_and(|r| !r.item_icons.entries.is_empty() || !r.item_names.is_empty()) {
+        return Err(invalid(deadlock_components::items_file::OLD_BUILD));
+    }
     let mut selected = BTreeSet::new();
     if choices.active() {
-        for rows in [
-            &choices.icons,
-            &choices.item_icons,
-            &choices.animations,
-            &choices.effects,
-            &choices.audio,
+        for (rows, place) in [
+            (&choices.icons, "Extras → Icons"),
+            (&choices.item_icons, "Extras → Items"),
+            (&choices.animations, "the Motion page"),
+            (&choices.effects, "Extras → Effects"),
+            (&choices.audio, "Extras → Sounds"),
         ] {
+            // The items file on: item pictures are not in the mod.
+            if items_file && std::ptr::eq(rows, &choices.item_icons) {
+                continue;
+            }
             for row in rows
                 .as_deref()
                 .unwrap_or_default()
@@ -675,12 +750,10 @@ fn validate_component_receipt(
                     .target
                     .as_deref()
                     .filter(|t| !t.is_empty())
-                    .ok_or_else(|| {
-                        invalid("Selected component is missing its reviewed target. Rebuild first.")
-                    })?;
+                    .ok_or_else(|| invalid(no_target(place, row.source.as_deref().unwrap_or_default())))?;
                 safety::relative_asset(target)?;
                 if !selected.insert(casefold(target)) {
-                    return Err(invalid("Selected component targets are duplicated."));
+                    return Err(invalid(same_target(target)));
                 }
             }
         }
@@ -697,28 +770,33 @@ fn validate_component_receipt(
                     .as_deref()
                     .filter(|t| !t.is_empty())
                     .ok_or_else(|| {
-                        invalid("A hero color is missing its material. Rebuild first.")
+                        invalid("A hero color that is switched on has no material chosen. On Extras → Colors, select its material or switch it off, then build again.")
                     })?;
                 safety::relative_asset(target)?;
                 if !selected.insert(casefold(target)) {
-                    return Err(invalid("Selected component targets are duplicated."));
+                    return Err(invalid(same_target(target)));
                 }
             }
         }
         // Effect edits package the edited parts of the enabled rows' trees,
         // which the receipt names (and the component service checked).
         if let Some(receipt) = receipt {
-            let rows: BTreeSet<String> = choices.effect_edits.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).map(|r| casefold(&r.target)).collect();
-            if receipt.effect_edits.trees.len() != rows.len() || receipt.effect_edits.trees.iter().any(|t| !rows.contains(&casefold(&t.target))) {
-                return Err(invalid("Character component receipt differs from the current project's effect edits. Rebuild first."));
+            let mut rows: BTreeSet<String> = choices.effect_edits.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).map(|r| casefold(&r.target)).collect();
+            // A reload prop's hidden outline (`reload_doors`): built when the game has the effect.
+            let users = rows.len();
+            let door: BTreeSet<String> = deadlock_components::reload_doors::hide_rows(project, deadlock_components::reload_doors::on(), deadlock_components::reload_doors::swap_on()).iter().map(|r| casefold(&r.target)).filter(|t| !rows.contains(t)).collect();
+            let door_built = receipt.effect_edits.trees.iter().filter(|t| door.contains(&casefold(&t.target))).count();
+            rows.extend(door);
+            if receipt.effect_edits.trees.len() != users + door_built || receipt.effect_edits.trees.iter().any(|t| !rows.contains(&casefold(&t.target))) {
+                return Err(invalid(format!("The effect edits changed since this mod was built. {BUILD_AGAIN}")));
             }
             for entry in &receipt.effect_edits.entries {
                 if !rows.contains(&casefold(&entry.tree)) {
-                    return Err(invalid("Character component receipt differs from the current project's effect edits. Rebuild first."));
+                    return Err(invalid(format!("The effect edits changed since this mod was built. {BUILD_AGAIN}")));
                 }
                 safety::relative_asset(&entry.target)?;
                 if !selected.insert(casefold(&entry.target)) {
-                    return Err(invalid("Selected component targets are duplicated."));
+                    return Err(invalid(same_target(&entry.target)));
                 }
             }
         }
@@ -727,14 +805,14 @@ fn validate_component_receipt(
         for row in choices.ability_objects.as_deref().unwrap_or_default().iter().filter(|r| r.enabled) {
             let target = row.compiled_target().map_err(|e| invalid(e.to_string()))?;
             if !selected.insert(casefold(&target)) {
-                return Err(invalid("Selected component targets are duplicated."));
+                return Err(invalid(same_target(&target)));
             }
         }
         if let Some(receipt) = receipt {
             for file in receipt.ability_objects.own_files() {
                 safety::relative_asset(&file)?;
                 if !deadlock_components::ability_objects::own_file(&file) || !selected.insert(casefold(&file)) {
-                    return Err(invalid("Character component receipt differs from the current project's ability objects. Rebuild first."));
+                    return Err(invalid(format!("The ability objects changed since this mod was built. {BUILD_AGAIN}")));
                 }
             }
         }
@@ -744,19 +822,19 @@ fn validate_component_receipt(
             for entry in &receipt.materials.entries {
                 let Some(texture) = &entry.texture else { continue };
                 if !selected.contains(&casefold(&entry.target)) {
-                    return Err(invalid("Character component receipt differs from the current project's exact selected targets. Rebuild first."));
+                    return Err(invalid(EXTRAS_CHANGED));
                 }
                 safety::relative_asset(&texture.target)?;
                 if !selected.insert(casefold(&texture.target)) {
-                    return Err(invalid("Selected component targets are duplicated."));
+                    return Err(invalid(same_target(&texture.target)));
                 }
             }
         }
         // Renamed items package whole language files of the game's names, which
         // the receipt names for exactly the project's enabled rows.
-        let rows: Vec<_> = choices.item_names.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned().collect();
+        let rows: Vec<_> = choices.item_names.as_deref().unwrap_or_default().iter().filter(|r| r.enabled && !items_file).cloned().collect();
         if receipt.is_none() && !rows.is_empty() {
-            return Err(invalid("Selected character components require their verified build receipt. Rebuild first."));
+            return Err(invalid(EXTRAS_CHANGED));
         }
         if let Some(receipt) = receipt {
             if !receipt.item_names.same_rows(&rows) {
@@ -765,24 +843,33 @@ fn validate_component_receipt(
             for file in receipt.item_names.packaged() {
                 safety::relative_asset(&file)?;
                 if !deadlock_components::item_names::is_names_file(&file) || !selected.insert(casefold(&file)) {
-                    return Err(invalid("Character component receipt differs from the current project's renamed items. Rebuild first."));
+                    return Err(invalid(format!("The renamed items changed since this mod was built. {BUILD_AGAIN}")));
                 }
             }
         }
-        // Hero tags package whole language files of the game's heroes text,
-        // which the receipt names for exactly the project's enabled rows.
+        // Hero tags: the receipt holds exactly the project's enabled rows; it
+        // names the marker of a build of only tag words (an older build's
+        // heroes text files read here and are refused at install).
         let tags: Vec<_> = choices.hero_tags.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned().collect();
-        if receipt.is_none() && !tags.is_empty() {
-            return Err(invalid("Selected character components require their verified build receipt. Rebuild first."));
+        let colors = choices.hero_colors.clone().filter(|c| !c.is_empty());
+        let area = choices.name_area.filter(|a| !a.is_empty());
+        if receipt.is_none() && (!tags.is_empty() || colors.is_some() || area.is_some()) {
+            return Err(invalid(EXTRAS_CHANGED));
         }
         if let Some(receipt) = receipt {
             if !receipt.hero_tags.same_rows(&tags) {
                 return Err(invalid(deadlock_components::hero_tags::HERO_TAGS_CHANGED));
             }
+            if !receipt.hero_tags.same_colors(colors.as_ref()) {
+                return Err(invalid(deadlock_components::hero_tags::HERO_COLORS_CHANGED));
+            }
+            if !receipt.hero_tags.same_area(area.as_ref()) {
+                return Err(invalid(deadlock_components::hero_tags::AREA_CHANGED));
+            }
             for file in receipt.hero_tags.packaged() {
                 safety::relative_asset(&file)?;
-                if !deadlock_components::hero_tags::is_text_file(&file) || !selected.insert(casefold(&file)) {
-                    return Err(invalid("Character component receipt differs from the current project's hero tags. Rebuild first."));
+                if !deadlock_components::hero_tags::is_packaged_file(&file) || !selected.insert(casefold(&file)) {
+                    return Err(invalid(format!("The hero tags changed since this mod was built. {BUILD_AGAIN}")));
                 }
             }
         }
@@ -790,7 +877,7 @@ fn validate_component_receipt(
         // receipt names for exactly the project's enabled row.
         let names: Vec<_> = choices.name_pictures.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned().collect();
         if receipt.is_none() && !names.is_empty() {
-            return Err(invalid("Selected character components require their verified build receipt. Rebuild first."));
+            return Err(invalid(EXTRAS_CHANGED));
         }
         if let Some(receipt) = receipt {
             if !receipt.name_pictures.same_rows(&names) {
@@ -799,8 +886,25 @@ fn validate_component_receipt(
             for file in receipt.name_pictures.packaged() {
                 safety::relative_asset(&file)?;
                 if !deadlock_project::name_pictures::is_name_picture(&file) || !selected.insert(casefold(&file)) {
-                    return Err(invalid("Character component receipt differs from the current project's name picture. Rebuild first."));
+                    return Err(invalid(format!("The name picture changed since this mod was built. {BUILD_AGAIN}")));
                 }
+            }
+        }
+    }
+    // Face in the game (Beta): the hero's own clips with the face movement, which the
+    // receipt names for exactly the project's choice (with or without other extras).
+    let face = deadlock_components::face_clips::chosen(project)?;
+    if receipt.is_none() && face.is_some() {
+        return Err(invalid(EXTRAS_CHANGED));
+    }
+    if let Some(receipt) = receipt {
+        if !deadlock_components::face_clips::same_choice(face.as_ref(), &receipt.animations.replacements) {
+            return Err(invalid(deadlock_components::face_clips::CHANGED_SINCE_BUILD));
+        }
+        for entry in receipt.animations.replacements.iter().filter(|e| e.face.is_some()) {
+            safety::relative_asset(&entry.target)?;
+            if !selected.insert(casefold(&entry.target)) {
+                return Err(invalid(same_target(&entry.target)));
             }
         }
     }
@@ -812,9 +916,7 @@ fn validate_component_receipt(
         .map(|path| casefold(path))
         .collect::<BTreeSet<_>>();
     if package_files.len() != files.len() {
-        return Err(invalid(
-            "Package files have duplicate or case-colliding targets.",
-        ));
+        return Err(CoreError::inner("checking the mod's files", "Package files have duplicate or case-colliding targets."));
     }
     let component_path = |path: &str| is_component_path(path, choices.model_enabled(), &hero_model, &colors_folder);
     let packaged_components = package_files
@@ -823,17 +925,16 @@ fn validate_component_receipt(
         .cloned()
         .collect::<BTreeSet<_>>();
     if packaged_components != selected {
-        return Err(invalid("Packaged character components differ from the current project's exact selected targets. Rebuild first."));
+        return Err(invalid(EXTRAS_CHANGED));
     }
-    if !choices.model_enabled() && (selected.is_empty() || package_files != selected) {
-        return Err(invalid(
-            "An asset-only VPK must contain exactly its reviewed character extras.",
-        ));
+    if !choices.model_enabled() && selected.is_empty() {
+        return Err(invalid("This project leaves out the hero model (Extras → Build options → Include replacement model and textures is off) and no extra is switched on, so there is nothing to build. Switch on an extra on Extras, or include the model, then build again."));
+    }
+    if !choices.model_enabled() && package_files != selected {
+        return Err(invalid(EXTRAS_CHANGED));
     }
     match receipt {
-        None if !selected.is_empty() || !choices.model_enabled() => Err(invalid(
-            "Selected character components require their verified build receipt. Rebuild first.",
-        )),
+        None if !selected.is_empty() || !choices.model_enabled() => Err(invalid(EXTRAS_CHANGED)),
         None => Ok(()),
         Some(receipt) => {
             let targets = receipt
@@ -848,7 +949,7 @@ fn validate_component_receipt(
                 || casefold(receipt.hero_path.trim_end_matches("_c"))
                     != casefold(project.source_model())
             {
-                return Err(invalid("Character component receipt differs from the current project's exact selected targets. Rebuild first."));
+                return Err(invalid(EXTRAS_CHANGED));
             }
             for (path, expected) in &receipt.files {
                 let actual = files
@@ -856,9 +957,7 @@ fn validate_component_receipt(
                     .find(|(target, _)| casefold(target) == casefold(path))
                     .map(|(_, hash)| hash);
                 if actual != Some(expected) {
-                    return Err(invalid(
-                        "Character component package hashes differ from the verified receipt.",
-                    ));
+                    return Err(invalid(format!("The extras in the chosen VPK are not the ones this mod was built with. {BUILD_AGAIN}")));
                 }
             }
             Ok(())

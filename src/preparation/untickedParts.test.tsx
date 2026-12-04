@@ -29,6 +29,12 @@ describe('A moving part unticked on Prepare model leaves the Physics page’s ow
     expect(motionForKept(none,options)).toBe(none);
     expect('secondary_motion' in motionForKept(none,options)).toBe(false);
   });
+  it('drops the bones left out of a part with the part',()=>{
+    const bones={enabled:true,secondary_motion:{enabled:true,left_out_bones:{hair_01:['hair_01_b'],chest_L:['chest_L_b']}}} as Customization;
+    expect(motionForKept(bones,options).secondary_motion).toEqual({enabled:true,left_out_bones:{hair_01:['hair_01_b']}});
+    const gone={enabled:true,secondary_motion:{enabled:true,left_out_bones:{chest_L:['chest_L_b']}}} as Customization;
+    expect(motionForKept(gone,options).secondary_motion).toEqual({enabled:true});
+  });
   it('removes a list or a map it empties, so every kept part moves',()=>{
     const gone={enabled:true,secondary_motion:{enabled:true,roots:['chest_L'],profiles:{chest_L:'soft' as const}}} as Customization;
     expect(motionForKept(gone,options).secondary_motion).toEqual({enabled:true});

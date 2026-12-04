@@ -13,9 +13,9 @@ import { changesSince } from '../build/changes';
 import { MotionPage } from './MotionPage';
 import { forgetClipPackets } from './ClipPlayer';
 import { forgetMadeState } from './MakeClip';
-import { SAME_MOVE_LINE, TAKEN_INTRO, forgetTakenState } from './TakeClip';
+import { NO_SHARED_WAY, ONE_FRAME_WAYS, SAME_MOVE_LINE, TAKEN_INTRO, forgetTakenState } from './TakeClip';
 import type { MadeReport } from './makeTypes';
-import { TAKEN_BODY_NOT_CARRIED, TAKEN_SOURCE_ADDITIVE, TAKEN_SUPERSEDED, TAKEN_TARGET_ADDITIVE, type SourceHero, type TakenReport, type TakenSources } from './takenTypes';
+import { TAKEN_BODY_NOT_CARRIED, TAKEN_SOURCE_ADDITIVE, TAKEN_SUPERSEDED, TAKEN_TARGET_ADDITIVE, TAKEN_TURN_OFF, type SourceHero, type TakenReport, type TakenSources } from './takenTypes';
 import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 
 const native = vi.hoisted(() => ({
@@ -110,7 +110,7 @@ async function open(ui: ReactElement) {
 }
 /** Third way, Other chosen as the hero (nothing written). */
 async function pickOther() {
-  fireEvent.click(routeButton('Another hero’s animation'));
+  fireEvent.click(routeButton('A game animation'));
   fireEvent.click(await within(card()).findByRole('button', { name: 'Hero' }));
   fireEvent.click(await within(card()).findByRole('option', { name: 'Other' }));
   await waitFor(() => expect(picker('Animation')).not.toBeDisabled());
@@ -133,15 +133,15 @@ beforeEach(() => {
   native.takenClipPreview.mockImplementation(async () => packet('dash_ground', 'taken'));
 });
 
-describe('Another hero’s animation', () => {
+describe('A game animation from another hero', () => {
   it('asks nothing on page open; opening the third way, the drop-downs and picking a hero write nothing', async () => {
     await open(<Page initial={withRows([])}/>);
     fireEvent.click(rowButton(/Dash ground/));
     expect(routeButton('A compiled clip file')).toHaveAttribute('aria-pressed', 'true');
     for (const call of [native.takenClipCheck, native.takenClipHeroes, native.takenClipSources, native.takenClipReport, native.takenClipPreview]) expect(call).not.toHaveBeenCalled();
     const before = screen.getByTestId('saved').textContent;
-    fireEvent.click(routeButton('Another hero’s animation'));
-    expect(routeButton('Another hero’s animation')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(routeButton('A game animation'));
+    expect(routeButton('A game animation')).toHaveAttribute('aria-pressed', 'true');
     expect(card()).toHaveTextContent(TAKEN_INTRO('Sample'));
     fireEvent.click(await within(card()).findByRole('button', { name: 'Hero' }));
     // Both lists are asked for after the way opens; wait for the asks rather than assume a timing.
@@ -216,7 +216,7 @@ describe('Another hero’s animation', () => {
   it('greys out heroes and clips that cannot be used, with the engine’s reason, and they cannot be chosen', async () => {
     await open(<Page initial={withRows([])}/>);
     fireEvent.click(rowButton(/Dash ground/));
-    fireEvent.click(routeButton('Another hero’s animation'));
+    fireEvent.click(routeButton('A game animation'));
     fireEvent.click(await within(card()).findByRole('button', { name: 'Hero' }));
     const blocky = await within(card()).findByRole('option', { name: 'Blocky' });
     expect(blocky).toHaveAttribute('aria-disabled', 'true');
@@ -240,7 +240,7 @@ describe('Another hero’s animation', () => {
     native.takenClipCheck.mockImplementation(async (_p: Project, t: string) => ({ target: t, refusal: TAKEN_TARGET_ADDITIVE }));
     await open(<Page initial={withRows([])}/>);
     fireEvent.click(rowButton(/Lean forward/));
-    fireEvent.click(within(card('Lean forward')).getByRole('button', { name: 'Another hero’s animation' }));
+    fireEvent.click(within(card('Lean forward')).getByRole('button', { name: 'A game animation' }));
     const note = await within(card('Lean forward')).findByRole('note');
     expect(note).toHaveTextContent(TAKEN_TARGET_ADDITIVE);
     expect(note.querySelector('strong')).toHaveTextContent('This clip cannot be taken from another hero.');
@@ -294,16 +294,16 @@ describe('Another hero’s animation', () => {
   it('a row has one way only: a compiled file or a made clip removes `taken`, and taking removes the file', async () => {
     native.validateAssetPath.mockImplementation(async (path: string) => path);
     await open(<Page initial={withRows([takenRow()])}/>);
-    expect(routeButton('Another hero’s animation')).toHaveAttribute('aria-pressed', 'true');
+    expect(routeButton('A game animation')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('1 clip replaced')).toBeInTheDocument();
     fireEvent.click(routeButton('A compiled clip file'));
-    expect(card()).toHaveTextContent('This clip is taken from another hero’s animation now. A compiled clip file chosen here replaces that.');
+    expect(card()).toHaveTextContent('This clip is taken from a game animation now. A compiled clip file chosen here replaces that.');
     expect(native.clipFit).not.toHaveBeenCalled();
     const drop = card().querySelector('[data-native-drop="animation"]')!;
     await act(async () => { drop.dispatchEvent(new CustomEvent('dmb-file-drop', { detail: ['C:\\clips\\dash.vnmclip_c'] })); });
     await waitFor(() => expect(saved().customization.animations).toEqual([{ enabled: true, target: target('dash_ground'), allow_shared: false, source: 'C:\\clips\\dash.vnmclip_c' }]));
     // And back: choosing another hero's animation leaves no file.
-    fireEvent.click(routeButton('Another hero’s animation'));
+    fireEvent.click(routeButton('A game animation'));
     expect(await within(card()).findByText('Your compiled clip file stays in use until you choose an animation here.')).toBeInTheDocument();
     fireEvent.click(await within(card()).findByRole('button', { name: 'Hero' }));
     fireEvent.click(await within(card()).findByRole('option', { name: 'Other' }));
@@ -314,7 +314,7 @@ describe('Another hero’s animation', () => {
     native.madeClipActions.mockResolvedValue({ source: 'C:\\models\\my_character.blend', rig: 'Armature', bones: 40, driving_bones: 40, skeleton_error: null, actions: [{ name: 'Wave', frame_start: 0, frame_end: 30, fps: 30, length_seconds: 1, keyed_bones: [], driving_keyed_bones: 40 }] });
     native.makeClip.mockImplementation(async (_p: Project, t: string) => ({ target: t, made: {}, report: MADE }));
     fireEvent.click(routeButton('Make it from my animation'));
-    expect(await within(card()).findByText('Your clip taken from another hero stays in use until you choose an animation here.')).toBeInTheDocument();
+    expect(await within(card()).findByText('Your clip taken from a game animation stays in use until you choose an animation here.')).toBeInTheDocument();
     fireEvent.click(within(card()).getByRole('button', { name: 'Use my model’s own file' }));
     fireEvent.change(await within(card()).findByRole('combobox', { name: 'Animation' }), { target: { value: 'Wave' } });
     await waitFor(() => expect(saved().customization.animations?.[0].made).toBeTruthy());
@@ -389,7 +389,7 @@ describe('Another hero’s animation', () => {
     await waitFor(() => expect(player).toHaveTextContent('Both: Other’s move on your character in full, Sample’s own clip as a see-through figure, in step.'));
     fireEvent.click(routeButton('A compiled clip file'));
     fireEvent.click(routeButton('Make it from my animation'));
-    fireEvent.click(routeButton('Another hero’s animation'));
+    fireEvent.click(routeButton('A game animation'));
     fireEvent.click(rowButton(/Stand idle/));
     await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveTextContent('stand_idle:game'));
     expect(screen.getByRole('region', { name: 'Clip player' })).toBe(player);
@@ -427,5 +427,309 @@ describe('Another hero’s animation', () => {
     fireEvent.click(within(card()).getByRole('button', { name: 'Keep the saved hero' }));
     expect(picker('Hero')).toHaveTextContent('Other');
     expect(events).toEqual([]);
+  });
+});
+
+describe('A game animation: the hero’s own animations', () => {
+  const mine = (label: string) => target(label);
+  // The engine's answer for the hero itself; the replaced clip is listed here too, to prove the page
+  // never offers it as its own source.
+  const OWN_SOURCES: TakenSources = {
+    target: target('dash_ground'), hero: HERO,
+    clips: [
+      { clip: mine('dash_ground'), label: 'dash_ground', name: 'Dash ground', group: 'movement', seconds: 1.0333, frames: 32, rank: 0, usable: true },
+      { clip: mine('dash_air_forward'), label: 'dash_air_forward', name: 'Dash air forward', group: 'movement', seconds: 0.9667, frames: 30, rank: 1, usable: true },
+      { clip: mine('stand_idle'), label: 'stand_idle', name: 'Stand idle', group: 'movement', seconds: 1.0333, frames: 32, rank: 2, usable: true },
+      { clip: mine('melee_hit'), label: 'melee_hit', name: 'Melee hit', group: 'weapon', seconds: 0.7, frames: 22, rank: 3, usable: true },
+      { clip: mine('ui_hero_select'), label: 'ui_hero_select', name: 'Menu screen: hero select', group: 'other', seconds: 0.1333, frames: 5, rank: 3, usable: true, menu_screen: 'held' },
+    ],
+  };
+  // The project's hero is its compiled model (HERO, .vmdl_c); a row saves the model (.vmdl), the
+  // only form the saved format accepts.
+  const OWN = HERO.replace(/_c$/, '');
+  const ownRow = (taken: Record<string, unknown> = {}, hero = OWN): ResourceReplacement =>
+    ({ enabled: true, target: target('dash_ground'), allow_shared: false, taken: { hero, clip: mine('melee_hit'), timing: 'stretched', arms: 'source', ...taken } as never });
+  const OWN_REPORT: TakenReport = { ...REPORT, source_name: 'Sample', made: { ...MADE, action: 'Sample melee_hit', action_seconds: 0.7, plays_to: 0.7, stretch: 0.677 } };
+  const switchOf = () => within(card()).getByRole('group', { name: 'Take it from' });
+  beforeEach(() => {
+    native.takenClipSources.mockImplementation(async (_p: Project, _t: string, hero: string) => hero.replace(/_c$/, '') === OWN ? OWN_SOURCES : SOURCES);
+  });
+
+  it('switches between another hero and the hero’s own animations, listed by kind without the replaced one, writing nothing', async () => {
+    await open(<Page initial={withRows([])}/>);
+    fireEvent.click(rowButton(/Dash ground/));
+    fireEvent.click(routeButton('A game animation'));
+    expect(card()).toHaveTextContent('Take the move from an animation already in the game: one of Sample’s own, or another hero’s. Sample’s length, events and travel stay the game’s, so it always fits.');
+    const from = await waitFor(() => switchOf());
+    expect(within(from).getByRole('button', { name: 'Another hero' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(card()).getByRole('button', { name: 'Hero' })).toBeInTheDocument();
+    fireEvent.click(within(from).getByRole('button', { name: 'Sample’s own animations' }));
+    expect(within(from).getByRole('button', { name: 'Sample’s own animations' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(card()).queryByRole('button', { name: 'Hero' })).not.toBeInTheDocument();
+    await waitFor(() => expect(native.takenClipSources).toHaveBeenCalledWith(expect.anything(), target('dash_ground'), OWN));
+    await waitFor(() => expect(picker('Animation')).not.toBeDisabled());
+    fireEvent.click(picker('Animation'));
+    expect(within(card()).getByRole('searchbox')).toHaveAttribute('placeholder', 'Search Sample’s 4 animations…');
+    const kinds = within(card()).getByRole('group', { name: 'Kind of animation' });
+    expect(within(kinds).getAllByRole('button').map(b => b.textContent)).toEqual(['All 4', 'Menu screens 1', 'Movement 2', 'Weapon 1']);
+    const choices = within(card()).getByRole('listbox', { name: 'Sample’s animations' });
+    expect(within(choices).getAllByRole('group').map(g => g.getAttribute('aria-label'))).toEqual(['Menu screens · 1', 'Movement · 2', 'Weapon · 1']);
+    // The replaced animation is not offered as its own source, and nothing is tagged "same move".
+    expect(within(choices).getAllByRole('option').map(o => o.getAttribute('aria-label'))).toEqual(['Menu screen: hero select', 'Dash air forward', 'Stand idle', 'Melee hit']);
+    expect(choices).not.toHaveTextContent('same move');
+    expect(within(choices).getByRole('option', { name: 'Melee hit' })).toHaveTextContent('melee_hit · 0.70 s · 22 frames');
+    // A kind button and the search (by name and file name) narrow the list.
+    fireEvent.click(within(kinds).getByRole('button', { name: 'Movement 2' }));
+    expect(within(kinds).getByRole('button', { name: 'Movement 2' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(choices).getAllByRole('option').map(o => o.getAttribute('aria-label'))).toEqual(['Dash air forward', 'Stand idle']);
+    expect(card()).toHaveTextContent('2 of 4 animations');
+    fireEvent.click(within(kinds).getByRole('button', { name: 'All 4' }));
+    fireEvent.change(within(card()).getByRole('searchbox'), { target: { value: 'melee_' } });
+    expect(within(choices).getAllByRole('option').map(o => o.getAttribute('aria-label'))).toEqual(['Melee hit']);
+    expect(card()).toHaveTextContent('1 of 4 animations match “melee_”');
+    fireEvent.keyDown(within(card()).getByRole('searchbox'), { key: 'Escape' });
+    // Back to another hero: its hero row and list are there again.
+    fireEvent.click(within(switchOf()).getByRole('button', { name: 'Another hero' }));
+    expect(within(card()).getByRole('button', { name: 'Hero' })).toHaveTextContent('Choose a hero…');
+    expect(events).toEqual([]);
+    expect(saved().customization.animations).toEqual([]);
+  });
+
+  it('choosing one of the hero’s own animations writes the row in one step; the card speaks of the hero’s own animation', async () => {
+    native.takenClipReport.mockResolvedValue(OWN_REPORT);
+    await open(<Page initial={withRows([])}/>);
+    fireEvent.click(rowButton(/Dash ground/));
+    fireEvent.click(routeButton('A game animation'));
+    fireEvent.click(within(await waitFor(() => switchOf())).getByRole('button', { name: 'Sample’s own animations' }));
+    await waitFor(() => expect(picker('Animation')).not.toBeDisabled());
+    await chooseAnimation('Melee hit');
+    expect(events).toEqual(['write']);
+    expect(saved().customization.animations).toEqual([ownRow()]);
+    expect(picker('Animation')).toHaveTextContent('Melee hit · 0.70 s · 22 frames');
+    expect(picker('Animation')).not.toHaveTextContent('same move');
+    const gets = await within(card()).findByRole('list', { name: 'What you get' });
+    expect(gets).toHaveTextContent('The body’s motion comes from Sample’s own Melee hit: 5 bones (pelvis, spine 0, neck 0, head, …)');
+    expect(gets).toHaveTextContent('from Sample’s own Melee hit');
+    expect(gets).toHaveTextContent('Played 1.5 times slower to fit: Sample’s own Melee hit (0.70 s) in Sample’s 1.03 s');
+    expect(card()).toHaveTextContent('Sample’s own Melee hit plays whole (0.70 s) in Sample’s 1.03 s, 1.5 times slower.');
+    expect(card()).toHaveTextContent('Taken from Sample’s own Melee hit.');
+    // No arms and hands row (they are the hero's own), no set to take.
+    expect(within(card()).queryByRole('group', { name: 'Arms and hands' })).not.toBeInTheDocument();
+    expect(card()).not.toHaveTextContent('Arms and hands');
+    expect(within(card()).queryByRole('button', { name: /^Take all/ })).toBeNull();
+    expect(within(switchOf()).getByRole('button', { name: 'Sample’s own animations' })).toHaveAttribute('aria-pressed', 'true');
+    // Timing still applies: one step.
+    fireEvent.click(within(card()).getByRole('button', { name: 'Play a part at its own speed' }));
+    expect(saved().customization.animations).toEqual([ownRow({ timing: 'own_speed' })]);
+    expect(events).toEqual(['write', 'write']);
+  });
+
+  it('a saved row of another hero loads with its choices unchanged and writes nothing', async () => {
+    const old = takenRow({ arms: 'own' });
+    await open(<Page initial={withRows([old])}/>);
+    await within(card()).findByRole('list', { name: 'What you get' });
+    expect(within(switchOf()).getByRole('button', { name: 'Another hero' })).toHaveAttribute('aria-pressed', 'true');
+    expect(picker('Hero')).toHaveTextContent('Other');
+    expect(within(card()).getByRole('button', { name: 'Keep Sample’s own' })).toHaveAttribute('aria-pressed', 'true');
+    expect(card()).toHaveTextContent('Taken from Other.');
+    expect(events).toEqual([]);
+    expect(saved().customization.animations).toEqual([old]);
+    // Looking at the hero's own animations keeps the saved row in use until one is chosen.
+    fireEvent.click(within(switchOf()).getByRole('button', { name: 'Sample’s own animations' }));
+    expect(card()).toHaveTextContent('Your saved clip from Other stays in use until you choose an animation of Sample.');
+    expect(events).toEqual([]);
+    expect(saved().customization.animations).toEqual([old]);
+    // The hero's own animation has no arms and hands choice: the whole body follows it.
+    await waitFor(() => expect(picker('Animation')).not.toBeDisabled());
+    await chooseAnimation('Melee hit');
+    expect(saved().customization.animations).toEqual([ownRow()]);
+  });
+
+  it('a saved row of the hero’s own animation shows the own side; looking at another hero keeps it until one is chosen', async () => {
+    native.takenClipReport.mockResolvedValue(OWN_REPORT);
+    await open(<Page initial={withRows([ownRow()])}/>);
+    await within(card()).findByRole('list', { name: 'What you get' });
+    expect(within(switchOf()).getByRole('button', { name: 'Sample’s own animations' })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(picker('Animation')).toHaveTextContent('Melee hit'));
+    fireEvent.click(within(switchOf()).getByRole('button', { name: 'Another hero' }));
+    expect(within(switchOf()).getByRole('button', { name: 'Another hero' })).toHaveAttribute('aria-pressed', 'true');
+    expect(card()).toHaveTextContent('Your saved clip stays in use until you choose another hero’s animation.');
+    fireEvent.click(picker('Hero'));
+    fireEvent.click(await within(card()).findByRole('option', { name: 'Other' }));
+    await waitFor(() => expect(picker('Animation')).not.toBeDisabled());
+    expect(events).toEqual([]);
+    await chooseAnimation('Stand idle');
+    expect(saved().customization.animations?.[0].taken).toEqual({ hero: OTHER, clip: theirs('stand_idle'), timing: 'stretched', arms: 'source' });
+  });
+
+  it('an own row saved with the compiled model (.vmdl_c) still shows the own side, and the next change saves the model', async () => {
+    native.takenClipReport.mockResolvedValue(OWN_REPORT);
+    await open(<Page initial={withRows([ownRow({}, HERO)])}/>);
+    await within(card()).findByRole('list', { name: 'What you get' });
+    expect(within(switchOf()).getByRole('button', { name: 'Sample’s own animations' })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(picker('Animation')).toHaveTextContent('Melee hit'));
+    expect(events).toEqual([]);
+    fireEvent.click(within(card()).getByRole('button', { name: 'Play a part at its own speed' }));
+    expect(saved().customization.animations).toEqual([ownRow({ timing: 'own_speed' })]);
+  });
+
+  it('an own row saved with the compiled model is rewritten when the same animation is chosen again', async () => {
+    native.takenClipReport.mockResolvedValue(OWN_REPORT);
+    await open(<Page initial={withRows([ownRow({}, HERO)])}/>);
+    await within(card()).findByRole('list', { name: 'What you get' });
+    await waitFor(() => expect(picker('Animation')).not.toBeDisabled());
+    await chooseAnimation('Melee hit');
+    expect(events).toEqual(['write']);
+    expect(saved().customization.animations).toEqual([ownRow()]);
+  });
+});
+
+describe('A game animation on a menu screen', () => {
+  const group = (name: string) => within(card()).queryByRole('group', { name });
+  const offered = (extra: Record<string, unknown>) => native.takenClipCheck.mockImplementation(async (_p: Project, t: string) => ({ target: t, refusal: null, ...extra }));
+  const takenNow = () => saved().customization.animations?.[0].taken as unknown as Record<string, unknown>;
+
+  it('offers no way to play while the app offers none, as today', async () => {
+    await open(<Page initial={withRows([takenRow()])}/>);
+    await within(card()).findByRole('list', { name: 'What you get' });
+    expect(group('How it plays')).toBeNull();
+    expect(group('Turn')).toBeNull();
+    expect(group('Timing')).not.toBeNull();
+  });
+
+  it('offers the ways of the clip’s places, one step each; holding shows the moment, and the turn when it is offered', async () => {
+    offered({ places: ['hover'], ways: ['once', 'hold'], turn: true });
+    await open(<Page initial={withRows([takenRow()])}/>);
+    await within(card()).findByRole('list', { name: 'What you get' });
+    const ways = group('How it plays')!;
+    expect(within(ways).getAllByRole('button').map(b => b.textContent)).toEqual(['As the game plays it', 'Play once, then stop at the end', 'Hold one moment']);
+    expect(within(ways).getByRole('button', { name: 'As the game plays it' })).toHaveAttribute('aria-pressed', 'true');
+    expect(card()).toHaveTextContent('While the hero is hovered on the hero selection screen');
+    expect(group('Turn')).toBeNull();
+    events.length = 0;
+    fireEvent.click(within(ways).getByRole('button', { name: 'Hold one moment' }));
+    expect(events).toEqual(['write']);
+    expect(takenNow()).toEqual({ hero: OTHER, clip: theirs('dash_ground'), timing: 'stretched', arms: 'source', way: 'hold', hold_seconds: 0 });
+    expect(group('Timing')).toBeNull();
+    // The moment: written once, when the slider is let go.
+    const slider = within(card()).getByRole('slider', { name: 'The moment held (seconds)' });
+    // Never past the animation's end: the last whole millisecond inside it (1.5333 s long).
+    expect(slider).toHaveAttribute('max', '1.533');
+    fireEvent.change(slider, { target: { value: '0.5' } });
+    expect(takenNow().hold_seconds).toBe(0);
+    fireEvent.pointerUp(slider);
+    expect(takenNow().hold_seconds).toBe(0.5);
+    expect(card()).toHaveTextContent('0.50 s of 1.53 s');
+    // The turn: as the animation is made first.
+    const turn = group('Turn')!;
+    expect(within(turn).getAllByRole('button').map(b => b.textContent)).toEqual(['As the animation is made', 'Towards the camera']);
+    expect(within(turn).getByRole('button', { name: 'As the animation is made' })).toHaveAttribute('aria-pressed', 'true');
+    events.length = 0;
+    fireEvent.click(within(turn).getByRole('button', { name: 'Towards the camera' }));
+    expect(events).toEqual(['write']);
+    expect(takenNow()).toMatchObject({ way: 'hold', hold_seconds: 0.5, turn: 'camera' });
+    // Back to the game's way: no way, no moment, no turn.
+    fireEvent.click(within(group('How it plays')!).getByRole('button', { name: 'As the game plays it' }));
+    expect(takenNow()).toEqual({ hero: OTHER, clip: theirs('dash_ground'), timing: 'stretched', arms: 'source' });
+    expect(group('Timing')).not.toBeNull();
+  });
+
+  it('offers no turn where the app offers none', async () => {
+    offered({ places: ['hover'], ways: ['once', 'hold'] });
+    await open(<Page initial={withRows([takenRow({ way: 'once' })])}/>);
+    await within(card()).findByRole('list', { name: 'What you get' });
+    expect(within(group('How it plays')!).getByRole('button', { name: 'Play once, then stop at the end' })).toHaveAttribute('aria-pressed', 'true');
+    expect(group('Turn')).toBeNull();
+  });
+
+  it('a saved way and turn the app does not offer (refused at build) can always be taken back', async () => {
+    // As today: the check offers nothing, the saved row asks for both (its build stops with TAKEN_TURN_OFF).
+    expect(TAKEN_TURN_OFF).toMatch(/As the animation is made/);
+    await open(<Page initial={withRows([takenRow({ way: 'hold', hold_seconds: 0.5, turn: 'camera' })])}/>);
+    await within(card()).findByRole('group', { name: 'Arms and hands' });
+    fireEvent.click(within(group('Turn')!).getByRole('button', { name: 'As the animation is made' }));
+    expect(takenNow()).toEqual({ hero: OTHER, clip: theirs('dash_ground'), timing: 'stretched', arms: 'source', way: 'hold', hold_seconds: 0.5 });
+    expect(group('Turn')).toBeNull();
+    fireEvent.click(within(group('How it plays')!).getByRole('button', { name: 'As the game plays it' }));
+    expect(takenNow()).toEqual({ hero: OTHER, clip: theirs('dash_ground'), timing: 'stretched', arms: 'source' });
+    expect(group('How it plays')).toBeNull();
+  });
+
+  it('a way shows the strip of the whole animation with the game’s length marked and the game’s limits', async () => {
+    offered({ places: ['hover'], ways: ['once', 'hold'] });
+    await open(<Page initial={withRows([takenRow({ way: 'once' })])}/>);
+    await within(card()).findByRole('list', { name: 'What you get' });
+    // The strip needs the chosen animation's length, which arrives on its own (the list of animations): wait for it.
+    const strip = await within(card()).findByRole('slider', { name: 'Where in the animation (seconds)' });
+    expect(strip).toHaveAttribute('max', '1.5333');
+    expect(card()).toHaveTextContent('own ends at');
+    expect(card()).toHaveTextContent('While the hero is hovered the game plays it once and keeps the last pose: it never loops there.');
+    expect(card()).toHaveTextContent('In a match nothing plays longer or shorter: there the game moves on when an animation ends.');
+  });
+
+  it('says in one line why Play once and Loop cannot be chosen on a pose of one frame', async () => {
+    native.motionCatalog.mockImplementation(async () => ({ hero_path: HERO, animations: [clip('dash_ground', { frames: 1, duration: 0, menu_places: ['hover'] } as Partial<AnimationEntry>), ...ENTRIES.slice(1)] }));
+    offered({ places: ['hover'], ways: ['hold'] });
+    await open(<Page initial={withRows([takenRow()])}/>);
+    await within(card()).findByRole('list', { name: 'What you get' });
+    expect(within(group('How it plays')!).getAllByRole('button').map(b => b.textContent)).toEqual(['As the game plays it', 'Hold one moment']);
+    expect(card()).toHaveTextContent(ONE_FRAME_WAYS);
+  });
+
+  it('says why no way is offered for an animation of the shop that also plays at the pick', async () => {
+    native.motionCatalog.mockImplementation(async () => ({ hero_path: HERO, animations: [clip('dash_ground', { menu_places: ['click', 'shop'] } as Partial<AnimationEntry>), ...ENTRIES.slice(1)] }));
+    await open(<Page initial={withRows([takenRow()])}/>);
+    await within(card()).findByRole('list', { name: 'What you get' });
+    expect(group('How it plays')).toBeNull();
+    expect(card()).toHaveTextContent('How it plays');
+    expect(card()).toHaveTextContent(NO_SHARED_WAY);
+  });
+
+  it('says nothing of the ways for a clip off the menu screens', async () => {
+    await open(<Page initial={withRows([takenRow()])}/>);
+    await within(card()).findByRole('list', { name: 'What you get' });
+    expect(card()).not.toHaveTextContent(NO_SHARED_WAY);
+    expect(card()).not.toHaveTextContent(ONE_FRAME_WAYS);
+  });
+
+  it('the shop offers its loop', async () => {
+    offered({ places: ['shop'], ways: ['loop'] });
+    await open(<Page initial={withRows([takenRow()])}/>);
+    await within(card()).findByRole('list', { name: 'What you get' });
+    expect(within(group('How it plays')!).getAllByRole('button').map(b => b.textContent)).toEqual(['As the game plays it', 'Loop']);
+    expect(card()).toHaveTextContent('In the shop during a match');
+    fireEvent.click(within(group('How it plays')!).getByRole('button', { name: 'Loop' }));
+    expect(takenNow()).toEqual({ hero: OTHER, clip: theirs('dash_ground'), timing: 'stretched', arms: 'source', way: 'loop' });
+  });
+});
+
+describe('The strip of a menu animation (layout A)', () => {
+  it('draws the whole animation, the game’s length and the held moment, and scrubs the player', async () => {
+    const { MenuStrip } = await import('./MenuStrip');
+    const scrub = vi.fn();
+    render(<MenuStrip length={4.2} game={0.23} held={2.6} hero="Hero" places={['hover']} scrub={scrub}/>);
+    expect(screen.getByText('Hero’s own ends at 0.23 s')).toBeInTheDocument();
+    expect(screen.getByText('4.20 s')).toBeInTheDocument();
+    expect(document.querySelector('.menu-strip-game')).toHaveStyle({ left: `${0.23 / 4.2 * 100}%` });
+    expect(document.querySelector('.menu-strip-held')).toHaveStyle({ left: `${2.6 / 4.2 * 100}%` });
+    fireEvent.change(screen.getByRole('slider', { name: 'Where in the animation (seconds)' }), { target: { value: '1.5' } });
+    expect(scrub).toHaveBeenCalledWith(1.5);
+    expect(screen.getByText('1.50 s')).toBeInTheDocument();
+  });
+
+  it('says a held moment stays while the hero is hovered, not the last pose', async () => {
+    const { MenuStrip } = await import('./MenuStrip');
+    render(<MenuStrip length={5.13} game={0} held={2.5} hero="Hero" places={['hover']}/>);
+    expect(screen.getByText('While the hero is hovered the game holds the pose at 2.50 s: it never loops there.')).toBeInTheDocument();
+    expect(screen.queryByText(/keeps the last pose/)).toBeNull();
+  });
+
+  it('says what the game cannot do at each place, in the page’s own words', async () => {
+    const { MenuStrip } = await import('./MenuStrip');
+    render(<MenuStrip length={6} game={4} held={null} hero="Hero" places={['shop']}/>);
+    expect(screen.getByText('The shop repeats the animation by itself, so playing once cannot be promised there.')).toBeInTheDocument();
+    expect(screen.getByText('In a match nothing plays longer or shorter: there the game moves on when an animation ends.')).toBeInTheDocument();
+    expect(document.querySelector('.menu-strip-held')).toBeNull();
+    expect(screen.queryByText(/never loops there/)).toBeNull();
   });
 });

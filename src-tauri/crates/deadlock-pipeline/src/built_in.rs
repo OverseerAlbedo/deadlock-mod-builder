@@ -11,6 +11,14 @@
 //!   follow-bone node of the hero's animation graph moves a bone above it
 //!   onto a weapon bone that is not also an IK effector.
 //!
+//! A piece that passes (A) but is no weapon is HELD (rule H) when a follow-bone
+//! node moves a bone above it (not an IK effector) and a two-bone IK node puts
+//! the end of a two-bone chain of the body skin on a bone that moves with it: a
+//! bag carried in the hand. Weapons and held pieces are kept by default; a fitted gun stands
+//! in for weapons only. The rule does not look at where the follow node moves
+//! the piece, so a weapon that (B) misses and a hand reaches for would be held
+//! too, kept beside a fitted gun.
+//!
 //! A build keeps the pieces that are on as an extra render mesh beside the
 //! user's on that node, in every detail level that shows the user's meshes:
 //! the hero's own geometry with only those faces, skinned to the hero's bones
@@ -60,6 +68,7 @@ struct FaceSet {
     corners: Vec<Vec<i32>>,
 }
 struct Mesh {
+    name: String,
     positions: Vec<[f64; 3]>,
     /// Per position: (bone, weight) with weight above 0.
     skin: Vec<Vec<(String, f64)>>,
@@ -147,7 +156,7 @@ fn read_meshes(dmx: &Dmx, filter: Option<&Node>) -> Vec<Mesh> {
             }
             sets.push(FaceSet { element: at, material, polys, corners });
         }
-        out.push(Mesh { positions, skin, sets });
+        out.push(Mesh { name: mesh.name.clone(), positions, skin, sets });
     }
     out
 }
@@ -244,6 +253,8 @@ fn share(bones: &BTreeMap<String, f64>, wanted: &dyn Fn(&str) -> bool) -> f64 {
 pub struct GraphBones {
     pub follows: BTreeSet<(String, String)>,
     pub effectors: BTreeSet<String>,
+    /// Two-bone IK nodes whose target is a bone: (effector bone, target bone).
+    pub ik_targets: BTreeSet<(String, String)>,
 }
 fn graph_bones_of(v: &Value, key: Option<&str>, out: &mut GraphBones) {
     match &v.kind {
@@ -265,6 +276,45 @@ fn graph_bones_of(v: &Value, key: Option<&str>, out: &mut GraphBones) {
         _ => {}
     }
 }
+/// What one animation graph says about bones (`GraphBones`).
+fn read_graph(graph: &Value, out: &mut GraphBones) {
+    graph_bones_of(graph, None, out);
+    // Two-bone IK nodes name their target by node index, within this graph.
+    let mut targets: BTreeMap<i64, String> = BTreeMap::new();
+    let mut iks: Vec<(String, i64)> = vec![];
+    fn walk(v: &Value, targets: &mut BTreeMap<i64, String>, iks: &mut Vec<(String, i64)>) {
+        match &v.kind {
+            Kind::Array(rows) => rows.iter().for_each(|r| walk(r, targets, iks)),
+            Kind::Object(rows) => {
+                let index = v.get("m_nNodeIdx").and_then(|x| match x.kind {
+                    Kind::I64(i) => Some(i),
+                    Kind::U64(i) => i64::try_from(i).ok(),
+                    _ => None,
+                });
+                let target = v.get("m_value").filter(|t| matches!(t.get("m_bIsBoneTarget").map(|b| &b.kind), Some(Kind::Bool(true)))).and_then(|t| t.get("m_boneID")).and_then(|b| b.string().ok());
+                if let (Some(index), Some(bone)) = (index, target) {
+                    targets.insert(index, bone.to_owned());
+                }
+                let effector_target = v.get("m_nEffectorTargetNodeIdx").and_then(|x| match x.kind {
+                    Kind::I64(i) => Some(i),
+                    Kind::U64(i) => i64::try_from(i).ok(),
+                    _ => None,
+                });
+                if let (Some(effector), Some(at)) = (v.get("m_effectorBoneID").and_then(|x| x.string().ok()), effector_target) {
+                    iks.push((effector.to_owned(), at));
+                }
+                rows.iter().for_each(|(_, r)| walk(r, targets, iks));
+            }
+            _ => {}
+        }
+    }
+    walk(graph, &mut targets, &mut iks);
+    for (effector, at) in iks {
+        if let Some(bone) = targets.get(&at) {
+            out.ik_targets.insert((effector, bone.clone()));
+        }
+    }
+}
 /// The follow-bone nodes and IK effectors of every animation graph the
 /// compiled hero model names (and the graphs those name), read from the game
 /// archive. Fails when a graph cannot be read.
@@ -282,7 +332,7 @@ pub fn graph_bones(archive: &deadlock_vpk::Vpk, compiled_model: &[u8], cancel: &
         }
         let raw = archive.read(&path).map_err(crate::vpk_error)?;
         let value = deadlock_components::icon_catalog::definition(&raw).map_err(|e| invalid(e.to_string()))?;
-        graph_bones_of(&value, None, &mut out);
+        read_graph(&value, &mut out);
         pending.extend(deadlock_vpk::resource_references(&raw).map_err(crate::vpk_error)?.into_iter().filter(|r| graph(r)));
     }
     if seen.is_empty() {
@@ -307,6 +357,9 @@ pub struct Found {
     /// The follow-bone node that makes it a weapon, if one does: (bone, target).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub follow: Option<(String, String)>,
+    /// The hand that holds it, if one does: (IK effector, target bone).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hand: Option<(String, String)>,
 }
 /// The pieces of a hero model's default-shown nodes that hold body skin.
 #[derive(Debug, Clone, Default, Serialize)]
@@ -324,6 +377,18 @@ pub struct Pieces {
 impl Pieces {
     pub fn is_empty(&self) -> bool {
         self.nodes.values().all(Vec::is_empty)
+    }
+    /// Whether `bone` ends a two-bone chain of the body: the two joints above it,
+    /// the ones a two-bone IK node bends, both carry body skin (the bone itself
+    /// need not: a hand may have no skin of its own, its fingers being pieces).
+    /// The skeleton alone does not tell an arm from a leg or the neck, so a foot
+    /// or the head passes too; what makes it a hand in rule H is the piece it is
+    /// put on.
+    fn limb_end(&self, bone: &str) -> bool {
+        let parent = |b: &str| self.parents.get(b).cloned().flatten();
+        let Some(middle) = parent(bone) else { return false };
+        let Some(top) = parent(&middle) else { return false };
+        self.body_bones.contains(&middle) && self.body_bones.contains(&top)
     }
     fn ancestor_or_self(&self, a: &str, b: &str) -> bool {
         let mut at = Some(b.to_owned());
@@ -382,7 +447,11 @@ fn default_nodes(base: &Path, document: &Document, cancel: &CancellationToken) -
 pub fn find(base: &Path, text: &str, graph: Option<&GraphBones>, cancel: &CancellationToken) -> Result<Pieces> {
     let document = Document::parse(text).map_err(|e| CoreError::Integrity(e.to_string()))?;
     let nodes = default_nodes(base, &document, cancel)?;
-    let parents: BTreeMap<String, Option<String>> = deadlock_model::bone_hierarchy(&document)
+    find_in(&document, &nodes, graph, cancel)
+}
+/// `find` over the default-shown nodes already read (`default_nodes`).
+fn find_in(document: &Document, nodes: &[(String, String, Vec<Mesh>)], graph: Option<&GraphBones>, cancel: &CancellationToken) -> Result<Pieces> {
+    let parents: BTreeMap<String, Option<String>> = deadlock_model::bone_hierarchy(document)
         .map(|h| h.into_iter().map(|(n, b)| (n, b.parent)).collect())
         .unwrap_or_default();
     let bones: Vec<deadlock_preparation::algorithms::Bone> = parents
@@ -540,6 +609,8 @@ pub fn find(base: &Path, text: &str, graph: Option<&GraphBones>, cancel: &Cancel
                     .cloned()
             });
             let is_weapon = own_share >= OWN_SHARE && (weapon_share >= WEAPON_SHARE || follow.is_some());
+            // Rule H: not a weapon, on bones of its own, and held in a hand.
+            let hand = if is_weapon || own_share < OWN_SHARE { None } else { graph.and_then(|g| holding_hand(g, &out, &region, &dominant)) };
             let materials: Vec<String> = materials.into_iter().collect();
             let stems: Vec<String> = materials.iter().map(|m| stem(m)).collect();
             let piece = Piece {
@@ -550,9 +621,10 @@ pub fn find(base: &Path, text: &str, graph: Option<&GraphBones>, cancel: &Cancel
                 materials,
                 weapon: is_weapon,
                 gun_replaced: false,
+                held: hand.is_some(),
             };
             let bones = weights.iter().filter(|(_, w)| **w > 0.).map(|(b, _)| b.clone()).collect();
-            rows.entry(node).or_default().push(Found { piece, own, bones, own_share, weapon_share, dominant, follow });
+            rows.entry(node).or_default().push(Found { piece, own, bones, own_share, weapon_share, dominant, follow, hand });
         }
     }
     for (node, mut found) in rows {
@@ -603,6 +675,21 @@ pub fn analyze(base: &Path, text: &str, pak: Option<&Path>, compiled: Option<&[u
     Ok((pieces, notes))
 }
 
+/// The hand that holds a piece (rule H): a follow-bone node of the hero's
+/// animation graph moves a bone of the piece's region at or above it (not an
+/// IK effector), and a two-bone IK node puts the end of a two-bone chain of the
+/// body (`Pieces::limb_end`) on a bone of that region. Gives (effector, target).
+/// LIMIT: the follow node's target is not checked (the game's data gives no
+/// sign that tells a carried bag from a weapon the weapon rule misses), so such
+/// a weapon would be held: kept by default, also beside a fitted gun.
+fn holding_hand(graph: &GraphBones, pieces: &Pieces, region: &BTreeSet<String>, dominant: &str) -> Option<(String, String)> {
+    let carried = graph.follows.iter().any(|(bone, _)| region.contains(bone) && pieces.ancestor_or_self(bone, dominant) && !graph.effectors.contains(bone));
+    if !carried {
+        return None;
+    }
+    graph.ik_targets.iter().find(|(effector, target)| region.contains(target) && pieces.limb_end(effector)).cloned()
+}
+
 /// Marks the weapon pieces a fitted gun stands in for: those with a bone that
 /// is, or is above or below, a bone the user's fitted gun follows (`gun_bones`).
 pub fn mark_fitted_gun(pieces: &mut Pieces, gun_bones: &BTreeSet<String>) {
@@ -645,16 +732,41 @@ pub fn fitted_gun_bones(project: &deadlock_project::Project, dmx: &Dmx) -> BTree
 pub fn kept_ids(analysis: &Analysis, mappings: &deadlock_model::Mappings, choices: &BTreeMap<String, BTreeMap<String, bool>>) -> BTreeMap<String, Vec<String>> {
     let mut out = BTreeMap::new();
     for mesh in analysis.meshes.iter().filter(|m| !m.lower_lod && !m.pieces.is_empty()) {
-        if !mappings.get(&mesh.name).is_some_and(|m| m.targets().is_ok_and(|t| !t.is_empty())) {
+        if !shows_user_meshes(mappings, &mesh.name) {
             continue;
         }
         let saved = choices.get(&mesh.name);
-        let ids: Vec<String> = mesh.pieces.iter().filter(|p| saved.and_then(|s| s.get(&p.id)).copied().unwrap_or_else(|| p.kept_by_default())).map(|p| p.id.clone()).collect();
+        let ids: Vec<String> = mesh.pieces.iter().filter(|p| kept(p, saved)).map(|p| p.id.clone()).collect();
         if !ids.is_empty() {
             out.insert(mesh.name.clone(), ids);
         }
     }
     out
+}
+
+/// The bones the pieces of `kept_ids` carry skin on that the body skin does not
+/// use, per base node, read from the pieces themselves (no analysis report).
+pub fn kept_piece_bones(pieces: &Pieces, mappings: &deadlock_model::Mappings, choices: &BTreeMap<String, BTreeMap<String, bool>>) -> BTreeMap<String, BTreeSet<String>> {
+    let mut out = BTreeMap::new();
+    for (node, found) in &pieces.nodes {
+        if !shows_user_meshes(mappings, node) {
+            continue;
+        }
+        let saved = choices.get(node);
+        let bones: BTreeSet<String> = found.iter().filter(|f| kept(&f.piece, saved)).flat_map(|f| f.own.iter().cloned()).collect();
+        if !bones.is_empty() {
+            out.insert(node.clone(), bones);
+        }
+    }
+    out
+}
+/// Whether a node shows the user's meshes (its pieces can be kept beside them).
+fn shows_user_meshes(mappings: &deadlock_model::Mappings, node: &str) -> bool {
+    mappings.get(node).is_some_and(|m| m.targets().is_ok_and(|t| !t.is_empty()))
+}
+/// Whether a build keeps a piece: its saved switch, or else its default.
+fn kept(piece: &Piece, saved: Option<&BTreeMap<String, bool>>) -> bool {
+    saved.and_then(|s| s.get(&piece.id)).copied().unwrap_or_else(|| piece.kept_by_default())
 }
 
 /// Saved piece choices the analysis does not know (node or piece gone).
@@ -674,6 +786,88 @@ pub fn drop_unknown_choices(analysis: &Analysis, choices: &mut BTreeMap<String, 
         saved.retain(|id, _| known.contains(id.as_str()));
     }
     choices.retain(|_, saved| !saved.is_empty());
+}
+
+// ---------- a part's piece: the one rule for the build and the 3D view ----------
+
+/// The piece of the base node `base` that a connected part of one of that
+/// node's meshes (any detail level) belongs to: the piece whose own bones
+/// carry most of the part's skin weight. None for body skin and for a part
+/// on no piece's bones.
+fn piece_of<'a>(found: &'a Pieces, base: &str, part: &Part) -> Option<&'a Found> {
+    if part.bones.values().sum::<f64>() <= 0. || share(&part.bones, &|b| found.body_bones.contains(b)) >= BODY_SKIN_SHARE {
+        return None;
+    }
+    found
+        .nodes
+        .get(base)
+        .into_iter()
+        .flatten()
+        .map(|f| (f, part.bones.iter().filter(|(b, _)| f.own.contains(*b)).map(|(_, w)| w).sum::<f64>()))
+        .filter(|(_, w)| *w > 0.)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(f, _)| f)
+}
+
+/// One face set's share of a piece on its base node, for drawing it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PieceSet {
+    /// The mesh's name in the node's file (several meshes of a file can share one).
+    pub mesh: String,
+    /// The file's element that is the face set.
+    pub element: usize,
+    /// The mesh's positions (their indices) the piece's polygons use. A
+    /// position of a face set belongs to one connected part, so to one piece.
+    pub positions: BTreeSet<usize>,
+    /// The triangles of those polygons.
+    pub triangles: usize,
+}
+/// The faces of one piece on its base node: what a build keeps of that node
+/// when the piece is on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PieceFaces {
+    pub id: String,
+    pub sets: Vec<PieceSet>,
+}
+
+/// The faces of each of `node`'s pieces in the node's own meshes, in the
+/// order of the node's pieces.
+fn piece_sets(found: &Pieces, node: &str, meshes: &[Mesh]) -> Vec<PieceFaces> {
+    let mut by_piece: BTreeMap<&str, BTreeMap<(usize, usize), PieceSet>> = BTreeMap::new();
+    for part in parts_of(0, meshes) {
+        let Some(piece) = piece_of(found, node, &part) else { continue };
+        let mesh = &meshes[part.mesh];
+        let set = &mesh.sets[part.set];
+        let entry = by_piece.entry(piece.piece.id.as_str()).or_default().entry((part.mesh, part.set)).or_insert_with(|| PieceSet {
+            mesh: mesh.name.clone(),
+            element: set.element,
+            positions: BTreeSet::new(),
+            triangles: 0,
+        });
+        for &pi in &part.polys {
+            entry.positions.extend(set.polys[pi].iter().copied());
+            entry.triangles += set.corners[pi].len().saturating_sub(2);
+        }
+    }
+    found
+        .nodes
+        .get(node)
+        .into_iter()
+        .flatten()
+        .filter_map(|f| by_piece.remove(f.piece.id.as_str()).map(|sets| PieceFaces { id: f.piece.id.clone(), sets: sets.into_values().collect() }))
+        .collect()
+}
+
+/// For the hero's 3D view: the faces of every piece of the hero model `text`
+/// (decompiled sources in `base`), per base render node. The pieces and their
+/// ids are the ones `find` gives (the animation graphs only decide which
+/// pieces are weapons, not which pieces there are), and each part goes to its
+/// piece by the rule the build cuts with (`piece_of`).
+pub fn piece_faces(base: &Path, text: &str, cancel: &CancellationToken) -> Result<BTreeMap<String, Vec<PieceFaces>>> {
+    let document = Document::parse(text).map_err(|e| CoreError::Integrity(e.to_string()))?;
+    let nodes = default_nodes(base, &document, cancel)?;
+    let found = find_in(&document, &nodes, None, cancel)?;
+    Ok(nodes.iter().filter(|(name, _, _)| found.nodes.contains_key(name)).map(|(name, _, meshes)| (name.clone(), piece_sets(&found, name, meshes))).collect())
 }
 
 // ---------- the build ----------
@@ -739,18 +933,7 @@ pub fn plan(
         let mut triangles: BTreeMap<String, usize> = BTreeMap::new();
         let mut bones = BTreeSet::new();
         for part in parts_of(0, &meshes) {
-            if part.bones.values().sum::<f64>() <= 0. || share(&part.bones, &|b| found.body_bones.contains(b)) >= BODY_SKIN_SHARE {
-                continue;
-            }
-            let best = found
-                .nodes
-                .get(&base)
-                .into_iter()
-                .flatten()
-                .map(|f| (f, part.bones.iter().filter(|(b, _)| f.own.contains(*b)).map(|(_, w)| w).sum::<f64>()))
-                .filter(|(_, w)| *w > 0.)
-                .max_by(|a, b| a.1.total_cmp(&b.1));
-            if !best.is_some_and(|(f, _)| ids.contains(&f.piece.id)) {
+            if !piece_of(found, &base, &part).is_some_and(|f| ids.contains(&f.piece.id)) {
                 continue;
             }
             let mesh = &meshes[part.mesh];
@@ -956,13 +1139,14 @@ mod tests {
     const HEADER: &str = "<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc29:version{3cec427c-1b0e-4d48-a90a-0436f33a6041} -->\n";
     fn found(id: &str, own: &[&str], weapon: bool) -> Found {
         Found {
-            piece: Piece { id: id.into(), label: id.into(), vertices: 40, faces: 30, materials: vec!["models/sample/gun.vmat".into()], weapon, gun_replaced: false },
+            piece: Piece { id: id.into(), label: id.into(), vertices: 40, faces: 30, materials: vec!["models/sample/gun.vmat".into()], weapon, gun_replaced: false, held: false },
             own: own.iter().map(|b| (*b).to_owned()).collect(),
             bones: own.iter().map(|b| (*b).to_owned()).collect(),
             own_share: 1.,
             weapon_share: if weapon { 1. } else { 0. },
             dominant: own[0].into(),
             follow: None,
+            hand: None,
         }
     }
     fn pieces() -> Pieces {
@@ -983,6 +1167,35 @@ mod tests {
     fn replaced(nodes: &[&str]) -> deadlock_model::Mappings {
         nodes.iter().map(|n| ((*n).to_owned(), deadlock_project::MeshMapping::One("Character".into()))).collect()
     }
+    /// Adds a strip of `triangles` triangles from `x` along the x axis, skinned to `bone`, to the
+    /// face set `set` of `mesh`; gives the positions it added.
+    fn add_strip(mesh: &mut Mesh, set: usize, x: f64, triangles: usize, bone: &str) -> BTreeSet<usize> {
+        let first = mesh.positions.len();
+        for i in 0..triangles + 2 {
+            mesh.positions.push([x + (i / 2) as f64, (i % 2) as f64, 0.]);
+            mesh.skin.push(vec![(bone.to_owned(), 1.)]);
+        }
+        for i in first..first + triangles {
+            mesh.sets[set].corners.push(vec![i as i32, i as i32 + 1, i as i32 + 2]);
+            mesh.sets[set].polys.push(vec![i, i + 1, i + 2]);
+        }
+        (first..first + triangles + 2).collect()
+    }
+    #[test]
+    fn a_piece_s_faces_are_the_parts_on_its_own_bones() {
+        let set = |element| FaceSet { element, material: "models/sample/gun.vmat".into(), polys: vec![], corners: vec![] };
+        let mut mesh = Mesh { name: "body_mesh".into(), positions: vec![], skin: vec![], sets: vec![set(1), set(2)] };
+        let body = add_strip(&mut mesh, 0, 0., 40, "pelvis");
+        let gun = add_strip(&mut mesh, 0, 100., 6, "weapon_slide");
+        let bag = add_strip(&mut mesh, 0, 200., 4, "bag");
+        let crossbow = add_strip(&mut mesh, 1, 300., 5, "crossbow");
+        let faces = piece_sets(&pieces(), "body", &[mesh]);
+        let one = |id: &str, element, positions: &BTreeSet<usize>, triangles| PieceFaces { id: id.into(), sets: vec![PieceSet { mesh: "body_mesh".into(), element, positions: positions.clone(), triangles }] };
+        // In the order of the node's pieces, each with the positions and triangles of its own strip.
+        assert_eq!(faces, vec![one("gun:weapon_slide", 1, &gun, 6), one("crossbow:crossbow", 2, &crossbow, 5), one("bag:bag", 1, &bag, 4)]);
+        assert!(faces.iter().flat_map(|f| &f.sets).all(|s| s.positions.is_disjoint(&body)), "body skin is in no piece");
+        assert!(piece_sets(&pieces(), "head", &[]).is_empty(), "a node without pieces");
+    }
     #[test]
     fn weapons_are_kept_by_default_and_a_saved_switch_wins() {
         let pieces = pieces();
@@ -997,6 +1210,17 @@ mod tests {
         assert!(kept_ids(&analysis, &kept_original, &none).is_empty());
         let choices = BTreeMap::from([("body".to_owned(), BTreeMap::from([("crossbow:crossbow".to_owned(), false), ("bag:bag".to_owned(), true)]))]);
         assert_eq!(kept_ids(&analysis, &replaced(&["body"]), &choices)["body"], vec!["gun:weapon_slide".to_owned(), "bag:bag".to_owned()]);
+    }
+    #[test]
+    fn the_kept_pieces_name_their_own_bones_per_node() {
+        let pieces = pieces();
+        let none = BTreeMap::new();
+        let bones = |b: &[&str]| b.iter().map(|b| (*b).to_owned()).collect::<BTreeSet<_>>();
+        assert_eq!(kept_piece_bones(&pieces, &replaced(&["body"]), &none), BTreeMap::from([("body".to_owned(), bones(&["weapon_slide", "crossbow"]))]));
+        let choices = BTreeMap::from([("body".to_owned(), BTreeMap::from([("crossbow:crossbow".to_owned(), false), ("bag:bag".to_owned(), true)]))]);
+        assert_eq!(kept_piece_bones(&pieces, &replaced(&["body"]), &choices)["body"], bones(&["weapon_slide", "bag"]));
+        // A node that keeps the hero's own geometry, or has no row, keeps no pieces beside it.
+        assert!(kept_piece_bones(&pieces, &replaced(&[]), &none).is_empty());
     }
     #[test]
     fn a_fitted_gun_on_the_same_bones_switches_the_built_in_gun_off_by_default() {
@@ -1035,6 +1259,130 @@ mod tests {
         graph_bones_of(&graph, None, &mut out);
         assert_eq!(out.follows, BTreeSet::from([("crossbow".to_owned(), "crossbow_follow".to_owned())]));
         assert_eq!(out.effectors, BTreeSet::from(["weapon_hand".to_owned()]));
+    }
+    #[test]
+    fn the_graphs_name_the_bone_a_two_bone_ik_node_puts_a_hand_on() {
+        let s = |v: &str| Value::new(Kind::String(v.into()));
+        let i = |v: i64| Value::new(Kind::I64(v));
+        let b = |v: bool| Value::new(Kind::Bool(v));
+        let o = |rows: Vec<(&str, Value)>| Value::new(Kind::Object(rows.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()));
+        let target = |idx: i64, bone: &str, is_bone: bool| o(vec![("_class", s("CNmConstTargetNode::CDefinition")), ("m_nNodeIdx", i(idx)), ("m_value", o(vec![("m_boneID", s(bone)), ("m_bIsBoneTarget", b(is_bone))]))]);
+        let graph = o(vec![("m_nodes", Value::new(Kind::Array(vec![
+            o(vec![("_class", s("CNmTwoBoneIKNode::CDefinition")), ("m_nNodeIdx", i(3)), ("m_effectorBoneID", s("hand_r")), ("m_nEffectorTargetNodeIdx", i(7))]),
+            o(vec![("_class", s("CNmTwoBoneIKNode::CDefinition")), ("m_nNodeIdx", i(4)), ("m_effectorBoneID", s("hand_l")), ("m_nEffectorTargetNodeIdx", i(8))]),
+            target(7, "grip", true),
+            // A target that is a place, not a bone, holds nothing.
+            target(8, "ignored", false),
+        ])))]);
+        let mut out = GraphBones::default();
+        read_graph(&graph, &mut out);
+        assert_eq!(out.ik_targets, BTreeSet::from([("hand_r".to_owned(), "grip".to_owned())]));
+        assert_eq!(out.effectors, BTreeSet::from(["hand_r".to_owned(), "hand_l".to_owned()]));
+    }
+    /// A bag on bones of its own: `bag_root` (moved by a follow node) above `bag` and
+    /// `grip`, the bone the right hand's IK node reaches for. The hand ends the body's
+    /// two-bone chain `pelvis > forearm_r > hand_r`.
+    fn held_graph() -> (Pieces, GraphBones, BTreeSet<String>) {
+        let mut pieces = pieces();
+        for (bone, parent) in [("bag_root", "root"), ("bag", "bag_root"), ("grip", "bag_root"), ("forearm_r", "pelvis"), ("hand_r", "forearm_r")] {
+            pieces.parents.insert(bone.into(), Some(parent.into()));
+        }
+        pieces.body_bones.insert("forearm_r".into());
+        let graph = GraphBones {
+            follows: BTreeSet::from([("bag_root".to_owned(), "hand_target".to_owned())]),
+            effectors: BTreeSet::from(["hand_r".to_owned()]),
+            ik_targets: BTreeSet::from([("hand_r".to_owned(), "grip".to_owned())]),
+        };
+        let region = BTreeSet::from(["bag_root".to_owned(), "bag".to_owned(), "grip".to_owned()]);
+        (pieces, graph, region)
+    }
+    #[test]
+    fn a_piece_a_hand_reaches_for_while_the_graph_moves_it_is_held() {
+        let (pieces, graph, region) = held_graph();
+        assert_eq!(holding_hand(&graph, &pieces, &region, "bag"), Some(("hand_r".to_owned(), "grip".to_owned())));
+        // Without the follow node the hand only reaches for a place.
+        let mut still = graph.clone();
+        still.follows.clear();
+        assert_eq!(holding_hand(&still, &pieces, &region, "bag"), None);
+        // A follow node below the piece's own bone does not carry it.
+        let mut below = graph.clone();
+        below.follows = BTreeSet::from([("grip".to_owned(), "hand_target".to_owned())]);
+        assert_eq!(holding_hand(&below, &pieces, &region, "bag"), None);
+        // A followed bone that is itself an IK effector is a limb, not a carried piece.
+        let mut limb = graph.clone();
+        limb.effectors.insert("bag_root".into());
+        assert_eq!(holding_hand(&limb, &pieces, &region, "bag"), None);
+        // The hand reaches for a bone outside the piece.
+        let mut elsewhere = graph.clone();
+        elsewhere.ik_targets = BTreeSet::from([("hand_r".to_owned(), "weapon".to_owned())]);
+        assert_eq!(holding_hand(&elsewhere, &pieces, &region, "bag"), None);
+        // A hand without skin of its own (its fingers are pieces) on a forearm of the body.
+        let mut bare = pieces.clone();
+        for (bone, parent) in [("forearm_l", "pelvis"), ("wrist_l", "forearm_l"), ("finger_l", "wrist_l")] {
+            bare.parents.insert(bone.into(), Some(parent.into()));
+        }
+        bare.body_bones.insert("forearm_l".into());
+        let mut left = graph.clone();
+        left.ik_targets = BTreeSet::from([("wrist_l".to_owned(), "grip".to_owned())]);
+        assert_eq!(holding_hand(&left, &bare, &region, "bag"), Some(("wrist_l".to_owned(), "grip".to_owned())));
+        // The joints above the effector carry no body skin.
+        let mut tool = graph.clone();
+        tool.ik_targets = BTreeSet::from([("weapon_slide".to_owned(), "grip".to_owned())]);
+        assert_eq!(holding_hand(&tool, &pieces, &region, "bag"), None);
+        // A body bone right under the skeleton's root ends no two-bone chain of the body.
+        let mut short = pieces.clone();
+        short.parents.insert("hand_r".into(), Some("pelvis".into()));
+        assert_eq!(holding_hand(&graph, &short, &region, "bag"), None);
+    }
+    #[test]
+    fn find_marks_a_carried_piece_the_hand_reaches_for_as_held_and_nothing_else() {
+        let bone = |name: &str, children: &str| format!("{{ _class = \"Bone\" name = \"{name}\" children = [ {children} ] }}");
+        let arm = bone("pelvis", &bone("arm_upper_r", &bone("arm_lower_r", &bone("hand_r", ""))));
+        let bag = bone("bag_root", &format!("{}, {}", bone("bag", ""), bone("bag_grip", "")));
+        let weapon = bone("weapon", &format!("{}, {}", bone("weapon_blade", ""), bone("weapon_grip", "")));
+        let satchel = bone("satchel_root", &format!("{}, {}", bone("satchel", ""), bone("satchel_grip", "")));
+        let skeleton = bone("root", &[arm, bag, weapon, satchel].join(", "));
+        let text = format!("{HEADER}{{ rootNode = {{ _class = \"RootNode\" children = [ {{ _class = \"Skeleton\" children = [ {skeleton} ] }} ] }} }}");
+        let document = Document::parse(&text).unwrap();
+        let mut mesh = Mesh { name: "body_mesh".into(), positions: vec![], skin: vec![], sets: vec![FaceSet { element: 1, material: "models/sample/body.vmat".into(), polys: vec![], corners: vec![] }] };
+        // The body, skinned to the pelvis and the arm; the hand has no skin of its own.
+        for at in add_strip(&mut mesh, 0, 0., 80, "pelvis") {
+            mesh.skin[at] = vec![("pelvis".into(), 0.4), ("arm_upper_r".into(), 0.3), ("arm_lower_r".into(), 0.3)];
+        }
+        add_strip(&mut mesh, 0, 200., 30, "bag");
+        add_strip(&mut mesh, 0, 300., 30, "weapon_blade");
+        // Below the share of its own bones a piece needs (60 % here).
+        for at in add_strip(&mut mesh, 0, 400., 30, "satchel") {
+            mesh.skin[at] = vec![("satchel".into(), 0.6), ("arm_lower_r".into(), 0.4)];
+        }
+        // The graph carries all three pieces and puts the right hand on each of them.
+        let graph = GraphBones {
+            follows: ["bag_root", "weapon", "satchel_root"].iter().map(|b| ((*b).to_owned(), "hand_slot".to_owned())).collect(),
+            effectors: BTreeSet::from(["hand_r".to_owned()]),
+            ik_targets: ["bag_grip", "weapon_grip", "satchel_grip"].iter().map(|t| ("hand_r".to_owned(), (*t).to_owned())).collect(),
+        };
+        let found = find_in(&document, &[("body".into(), "body.dmx".into(), vec![mesh])], Some(&graph), &CancellationToken::new()).unwrap();
+        let flags: BTreeMap<&str, (bool, bool)> = found.nodes["body"].iter().map(|f| (f.dominant.as_str(), (f.piece.weapon, f.piece.held))).collect();
+        assert_eq!(flags, BTreeMap::from([("bag", (false, true)), ("weapon_blade", (true, false)), ("satchel", (false, false))]));
+        assert_eq!(found.nodes["body"].iter().find(|f| f.dominant == "bag").unwrap().hand, Some(("hand_r".to_owned(), "bag_grip".to_owned())));
+    }
+    #[test]
+    fn a_held_piece_is_kept_by_default_with_or_without_a_fitted_gun_and_a_saved_switch_wins() {
+        let mut held = pieces();
+        held.nodes.get_mut("body").unwrap()[2].piece.held = true;
+        let kept = |pieces: &Pieces, choices: &BTreeMap<String, BTreeMap<String, bool>>| kept_ids(&analysis(pieces), &replaced(&["body"]), choices)["body"].clone();
+        assert_eq!(kept(&held, &BTreeMap::new()), vec!["gun:weapon_slide".to_owned(), "crossbow:crossbow".to_owned(), "bag:bag".to_owned()]);
+        // A fitted gun on the bag's own bone stands in for the built-in gun only.
+        mark_fitted_gun(&mut held, &BTreeSet::from(["weapon".to_owned(), "bag".to_owned()]));
+        assert!(!held.nodes["body"][2].piece.gun_replaced);
+        assert_eq!(kept(&held, &BTreeMap::new()), vec!["crossbow:crossbow".to_owned(), "bag:bag".to_owned()]);
+        // A project that saved the bag off keeps it off.
+        let off = BTreeMap::from([("body".to_owned(), BTreeMap::from([("bag:bag".to_owned(), false)]))]);
+        assert_eq!(kept(&held, &off), vec!["crossbow:crossbow".to_owned()]);
+        // An analysis written before the flag reads as not held.
+        let old: Piece = serde_json::from_str(r#"{"id":"bag:bag","label":"bag","vertices":40,"faces":30,"materials":[]}"#).unwrap();
+        assert!(!old.held && !old.kept_by_default());
+        assert!(!serde_json::to_string(&old).unwrap().contains("held"), "the flag is written only when set");
     }
     #[test]
     fn kept_meshes_are_listed_after_their_node_its_parts_and_in_every_group() {

@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CanvasTexture, SRGBColorSpace, Texture } from 'three';
 import { api } from '../api';
+import { withoutTranslations } from '../errorDetails';
 import type { Project } from '../models';
 import { adjustPixels } from './colorAdjust';
 import { recolorPixels, withDefaults, type ColorRange } from '../extras/heroColorRanges';
@@ -172,7 +173,7 @@ export async function refreshTextures(project: string, requests: TextureRequest[
     } catch (error) {
       if (epoch !== store.epoch) return null;
       store.drop(key);
-      failures.push(`${request.material}: ${error instanceof Error ? error.message : JSON.stringify(error)}`);
+      failures.push(`${request.material}: ${error instanceof Error ? error.message : JSON.stringify(withoutTranslations(error))}`);
     }
   }
   if (stale() || epoch !== store.epoch) return null;

@@ -98,11 +98,15 @@ pub struct Piece {
     /// stands in for it, so it is off by default.
     #[serde(default, skip_serializing_if = "is_false")]
     pub gun_replaced: bool,
+    /// Not a weapon but held in a hand: the hero's animation graph puts a
+    /// hand on a bone that moves with it. Kept by default, a fitted gun or not.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub held: bool,
 }
 impl Piece {
     /// Whether a build keeps it when the project has no choice saved for it.
     pub fn kept_by_default(&self) -> bool {
-        self.weapon && !self.gun_replaced
+        self.held || (self.weapon && !self.gun_replaced)
     }
 }
 fn is_false(value: &bool) -> bool {

@@ -44,8 +44,10 @@ export function CharacterPreview({ project, preview, load, busy, report = null, 
   const [remembered] = useState(() => {
     const choice = viewChoices.get(project, VIEW);
     const packet = choice?.packet && preview && choice.scene === preview ? choice.packet : null;
-    return {shading: choice?.shading ?? null, packet, mode: choice?.mode === 'movement' && packet ? 'movement' as const : 'still' as const};
+    return {shading: choice?.shading ?? null, packet, mode: choice?.mode === 'movement' && packet ? 'movement' as const : 'still' as const, labels: choice?.labels ?? true};
   });
+  /** The labels' tick: one choice for Still and Movement, kept like the look. */
+  const [labelsShown, setLabelsShown] = useState(remembered.labels);
   const [mode, setMode] = useState<'still' | 'movement'>(remembered.mode);
   const [packet, setPacket] = useState<MotionPacket | null>(remembered.packet);
   const [loading, setLoading] = useState(false);
@@ -63,8 +65,8 @@ export function CharacterPreview({ project, preview, load, busy, report = null, 
   }, [model]);
   useEffect(() => {
     const held = packet && packetModel.current === model ? packet : null;
-    viewChoices.set(project, VIEW, {shading, mode: held ? mode : 'still', packet: held, scene: held ? preview : null});
-  }, [project.id, model, shading, mode, packet, preview]); // the project matters only through its id and prepared model
+    viewChoices.set(project, VIEW, {shading, mode: held ? mode : 'still', packet: held, scene: held ? preview : null, labels: labelsShown});
+  }, [project.id, model, shading, mode, packet, preview, labelsShown]); // the project matters only through its id and prepared model
   const materials = useMemo(() => preview ? [...new Set(preview.metadata.meshes.map(mesh => mesh.material))] : [], [preview]);
   const images = hasColorImages(project, materials);
   const [failed, setFailed] = useState(false);
@@ -132,9 +134,9 @@ export function CharacterPreview({ project, preview, load, busy, report = null, 
     {mode === 'movement' && mapping && !analyzing && <div className="capability-notice mapping-notice" role="status"><strong>{mapping === 'choice' ? t('Mesh mapping needs a choice') : mapping === 'inputs' ? t('Your choices changed since the last analysis') : t('Mesh mapping changed since the last analysis')}</strong><p>{mapping === 'choice' ? t('Some parts of the hero still need a choice on step 4, Mesh mapping. Choose there, then Analyze to see your moving parts.') : mapping === 'inputs' ? t('What swings here is from the last Analyze. Analyze again to see your moving parts with your current choices.') : t('What swings here is from the last Analyze. Analyze again to see your moving parts with the new mapping.')}</p>{mapping === 'choice' ? openMapping && <button className="primary big-action" onClick={openMapping}>{t('Go to Mesh mapping')}</button> : analyze && <button className="primary big-action" disabled={busy} onClick={() => void analyze()}>{t('Analyze now')}</button>}</div>}
     {mode === 'movement' && !nodes.length && !(mapping && !analyzing) && <div className="capability-notice" role="status"><strong>{analyzing ? t('Analyzing your moving parts…') : stopped ? t('Mesh mappings needed a choice') : analyzed ? t('No moving parts to swing') : t('Moving parts not analyzed yet')}</strong><p>{analyzing ? t('Hair, cloth and tails start swinging here as soon as the analysis finishes.') : stopped ? t(STOPPED_BEFORE_MOVING_PARTS) : analyzed ? t('The analysis found no moving parts for this model: choose Automatic secondary motion under Physics mode and keep hair, cloth and tails as moving parts in Prepare model, then Analyze again.') : t('The movement preview swings the parts recorded by Analyze project; until then the character plays the clips with everything still.')}</p>{analyze && !analyzing && <button className="primary" disabled={busy} onClick={analyze}>{analyzed ? t('Analyze again') : t('Analyze now')}</button>}</div>}
     {mode === 'movement'
-      ? (preview && packet ? <Suspense fallback={<p className="hint">{t('Loading the 3D view…')}</p>}><MovementViewport scene={preview} packet={packet} nodes={nodes} tuning={tuning} project={project} shading={shown === 'weights' ? 'solid' : shown} onShading={setShading} shared={textures} toolbarSlot={barSlot} footSlot={footSlot} labels={labels} cloth={cloth.packet} clothNote={nodes.length ? clothNote(proxy, cloth.status) : null} onAnalyze={analyze && !analyzing && !busy ? analyze : undefined}/></Suspense>
+      ? (preview && packet ? <Suspense fallback={<p className="hint">{t('Loading the 3D view…')}</p>}><MovementViewport scene={preview} packet={packet} nodes={nodes} tuning={tuning} project={project} shading={shown === 'weights' ? 'solid' : shown} onShading={setShading} shared={textures} toolbarSlot={barSlot} footSlot={footSlot} labels={labels} showLabels={labelsShown} onShowLabels={setLabelsShown} cloth={cloth.packet} clothNote={nodes.length ? clothNote(proxy, cloth.status) : null} onAnalyze={analyze && !analyzing && !busy ? analyze : undefined}/></Suspense>
         : <p className="hint studio-view-wait">{loading || !preview ? t('Loading your character and the hero’s stand, run and jump clips…') : t('Loading…')}</p>)
-      : preview ? <Suspense fallback={<p className="hint">{t('Loading the 3D view…')}</p>}><Viewport scene={preview} project={project} disabled={busy} shading={shown} onShading={setShading} shared={textures} labels={labels} toolbarSlot={barSlot} footSlot={footSlot}/></Suspense>
+      : preview ? <Suspense fallback={<p className="hint">{t('Loading the 3D view…')}</p>}><Viewport gameSides scene={preview} project={project} disabled={busy} shading={shown} onShading={setShading} shared={textures} labels={labels} showLabels={labelsShown} onShowLabels={setLabelsShown} toolbarSlot={barSlot} footSlot={footSlot}/></Suspense>
         : <p className="hint studio-view-wait">{project.dmx ? t('See your prepared character in 3D, with its gun, its texture colours and moving parts. Movement plays the hero’s stand, run and jump clips with hair, cloth and other moving parts swinging.') : t('Prepare your model first (step 2).')}</p>}
   </StudioView>;
 }
@@ -195,5 +197,5 @@ export function partLabels(nodes: PreviewNode[], active: string | null, select: 
     const text = kind in KIND_LABELS ? kindName(kind) : kind.replaceAll('_', ' ');
     return {id: kind, text, detail: tp(roots.size, {one: '{count} part', other: '{count} parts'}), title: t('Fine-tune {kind}', {kind: text.toLowerCase()}), active: kind === active, bones};
   });
-  return items.length ? {items, select, legend: t('Moving parts · click a label to fine-tune that type'), label: t('Moving part types')} : null;
+  return items.length ? {items, select, legend: t('Moving parts · click a label to fine-tune that type'), label: t('Moving part types'), toggle: t('Moving part labels')} : null;
 }

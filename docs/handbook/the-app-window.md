@@ -1,0 +1,106 @@
+# The app window
+
+This page shows the parts of the window you use on every page.
+
+![The app window with the sidebar, the top bar and a step page](../images/handbook-app-window.png)
+*The window: the steps in the sidebar, Simple and Expert in the top bar, the step page in the middle.*
+
+## The sidebar
+
+The sidebar on the left has four groups:
+
+- **Getting started**: **New-user setup**, until you press **Done** on its last
+  step.
+- **Make your mod**: the six steps, numbered 1 to 6. A number turns into a ✓
+  when that step is done.
+  1. **Character & model**
+  2. **Prepare model**
+  3. **Appearance & weapons**
+  4. **Mesh mapping**
+  5. **Physics & preview**
+  6. **Build & install**
+- **More customization**: **Motion** (Expert), **Select screen** and
+  **Extras**. These are optional.
+- **Tools**: **Step timings** (Expert), **Logs** and **Settings**.
+
+Under the groups is **Notifications**. At the bottom are the app's version and
+**About this build**.
+
+## The top bar
+
+- On the left: the project's name. A dot ● means there are unsaved changes.
+  The arrows ↶ and ↷ are Undo and Redo. After the slash is the name of the page
+  you are on.
+- **Simple** and **Expert**: see below.
+- **New**, **Open…**, **Save** and **Save as…**: see [Projects](projects.md).
+
+## Simple and Expert
+
+The switch in the top bar has two choices:
+
+- **Simple** (the default): the six steps with the recommended settings.
+  Choices you must make are never hidden.
+- **Expert**: every page, table and tool. It adds **Motion** and **Step
+  timings** to the sidebar, the **Body roles** and **Joint matches** tabs at all
+  times, saved mapping presets, the Physics presets, raw inspection data and
+  the compiler choices in **Settings → Advanced**.
+
+The app remembers your choice.
+
+## 3D views
+
+Several pages show your character in a 3D view. Drag to turn it and scroll to
+zoom. The bar of each view ends with **Light backdrop**: it turns the
+background of every 3D view light, or dark again, so a dark model is easier to
+see. The choice is kept. **Settings → Appearance → 3D view backdrop** shows it
+and sets it back to **Follow the theme**.
+
+## Notifications
+
+When something finishes or fails, a line appears under **Notifications** in the
+sidebar: a ✓ for success, ! for a warning, ✕ for an error.
+
+1. Click a line to open it.
+2. Read what happened. A button takes you to the right page, for example
+   **Open Build & install**.
+3. For an error, click **Show full details** to see the whole message, the
+   steps under **What to do**, and **Copy for support**.
+
+**×** removes one line, **Clear** removes them all. The list is kept only while
+the app runs.
+
+## The status bar
+
+The bar at the bottom says **Ready**, or which step is running with how far it
+got and about how long is left. **Cancel** stops an operation that can be
+stopped.
+
+## Logs
+
+**Logs** shows everything the app and its tools wrote.
+
+- **Search logs…** finds a word; the level list shows only warnings or errors.
+- **Copy session log** copies this run's log.
+- **Save complete log…** saves everything to a file, for a bug report.
+- **Complete tool output** lists the compiler's and Blender's own output.
+
+## Step timings (Expert)
+
+**Step timings** shows how long each step of the last operation took. It is
+useful when something is slow or stops halfway.
+
+## Errors
+
+When something fails, a red line appears at the top of the page, for example
+"Build failed: …". Click **Show details** to open the full error. It has:
+
+- **What to do**: numbered steps to fix it, and often a button to the right
+  page;
+- **Technical details**: the full message;
+- **Copy for support**: copies the message without your Windows user name, to
+  paste into a bug report.
+
+> **If it goes wrong**
+>
+> - See [Logs](../TROUBLESHOOTING.md#logs) for what to include in a bug report.
+> - Keyboard shortcuts are listed on the [Settings](settings.md) page.

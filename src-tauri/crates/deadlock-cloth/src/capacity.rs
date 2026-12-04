@@ -3,10 +3,61 @@
 use crate::*;
 use deadlock_resource::cloth::{self, Status};
 use std::collections::{BTreeMap, BTreeSet};
+/// Reads the 128-bit whole numbers below from plain JSON whole numbers through any
+/// path. serde's derive reads a `mode`-tagged record (the build manifest's motion
+/// records) or a flattened one through a buffer that holds no 128-bit number, so
+/// asking for one there fails; this asks for any number and widens it. The written
+/// form is unchanged.
+mod wide {
+    use serde::de::{self, Deserializer, Visitor};
+    use std::fmt;
+    struct Whole;
+    impl Visitor<'_> for Whole {
+        type Value = i128;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("a whole number")
+        }
+        fn visit_i64<E: de::Error>(self, v: i64) -> Result<i128, E> {
+            Ok(v.into())
+        }
+        fn visit_u64<E: de::Error>(self, v: u64) -> Result<i128, E> {
+            Ok(v.into())
+        }
+        fn visit_i128<E: de::Error>(self, v: i128) -> Result<i128, E> {
+            Ok(v)
+        }
+        fn visit_u128<E: de::Error>(self, v: u128) -> Result<i128, E> {
+            i128::try_from(v).map_err(|_| E::custom("whole number out of range"))
+        }
+    }
+    pub fn whole<'de, D: Deserializer<'de>>(d: D) -> Result<i128, D::Error> {
+        d.deserialize_any(Whole)
+    }
+    struct Maybe;
+    impl<'de> Visitor<'de> for Maybe {
+        type Value = Option<i128>;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("a whole number or null")
+        }
+        fn visit_none<E: de::Error>(self) -> Result<Option<i128>, E> {
+            Ok(None)
+        }
+        fn visit_unit<E: de::Error>(self) -> Result<Option<i128>, E> {
+            Ok(None)
+        }
+        fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Option<i128>, D::Error> {
+            whole(d).map(Some)
+        }
+    }
+    pub fn maybe<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i128>, D::Error> {
+        d.deserialize_option(Maybe)
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Mismatch {
     pub mesh_bone_index: usize,
     pub expected_name: String,
+    #[serde(default, deserialize_with = "wide::maybe")]
     pub stored_model_index: Option<i128>,
     pub actual_name: Option<String>,
 }
@@ -14,6 +65,7 @@ pub struct Mismatch {
 pub struct RemapMesh {
     pub name: Option<String>,
     pub mesh_index: usize,
+    #[serde(deserialize_with = "wide::whole")]
     pub stored_start: i128,
     pub mesh_bone_count: usize,
     pub stored_slice_long_enough: bool,
@@ -31,6 +83,7 @@ pub struct RemapEvidence {
     pub model_bone_count: usize,
     pub aggregate_remapping_entries: usize,
     pub mesh_count: usize,
+    #[serde(default, deserialize_with = "wide::maybe")]
     pub maximum_stored_start: Option<i128>,
     pub slice_boundaries_valid: bool,
     pub out_of_range_remap_index_count: usize,

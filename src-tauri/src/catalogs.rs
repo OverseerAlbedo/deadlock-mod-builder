@@ -27,6 +27,9 @@ pub(crate) struct PreviewCatalog {
     effects: Arc<Mutex<Option<(String, Arc<HeroEffects>)>>>,
     /// The game archive's identity when the assets were loaded.
     archive_key: String,
+    /// The hero's name area on the select screen, read from the game's
+    /// stylesheets by the first name picture preview that needs it.
+    name_area: Arc<std::sync::OnceLock<deadlock_components::name_pictures::NameArea>>,
 }
 
 /// What a loaded catalog was read for: the game archive file, the hero, the
@@ -71,6 +74,12 @@ pub struct ExtraPreviewRequest {
     pub fit: Option<String>,
     pub audio_fit: Option<String>,
     pub max_dimension: Option<u32>,
+    /// The name picture: how it sits in the hero's name area (absent: the default).
+    #[serde(default)]
+    pub name_layout: Option<deadlock_project::name_pictures::NameLayout>,
+    /// The name picture: the project's own name area (absent: the game's).
+    #[serde(default)]
+    pub name_area: Option<deadlock_project::name_area::NameArea>,
 }
 
 #[derive(Serialize)]
@@ -130,9 +139,11 @@ impl Application {
                 CatalogIdentity {pak:&settings.pak, hero:&project.original_model, archive_key:&archive_key, effect_rows:&catalog.effects},
             );
             *cache = Some(PreviewCatalog {
-                pak:settings.pak.clone(),hero:project.original_model.clone(),archive:Arc::new(archive),assets,materials:catalog.materials.clone(),
+                // Kept between calls, so released (the kept archive must not hold the game's file).
+                pak:settings.pak.clone(),hero:project.original_model.clone(),archive:Arc::new(archive.released()),assets,materials:catalog.materials.clone(),
                 archive_key,
                 effect_rows:Arc::new(catalog.effects.clone()),effects,
+                name_area:Arc::default(),
             });
             Ok(catalog)
         })?;
@@ -148,7 +159,7 @@ impl Application {
                 cancel.check()?;
                 if settings.pak.is_empty() {
                     return Err(AppError::validation(
-                        "Choose the original game VPK in Setup",
+                        "Choose the original game VPK in Settings",
                         "No game VPK is configured.",
                     ));
                 }
@@ -184,7 +195,7 @@ impl Application {
                 cancel.check()?;
                 if settings.pak.is_empty() {
                     return Err(AppError::validation(
-                        "Choose the original game VPK in Setup",
+                        "Choose the original game VPK in Settings",
                         "No game VPK is configured.",
                     ));
                 }
@@ -246,7 +257,7 @@ impl Application {
         }
         let settings = self.settings()?;
         let target = deadlock_core::safety::relative_asset(&request.target)?;
-        let (archive, expected) = {
+        let (archive, expected, name_area) = {
             let cache = self.extras_catalog.lock().unwrap_or_else(|e| e.into_inner());
             let cache = cache.as_ref().filter(|c| c.pak == settings.pak && c.hero == request.hero_path)
                 .ok_or_else(|| AppError::validation("Load this character’s assets first", "The character or game archive changed."))?;
@@ -254,7 +265,7 @@ impl Application {
                 .filter(|(kind,_)| kind == &request.kind)
                 .ok_or_else(|| AppError::validation("Choose an asset from this character’s catalog", &target))?;
             let _ = kind;
-            (cache.archive.clone(), hash.clone())
+            (cache.archive.clone(), hash.clone(), cache.name_area.clone())
         };
         let entry = archive.entries.get(&casefold(&target))
             .ok_or_else(|| AppError::validation("This game asset is missing", &target))?;
@@ -297,16 +308,25 @@ impl Application {
             "icons" => {
                 if casefold(&target).ends_with(".vsvg_c") {
                     // The hero's name picture, when this version writes it: the game's file with the
-                    // user's SVG fitted in, exactly as a build writes it.
+                    // user's SVG on its own page, exactly as a build writes it.
                     if let Some(path) = source {
                         if !deadlock_components::name_pictures::switches().name_pictures {
                             return Err(AppError::validation("Vector images are preview-only", "Choose a texture icon to use an image replacement."));
                         }
-                        let (svg, _) = deadlock_components::name_pictures::read_svg(path)?;
-                        let written = deadlock_components::name_pictures::replaced(&original, &svg)?;
-                        let (width, height) = deadlock_components::name_pictures::game_size(&original)?;
-                        let text = deadlock_components::name_pictures::game_svg(&written)?.as_bytes().to_vec();
-                        return media("image/svg+xml",serde_json::json!({"width":width.round() as u32,"height":height.round() as u32}),text);
+                        use deadlock_components::name_pictures as names;
+                        let (svg, _) = names::read_svg(path)?;
+                        // The hero's name area, read once per loaded catalog (500 × 160 when it cannot be read).
+                        let area = *name_area.get_or_init(|| names::names_of(&archive, &request.hero_path, &cancel)
+                            .map(|n| names::hero_area(&archive, &n.hero)).unwrap_or_default());
+                        // The project's own height and width, when the app applies a name area.
+                        let area = area.with_own(request.name_area.as_ref().filter(|_| deadlock_components::name_area::switches().area));
+                        let written = names::replaced_with(&original, &svg, request.name_layout.unwrap_or_default(), &area)?;
+                        // The size of the page written, read from what was written.
+                        let (width, height) = names::game_size(&written)?;
+                        let text = names::game_svg(&written)?.as_bytes().to_vec();
+                        let details = serde_json::json!({"width":width.round() as u32,"height":height.round() as u32,
+                            "area_width":area.width,"area_height":area.height,"area_read":area.read,"measurable":names::measured(&svg).is_some()});
+                        return media("image/svg+xml",details,text);
                     }
                     let preview = deadlock_components::vector_icons::preview(&original)?;
                     return media("image/svg+xml",serde_json::json!({"width":preview.width,"height":preview.height}),preview.svg);
@@ -538,7 +558,7 @@ impl Application {
         if !base.join(&model).is_file() {
             return Ok(vec![]);
         }
-        let key = serde_json::json!([model, base, dmx, dmx_stamp, project.meshes, archive_key]).to_string();
+        let key = serde_json::json!([model, base, dmx, dmx_stamp, project.meshes, project.mesh_pieces, archive_key]).to_string();
         if let Some((k, parts)) = self.ambient_effects.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             if *k == key {
                 return Ok(parts.clone());
@@ -554,7 +574,9 @@ impl Application {
             }
         }
         let cancel = CancellationToken::new();
-        let found = deadlock_pipeline::ambient_effects::for_hero(&archive, &base, &model, &project.meshes, || deadlock_pipeline::ambient_effects::skinned_bones(dmx, &cancel), &cancel);
+        let compiled = archive.read(&deadlock_core::text::casefold(&format!("{model}_c"))).ok();
+        let kept = |text: &str| deadlock_pipeline::ambient_effects::kept_bones(&base, text, Path::new(&settings.pak), compiled.as_deref(), &project, dmx, &cancel);
+        let found = deadlock_pipeline::ambient_effects::for_hero(&archive, &base, &model, &project.meshes, || deadlock_pipeline::ambient_effects::skinned_bones(dmx, &cancel), kept, &cancel);
         let parts = match found {
             Ok(parts) => parts,
             Err(e) => {
@@ -707,6 +729,25 @@ pub mod scene {
         pub rows_without_mesh: Vec<String>,
         /// Mesh materials (`.vmat`) without a catalog row.
         pub materials_without_row: Vec<String>,
+        /// The hero's own pieces of its body nodes (Mesh mapping keeps them beside the user's
+        /// meshes). Written only when the hero has some.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        pub pieces: Vec<ScenePiece>,
+    }
+    /// One of the hero's own pieces of a render node: its faces among the node's meshes.
+    #[derive(Debug, Clone, Serialize)]
+    pub struct ScenePiece {
+        /// The render node and the piece's id on it (the model report's `pieces` of that node).
+        pub node: String,
+        pub id: String,
+        pub parts: Vec<ScenePiecePart>,
+    }
+    /// A piece's triangles in one mesh of the scene: `mesh` is the mesh's place in `meshes`,
+    /// `indices` number that mesh's vertices.
+    #[derive(Debug, Clone, Serialize)]
+    pub struct ScenePiecePart {
+        pub mesh: usize,
+        pub indices: BufferSlice,
     }
     /// What the scene left out, for development checks and the logs.
     #[derive(Debug, Clone, Default, Serialize)]
@@ -718,6 +759,9 @@ pub mod scene {
         pub guns: Vec<String>,
         pub rows_without_mesh: Vec<String>,
         pub materials_without_row: Vec<String>,
+        /// The pieces drawn (`node: id, triangles`) and the ones left out.
+        pub pieces: Vec<String>,
+        pub pieces_left_out: Vec<String>,
         pub load_ms: f64,
     }
     impl Report {
@@ -733,6 +777,12 @@ pub mod scene {
             }
             for line in &self.guns {
                 out += &format!("  gun {line}\n");
+            }
+            for line in &self.pieces {
+                out += &format!("  piece {line}\n");
+            }
+            for line in &self.pieces_left_out {
+                out += &format!("  piece LEFT OUT {line}\n");
             }
             if !self.rows_without_mesh.is_empty() {
                 out += &format!("  rows without a mesh: {}\n", self.rows_without_mesh.join(", "));
@@ -939,6 +989,72 @@ pub mod scene {
         Some((held, format!("{carrier} under {} at {distance:.1} in (gun {size:.1} in)", bones[hand].name)))
     }
 
+    /// The triangles of `indices` (three vertices each) whose vertices all come
+    /// from the source positions `wanted`; `position_ids` names each vertex's
+    /// source position.
+    pub fn triangles_on(indices: &[u32], position_ids: &[u32], wanted: &BTreeSet<usize>) -> Vec<u32> {
+        let on = |vertex: &u32| position_ids.get(*vertex as usize).is_some_and(|id| wanted.contains(&(*id as usize)));
+        indices.chunks_exact(3).filter(|triangle| triangle.iter().all(on)).flatten().copied().collect()
+    }
+
+    /// The hero's own pieces as triangles over the scene's meshes (`origin`:
+    /// each kept mesh's node, file and place in the file's preview), appended
+    /// to `data`. The faces are the ones a build keeps
+    /// (`built_in::piece_faces`). A piece is left out, never drawn in part,
+    /// when a mesh it has faces in is not in the scene or the triangles found
+    /// are not as many as its polygons give; unreadable pieces leave the
+    /// scene without pieces.
+    fn pieces(base: &Path, text: &str, chosen: &deadlock_pipeline::hero_meshes::Chosen, origin: &[(String, String, usize)], data: &mut Vec<u8>, report: &mut Report, cancel: &CancellationToken) -> Vec<ScenePiece> {
+        let Ok(faces) = deadlock_pipeline::built_in::piece_faces(base, text, cancel) else { return vec![] };
+        let mut out = vec![];
+        for (node, list) in faces {
+            for piece in list {
+                let mut parts: Vec<(usize, Vec<u32>)> = vec![];
+                let mut why = None;
+                for set in &piece.sets {
+                    // The scene mesh of this face set: the node's mesh read from that element of the file.
+                    let found = origin.iter().enumerate().find_map(|(at, (n, file, index))| {
+                        if n != &node {
+                            return None;
+                        }
+                        let preview = chosen.previews.get(file)?.as_ref()?;
+                        (preview.sources.get(*index)?.face_set == set.element).then_some((at, preview, *index))
+                    });
+                    let Some((at, preview, index)) = found else {
+                        why = Some(format!("the mesh {} is not in the view", set.mesh));
+                        break;
+                    };
+                    let info = &preview.metadata.meshes[index];
+                    let indices: Vec<u32> = preview.data.get(info.indices.offset..info.indices.offset + info.indices.count * 4).unwrap_or_default().chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().expect("4 bytes"))).collect();
+                    let selected = triangles_on(&indices, preview.sources.get(index).map(|s| s.position_ids.as_slice()).unwrap_or_default(), &set.positions);
+                    if selected.len() != set.triangles * 3 {
+                        why = Some(format!("{} of its {} triangles found in {}", selected.len() / 3, set.triangles, set.mesh));
+                        break;
+                    }
+                    parts.push((at, selected));
+                }
+                if parts.is_empty() && why.is_none() {
+                    why = Some("no faces".into());
+                }
+                if let Some(why) = why {
+                    report.pieces_left_out.push(format!("{node}: {} ({why})", piece.id));
+                    continue;
+                }
+                report.pieces.push(format!("{node}: {}, {} triangles", piece.id, parts.iter().map(|(_, t)| t.len() / 3).sum::<usize>()));
+                let parts = parts
+                    .into_iter()
+                    .map(|(mesh, triangles)| {
+                        let indices = BufferSlice { offset: data.len(), count: triangles.len() };
+                        data.extend(triangles.iter().flat_map(|v| v.to_le_bytes()));
+                        ScenePiecePart { mesh, indices }
+                    })
+                    .collect();
+                out.push(ScenePiece { node: node.clone(), id: piece.id, parts });
+            }
+        }
+        out
+    }
+
     /// The scene of the hero model `model` (its `.vmdl` path) in the decompiled
     /// sources `base`, with `rows` from the Colors catalog and the game archive
     /// for the materials' shader switches.
@@ -950,6 +1066,8 @@ pub mod scene {
         let chosen = deadlock_pipeline::hero_meshes::choose(base, &document, cancel)?;
         let mut report = Report::default();
         let mut kept: Vec<SceneMesh> = vec![];
+        // For each kept mesh: its render node, its file and its place in that file's preview.
+        let mut origin: Vec<(String, String, usize)> = vec![];
         let mut data: Vec<u8> = vec![];
         let mut warnings = vec![];
         let mut features: BTreeMap<String, Option<BTreeMap<String, i64>>> = BTreeMap::new();
@@ -986,7 +1104,8 @@ pub mod scene {
             for source_name in left_out {
                 report.dropped.push((format!("{node}/{source_name}"), "left out by the render mesh's import filter".into()));
             }
-            for info in chosen_meshes.iter().map(|index| &preview.metadata.meshes[*index]) {
+            for &index in chosen_meshes.iter() {
+                let info = &preview.metadata.meshes[index];
                 let positions = floats(&preview.data, &info.positions);
                 let Some(bounds) = bounds_of(&positions) else { continue };
                 let row = materials::row_for_mesh_material(rows, &info.material);
@@ -1030,6 +1149,7 @@ pub mod scene {
                     report.hidden.push((mesh.name.clone(), reason.clone()));
                 }
                 report.kept.push(mesh.name.clone());
+                origin.push((node.clone(), file.clone(), index));
                 kept.push(SceneMesh {
                     target: row.map(|r| r.target.clone()),
                     node: node.clone(),
@@ -1068,7 +1188,9 @@ pub mod scene {
                 report.materials_without_row.len()
             ));
         }
+        let pieces = pieces(base, &text, &chosen, &origin, &mut data, &mut report, cancel);
         let metadata = SceneMetadata {
+            pieces,
             schema_version: 1,
             source: model.into(),
             source_sha256: deadlock_core::safety::digest_reader(&mut text.as_bytes(), cancel)?,
@@ -1220,9 +1342,42 @@ pub mod scene {
                 bones: vec![],
             };
             let data = vec![1u8, 2, 3, 4, 5, 6, 7, 8];
-            let preview = Preview { metadata: metadata.clone(), data: data.clone() };
+            let preview = Preview { metadata: metadata.clone(), data: data.clone(), sources: vec![] };
             let cancel = CancellationToken::new();
             assert_eq!(encode(&metadata, &data, &cancel).unwrap(), preview.packet(&cancel).unwrap());
+        }
+
+        #[test]
+        fn a_piece_takes_the_triangles_on_its_own_source_positions() {
+            // Two triangles that share an edge and one apart; vertex 4 is a second vertex of source position 1.
+            let indices = [0, 1, 2, 2, 4, 3, 5, 6, 7];
+            let position_ids = [0, 1, 2, 3, 1, 10, 11, 12];
+            let piece: BTreeSet<usize> = [0, 1, 2, 3].into();
+            assert_eq!(triangles_on(&indices, &position_ids, &piece), [0, 1, 2, 2, 4, 3]);
+            assert!(triangles_on(&indices, &position_ids, &[10, 11].into()).is_empty(), "a triangle counts only whole");
+            assert!(triangles_on(&[0, 1, 9], &position_ids, &piece).is_empty(), "a vertex without a source position");
+            // A scene without pieces writes no field for them, so its packet keeps its bytes.
+            let scene = |pieces: Vec<ScenePiece>| {
+                serde_json::to_value(SceneMetadata {
+                    schema_version: 1,
+                    source: "m/hero.vmdl".into(),
+                    source_sha256: "0".repeat(64),
+                    up_axis: "Z".into(),
+                    warnings: vec![],
+                    bounds: Bounds { min: [0.; 3], max: [1.; 3] },
+                    meshes: vec![],
+                    bones: vec![],
+                    material_groups: vec![],
+                    rows_without_mesh: vec![],
+                    materials_without_row: vec![],
+                    pieces,
+                })
+                .unwrap()
+            };
+            assert!(scene(vec![]).get("pieces").is_none());
+            let part = ScenePiecePart { mesh: 2, indices: BufferSlice { offset: 64, count: 6 } };
+            let written = scene(vec![ScenePiece { node: "body".into(), id: "gun:weapon".into(), parts: vec![part] }]);
+            assert_eq!(written["pieces"], serde_json::json!([{ "node": "body", "id": "gun:weapon", "parts": [{ "mesh": 2, "indices": { "offset": 64, "count": 6 } }] }]));
         }
 
         /// A preview with bones root → hand_R → weapon_R and one triangle per
@@ -1273,6 +1428,7 @@ pub mod scene {
                     bones: vec![bone("root", -1, [0.; 3]), bone("hand_R", 0, [0., 0., 50.]), bone("weapon_R", 1, [0., 0., 50.])],
                 },
                 data,
+                sources: vec![],
             }
         }
         #[test]

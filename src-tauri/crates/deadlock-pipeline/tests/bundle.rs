@@ -247,6 +247,12 @@ impl BundleMemberBuilder for Members<'_> {
             warnings: vec!["fixture warning".into()],
         })
     }
+    /// Each form brings one hero's tag values (the bundle's install hands them over in one list).
+    fn tag_values(&self, contract: &Contract) -> Vec<deadlock_pipeline::shared_package::HeroValues> {
+        let keys = [1, 2, 3].map(|n| format!("Citadel_Sample_HeroTag_{n}"));
+        let rows = vec![deadlock_project::hero_tags::HeroTagRow { slot: 1, enabled: true, text: "Form".into() }];
+        vec![deadlock_pipeline::shared_package::HeroValues { model: contract.target.clone(), keys, rows, classes: vec![], colors: None, name_area: None }]
+    }
     fn validate_member(
         &self,
         saved: &Project,
@@ -316,7 +322,16 @@ fn merged_bundle_revalidates_assembled_bytes_and_current_game_before_install() {
     };
     let mut project = fixture.parent.clone();
     project.install = true;
-    let result = service.build(&project, false, false).unwrap();
+    // The install hands the values of every form over once, in one list, before the copy.
+    let calls: std::rc::Rc<RefCell<Vec<usize>>> = std::rc::Rc::default();
+    let count = calls.clone();
+    let hook: std::rc::Rc<deadlock_pipeline::shared_package::BeforeCopy> =
+        std::rc::Rc::new(move |call: &deadlock_pipeline::shared_package::InstallValues| {
+            count.borrow_mut().push(call.heroes.len());
+            Ok(())
+        });
+    let result = deadlock_pipeline::shared_package::with_before_copy(hook, || service.build(&project, false, false)).unwrap();
+    assert_eq!(*calls.borrow(), [2]);
     assert_eq!(result.forms, 2);
     assert_eq!(result.package.files.len(), 3);
     assert_eq!(result.manifest.warnings.len(), 1);

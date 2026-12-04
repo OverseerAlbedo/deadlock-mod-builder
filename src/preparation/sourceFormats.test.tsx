@@ -29,7 +29,7 @@ describe('MMD models (.pmx, .pmd)', () => {
 
 const settings: Settings = {steam:'',deadlock:'',pak:'',csdk:'',resourcecompiler:'',cswin:'',cswin_resourcecompiler:'',model_backend:'auto',model_game:'',model_format:'auto',optional_cs2:'',source2viewer:'',vpk_tool:'',vpk_backend:'builtin',ag2_adapter:'',workspace:'',last_project:'',blender:String.raw`C:\Blender\blender.exe`};
 const noop = () => undefined;
-const props = { update: noop, persist: noop, busy: false, dirty: false, fail: noop, detect: noop, check: noop, onboarding: noop, modelSetup: noop, settings, status: null };
+const props = { update: noop, persist: noop, busy: false, dirty: false, fail: noop, detect: noop, check: noop, onboarding: noop, modelSetup: noop, settings, status: null, section: 'tools' as const };
 const blender: FieldCheck = {field:'blender',state:'ok',message:'Blender found.'};
 
 describe('The MMD Tools note in Settings', () => {

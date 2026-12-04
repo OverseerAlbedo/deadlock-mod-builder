@@ -1,0 +1,48 @@
+# Select screen
+
+The **Select screen** page changes what the hero select screen shows of your
+hero. It is in the sidebar under **More customization**. Choose the hero on
+[Step 1: Character & model](character-and-model.md) first.
+
+![The Select screen page with its numbered drawing and legend](../images/handbook-select-screen.png)
+*Select screen: the drawing with its five numbered parts and the legend beside it.*
+
+## The drawing at the top
+
+The card **What changes on the hero select screen** shows a small drawing of
+the screen with five numbered parts. Click a number to jump to its card. Each
+line of the legend says what is in use now, such as "the game's own" or
+"2 changed".
+
+| # | Part | What it is | Page |
+| --- | --- | --- | --- |
+| 1 | **Menu animations** | What the hero does in the scene. | [Menu animations](menu-animations.md) |
+| 2 | **Roster picture** | The hero's card in the hero grid. | [Roster and ability pictures](ability-pictures.md) |
+| 3 | **Name picture** | The lettering of the hero's name. | [Name picture](name-picture.md) |
+| 4 | **Hero tags** | The three short words under the name. | [Hero tags](hero-tags.md) |
+| 5 | **Ability pictures** | The circles under the tags. | [Roster and ability pictures](ability-pictures.md) |
+
+The cards below follow the same order.
+
+The badge next to the page's title says how many changes you made, or **As the
+game has it**.
+
+## What stays elsewhere
+
+The picture behind the hero and the stat icons stay in
+[Extras → Icons](icons.md). The menu animations also show on other menu
+screens.
+
+## When the changes are used
+
+The page reads the hero's pictures and animations from the game when it opens.
+It writes nothing until you change something. Your changes go into the next
+build: build and install the mod again on
+[Step 6: Build & install](build-and-install.md).
+
+When **Enable project customization** is off (in Extras → Build options), the
+page says "Saved changes are inactive while project customization is off."
+
+> **If it goes wrong**
+>
+> - See [Extras or Select screen changes are missing in game](../TROUBLESHOOTING.md#extras-or-select-screen-changes-are-missing-in-game).

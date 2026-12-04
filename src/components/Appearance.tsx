@@ -92,7 +92,7 @@ export function Appearance({ document, summary, choose, analyze, busy, drag, upd
     const all = names.filter(name => centers.has(name));
     const shown = all.length <= ALL_LABELS ? all : all.filter(name => name === shownMaterial || needsLook(materials[name]));
     const items: ModelLabelItem[] = shown.map(name => ({id: name, text: basename(name).replace(/\.vmat$/i, ''), detail: name === shownMaterial ? t('selected') : labelWord(materialStatus(materials[name]).text), title: name, active: name === shownMaterial, point: centers.get(name)}));
-    return items.length ? {items, select: pick, label: t('Materials on the character'), legend: t('Click a part or a label to choose its material')} : null;
+    return items.length ? {items, select: pick, label: t('Materials on the character'), legend: t('Click a part or a label to choose its material'), toggle: t('Material labels')} : null;
   }, [centers, project, tab, names.join('\u0000'), shownMaterial, materials, pick, language]); // eslint-disable-line react-hooks/exhaustive-deps
   const review = names.filter(name => needsLook(materials[name])).length;
   const withImage = names.filter(name => materials[name].textures?.color).length;
@@ -119,7 +119,7 @@ export function Appearance({ document, summary, choose, analyze, busy, drag, upd
     return extra?.reveal ? <span key={id} id={extra.reveal} data-reveal-opens="" className="appearance-menu-target">{button}</span> : <span key={id} className="appearance-menu-target">{button}</span>;
   };
   const close = (id: Menu) => () => menus.close(id);
-  const preparationLink = <p className="hint appearance-prepare-link">{t('Need to prepare Blender, FBX, GLB, glTF or MMD?')}{openPreparation && <> <button className="tertiary" disabled={busy} onClick={openPreparation}>{t('Open Model preparation →')}</button></>}</p>;
+  const preparationLink = <p className="hint appearance-prepare-link">{t('Need to prepare Blender, FBX, GLB, glTF or MMD?')}{openPreparation && <> <button className="tertiary" disabled={busy} onClick={openPreparation}>{t('Open Prepare model →')}</button></>}</p>;
   const panel = project && menus.open ? {
     model: <StudioBarMenuPanel base={menus.base} id="model" title={t('Model')} onClose={close('model')} className="appearance-menu-model">
       {project.dmx ? <>

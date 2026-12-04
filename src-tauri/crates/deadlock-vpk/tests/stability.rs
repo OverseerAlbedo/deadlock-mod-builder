@@ -534,6 +534,43 @@ mod windows {
         fs::write(&output, "writable after reader closes").unwrap();
     }
     #[test]
+    fn a_released_reader_holds_the_file_only_while_it_reads() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = source(temp.path());
+        let output = temp.path().join("pak18_dir.vpk");
+        write_vpk(
+            &source,
+            &["material.vmat_c".into()],
+            &output,
+            None,
+            2,
+            &mut || Ok(()),
+        )
+        .unwrap();
+        let original = fs::read(source.join("material.vmat_c")).unwrap();
+        let archive = Vpk::open(&output).unwrap().released();
+        // Another program may open the file for writing while the archive is kept.
+        drop(fs::OpenOptions::new().write(true).open(&output).unwrap());
+        // The kept archive still reads and checks its entries.
+        assert_eq!(archive.read("material.vmat_c").unwrap(), original);
+        archive.verify_v2_hashes(&mut || Ok(())).unwrap();
+        // A read holds the file: a writer is refused until the read is over.
+        archive
+            .stream("material.vmat_c", true, &mut || Ok(()), &mut |_| {
+                assert!(fs::OpenOptions::new().write(true).open(&output).is_err());
+                Ok(())
+            })
+            .unwrap();
+        // The file may be replaced while the archive is kept; the kept archive
+        // then refuses to read from the new file.
+        let replacement = temp.path().join("replacement");
+        let mut longer = fs::read(&output).unwrap();
+        longer.extend_from_slice(b"more");
+        fs::write(&replacement, longer).unwrap();
+        fs::rename(&replacement, &output).unwrap();
+        assert!(matches!(archive.read("material.vmat_c"), Err(Error::Unstable(_))));
+    }
+    #[test]
     fn preexisting_writer_sharing_violation_is_retried() {
         let temp = tempfile::tempdir().unwrap();
         let source = source(temp.path());
@@ -557,4 +594,24 @@ mod windows {
         assert_eq!(receipt.attempts, 2);
         remove_snapshot(&destination).unwrap();
     }
+}
+
+/// The head of an entry: its first bytes only, from the preload and the data
+/// after it, without reading the rest of a large file.
+#[test]
+fn the_head_of_an_entry_is_its_first_bytes_only() {
+    let temp = tempfile::tempdir().unwrap();
+    let stage = temp.path().join("stage");
+    std::fs::create_dir_all(stage.join("materials")).unwrap();
+    let big: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(stage.join("materials/big.vtex_c"), &big).unwrap();
+    std::fs::write(stage.join("materials/small.vmat_c"), b"small").unwrap();
+    let out = temp.path().join("pak02_dir.vpk");
+    let files = vec!["materials/big.vtex_c".to_string(), "materials/small.vmat_c".to_string()];
+    deadlock_vpk::write_vpk(&stage, &files, &out, None, 2, &mut || Ok(())).unwrap();
+    let vpk = deadlock_vpk::Vpk::open(&out).unwrap();
+    assert_eq!(vpk.read_head("materials/big.vtex_c", 100).unwrap(), big[..100]);
+    assert_eq!(vpk.read_head("materials/big.vtex_c", 2_000_000).unwrap(), big[..2_000_000]);
+    assert_eq!(vpk.read_head("materials/small.vmat_c", 4096).unwrap(), b"small");
+    assert!(vpk.read_head("materials/missing.vtex_c", 16).is_err());
 }

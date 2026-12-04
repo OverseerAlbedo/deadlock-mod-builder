@@ -40,3 +40,12 @@ export function CompactPathField({ label, value, committed = value, update, brow
     </div>
   </div>;
 }
+
+/** A file name or path that may wrap in a narrow column: it breaks after `/`, `\`, `_` and `-`, while its last three
+ * letters and its extension stay together, and a short name stays whole (".vpk" or "mat" alone on a line said nothing). */
+export function FileName({ name }: { name: string }) {
+  const dot = name.lastIndexOf('.');
+  const cut = name.length <= 16 ? 0 : Math.max(0, (dot > 0 && name.length - dot <= 8 ? dot : name.length) - 3);
+  const parts = name.slice(0, cut).split(/(?<=[/\_-])/);
+  return <>{parts.map((part, i) => <span key={i}>{part}{i < parts.length - 1 && <wbr/>}</span>)}<span className="file-name-end">{name.slice(cut)}</span></>;
+}

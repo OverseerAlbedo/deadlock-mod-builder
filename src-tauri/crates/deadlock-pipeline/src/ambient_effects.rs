@@ -18,7 +18,9 @@
 //! - Removed: every hero node carrying it is replaced or disabled by the
 //!   project's mesh mapping (a node without a row: carried objects and gun
 //!   parts are kept, as the suggested mapping keeps them), and the
-//!   replacement's own model has no skin on those bones.
+//!   replacement's own model has no skin on those bones. The hero's own
+//!   pieces a build keeps beside the replacement (a built-in weapon, or a
+//!   piece switched on by hand) keep the skin of their own bones.
 use crate::carried;
 use deadlock_core::{text::casefold, CancellationToken, CoreError, Result};
 use deadlock_resource::text::{Document, Node, NodeKind};
@@ -179,6 +181,26 @@ pub fn removed(bone: &str, parents: &Parents, weights: &BTreeMap<String, BTreeMa
     }
 }
 
+/// The skin per node with the hero's own pieces kept beside the replacement
+/// (`kept`: node → the pieces' own bones, `built_in::kept_piece_bones`) moved
+/// out of their node into a node of their own; gives the new nodes' names,
+/// which the mapping keeps.
+pub fn keep_pieces(weights: BTreeMap<String, BTreeMap<String, f64>>, kept: &BTreeMap<String, BTreeSet<String>>) -> (BTreeMap<String, BTreeMap<String, f64>>, BTreeSet<String>) {
+    let mut weights = weights;
+    let mut names = BTreeSet::new();
+    for (node, bones) in kept {
+        let Some(skin) = weights.get_mut(node) else { continue };
+        let moved: BTreeMap<String, f64> = bones.iter().filter_map(|b| skin.remove(b).map(|w| (b.clone(), w))).collect();
+        if moved.is_empty() {
+            continue;
+        }
+        let name = format!("{node}{}", crate::built_in::KEPT_SUFFIX);
+        weights.insert(name.clone(), moved);
+        names.insert(name);
+    }
+    (weights, names)
+}
+
 /// The effect parts of `ambient` that sit only on removed parts of the hero.
 /// `parts` reads an effect's part files (top first, then every child).
 pub fn removed_parts(
@@ -239,15 +261,17 @@ pub fn hero_record(archive: &deadlock_vpk::Vpk, model: &str) -> Option<Value> {
 
 /// Everything above for one project: the hero's decompiled sources `base`
 /// with its model `model`, the game archive, the project's mesh mapping and
-/// the bones the replacement model is skinned to (`covered`, read only when
-/// the hero has an ambient effect on an attachment). Empty when the hero has
-/// no ambient effect on a removed part.
+/// the bones the replacement model is skinned to (`covered`) and the own bones
+/// of the hero's pieces the build keeps beside it per node (`kept`, see
+/// `kept_bones`), both read only when the hero has an ambient effect on an
+/// attachment. Empty when the hero has no ambient effect on a removed part.
 pub fn for_hero(
     archive: &deadlock_vpk::Vpk,
     base: &Path,
     model: &str,
     mapping: &BTreeMap<String, deadlock_project::MeshMapping>,
     covered: impl FnOnce() -> Result<BTreeSet<String>>,
+    kept: impl FnOnce(&str) -> Result<BTreeMap<String, BTreeSet<String>>>,
     cancel: &CancellationToken,
 ) -> Result<Vec<AmbientPart>> {
     let text = std::fs::read_to_string(deadlock_core::safety::inside(base, model)?).map_err(|e| CoreError::io("Read the hero's model source", e))?;
@@ -268,7 +292,12 @@ pub fn for_hero(
     let kept_by_default: BTreeSet<String> = carried::classify(&carried::switched(&document), &weights, &weapon)
         .into_iter().filter(|p| p.verdict == carried::Verdict::Carried).map(|p| p.node)
         .chain(carried::gun_parts(&weights, &weapon)).collect();
+    // The hero's own pieces kept beside the replacement keep what hangs from their bones.
+    let (weights, kept_nodes) = keep_pieces(weights, &kept(&text)?);
     let fate = |node: &str| -> NodeFate {
+        if kept_nodes.contains(node) {
+            return NodeFate::Kept;
+        }
         match mapping.get(node) {
             Some(deadlock_project::MeshMapping::One(v)) if v == deadlock_model::KEEP => NodeFate::Kept,
             Some(_) => NodeFate::Removed,
@@ -280,6 +309,17 @@ pub fn for_hero(
     let covered = covered()?;
     let is_removed = |bone: &str| removed(bone, &parents, &weights, &fate, &covered);
     Ok(removed_parts(&found, &|top| effect_parts(archive, top), &attachment_bones, &is_removed))
+}
+
+/// The own bones of the hero's pieces a build of `project` keeps beside its
+/// meshes, per base node: the pieces of the hero model `text` (decompiled
+/// sources in `base`) as Analyze finds them, with the animation graphs of the
+/// game archive `pak` and the project's fitted gun (prepared model `dmx`), and
+/// the project's piece choices.
+pub fn kept_bones(base: &Path, text: &str, pak: &Path, compiled: Option<&[u8]>, project: &deadlock_project::Project, dmx: &Path, cancel: &CancellationToken) -> Result<BTreeMap<String, BTreeSet<String>>> {
+    let dmx = deadlock_dmx::Dmx::load_with_cancel(dmx, cancel).map_err(deadlock_dmx::DmxError::into_core)?;
+    let (pieces, _) = crate::built_in::analyze(base, text, Some(pak), compiled, &crate::built_in::fitted_gun_bones(project, &dmx), cancel)?;
+    Ok(crate::built_in::kept_piece_bones(&pieces, &project.meshes, &project.mesh_pieces))
 }
 
 /// Bone → parent from the hero's first readable render mesh file.
@@ -373,6 +413,27 @@ mod tests {
         // A replacement skinned to the prop's bone keeps it.
         let lamp = BTreeSet::from(["lamp_tip".to_owned()]);
         assert!(!removed("lamp", &parents, &weights, &default, &lamp));
+    }
+    #[test]
+    fn a_kept_piece_of_a_replaced_part_keeps_the_effects_on_its_bones() {
+        let (parents, weights) = rig();
+        let covered = BTreeSet::from(["pelvis".to_owned(), "spine".to_owned(), "head".to_owned()]);
+        let default = |node: &str| if node == "gun" { NodeFate::Kept } else { NodeFate::Removed };
+        // The lamp is a piece of the body's mesh kept beside the replacement.
+        let kept = BTreeMap::from([("body".to_owned(), BTreeSet::from(["lamp".to_owned()]))]);
+        let (split, kept_nodes) = keep_pieces(weights.clone(), &kept);
+        let fate = |node: &str| if kept_nodes.contains(node) { NodeFate::Kept } else { default(node) };
+        assert!(!removed("lamp", &parents, &split, &fate, &covered));
+        assert!(!removed("lamp_tip", &parents, &split, &fate, &covered));
+        assert!(removed("pipe", &parents, &split, &fate, &covered));
+        // The rest of the body's skin is still the replaced body's.
+        assert_eq!(split["body"].get("lamp"), None);
+        assert_eq!(split["body"]["pelvis"], 9.);
+        // Nothing kept: as before.
+        let (same, none) = keep_pieces(weights.clone(), &BTreeMap::new());
+        assert_eq!(same, weights);
+        assert!(none.is_empty());
+        assert!(removed("lamp", &parents, &same, &default, &covered));
     }
     #[test]
     fn a_prepared_model_names_the_skeleton_bones_it_carries_skin_on() {

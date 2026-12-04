@@ -1,10 +1,12 @@
 // i18n-area: appearance
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Texture } from 'three';
+import { DecimalInput } from './DecimalInput';
 import type { AppearanceMaterial, FaceLayerKind, JsonValue, Material, Project } from '../models';
 import { ImagePreview } from './ImagePreview';
 import { api, basename } from '../api';
 import { FilePathInput } from './FilePathInput';
+import { FileName } from './Paths';
 import { Check, SelectField, changeCustomization } from './CustomizationPages';
 import { Section, StateLabel } from './Primitives';
 import { StudioCard } from '../studio/Studio';
@@ -20,10 +22,12 @@ export function NumberField({label,value,update,disabled,min=0,max=1,step=.01}:{
   return <label className="number-field"><span>{label}</span><input type="number" value={value} min={min} max={max} step={step} disabled={disabled} onChange={event=>{if(event.target.value!==''&&Number.isFinite(event.target.valueAsNumber))update(event.target.valueAsNumber);}}/></label>;
 }
 /** A value with a slider and a number box (the box takes any number the field allows; the slider
- * shows it clamped to its range). */
-export function SliderField({label,value,update,disabled,min=0,max=1,step=.01}:{label:string;value:number;update:(value:number)=>void;disabled:boolean;min?:number;max?:number;step?:number}){
+ * shows it clamped to its range). `digits`: the box shows that many decimals (a shape key's "0.60"). */
+export function SliderField({label,value,update,disabled,min=0,max=1,step=.01,digits}:{label:string;value:number;update:(value:number)=>void;disabled:boolean;min?:number;max?:number;step?:number;digits?:number}){
   const t=useT();
-  return <div className="slider-field"><span className="slider-field-label">{label}</span><input type="range" aria-label={t('{label} slider',{label})} min={min} max={max} step={step} value={Math.min(max,Math.max(min,value))} disabled={disabled} onChange={event=>update(Number(event.target.value))}/><input type="number" aria-label={label} value={value} min={min} max={max} step={step} disabled={disabled} onChange={event=>{if(event.target.value!==''&&Number.isFinite(event.target.valueAsNumber))update(event.target.valueAsNumber);}}/></div>;
+  return <div className="slider-field"><span className="slider-field-label">{label}</span><input type="range" aria-label={t('{label} slider',{label})} min={min} max={max} step={step} value={Math.min(max,Math.max(min,value))} disabled={disabled} onChange={event=>update(Number(event.target.value))}/>{digits!==undefined
+    ?<DecimalInput value={value} change={update} label={label} disabled={disabled} min={min} max={max} step={step} digits={digits}/>
+    :<input type="number" aria-label={label} value={value} min={min} max={max} step={step} disabled={disabled} onChange={event=>{if(event.target.value!==''&&Number.isFinite(event.target.valueAsNumber))update(event.target.valueAsNumber);}}/>}</div>;
 }
 export function ColorField({label,value,update,disabled}:{label:string;value:[number,number,number];update:(value:[number,number,number])=>void;disabled:boolean}){
   const hex='#'+value.map(x=>Math.min(255,Math.max(0,Math.round(x*255))).toString(16).padStart(2,'0')).join('');
@@ -155,7 +159,7 @@ export function MaterialEditor({project,update,disabled,fail,analyze,checked=fal
   </div>;};
   const more=channels.slice(MAIN_CHANNELS),moreOpen=Boolean(active&&more.some(([key])=>active.ambiguous?.includes(key)||(active.candidates?.[key]?.length??0)>0));
   const editor=active&&selected?<StudioCard className="material-inspector" title={basename(selected)} actions={<button className="tertiary" onClick={()=>setSelected(null)}>{t('Close')}</button>}>
-    <div className="material-inspector-head"><MaterialThumb texture={thumbs?.[selected]} material={active} size={56}/><div><p className="path mono">{selected}</p>{active.mode!=='keep'&&<p className="hint">{active.textures?.color?t('Base color image: {name}',{name:basename(active.textures.color)}):t('No base-color image selected. This material currently uses its base tint.')}</p>}</div></div>
+    <div className="material-inspector-head"><MaterialThumb texture={thumbs?.[selected]} material={active} size={56}/><div><p className="path mono"><FileName name={selected}/></p>{active.mode!=='keep'&&<p className="hint">{active.textures?.color?t('Base color image: {name}',{name:basename(active.textures.color)}):t('No base-color image selected. This material currently uses its base tint.')}</p>}</div></div>
     {active.mode!=='keep'&&<>
       <h4>{t('Images')}</h4>
       <div className="material-channels">{channels.slice(0,MAIN_CHANNELS).map(([key,label])=>channel(key,label))}</div>
@@ -264,20 +268,30 @@ export function FaceDetails({project,update,disabled}:{project:Project;update:(p
     <p className="hint">{t('Applied when you build; no new preparation is needed.')}</p>
   </StudioCard>;
 }
+/** The expression's sliders, one per shape key (`name` is stored, `label` shown), with a search
+ * field above more than eight and Reset all while a weight is not 0. Each caller decides what a
+ * change and Reset all store (Appearance keeps zeros, Fit & review removes them). */
+export function ShapeKeySliders({keys,weights,change,reset,disabled,off=false}:{keys:{name:string;label:string}[];weights:Record<string,number>;change:(name:string,value:number)=>void;reset:()=>void;disabled:boolean;/** Drawn dimmed (the expression is off). */off?:boolean}){
+  const t=useT();
+  const [search,setSearch]=useState('');
+  const shown=keys.filter(key=>key.name.toLowerCase().includes(search.toLowerCase()));
+  return <>
+    {keys.length>8&&<input className="material-search" aria-label={t('Find a shape key')} placeholder={tp(keys.length,{other:'Find a shape key… ({count})'})} value={search} onChange={event=>setSearch(event.target.value)}/>}
+    <div className={`shape-keys ${off?'off':''}`}>{shown.map(key=><SliderField key={key.name} label={key.label} value={weights[key.name]??0} update={next=>change(key.name,next)} disabled={disabled} digits={2}/>)}</div>
+    {keys.some(key=>(weights[key.name]??0)!==0)&&<button type="button" className="tertiary" disabled={disabled} onClick={reset}>{t('Reset all')}</button>}
+  </>;
+}
 /** A static expression baked into the model at preparation (`customization.face`): the switch and
  * a weight per saved shape key. Shape keys come only from saved weights. */
 export function StaticExpression({project,update,disabled}:{project:Project;update:(project:Project)=>void;disabled:boolean}){
   const t=useT();
-  const face=project.customization.face??{},weights=face.weights??{},[search,setSearch]=useState('');
-  const names=Object.keys(weights),shown=names.filter(name=>name.toLowerCase().includes(search.toLowerCase()));
+  const face=project.customization.face??{},weights=face.weights??{};
+  const names=Object.keys(weights);
   const set=(next:Record<string,number>)=>update(changeCustomization(project,{face:{...face,mode:'static',weights:next}}));
   return <StudioCard title={t('Static expression')} className="static-expression" sub={t('Bakes one expression into the model. It does not add facial animation.')}>
     <Check label={t('Bake a static expression into the model')} value={face.enabled??false} onChange={enabled=>update(changeCustomization(project,{face:{...face,enabled,mode:'static'}}))} disabled={disabled}/>
-    {names.length?<>
-      {names.length>8&&<input className="material-search" aria-label={t('Find a shape key')} placeholder={tp(names.length,{other:'Find a shape key… ({count})'})} value={search} onChange={event=>setSearch(event.target.value)}/>}
-      <div className={`shape-keys ${face.enabled?'':'off'}`}>{shown.map(name=><SliderField key={name} label={name} value={weights[name]} update={next=>set({...weights,[name]:next})} disabled={disabled}/>)}</div>
-      {names.some(name=>weights[name]!==0)&&<button type="button" className="tertiary" disabled={disabled} onClick={()=>set(Object.fromEntries(names.map(name=>[name,0])))}>{t('Reset all')}</button>}
-    </>:<p className="hint">{t('No source shape keys have been discovered. Existing expression weights are preserved when you open and save a project.')}</p>}
+    {names.length?<ShapeKeySliders keys={names.map(name=>({name,label:name}))} weights={weights} change={(name,next)=>set({...weights,[name]:next})} reset={()=>set(Object.fromEntries(names.map(name=>[name,0])))} disabled={disabled} off={!face.enabled}/>
+    :<p className="hint">{t('No shape keys are chosen yet. Choose them on Prepare model → Shape keys → Choose an expression (static).')}</p>}
     <p className="hint">{t('A static expression requires model preparation. It does not add facial animation.')}</p>
   </StudioCard>;
 }

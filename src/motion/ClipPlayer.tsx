@@ -1,5 +1,6 @@
 // i18n-area: motion
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { shownClipName } from './clipNameTexts';
 import { tc, tp, useT } from '../i18n';
 import { shownHero } from '../i18n/gameNames';
 import { nameList, sentences } from '../build/words';
@@ -50,8 +51,10 @@ type Request = {key: string; loading: boolean; error: string | null};
  * itself with Settings → Load 3D previews automatically); a clip's packet loads when the clip is
  * selected and the character is shown, the newest request winning. This card never remounts when
  * the selection changes: only what it shows does. */
-export function ClipPlayer({project, entry, source, made = null, preview, load, autoLoad, previewCurrent = true, busy}: {
+export function ClipPlayer({project, entry, source, made = null, preview, load, autoLoad, previewCurrent = true, busy, seekTo}: {
   project: Project; entry: AnimationEntry | null; /** The saved replacement's file, when there is one. */source: string;
+  /** Filled with a function that stops the player at a second of the replacement (a card's strip scrubs it). */
+  seekTo?: { current: ((seconds: number) => void) | null };
   /** A clip made from the user's animation: its packet (`madeClipPreview`, asked one at a time) and
    * what it depends on. "Your animation" then plays it instead of the saved file. */
   made?: MadePreview | null;
@@ -101,6 +104,12 @@ export function ClipPlayer({project, entry, source, made = null, preview, load, 
   };
   useEffect(() => { clock.current.tick?.(); });
   function seek(value: number) { clock.current.time = value / 1000 * length; clock.current.dirty = true; clock.current.tick?.(); }
+  // A card's strip: show the replacement, stopped at that second.
+  if (seekTo) seekTo.current = (seconds: number) => {
+    if (hasYours && mode === 'game') setMode('yours');
+    setPlaying(false);
+    clock.current.time = Math.max(0, Math.min(seconds, length || seconds)); clock.current.dirty = true; clock.current.tick?.();
+  };
   function toggle() {
     if (!playing && clock.current.time >= length && length > 0) clock.current.time = 0;
     setPlaying(!playing);
@@ -108,10 +117,10 @@ export function ClipPlayer({project, entry, source, made = null, preview, load, 
   const marks: ClipMark[] = (clip?.marks ?? []).filter(m => MARKED.has(m.kind));
   const words = [...new Set(marks.map(m => m.word.toLowerCase()))];
   const switcher = <span className="studio-view-group" role="group" aria-label={t('Clip to play')}>
-    {([['game', t('The game’s clip')], ['yours', made?.from !== undefined ? t('Yours') : made ? t('Your animation') : t('Your clip')], ['both', t('Both')]] as const).map(([id, label]) =>
+    {([['game', t('The game’s clip')], ['yours', made?.from !== undefined ? tc('clip to play', 'Yours') : made ? t('Your animation') : t('Your clip')], ['both', t('Both')]] as const).map(([id, label]) =>
       <button key={id} type="button" aria-pressed={shownMode === id} disabled={id !== 'game' && !hasYours} title={id !== 'game' && !hasYours ? t('Choose your replacement first') : undefined} onClick={() => setMode(id)}>{label}</button>)}
   </span>;
-  const title = <span className="clip-view-title"><strong>{entry?.name ?? t('No clip selected')}</strong> <span className="muted">{t('on your character')}</span></span>;
+  const title = <span className="clip-view-title"><strong>{entry ? shownClipName(entry.name) : t('No clip selected')}</strong> <span className="muted">{t('on your character')}</span></span>;
   const notPlayed = (reason: string) => t('This clip could not be played here: {reason}', {reason});
   let stage;
   if (!project.dmx) stage = <p className="hint studio-view-wait">{t('Prepare your model first (step 2): the clip plays on your prepared character. The list, replacing and the fit checks work without it.')}</p>;

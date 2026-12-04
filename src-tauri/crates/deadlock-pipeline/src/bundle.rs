@@ -49,6 +49,10 @@ pub trait BundleMemberBuilder {
         contract: &Self::Contract,
         phase: ValidationPhase,
     ) -> Result<()>;
+    /// The hero tag values a member's contract brings (none by default).
+    fn tag_values(&self, _contract: &Self::Contract) -> Vec<crate::shared_package::HeroValues> {
+        vec![]
+    }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MemberArtifact<C> {
@@ -1055,6 +1059,9 @@ impl<B: BundleMemberBuilder> ResourceValidator for BundleGate<'_, '_, B> {
         Err(invalid(
             "Bundle validation requires its assembled archive boundary.",
         ))
+    }
+    fn tag_values(&self) -> Vec<crate::shared_package::HeroValues> {
+        self.contract.members.iter().flat_map(|m| self.service.builder.tag_values(&m.contract)).collect()
     }
     fn validate_install(
         &self,

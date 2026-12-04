@@ -482,13 +482,27 @@ fn material_text_with(config: &MaterialChoices, paths: &BTreeMap<String, String>
     out.push_str("}\n");
     Ok(out)
 }
-/// Characters of a source image name kept in its staged copy's name.
-const BUILDER_NAME_CHARS: usize = 32;
-/// `name` with its stem cut to `chars` characters; the extension is kept.
-fn short_name(name: &str, chars: usize) -> String {
-    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
-    let stem: String = stem.chars().take(chars).collect();
-    if extension.is_empty() { stem } else { format!("{stem}.{extension}") }
+/// Hexadecimal digits of a picture's SHA-256 in its staged name.
+const STAGED_NAME_DIGITS: usize = 16;
+/// Where a picture is staged for the compiler: named after its bytes alone
+/// (`<first digits of its SHA-256>.<extension>`), so every material whose
+/// picture holds the same bytes points at one file, whatever the file is
+/// called and whichever material comes first. The compiler names the texture
+/// it makes after this file and the texture's settings (a base color and a
+/// normal map of one picture stay two textures), so materials that use one
+/// picture the same way get one compiled texture and the mod holds it once.
+fn staged_name(hero_root: &str, source: &Path, digest: &str) -> Result<String> {
+    // The extension tells the compiler the picture's format; lower case, letters and digits only.
+    let extension: String = extension(source).chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let digits = digest
+        .get(..STAGED_NAME_DIGITS)
+        .filter(|d| d.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or_else(|| deadlock_core::CoreError::inner("staging the pictures", "a picture's digest is not hexadecimal"))?;
+    Ok(if extension.is_empty() {
+        format!("{hero_root}/textures/builder/{digits}")
+    } else {
+        format!("{hero_root}/textures/builder/{digits}.{extension}")
+    })
 }
 pub fn generate(
     plans: &Plans,
@@ -510,7 +524,9 @@ pub fn generate_with(
 ) -> Result<Vec<String>> {
     safety::relative_asset(hero_root)?;
     let mut staged = Vec::new();
-    let mut copies = Vec::new();
+    // Staged name → (source, SHA-256 of its bytes): one copy per distinct picture.
+    let mut copies: BTreeMap<String, (PathBuf, String)> = BTreeMap::new();
+    let mut digests: BTreeMap<PathBuf, String> = BTreeMap::new();
     // Validate all material decisions before changing generated files.
     for (material, config) in plans {
         cancel.check()?;
@@ -542,31 +558,29 @@ pub fn generate_with(
             if !source.is_file() {
                 return Err(invalid(format!("Texture not found: {}", source.display())));
             }
-            let name = source
-                .file_name()
-                .and_then(|v| v.to_str())
-                .ok_or_else(|| invalid("Texture filename missing."))?;
-            let slug: String = name
-                .chars()
-                .map(|c| {
-                    if c.is_ascii_alphanumeric() || "_.-".contains(c) {
-                        c
-                    } else {
-                        '_'
-                    }
-                })
-                .collect();
-            use sha2::{Digest, Sha256};
-            let tag = format!(
-                "{:x}",
-                Sha256::digest(
-                    path_text(&deadlock_project::asset_paths::resolve(&source)?)?.as_bytes()
-                )
-            );
-            // The compiler names the texture it makes after this file, so a
-            // long name is cut (the tag keeps it unique).
-            let rel = format!("{hero_root}/textures/builder/{}_{}", &tag[..10], short_name(&slug, BUILDER_NAME_CHARS));
-            copies.push((source, inside(content, &rel)?));
+            let resolved = deadlock_project::asset_paths::resolve(&source)?;
+            let digest = match digests.get(&resolved) {
+                Some(digest) => String::clone(digest),
+                None => {
+                    let digest = safety::digest_with_cancel(&source, cancel)?;
+                    digests.insert(resolved, digest.clone());
+                    digest
+                }
+            };
+            let rel = staged_name(hero_root, &source, &digest)?;
+            match copies.get(&rel) {
+                Some((_, known)) if *known != digest => {
+                    return Err(deadlock_core::CoreError::inner(
+                        "staging the pictures",
+                        format!("two different pictures would share the staged name {rel}"),
+                    )
+                    .into());
+                }
+                Some(_) => {}
+                None => {
+                    copies.insert(rel.clone(), (source, digest));
+                }
+            }
             paths.insert(channel.clone(), rel);
         }
         staged.push((
@@ -575,8 +589,8 @@ pub fn generate_with(
             material_text_with(config, &paths, !inward.contains(material))?,
         ));
     }
-    for (source, destination) in copies {
-        copy_file(&source, &destination, cancel)?;
+    for (rel, (source, _)) in copies {
+        copy_file(&source, &inside(content, &rel)?, cancel)?;
     }
     let mut created = Vec::new();
     for (material, path, text) in staged {

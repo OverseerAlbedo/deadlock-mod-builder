@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MadeReport } from './makeTypes';
 import { TAKEN_ARM_BONES, type TakenReport } from './takenTypes';
-import { takenLines } from './takenWords';
+import { heldPoseWords, takenLines, timingWords } from './takenWords';
 
 const MADE = {
   action: 'Run', mode: 'as_it_looks', switches: null, clip_frames: 30, clip_seconds: 1, action_seconds: 1, plays_from: 0, plays_to: 1, stretch: 1,
@@ -53,6 +53,15 @@ describe('What you get: a held menu pose', () => {
     expect(text(takenLines(report([], held(-14.2)), 'Haze', true), 'held-feet')).toBe('The feet end 14 in below where Haze’s own pose has them: they may go through the floor');
   });
 
+  it('says how far a pose was turned to face the camera, or why it was not, and nothing for a pose that was not turned', () => {
+    const turned = (extra: Record<string, unknown>) => takenLines(report([], { held_pose: { ...held(1.2).held_pose, ...extra } }), 'Haze', true);
+    expect(text(turned({}), 'held-turn')).toBeUndefined();
+    expect(text(turned({ turned_degrees: 0.2 }), 'held-turn')).toBeUndefined();
+    expect(text(turned({ turned_degrees: 97.4 }), 'held-turn')).toBe('Turned 97° to the left to face the camera of the hero selection screen');
+    expect(text(turned({ turned_degrees: -136.6 }), 'held-turn')).toBe('Turned 137° to the right to face the camera of the hero selection screen');
+    expect(text(turned({ turn_skipped: 'No two shoulder bones (arm_upper_L and arm_upper_R)' }), 'held-turn')).toBe('Not turned to face the camera of the hero selection screen: No two shoulder bones (arm_upper_L and arm_upper_R)');
+  });
+
   it('says why a pose was put on the floor instead', () => {
     const lines = takenLines({ ...report([], { held_pose_skipped: 'No pelvis bone', floor_lift_inches: -2 }), floor_lift_inches: -2 }, 'Haze', true);
     expect(text(lines, 'held')).toBe('Put on the floor, not at Haze’s own height for this menu pose: No pelvis bone');
@@ -61,5 +70,53 @@ describe('What you get: a held menu pose', () => {
 
   it('adds nothing for other clips', () => {
     expect(text(takenLines(report([]), 'Haze', true), 'held')).toBeUndefined();
+  });
+});
+
+describe('What you get: the way it plays on a menu screen', () => {
+  const kept = (made: Partial<MadeReport>, way?: Parameters<typeof takenLines>[4], own?: string) => text(takenLines({ ...report([], made), ...(own ? { source_name: 'Haze' } : {}) }, 'Abrams', true, own, way), 'timing-kept');
+  it('names the held moment of a one-frame pose instead of the last pose', () => {
+    expect(kept({ clip_frames: 1 }, { way: 'hold', at: 2.5 })).toBe('A held pose of one frame, as Abrams’s own: Other’s pose at 2.50 s is held');
+    expect(kept({ clip_frames: 1 }, { way: 'hold', at: 3.95 }, 'Melee hit')).toBe('A held pose of one frame, as Abrams’s own: the pose of Abrams’s own Melee hit at 3.95 s is held');
+    // As the game plays it: the last pose, as before.
+    expect(kept({ clip_frames: 1 })).toBe('A held pose of one frame, as Abrams’s own: Other’s last pose is held');
+  });
+  it('says a clip played whole keeps the animation’s own length, and a held moment the hero’s', () => {
+    expect(kept({ clip_seconds: 2.46 }, { way: 'once' })).toBe('It plays whole at its own speed (2.46 s); Abrams’s sounds and effects keep their place in it');
+    expect(kept({ clip_seconds: 2.46 }, { way: 'loop' })).toBe('It plays whole at its own speed (2.46 s); Abrams’s sounds and effects keep their place in it');
+    expect(kept({}, { way: 'hold', at: 0.5 })).toBe('Its timing, sounds and effects stay Abrams’s (1.00 s, events at the same times)');
+    expect(kept({})).toBe('Its timing, sounds and effects stay Abrams’s (1.00 s, events at the same times)');
+  });
+});
+
+describe('What you get: the hero’s own animation as the source', () => {
+  const own = (made: Partial<MadeReport> = {}) => ({ ...report([], made), source_name: 'Haze' });
+
+  it('names the hero’s own animation wherever another hero would be named', () => {
+    const lines = takenLines(own({ action_seconds: 0.7, stretch: 0.7 }), 'Haze', true, 'Melee hit');
+    expect(text(lines, 'body')).toBe('The body’s motion comes from Haze’s own Melee hit: 2 bones (pelvis, head)');
+    expect(lines.find(l => l.id === 'body')?.side).toBe('from Haze’s own Melee hit');
+    expect(text(lines, 'speed')).toBe('Played 1.4 times slower to fit: Haze’s own Melee hit (0.70 s) in Haze’s 1.00 s');
+    expect(text(takenLines(own({ action_seconds: 0.5, stretch: 2 }), 'Haze', true, 'Melee hit'), 'speed')).toBe('Played 2.0 times faster to fit: Haze’s own Melee hit (0.50 s) in Haze’s 1.00 s');
+    expect(text(takenLines(own({ action_seconds: 2, plays_from: 0.5, plays_to: 1.5 }), 'Haze', false, 'Melee hit'), 'speed')).toBe('Plays at its own speed: 0.50 s to 1.50 s of Haze’s own Melee hit (2.00 s)');
+    expect(text(takenLines(own({ clip_frames: 1 }), 'Haze', true, 'Melee hit'), 'timing-kept')).toBe('A held pose of one frame, as Haze’s own: the last pose of Haze’s own Melee hit is held');
+  });
+
+  it('says how the hero’s own animation fills the clip under Timing', () => {
+    expect(timingWords(own({ action_seconds: 0.7, stretch: 0.7 }), 'Haze', true, 'Melee hit')).toBe('Haze’s own Melee hit plays whole (0.70 s) in Haze’s 1.00 s, 1.4 times slower.');
+    expect(timingWords(own({ action_seconds: 0.5, stretch: 2 }), 'Haze', true, 'Melee hit')).toBe('Haze’s own Melee hit plays whole (0.50 s) in Haze’s 1.00 s, 2.0 times faster.');
+    expect(timingWords(own(), 'Haze', true, 'Melee hit')).toBe('Haze’s own Melee hit plays whole (1.00 s) in Haze’s 1.00 s, at its own speed.');
+    expect(timingWords(own({ action_seconds: 2, plays_from: 0.5, plays_to: 1.5 }), 'Haze', false, 'Melee hit')).toBe('Haze’s own Melee hit plays at its own speed, from 0.50 s to 1.50 s of its 2.00 s, over Haze’s 1.00 s.');
+    expect(heldPoseWords('Haze', 'Haze', 'Melee hit')).toBe('Haze’s menu pose is a single frame: the game holds it, so it shows the last pose of Haze’s own Melee hit. There is no timing to choose.');
+  });
+
+  it('does not blame another hero’s menu scene for feet that end high', () => {
+    const held = { held_pose: { moved_inches: [0, 0, 0] as [number, number, number], head_bone: 'head', feet_inches: 20 } };
+    expect(text(takenLines(own(held), 'Haze', true, 'Melee hit'), 'held-feet')).toBe('The feet end 20 in above where Haze’s own pose has them: the pose may look seated or floating');
+  });
+
+  it('keeps every sentence of another hero as it was', () => {
+    expect(text(takenLines(report([], { action_seconds: 0.7, stretch: 0.7 }), 'Haze', true), 'body')).toBe('The body’s motion comes from Other: 2 bones (pelvis, head)');
+    expect(timingWords(report([], { action_seconds: 0.7, stretch: 0.7 }), 'Haze', true)).toBe('Other’s whole 0.70 s clip plays in Haze’s 1.00 s, 1.4 times slower.');
   });
 });

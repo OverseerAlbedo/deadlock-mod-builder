@@ -1,0 +1,706 @@
+{
+  "measure": "Per clip of the hero, the widest turn of one of the part's bones between two of its frames, in degrees. Layered (additive), model-space and one-frame clips are left out. A part moves in a clip from 1 degree; typical is the middle value of the clips that move it. The bones are the ones the model's face drives (deadlock_preparation::face::hero_bone).",
+  "heroes": [
+    {
+      "hero": "Abrams",
+      "model": "models/heroes_wip/abrams/abrams.vmdl",
+      "clips": 274,
+      "jaw": {
+        "bones": [
+          "jaw"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_L",
+          "eye_R"
+        ],
+        "clips": 153,
+        "typical_degrees": 6.7,
+        "widest_degrees": 180.0,
+        "widest_clip": "aim_syphon_weapon_crouch_down.vnmclip+non_additive"
+      },
+      "lids": {
+        "bones": [
+          "lid_upper_mid_pivot_L",
+          "lid_upper_mid_pivot_R"
+        ],
+        "clips": 26,
+        "typical_degrees": 6.7,
+        "widest_degrees": 18.8,
+        "widest_clip": "aim_out_of_combat_idle_up.vnmclip+non_additive"
+      }
+    },
+    {
+      "hero": "Apollo",
+      "model": "models/heroes_wip/fencer/fencer.vmdl",
+      "clips": 303,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 197,
+        "typical_degrees": 19.8,
+        "widest_degrees": 180.0,
+        "widest_clip": "ability_lunge_in_air_aim_down.vnmclip+non_additive"
+      },
+      "lids": null
+    },
+    {
+      "hero": "Baba",
+      "model": "models/heroes_wip/baba/baba.vmdl",
+      "clips": 305,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Bebop",
+      "model": "models/heroes_staging/bebop/bebop.vmdl",
+      "clips": 247,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Billy",
+      "model": "models/heroes_wip/punkgoat/punkgoat.vmdl",
+      "clips": 314,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 49,
+        "typical_degrees": 16.7,
+        "widest_degrees": 40.3,
+        "widest_clip": "zipline_tethered_reeling_loop"
+      },
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "lids": null
+    },
+    {
+      "hero": "Calico",
+      "model": "models/heroes_staging/nano/nano_v2/nano.vmdl",
+      "clips": 230,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Celeste",
+      "model": "models/heroes_wip/unicorn/unicorn.vmdl",
+      "clips": 264,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 1,
+        "typical_degrees": 1.2,
+        "widest_degrees": 1.2,
+        "widest_clip": "ui_shop"
+      },
+      "lids": null
+    },
+    {
+      "hero": "Deadman Danny",
+      "model": "models/heroes_wip/deadpack/deadpack.vmdl",
+      "clips": 339,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "lids": null
+    },
+    {
+      "hero": "Doorman",
+      "model": "models/heroes_wip/doorman_v2/doorman.vmdl",
+      "clips": 273,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 1,
+        "typical_degrees": 6.2,
+        "widest_degrees": 6.2,
+        "widest_clip": "melee_quick_2"
+      },
+      "lids": null
+    },
+    {
+      "hero": "Drifter",
+      "model": "models/heroes_wip/drifter/drifter.vmdl",
+      "clips": 290,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.1,
+        "widest_clip": ""
+      },
+      "lids": null
+    },
+    {
+      "hero": "Dynamo",
+      "model": "models/heroes_wip/dynamo/dynamo.vmdl",
+      "clips": 213,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Graves",
+      "model": "models/heroes_wip/necro/necro.vmdl",
+      "clips": 314,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 2,
+        "typical_degrees": 10.9,
+        "widest_degrees": 10.9,
+        "widest_clip": "ui_hero_info"
+      },
+      "lids": null
+    },
+    {
+      "hero": "Grey Talon",
+      "model": "models/heroes_staging/archer/archer.vmdl",
+      "clips": 237,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Haze",
+      "model": "models/heroes_staging/haze/haze.vmdl",
+      "clips": 288,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Holliday",
+      "model": "models/heroes_staging/astro/astro.vmdl",
+      "clips": 262,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Infernus",
+      "model": "models/heroes_wip/inferno/inferno.vmdl",
+      "clips": 228,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Ivy",
+      "model": "models/heroes_wip/ivy/ivy.vmdl",
+      "clips": 139,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 42,
+        "typical_degrees": 4.7,
+        "widest_degrees": 4.7,
+        "widest_clip": "air_dash_back"
+      },
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Kelvin",
+      "model": "models/heroes_staging/kelvin_v2/kelvin.vmdl",
+      "clips": 261,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Lady Geist",
+      "model": "models/heroes_wip/geist/geist.vmdl",
+      "clips": 163,
+      "jaw": null,
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "lids": null
+    },
+    {
+      "hero": "Lash",
+      "model": "models/heroes_wip/lash/lash.vmdl",
+      "clips": 178,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "lids": null
+    },
+    {
+      "hero": "McGinnis",
+      "model": "models/heroes_wip/mcginnis/mcginnis.vmdl",
+      "clips": 503,
+      "jaw": {
+        "bones": [
+          "jaw"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_L",
+          "eye_R"
+        ],
+        "clips": 23,
+        "typical_degrees": 21.3,
+        "widest_degrees": 21.3,
+        "widest_clip": "reload_crouch_idle"
+      },
+      "lids": {
+        "bones": [
+          "lid_upper_mid_pivot_L",
+          "lid_upper_mid_pivot_R"
+        ],
+        "clips": 23,
+        "typical_degrees": 13.3,
+        "widest_degrees": 13.3,
+        "widest_clip": "reload_crouch_idle"
+      }
+    },
+    {
+      "hero": "Mina",
+      "model": "models/heroes_wip/vampirebat/vampirebat.vmdl",
+      "clips": 241,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "lids": null
+    },
+    {
+      "hero": "Mirage",
+      "model": "models/heroes_staging/mirage_v2/mirage.vmdl",
+      "clips": 463,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Mo & Krill",
+      "model": "models/heroes_staging/digger/digger.vmdl",
+      "clips": 171,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Nurse Harrow",
+      "model": "models/heroes_wip/nurse/nurse.vmdl",
+      "clips": 378,
+      "jaw": null,
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "lids": null
+    },
+    {
+      "hero": "Paige",
+      "model": "models/heroes_wip/bookworm/bookworm.vmdl",
+      "clips": 206,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "lids": null
+    },
+    {
+      "hero": "Paradox",
+      "model": "models/heroes_staging/chrono/chrono.vmdl",
+      "clips": 257,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Pocket",
+      "model": "models/heroes_wip/pocket/pocket.vmdl",
+      "clips": 152,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Rem",
+      "model": "models/heroes_wip/familiar/familiar_wip.vmdl",
+      "clips": 135,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Seven",
+      "model": "models/heroes_staging/gigawatt_prisoner/gigawatt_prisoner.vmdl",
+      "clips": 227,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Shiv",
+      "model": "models/heroes_staging/shiv/shiv.vmdl",
+      "clips": 206,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Silver",
+      "model": "models/heroes_wip/werewolf/werewolf.vmdl",
+      "clips": 272,
+      "jaw": null,
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 17,
+        "typical_degrees": 23.7,
+        "widest_degrees": 36.6,
+        "widest_clip": "reload_idle_start"
+      },
+      "lids": null
+    },
+    {
+      "hero": "Sinclair",
+      "model": "models/heroes_staging/magician_v2/magician.vmdl",
+      "clips": 109,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Solomon",
+      "model": "models/heroes_wip/chessmaster/chessmaster.vmdl",
+      "clips": 337,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "The Rat King",
+      "model": "models/heroes_wip/ratking/ratking.vmdl",
+      "clips": 222,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 4,
+        "typical_degrees": 38.8,
+        "widest_degrees": 51.4,
+        "widest_clip": "ability_bearer_start"
+      },
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Venator",
+      "model": "models/heroes_wip/priest/priest.vmdl",
+      "clips": 413,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "lids": null
+    },
+    {
+      "hero": "Victor",
+      "model": "models/heroes_wip/frank/frank.vmdl",
+      "clips": 189,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "lids": null
+    },
+    {
+      "hero": "Vindicta",
+      "model": "models/heroes_staging/hornet_v3/hornet.vmdl",
+      "clips": 178,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Violet",
+      "model": "models/heroes_wip/artist/artist.vmdl",
+      "clips": 274,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_0_L",
+          "eye_0_R"
+        ],
+        "clips": 3,
+        "typical_degrees": 1.3,
+        "widest_degrees": 22.7,
+        "widest_clip": "slide_start"
+      },
+      "lids": null
+    },
+    {
+      "hero": "Viscous",
+      "model": "models/heroes_staging/viscous/viscous.vmdl",
+      "clips": 173,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Vyper",
+      "model": "models/heroes_staging/viper/viper.vmdl",
+      "clips": 249,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 88,
+        "typical_degrees": 4.7,
+        "widest_degrees": 18.5,
+        "widest_clip": "stone_form_cast"
+      },
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Warden",
+      "model": "models/heroes_staging/warden/warden.vmdl",
+      "clips": 198,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    },
+    {
+      "hero": "Wraith",
+      "model": "models/heroes_wip/wraith/wraith.vmdl",
+      "clips": 222,
+      "jaw": {
+        "bones": [
+          "jaw_0"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "eyes": {
+        "bones": [
+          "eye_L",
+          "eye_R"
+        ],
+        "clips": 0,
+        "typical_degrees": 0.0,
+        "widest_degrees": 0.0,
+        "widest_clip": ""
+      },
+      "lids": null
+    },
+    {
+      "hero": "Yamato",
+      "model": "models/heroes_staging/yamato_v2/yamato.vmdl",
+      "clips": 153,
+      "jaw": null,
+      "eyes": null,
+      "lids": null
+    }
+  ]
+}

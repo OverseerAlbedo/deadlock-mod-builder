@@ -42,6 +42,12 @@ fn agrees_with_reference_bind_rest_geometry() {
         .unwrap();
         let expected: Value =
             serde_json::from_slice(&std::fs::read(path.with_extension("json")).unwrap()).unwrap();
+        // Every vertex names the source position it was read from, mesh by mesh.
+        assert_eq!(preview.sources.len(), preview.metadata.meshes.len(), "{name}");
+        for (mesh, source) in preview.metadata.meshes.iter().zip(&preview.sources) {
+            assert_eq!(source.position_ids.len(), mesh.vertex_count, "{name} {}", mesh.name);
+            assert_eq!(dmx.elements[source.face_set].kind, "DmeFaceSet", "{name} {}", mesh.name);
+        }
         for (mesh, reference) in preview
             .metadata
             .meshes

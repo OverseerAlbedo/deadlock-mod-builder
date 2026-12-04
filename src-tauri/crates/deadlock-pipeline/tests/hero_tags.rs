@@ -1,7 +1,7 @@
-//! The hero's tags through the real asset-only build: the package holds the
-//! whole heroes text file of every language with the hero's tags, the manifest
-//! check binds it to the rows, and install refuses changed rows and a changed
-//! game text. On a made-up text folder and hero definitions beside the hero fixture.
+//! The hero's tags through the real asset-only build: the package carries no
+//! hero text, only a small marker file when nothing else is built; the manifest
+//! keeps the rows and keys, and the install hands the values to the app before
+//! the copy. On a made-up text folder and hero definitions beside the hero fixture.
 use deadlock_components::hero_tags;
 use deadlock_core::{
     process::{Runner, RunnerOptions},
@@ -13,8 +13,6 @@ use deadlock_vpk::{write_vpk, Vpk};
 use std::{fs, path::Path};
 
 const HERO: &str = "models/heroes_staging/hornet_v3/hornet.vmdl";
-const ENGLISH: &str = "resource/localization/citadel_heroes/citadel_heroes_english.txt";
-const GERMAN: &str = "resource/localization/citadel_heroes/citadel_heroes_german.txt";
 
 /// A made-up heroes text file holding the hero's three tags and another text.
 fn text(language: &str, tags: [&str; 3]) -> String {
@@ -76,7 +74,9 @@ fn project() -> Project {
 }
 
 #[test]
-fn hero_tags_build_as_whole_text_files_and_install_only_while_current() {
+fn hero_tags_build_without_hero_text_and_hand_their_values_to_the_install() {
+    use deadlock_pipeline::shared_package::{self, HeroValues, InstallValues};
+    use std::{cell::RefCell, rc::Rc};
     let w = world();
     let clock = TimingRecorder::new("hero tags build");
     let service = BuildService {
@@ -85,31 +85,54 @@ fn hero_tags_build_as_whole_text_files_and_install_only_while_current() {
     let mut project = project();
     let output = service.build(&mut project, false, false).unwrap().vpk.unwrap();
     let built = Vpk::open(&output).unwrap();
-    assert_eq!(built.entries.keys().collect::<Vec<_>>(), [ENGLISH, GERMAN], "the two languages with the tags, nothing else");
-    assert_eq!(String::from_utf8(built.read(ENGLISH).unwrap()).unwrap(), text("English", ["Renamed A", "Soaring", "Renamed C"]));
-    assert_eq!(String::from_utf8(built.read(GERMAN).unwrap()).unwrap(), text("German", ["Renamed A", "Fliegend", "Renamed C"]));
+    let marker = hero_tags::project_marker(&project.id);
+    assert_eq!(built.entries.keys().collect::<Vec<_>>(), [&marker], "only the project's small marker file, no hero text");
     drop(built); // an open archive denies the rebuild below its write
     let manifest = service.read_manifest(&project).unwrap().customization.unwrap();
-    assert_eq!(manifest.hero_tags.files.len(), 2);
+    assert!(manifest.hero_tags.files.is_empty(), "the build packages no hero text");
+    assert_eq!(manifest.hero_tags.rows, [row(1, "Renamed A"), row(3, "Renamed C")]);
     assert_eq!(manifest.hero_tags.keys, ["Citadel_Sample_HeroTag_1", "Citadel_Sample_HeroTag_2", "Citadel_Sample_HeroTag_3"]);
-    assert!(manifest.original_resources.is_empty(), "loose text files are not game archive files");
-    assert!(serde_json::to_value(&manifest).unwrap().get("item_names").is_none());
+    assert!(manifest.original_resources.is_empty(), "the marker is not a game archive file");
 
-    // Install, then another tag stops a reinstall.
+    // Install: the values reach the app before the copy, with the installed file's identity.
+    let seen: Rc<RefCell<Vec<(String, Vec<HeroValues>)>>> = Rc::default();
+    let record = seen.clone();
+    let hook: Rc<shared_package::BeforeCopy> = Rc::new(move |call: &InstallValues| {
+        record.borrow_mut().push((call.identity.to_owned(), call.heroes.to_vec()));
+        Ok(())
+    });
+    let installed = shared_package::with_before_copy(hook, || service.install(&mut project, &output, false)).unwrap();
+    let keys = ["Citadel_Sample_HeroTag_1", "Citadel_Sample_HeroTag_2", "Citadel_Sample_HeroTag_3"].map(String::from);
+    let values = vec![HeroValues { model: HERO.into(), keys, rows: vec![row(1, "Renamed A"), row(3, "Renamed C")], classes: vec![], colors: None, name_area: None }];
+    assert_eq!(*seen.borrow(), [(deadlock_pipeline::mod_update::identity_of(&installed).unwrap(), values)]);
+    // Values that cannot be saved stop the install before the addons folder is touched.
+    fs::remove_file(&installed).unwrap();
+    let refuse: Rc<shared_package::BeforeCopy> = Rc::new(|_: &InstallValues| Err(deadlock_core::CoreError::Integrity("values not saved".into())));
+    let error = shared_package::with_before_copy(refuse, || service.install(&mut project, &output, false)).unwrap_err().to_string();
+    assert!(error.contains("values not saved"), "{error}");
+    assert!(!installed.exists());
     service.install(&mut project, &output, false).unwrap();
+
+    // Another tag stops a reinstall: the package's saved project is checked first.
     let mut changed = project.clone();
     changed.customization.hero_tags = Some(vec![row(1, "Renamed B"), row(3, "Renamed C")]);
-    // The package's saved project is checked first, so that is the sentence the user sees.
     let error = service.install(&mut changed, &output, true).unwrap_err().to_string();
-    assert!(error.contains("saved project or component selection differs from the current project"), "{error}");
-    // A game update that changed a text file: the install is refused, saying so.
+    assert!(error.contains("The project changed since this mod was built") && error.contains(deadlock_pipeline::build::BUILD_AGAIN), "{error}");
+    // A game update that changed a text file no longer stops it: the app's shared package is made from the current text.
     let folder = hero_tags::folder(Path::new(&w.settings.pak));
     fs::write(folder.join("citadel_heroes_german.txt"), text("German", ["Scharf", "Fliegend", "Neu"])).unwrap();
-    let error = service.install(&mut project, &output, true).unwrap_err().to_string();
-    assert!(error.contains(hero_tags::GAME_TEXT_CHANGED), "{error}");
-    // Built again from the current files, it installs.
-    let output = service.build(&mut project, true, false).unwrap().vpk.unwrap();
     service.install(&mut project, &output, true).unwrap();
+    // A build that installs hands the values over in the same way.
+    project.install = true;
+    let calls: Rc<RefCell<Vec<usize>>> = Rc::default();
+    let count = calls.clone();
+    let hook: Rc<shared_package::BeforeCopy> = Rc::new(move |call: &InstallValues| {
+        count.borrow_mut().push(call.heroes.len());
+        Ok(())
+    });
+    shared_package::with_before_copy(hook, || service.build(&mut project, true, true)).unwrap();
+    assert_eq!(*calls.borrow(), [1]);
+    project.install = false;
     // Switched off, the tags are not built: the extras are then empty and the build says so.
     project.customization.hero_tags = Some(vec![HeroTagRow { enabled: false, ..row(1, "Renamed A") }]);
     assert!(service.build(&mut project, true, false).is_err(), "nothing left to build");

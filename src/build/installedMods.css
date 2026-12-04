@@ -6,7 +6,11 @@
 .installed-count { font-size: 11.5px; font-weight: 600; color: var(--text); border: 1px solid var(--border); background: var(--surface-secondary); border-radius: 999px; padding: 1px 9px; }
 .installed-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .installed-search { width: 260px; max-width: 100%; }
-.installed-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 320px; min-width: 0; }
+/* The hero chips take a row of their own under the search and the All / Made here / From elsewhere switch (between
+   them they were squeezed into four rows at 1280 px), and stay as small as their style says. */
+.installed-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 100%; order: 3; min-width: 0; }
+.studio-workspace .installed-chips .installed-chip { min-height: 30px; padding: 3px 11px; }
+.installed-seg { margin-left: auto; }
 .installed-chip { border-radius: 999px; padding: 3px 11px; font-size: 12.5px; font-weight: 600; }
 .installed-chip small { font-size: 11px; color: var(--muted); margin-left: 4px; }
 .installed-chip[aria-pressed="true"] { background: var(--accent-selected); border-color: var(--accent-selected-border); color: var(--accent-selected-text); }
@@ -21,6 +25,7 @@
 .installed-row { padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); min-width: 0; }
 .installed-row.open { border-color: var(--accent-soft-border); background: var(--accent-soft); }
 .installed-row > div { min-width: 0; }
+.installed-details-slot { min-width: 0; }
 .installed-row small { display: block; color: var(--secondary); font-size: 12px; overflow-wrap: anywhere; }
 .installed-file b { font-size: 12.5px; color: var(--text); overflow-wrap: anywhere; }
 .installed-hero b { display: block; font-size: 13.5px; }
@@ -30,14 +35,17 @@
 .installed-label-link:hover:not(:disabled) { background: none; color: var(--text); text-decoration: underline; }
 .installed-label-text { color: var(--text); overflow-wrap: anywhere; min-width: 0; }
 .installed-state .state-label { white-space: normal; }
-.installed-actions { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
-.installed-actions button { padding: 4px 9px; font-size: 12px; }
+/* The buttons wrap under one another inside their column: never over the state beside them. */
+.installed-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; min-width: 0; }
+.installed-actions button { padding: 4px 9px; font-size: 12px; max-width: 100%; white-space: normal; }
 .installed-details-button { border-color: transparent; background: none; color: var(--secondary); }
 .installed-details { border: 1px solid var(--border-subtle); background: var(--surface-secondary); border-radius: 10px; padding: 14px; min-width: 0; }
 .installed-details-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .installed-details-head h3 { margin: 0; font-size: 15px; color: var(--text); }
 .installed-details-head button { padding: 4px 9px; font-size: 12px; }
 .installed-details-head button.ghost { border-color: transparent; background: none; color: var(--secondary); }
+/* Why Reset all to default… is greyed, under the head's buttons (the button's hover says the same). */
+.installed-reset-why { margin: 6px 0 0 auto; max-width: 60ch; text-align: right; font-size: 12px; color: var(--secondary); }
 .installed-spacer { flex: 1; }
 .installed-badge { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--accent-soft-border); color: var(--accent-strong); background: var(--accent-soft); white-space: nowrap; }
 .installed-badge.quiet { border-color: var(--border); color: var(--secondary); background: var(--surface); }
@@ -59,3 +67,29 @@
 @media (max-width: 640px) {
   .installed-row, .installed-kv { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The app's shared hero tags file: its row, the notice above the list, the line on Select screen → Hero tags. */
+.installed-row.own-row { border-color: var(--accent-panel-border); background: var(--accent-panel); }
+.installed-row.own-row.stale { border-color: rgba(var(--warn-rgb), .45); }
+.own-row .installed-hero .installed-badge { justify-self: start; margin-top: 3px; }
+/* The reach badges of a row (the app's own file: "All your mods"; a mod: "Every hero", "Also used"). */
+.installed-hero > .reach-badge, .installed-reach { justify-self: start; margin-top: 3px; }
+.installed-reach { display: flex; flex-wrap: wrap; gap: 4px; }
+.own-holds { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.own-holds li { display: flex; gap: 8px; }
+.own-holds li span:first-child { min-width: 92px; color: var(--text); }
+.own-facts { margin: 0; padding: 0 0 0 16px; display: grid; gap: 3px; color: var(--secondary); }
+.tags-notice { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; margin: 0 0 12px; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(var(--warn-rgb), .35); background: rgba(var(--warn-rgb), .07); }
+.tags-notice-mark { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; align-self: start; margin-top: 1px; font-weight: 700; font-size: 12px; color: var(--warn-text); border: 1px solid rgba(var(--warn-rgb), .4); }
+.tags-notice-text strong { color: var(--warn-text); font-size: 13.5px; }
+.tags-notice-text p { margin: 2px 0 0; font-size: 13px; color: var(--text); }
+.tags-notice-text small { display: block; margin-top: 3px; font-size: 12px; color: var(--secondary); }
+.tags-notice.off { border-color: var(--border); background: var(--surface-secondary); }
+.tags-notice.off .tags-notice-mark { color: var(--secondary); border-color: var(--border); }
+.tags-notice.off strong { color: var(--text); }
+.tags-line { margin: 0 0 10px; }
+.tags-short { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(var(--warn-rgb), .3); background: rgba(var(--warn-rgb), .07); font-size: 12.5px; color: var(--text); }
+.tags-short b { color: var(--warn-text); }
+.tags-short button { margin-left: auto; min-height: 28px; padding: 3px 10px; font-size: 12px; }
+.tags-short.off { border-color: var(--border); background: var(--surface-secondary); }
+@media (max-width: 720px) { .tags-notice { grid-template-columns: auto minmax(0, 1fr); } .tags-notice > button { grid-column: 1 / -1; justify-self: start; } }

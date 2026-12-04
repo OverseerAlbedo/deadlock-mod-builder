@@ -485,7 +485,7 @@ impl ModelPipeline<'_> {
                                 &reference.skeleton
                             },
                             &report.original.ag2,
-                            &report.mappings,
+                            &crate::reload_door_build::mappings(p, &report.mappings),
                             &report.dmx.materials,
                             &custom,
                             matches!(runtime_motion,ValidatedMotion::Generated{..}),

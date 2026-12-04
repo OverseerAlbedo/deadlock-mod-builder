@@ -50,6 +50,14 @@ pub struct PictureUse {
     /// What the picture is; `None` keeps the label made from its file name.
     #[serde(skip)]
     pub label: Option<String>,
+    /// The record whose name the label is (an ability's own picture), so a page
+    /// can show that name in the interface language. Display only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_record: Option<String>,
+    /// The record whose name `place` holds ("Named by the definition of …").
+    /// Display only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place_record: Option<String>,
 }
 
 /// The hero definition fields that name the hero's own pictures, with what
@@ -80,15 +88,19 @@ const ABILITY_IMAGE: &str = "m_strAbilityImage";
 pub struct NamePair {
     pub english: String,
     pub localized: Option<String>,
+    /// The hero definition that names them (`hero_<code>`, the class the game's
+    /// stylesheets give the hero's name area). Not saved.
+    #[serde(skip)]
+    pub hero: String,
 }
 
 /// The hero's name pictures (casefolded archive paths), from the first of the
 /// hero's definitions that names an English one.
 pub fn name_pair(heroes_doc: &Value, model: &str) -> Result<Option<NamePair>> {
-    for (_, hero) in hero_definitions(heroes_doc, model)? {
+    for (key, hero) in hero_definitions(heroes_doc, model)? {
         let path = |field: &str| hero.get(field).and_then(|v| v.string().ok()).and_then(image_path);
         if let Some(english) = path("m_strLogoImageEnglish") {
-            return Ok(Some(NamePair { english, localized: path("m_strLogoImageLocalized") }));
+            return Ok(Some(NamePair { english, localized: path("m_strLogoImageLocalized"), hero: key.clone() }));
         }
     }
     Ok(None)
@@ -104,6 +116,29 @@ fn keyed_images(value: &Value, key: &str, out: &mut Vec<(String, String)>) {
     }
 }
 
+/// The abilities the hero's definitions bind, (slot, ability record), in the
+/// list's order.
+fn bound_abilities(definitions: &[&(String, Value)]) -> Vec<(String, String)> {
+    let mut slots: Vec<(String, String)> = definitions.iter()
+        .filter_map(|(_, hero)| hero.get("m_mapBoundAbilities").and_then(|v| v.object().ok()))
+        .flat_map(|bound| bound.iter().filter_map(|(slot, v)| Some((slot.clone(), v.string().ok()?.to_owned()))))
+        .collect();
+    slots.sort_by_key(|(slot, _)| crate::effect_catalog::slot_order(slot));
+    slots
+}
+
+/// The place 1 to 4 of an ability slot (`ESlot_Signature_<n>`).
+fn signature(slot: &str) -> Option<u8> {
+    slot.strip_prefix("ESlot_Signature_").and_then(|n| n.parse::<u8>().ok()).filter(|n| (1..=4).contains(n))
+}
+
+/// An ability record's own pictures (`ABILITY_IMAGE`), as archive paths.
+fn own_pictures(record: &Value) -> Vec<String> {
+    let mut found = vec![];
+    keyed_images(record, "", &mut found);
+    found.into_iter().filter(|(key, _)| key == ABILITY_IMAGE).map(|(_, path)| path).collect()
+}
+
 /// What the hero's pictures are and where the game shows them, by casefolded
 /// archive path, from the game's data only: the hero definition's fields
 /// (`HERO_PICTURE_FIELDS`, `WEAPON_PICTURE_FIELD`), the pictures of the
@@ -115,8 +150,8 @@ fn keyed_images(value: &Value, key: &str, out: &mut Vec<(String, String)>) {
 /// the first of that order wins.
 pub fn picture_uses(heroes_doc: &Value, abilities_doc: Option<&Value>, model: &str, names: &crate::effect_catalog::Names, backgrounds: &BTreeSet<String>) -> Result<BTreeMap<String, PictureUse>> {
     let mut out: BTreeMap<String, PictureUse> = BTreeMap::new();
-    let mut add = |path: String, group: PictureGroup, slot: Option<u8>, order: u32, label: Option<String>, place: String| {
-        out.entry(path).or_insert(PictureUse { group, slot, order, place, label });
+    let mut add = |path: String, group: PictureGroup, slot: Option<u8>, order: u32, label: Option<String>, place: String, records: (Option<&String>, Option<&String>)| {
+        out.entry(path).or_insert(PictureUse { group, slot, order, place, label, name_record: records.0.cloned(), place_record: records.1.cloned() });
     };
     let shown = |record: &str| names.get(record).map(str::to_owned).unwrap_or_else(|| crate::effect_catalog::readable_internal(record, &[]));
     let definitions = hero_definitions(heroes_doc, model)?;
@@ -126,12 +161,12 @@ pub fn picture_uses(heroes_doc: &Value, abilities_doc: Option<&Value>, model: &s
         keyed_images(hero, "", &mut found);
         for (index, (field, label, place)) in HERO_PICTURE_FIELDS.iter().enumerate() {
             for (_, path) in found.iter().filter(|(key, _)| key == field) {
-                add(path.clone(), PictureGroup::Hero, None, index as u32, Some((*label).into()), (*place).into());
+                add(path.clone(), PictureGroup::Hero, None, index as u32, Some((*label).into()), (*place).into(), (None, None));
             }
         }
         let (field, label, place) = WEAPON_PICTURE_FIELD;
         for (_, path) in found.iter().filter(|(key, _)| key == field) {
-            add(path.clone(), PictureGroup::Weapon, None, 0, Some(label.into()), place.into());
+            add(path.clone(), PictureGroup::Weapon, None, 0, Some(label.into()), place.into(), (None, None));
         }
     }
     // The bound abilities in their list order, each with what it reaches.
@@ -139,24 +174,17 @@ pub fn picture_uses(heroes_doc: &Value, abilities_doc: Option<&Value>, model: &s
         Some(doc) => doc.object().map_err(fail)?.iter().map(|(k, v)| (k.as_str(), v)).collect(),
         None => BTreeMap::new(),
     };
-    let mut slots: Vec<(String, String)> = definitions.iter()
-        .filter_map(|(_, hero)| hero.get("m_mapBoundAbilities").and_then(|v| v.object().ok()))
-        .flat_map(|bound| bound.iter().filter_map(|(slot, v)| Some((slot.clone(), v.string().ok()?.to_owned()))))
-        .collect();
-    slots.sort_by_key(|(slot, _)| crate::effect_catalog::slot_order(slot));
-    let signature = |slot: &str| slot.strip_prefix("ESlot_Signature_").and_then(|n| n.parse::<u8>().ok()).filter(|n| (1..=4).contains(n));
+    let slots = bound_abilities(&definitions);
     // 2. Each ability's own picture, named after the ability.
     for (slot, root) in &slots {
         let (Some(n), Some(record)) = (signature(slot), records.get(root.as_str())) else { continue };
-        let mut found = vec![];
-        keyed_images(record, "", &mut found);
-        for (_, path) in found.iter().filter(|(key, _)| key == ABILITY_IMAGE) {
-            add(path.clone(), PictureGroup::Ability, Some(n), u32::from(n), Some(shown(root)), format!("Ability {n} in the ability bar"));
+        for path in own_pictures(record) {
+            add(path, PictureGroup::Ability, Some(n), u32::from(n), Some(shown(root)), format!("Ability {n} in the ability bar"), (Some(root), None));
         }
     }
     // 3. The select screen's backgrounds.
     for path in backgrounds {
-        add(path.clone(), PictureGroup::Hero, None, HERO_PICTURE_FIELDS.len() as u32, Some(BACKGROUND.0.into()), BACKGROUND.1.into());
+        add(path.clone(), PictureGroup::Hero, None, HERO_PICTURE_FIELDS.len() as u32, Some(BACKGROUND.0.into()), BACKGROUND.1.into(), (None, None));
     }
     // 4. Everything else a bound record reaches, by the definition that binds it.
     for (slot, root) in &slots {
@@ -170,6 +198,7 @@ pub fn picture_uses(heroes_doc: &Value, abilities_doc: Option<&Value>, model: &s
             "ESlot_Weapon_Melee" => "Named by the melee attack's definition".to_owned(),
             _ => format!("Named by the definition of {}", shown(root)),
         };
+        let named_by = (!matches!(slot.as_str(), "ESlot_Weapon_Primary" | "ESlot_Weapon_Secondary" | "ESlot_Weapon_Melee")).then_some(root);
         let mut seen = BTreeSet::new();
         let mut pending = vec![root.clone()];
         while let Some(name) = pending.pop() {
@@ -178,7 +207,7 @@ pub fn picture_uses(heroes_doc: &Value, abilities_doc: Option<&Value>, model: &s
             let mut found = BTreeSet::new();
             image_strings(record, &mut found);
             for path in found {
-                add(path, group, slot_number, order, None, place.clone());
+                add(path, group, slot_number, order, None, place.clone(), (None, named_by));
             }
             let mut next = vec![];
             ability_links(record, &records, &mut next);
@@ -221,6 +250,10 @@ pub enum SelectScreenPicture {
     /// The lettering of the hero's name: `m_strLogoImageEnglish` and
     /// `m_strLogoImageLocalized`.
     Name,
+    /// An ability's own picture (its definition's `m_strAbilityImage`), for the
+    /// abilities at the hero's places 1 to 4. Other pictures an ability reaches
+    /// are not marked.
+    Ability,
 }
 
 /// The definition fields of the select-screen pictures (the one rule).
@@ -296,14 +329,27 @@ fn hero_definitions<'a>(heroes_doc: &'a Value, model: &str) -> Result<Vec<&'a (S
 }
 
 /// The pictures this hero's definitions name for the hero select screen
-/// (`SELECT_SCREEN_FIELDS`), by casefolded archive path. The one place that
-/// decides which Icons row is the roster picture.
-pub fn select_screen_pictures(heroes_doc: &Value, model: &str) -> Result<BTreeMap<String, SelectScreenPicture>> {
+/// (`SELECT_SCREEN_FIELDS`) and the own pictures of the abilities it binds at
+/// the places 1 to 4 (`abilities_doc`; none without it), by casefolded archive
+/// path. The one place that decides which Icons rows are the roster picture,
+/// the name pictures and the ability pictures. A picture two of them name
+/// keeps the first mark.
+pub fn select_screen_pictures(heroes_doc: &Value, abilities_doc: Option<&Value>, model: &str) -> Result<BTreeMap<String, SelectScreenPicture>> {
     let mut out = BTreeMap::new();
-    for (_, hero) in hero_definitions(heroes_doc, model)? {
+    let definitions = hero_definitions(heroes_doc, model)?;
+    for (_, hero) in &definitions {
         for (field, kind) in SELECT_SCREEN_FIELDS {
             if let Some(path) = hero.get(field).and_then(|v| v.string().ok()).and_then(image_path) {
                 out.entry(path).or_insert(*kind);
+            }
+        }
+    }
+    if let Some(records) = abilities_doc.and_then(|doc| doc.object().ok()) {
+        for (slot, root) in bound_abilities(&definitions) {
+            if signature(&slot).is_none() { continue; }
+            let Some((_, record)) = records.iter().find(|(name, _)| *name == root) else { continue };
+            for path in own_pictures(record) {
+                out.entry(path).or_insert(SelectScreenPicture::Ability);
             }
         }
     }
@@ -391,7 +437,7 @@ pub fn discover(archive: &Vpk, model: &str, cancel: &CancellationToken) -> Resul
         }
     } else { BTreeSet::new() };
     if let Some(doc) = &heroes_doc {
-        result.select_screen = select_screen_pictures(doc, model).unwrap_or_default();
+        result.select_screen = select_screen_pictures(doc, abilities_doc.as_ref(), model).unwrap_or_default();
         result.names = name_pair(doc, model).unwrap_or_default();
         // Labels only: the game's text beside the archive (optional) and the
         // backgrounds' stylesheet; nothing here may fail the discovery.

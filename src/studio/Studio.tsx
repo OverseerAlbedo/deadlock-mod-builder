@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import './studio.css';
+import { ViewLookButton } from '../theme/ViewBackdrop';
 
 /** The studio frame shared by the step pages (Physics & preview first; Prepare model and
  * Appearance & weapons use the same pieces): a top bar, a tab strip with a status word per tab,
@@ -62,11 +63,11 @@ export function StudioCard({title, badge, actions, sub, className = '', children
 }
 
 /** The view card: a bar on top (view choices; `barEnd` sits at its right end), the 3D view, and a
- * footer line. `barRef`/`footRef` give a view rendered inside the stage a place to put its own
+ * footer line; the bar ends with the Light backdrop button. `barRef`/`footRef` give a view rendered inside the stage a place to put its own
  * toolbar and notes (through a portal), so they read as one bar. */
 export function StudioView({title, bar, barEnd, barRef, footer, footRef, className = '', children}: {title: string; bar?: ReactNode; barEnd?: ReactNode; barRef?: (element: HTMLElement | null) => void; footer?: ReactNode; footRef?: (element: HTMLElement | null) => void; className?: string; children: ReactNode}) {
   return <section className={`studio-view ${className}`} aria-label={title}>
-    <div className="studio-view-bar">{bar}<span className="studio-view-slot" ref={barRef}/>{barEnd && <span className="studio-view-bar-end">{barEnd}</span>}</div>
+    <div className="studio-view-bar">{bar}<span className="studio-view-slot" ref={barRef}/><span className="studio-view-bar-end">{barEnd}<ViewLookButton/></span></div>
     <div className="studio-view-stage">{children}</div>
     <div className="studio-view-foot">{footer}<div className="studio-view-foot-slot" ref={footRef}/></div>
   </section>;

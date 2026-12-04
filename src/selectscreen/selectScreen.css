@@ -20,17 +20,17 @@
 .ss-legend-state.changed { color: var(--text); font-weight: 600; }
 
 .ss-map { width: 100%; max-width: 420px; height: auto; display: block; }
-.ss-map-frame { fill: hsl(calc(var(--hue) + 4) 14% 9%); stroke: var(--border); }
-.ss-map-bg { fill: hsl(calc(var(--hue) + 4) 10% 16%); }
+.ss-map-frame { fill: hsl(calc(var(--hue) + 4) 14% calc(var(--shade-flip) + var(--shade-sign) * 9%)); stroke: var(--border); }
+.ss-map-bg { fill: hsl(calc(var(--hue) + 4) 10% calc(var(--shade-flip) + var(--shade-sign) * 16%)); }
 .ss-map-title { fill: var(--muted); font: 700 7px 'Segoe UI', sans-serif; letter-spacing: .12em; }
-.ss-map-card { fill: hsl(calc(var(--hue) + 4) 12% 22%); stroke: hsl(calc(var(--hue) + 4) 10% 30%); stroke-width: .6; }
-.ss-map-play { fill: hsl(calc(var(--hue) + 4) 12% 20%); }
-.ss-map-ability { fill: hsl(calc(var(--hue) + 4) 10% 28%); }
+.ss-map-card { fill: hsl(calc(var(--hue) + 4) 12% calc(var(--shade-flip) + var(--shade-sign) * 22%)); stroke: hsl(calc(var(--hue) + 4) 10% calc(var(--shade-flip) + var(--shade-sign) * 30%)); stroke-width: .6; }
+.ss-map-play { fill: hsl(calc(var(--hue) + 4) 12% calc(var(--shade-flip) + var(--shade-sign) * 20%)); }
+.ss-map-ability { fill: hsl(calc(var(--hue) + 4) 10% calc(var(--shade-flip) + var(--shade-sign) * 28%)); }
 .ss-map-part { cursor: pointer; }
-.ss-map-shape.ss-map-card { fill: hsl(calc(var(--hue) + 4) 12% 30%); }
-.ss-map-shape.ss-map-hero { fill: hsl(calc(var(--hue) + 4) 8% 46%); }
-.ss-map-shape.ss-map-name { fill: hsl(calc(var(--hue) + 4) 8% 72%); }
-.ss-map-shape.ss-map-tag { fill: hsl(calc(var(--hue) + 4) 10% 40%); }
+.ss-map-shape.ss-map-card { fill: hsl(calc(var(--hue) + 4) 12% calc(var(--shade-flip) + var(--shade-sign) * 30%)); }
+.ss-map-shape.ss-map-hero { fill: hsl(calc(var(--hue) + 4) 8% calc(var(--shade-flip) + var(--shade-sign) * 46%)); }
+.ss-map-shape.ss-map-name { fill: hsl(calc(var(--hue) + 4) 8% calc(var(--shade-flip) + var(--shade-sign) * 72%)); }
+.ss-map-shape.ss-map-tag { fill: hsl(calc(var(--hue) + 4) 10% calc(var(--shade-flip) + var(--shade-sign) * 40%)); }
 .ss-map-part.lit .ss-map-shape { stroke: var(--accent); stroke-width: 1.4; }
 .ss-map-part.lit .ss-map-shape.ss-map-card { fill: color-mix(in srgb, var(--accent) 35%, transparent); }
 .ss-map-mark circle { fill: var(--accent); }
@@ -53,7 +53,6 @@
 
 /* the cards below */
 .ss-below { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
-.ss-below-right { display: grid; gap: 12px; min-width: 0; }
 .ss-section { display: grid; gap: 12px; align-content: start; min-width: 0; }
 .ss-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .ss-section-head h3 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: center; }
@@ -61,28 +60,159 @@
 .ss-wait { display: grid; gap: 8px; justify-items: start; }
 .ss-editor.extras-shell { padding: 0; min-height: 0; width: auto; }
 .ss-editor .extras-inspector { position: static; max-height: none; border: 1px solid var(--border); border-radius: 12px; }
-.ss-refusal { margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; background: var(--warn-bg, hsl(calc(var(--hue) + 4) 14% 16%)); color: var(--text); }
+.ss-refusal { margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; background: var(--warn-bg, hsl(calc(var(--hue) + 4) 14% calc(var(--shade-flip) + var(--shade-sign) * 16%))); color: var(--text); }
 
 .ss-tag-rows { display: grid; gap: 8px; }
-.ss-tag-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; }
+.ss-tag-row { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 6px 10px; }
 .ss-tag-row label { font-size: 12px; color: var(--secondary); }
-.ss-tag-input { position: relative; display: flex; min-width: 0; }
+/* Field, "Use the game's text" and the badge on one line where they fit; else the badge (then the button)
+   wraps under the field. The field never gets narrower than the widest game tag (about 7.3 em of 14 px
+   italic) plus its 74 px of padding for the count. */
+.ss-tag-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.ss-tag-input { position: relative; display: flex; flex: 1 1 200px; min-width: 200px; }
 .ss-tag-input input { width: 100%; padding: 8px 64px 8px 10px; font-size: 14px; }
 .ss-tag-input input::placeholder { color: var(--muted); font-style: italic; }
 .ss-tag-count { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; pointer-events: none; }
 .ss-tag-count.over { color: var(--problem-text, #e5484d); }
-.ss-tag-reset { font-size: 12px; white-space: nowrap; }
+.ss-tag-reset { flex: none; font-size: 12px; white-space: nowrap; }
+/* The reach badge ("All your mods") at the end of each tag and colour row. */
+.ss-area-head .reach-badge { justify-self: start; }
 .ss-tag-error { grid-column: 2 / -1; margin: 0; font-size: 12px; color: var(--problem-text, #e5484d); }
 .ss-tag-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; }
 .ss-tag-actions .hint { margin: 0; font-size: 12px; }
+/* Reset to default… (every tag word and color), its question in place of the button. */
+.ss-tag-reset-all { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.ss-tag-reset-all .hint { margin: 0; font-size: 12px; }
+.ss-confirm { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; font-size: 12.5px; color: var(--text); }
+.ss-confirm-yes { color: var(--problem-text); }
+/* Reset and Keep stay together: after the sentence, or both on the next row. */
+.ss-confirm-buttons { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .ss-notes { margin: 0; padding: 0 0 0 16px; display: grid; gap: 3px; font-size: 12px; color: var(--secondary); }
 
+.ss-map-shape.ss-map-ability { fill: hsl(calc(var(--hue) + 4) 10% calc(var(--shade-flip) + var(--shade-sign) * 34%)); }
+.ss-map-part.lit .ss-map-shape.ss-map-ability { fill: color-mix(in srgb, var(--accent) 35%, transparent); }
+.ss-abilities .ss-section-head .ss-count { white-space: nowrap; }
+.ss-ab-body { display: grid; gap: 12px; }
+.ss-ab-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.studio-workspace button.ss-ab { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; min-height: 0; text-align: center; justify-content: flex-start; border-radius: 8px; font-weight: 400; }
+.studio-workspace button.ss-ab.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.ss-ab-pic { position: relative; flex: none; width: 48px; height: 48px; }
+.ss-ab-pic .extra-thumbnail { width: 48px; height: 48px; border-radius: 50%; border: 2px solid hsl(calc(var(--hue) + 4) 10% calc(var(--shade-flip) + var(--shade-sign) * 30%)); box-sizing: border-box; }
+.ss-ab-pic .extra-thumbnail-error { display: none; }
+.ss-ab.selected .ss-ab-pic .extra-thumbnail { border-color: var(--accent); }
+.ss-ab-slot { position: absolute; right: -4px; bottom: -3px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center;
+  background: hsl(calc(var(--hue) + 4) 12% calc(var(--shade-flip) + var(--shade-sign) * 20%)); color: var(--secondary); border: 1px solid var(--border); }
+.ss-ab-text { display: grid; gap: 2px; min-width: 0; }
+.ss-ab-name { font-size: 13px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.ss-ab-state { font-size: 12px; color: var(--secondary); }
+.ss-ab-state.changed { color: var(--text); font-weight: 600; }
+
 .ss-name-art.extras-shell { width: auto; min-height: 0; padding: 0; }
-.ss-name .extra-image-stage { height: 130px; padding: 16px; background: hsl(calc(var(--hue) + 4) 14% 8%); }
-.ss-name .extra-image-stage img { max-height: 98px; }
+.ss-name .extra-image-stage { height: 130px; padding: 16px; background: hsl(calc(var(--hue) + 4) 14% calc(var(--shade-flip) + var(--shade-sign) * 8%)); }
+/* The name's area as the game draws it: a picture's page is scaled into it by its shape (not its
+   numbers), kept whole and centred. */
+.ss-name .extra-image-stage img { width: min(100%, 294px); height: 98px; max-height: 98px; object-fit: contain; }
 .ss-name .hint { margin: 0; font-size: 12.5px; }
+/* How the picture sits in the name area (Fit, Fill, Stretch, As drawn; size and place). */
+.ss-name-options { display: grid; gap: 12px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+.ss-name-options-title { margin: 0; font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--secondary); }
+.ss-name-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
+.ss-name-way { display: grid; justify-items: center; gap: 3px; padding: 7px 6px 9px; border: 1px solid var(--border); border-radius: 8px;
+  background: hsl(calc(var(--hue) + 4) 12% calc(var(--shade-flip) + var(--shade-sign) * 13%)); color: var(--text); text-align: center; cursor: pointer; }
+.ss-name-way.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: hsl(calc(var(--hue) + 4) 16% calc(var(--shade-flip) + var(--shade-sign) * 16%)); }
+.ss-name-way:disabled { opacity: .45; cursor: not-allowed; }
+.ss-name-way small { font-size: 11.5px; color: var(--secondary); line-height: 1.3; }
+/* The page's button rules (.studio-workspace button: one line, 42 px tall, wide padding; .prep-workspace button: an
+   inline-flex row) came after these and made
+   the way cards spill their texts out of both sides and the nine Place cells overlap: these hold against them. */
+.studio-workspace button.ss-name-way { display: grid; justify-items: center; align-content: start; text-align: center; min-height: 0; padding: 7px 6px 9px; white-space: normal; font-weight: 400; min-width: 0; }
+.studio-workspace button.ss-name-way > * { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.studio-workspace .ss-name-place-grid button { display: grid; place-items: center; width: 18px; height: 18px; min-height: 0; padding: 0; border-radius: 4px; }
+/* The small drawing: the way's written picture in a box of the area's shape. */
+.ss-name-mini { display: block; max-width: 100%; height: 30px; border: 1px dashed hsl(0 0% calc(var(--shade-flip) + var(--shade-sign) * 100%) / .35); background: hsl(calc(var(--hue) + 4) 14% calc(var(--shade-flip) + var(--shade-sign) * 8%)); }
+.ss-name-mini img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.ss-name-sizing { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+.ss-name-size { flex: 1 1 260px; min-width: 0; }
+.ss-name-place { display: flex; align-items: center; gap: 10px; }
+.ss-name-place-label { font-size: 13px; color: var(--secondary); }
+.ss-name-place-grid { display: grid; grid-template-columns: repeat(3, 18px); gap: 4px; padding: 5px; border: 1px solid var(--border); border-radius: 6px; }
+.ss-name-place-grid button { width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 1px solid var(--border); border-radius: 4px; background: transparent; cursor: pointer; }
+.ss-name-place-grid button span { width: 5px; height: 5px; border-radius: 50%; background: var(--secondary); }
+.ss-name-place-grid button.selected { border-color: var(--accent); }
+.ss-name-place-grid button.selected span { background: var(--accent); }
+.ss-name-place-grid button:disabled { opacity: .4; cursor: not-allowed; }
+/* A drawing of the select screen round the name (not the game): the hero's name area in its
+   shape (0.6 px a layout unit) with the written picture drawn whole and centred in it, as the
+   game draws the page, and the tags and ability icons under it. */
+.ss-name-stage { display: grid; justify-items: center; gap: 8px; padding: 14px 12px 12px; border: 1px solid var(--border); border-radius: 8px; background: hsl(calc(var(--hue) + 4) 14% calc(var(--shade-flip) + var(--shade-sign) * 8%)); overflow: hidden; }
+.ss-name-area { position: relative; max-width: 100%; border: 1px dashed hsl(0 0% calc(var(--shade-flip) + var(--shade-sign) * 100%) / .45); }
+.ss-name-area img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.ss-name-area-label { position: absolute; top: -1px; right: -1px; padding: 1px 6px; font-size: 10.5px; color: var(--secondary); background: hsl(calc(var(--hue) + 4) 14% calc(var(--shade-flip) + var(--shade-sign) * 8%) / .85); }
+.ss-name-tags, .ss-name-icons { display: flex; gap: 6px; }
+.ss-name-tag { width: 54px; height: 16px; border-radius: 2px; background: hsl(0 0% calc(var(--shade-flip) + var(--shade-sign) * 100%) / .16); }
+.ss-name-icon { width: 26px; height: 26px; border-radius: 50%; border: 2px solid hsl(0 0% calc(var(--shade-flip) + var(--shade-sign) * 100%) / .22); }
 
 @container (max-width: 900px) { .ss-below { grid-template-columns: 1fr; } }
 @container (max-width: 700px) { .ss-overview { grid-template-columns: 1fr; } }
 @container (max-width: 760px) { .ss-tag-row { grid-template-columns: minmax(0, 1fr); } .ss-tag-error { grid-column: 1; } }
 
+/* Hero tags → Colors (variant A): a row per colour, the app's picker under the open row. */
+.ss-colors { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }
+.ss-colors-head { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: var(--text); }
+.ss-color-rows { display: grid; gap: 6px; }
+.ss-color-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 8px; }
+/* Swatch, state, Game color and the badge wrap like the tag rows: the swatch never shrinks below its chips and hex. */
+.ss-color-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.ss-color-label { font-size: 12.5px; color: var(--secondary); }
+.ss-color-swatch { display: flex; flex: 1 0 auto; align-items: center; gap: 8px; padding: 4px 8px; }
+.ss-color-row.open .ss-color-swatch { border-color: var(--accent); }
+.ss-chip { display: inline-block; width: 22px; height: 18px; border-radius: 4px; border: 1px solid var(--border); flex: none; }
+.ss-chip.game { width: 12px; border-radius: 4px 0 0 4px; margin-right: -6px; }
+.ss-color-hex { font-size: 12px; color: var(--text); }
+.ss-color-caret { margin-left: auto; color: var(--muted); font-size: 11px; }
+.ss-color-state { flex: none; font-size: 12px; color: var(--muted); min-width: 64px; }
+.ss-color-state.changed { color: var(--text); font-weight: 600; }
+.ss-color-reset { flex: none; font-size: 12px; white-space: nowrap; }
+.ss-color-picker { margin: 6px 0 4px; }
+.ss-color-note, .ss-color-other, .ss-color-notice { margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 12.5px; line-height: 1.45; color: var(--secondary); border: 1px solid var(--border); }
+.ss-color-notice { color: var(--text); }
+@media (max-width: 1320px) { .ss-color-row { grid-template-columns: 92px minmax(0, 1fr); gap: 6px; } .ss-color-state { min-width: 0; } }
+
+/* The name area (larger or moved): the ready-made areas, the drawing with the area to drag (in the
+   game's layout units, scaled to the card) and the numbers in a fold closed at first. */
+.ss-area { display: grid; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.ss-area-head { display: flex; align-items: center; gap: 10px; }
+.ss-area-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.ss-area-preset { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; height: auto; min-width: 0; min-height: 0; padding: 8px 6px; border: 1px solid var(--border); border-radius: 8px; background: transparent; white-space: normal; text-align: center; }
+.ss-area-preset.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.ss-area-preset:disabled { opacity: .45; cursor: not-allowed; }
+.ss-area-preset strong { font-size: 12.5px; }
+.ss-area-preset small { font-size: 11px; color: var(--secondary); line-height: 1.3; }
+.ss-area-mini { max-width: 100%; height: auto; }
+.ss-area-mini-game { fill: none; stroke: var(--muted); stroke-dasharray: 2 2; }
+.ss-area-mini-area { fill: color-mix(in srgb, var(--accent) 22%, transparent); stroke: var(--accent); }
+.ss-area-mini-tag { fill: var(--secondary); opacity: .7; }
+.ss-area-drawing { border: 1px solid var(--border); border-radius: 8px; background: hsl(calc(var(--hue) + 4) 14% calc(var(--shade-flip) + var(--shade-sign) * 8%)); overflow: hidden; touch-action: none; }
+.ss-area-drawing:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ss-area-drawing svg { display: block; width: 100%; height: auto; }
+.ss-area-game rect { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 6; }
+.ss-area-game text { font-size: 18px; fill: var(--muted); }
+.ss-area-fill { fill: color-mix(in srgb, var(--accent) 10%, transparent); }
+.ss-area-box { fill: transparent; stroke: var(--accent); stroke-width: 2; cursor: move; }
+.ss-area-mine.off .ss-area-box { stroke: var(--muted); cursor: default; }
+.ss-area-size { font-size: 18px; fill: var(--secondary); pointer-events: none; }
+.ss-area-tag { fill: var(--secondary); opacity: .55; }
+.ss-area-icon { fill: none; stroke: var(--secondary); stroke-width: 4; opacity: .55; }
+.ss-area-handle { fill: var(--accent); stroke: var(--accent-text); stroke-width: 2; }
+.ss-area-handle.top { cursor: ns-resize; }
+.ss-area-handle.top-left { cursor: nwse-resize; }
+.ss-area-handle.top-right { cursor: nesw-resize; }
+.ss-area-readout { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 12.5px; color: var(--secondary); }
+.ss-area-reset { font-size: 12px; }
+.ss-area-fold { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; }
+.ss-area-fold summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.ss-area-fold[open] summary { margin-bottom: 8px; }
+.ss-area-sliders { display: grid; gap: 10px; margin-top: 8px; }
+.ss-area-slider { display: grid; gap: 2px; }
+.ss-area-game-value { font-size: 11.5px; color: var(--muted); }
+@container (max-width: 520px) { .ss-area-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }.ss-area .gradient-track input[type="range"], .ss-name-options .gradient-track input[type="range"] { position: absolute; inset: 0; width: 100%; height: 24px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; outline: none; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }

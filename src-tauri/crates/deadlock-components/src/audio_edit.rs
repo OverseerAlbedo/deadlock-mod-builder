@@ -53,20 +53,21 @@ pub struct PreparedAudio { pub resource: Vec<u8>, pub report: EditReport }
 struct Samples { rate: u32, channels: usize, values: Vec<f32> }
 
 fn decode(raw: &[u8], extension: &str, cancel: &CancellationToken) -> Result<Samples> {
-    if raw.is_empty() || raw.len() > MAX_RESOURCE_BYTES {return Err(fail("Choose an audio file smaller than 128 MiB."));}
+    if raw.is_empty() {return Err(fail("The audio file is empty (0 bytes)."));}
+    if raw.len() > MAX_RESOURCE_BYTES {return Err(fail("Choose an audio file smaller than 128 MiB."));}
     if extension == "wav" && (raw.get(..4) != Some(b"RIFF") || raw.get(8..12) != Some(b"WAVE") || u32v(raw,4)? as usize+8 != raw.len()) {
         return Err(fail("The WAV is truncated or has an invalid RIFF size."));
     }
     let stream = MediaSourceStream::new(Box::new(Cursor::new(raw.to_vec())), Default::default());
     let mut hint = Hint::new(); hint.with_extension(extension);
     let opts = symphonia::core::formats::FormatOptions {enable_gapless: true, ..Default::default()};
-    let mut format = symphonia::default::get_probe().format(&hint, stream, &opts, &Default::default()).map_err(fail)?.format;
+    let mut format = symphonia::default::get_probe().format(&hint, stream, &opts, &Default::default()).map_err(|e| fail(format!("The audio file could not be read as WAV, MP3, FLAC or OGG: {e}")))?.format;
     let track = format.default_track().ok_or_else(|| fail("This file contains no audio track."))?;
     let id = track.id;
     if track.codec_params.n_frames.zip(track.codec_params.channels).is_some_and(|(frames,channels)| frames.saturating_mul(channels.count() as u64)>MAX_SAMPLES as u64) {
         return Err(fail("This clip exceeds the 16-million-sample editing limit. Choose a shorter clip."));
     }
-    let mut decoder = symphonia::default::get_codecs().make(&track.codec_params, &Default::default()).map_err(fail)?;
+    let mut decoder = symphonia::default::get_codecs().make(&track.codec_params, &Default::default()).map_err(|e| fail(format!("The audio file uses a kind of audio the app cannot decode: {e}")))?;
     let mut out = Samples {rate:0, channels:0, values:vec![]};
     loop {
         cancel.check()?;
@@ -326,7 +327,7 @@ pub fn prepare_audio(original: &[u8], source: &[u8], extension: &str, volume: u1
     let converted_frames=values.len()/meta.channels as usize;
     if timing=="exact" && converted_frames!=meta.frames as usize {return Err(fail("This clip does not match the original length. Choose Match original timing."));}
     if converted_frames>meta.frames as usize && timing!="trim" {
-        return Err(fail(format!("Your sound is {source_duration:.2}s; the original is {:.2}s. Enable Trim longer audio to use the first {:.2}s, or choose a shorter clip.",meta.duration,meta.duration)));
+        return Err(fail(format!("Your sound is {source_duration:.2}s; the game's sound is {:.2}s. On Extras → Sounds, click Choose the part that plays to pick which {:.2}s of it plays, or choose a shorter file.",meta.duration,meta.duration)));
     }
     let peak=values.iter().fold(0f32,|a,b|a.max(b.abs()));
     values.resize(meta.frames as usize*meta.channels as usize,0.);
@@ -392,7 +393,7 @@ fn stream_decode(source: Box<dyn symphonia::core::io::MediaSource>, extension: &
     let stream = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new(); hint.with_extension(extension);
     let opts = symphonia::core::formats::FormatOptions {enable_gapless: true, ..Default::default()};
-    let mut format = symphonia::default::get_probe().format(&hint, stream, &opts, &Default::default()).map_err(fail)?.format;
+    let mut format = symphonia::default::get_probe().format(&hint, stream, &opts, &Default::default()).map_err(|e| fail(format!("The audio file could not be read as WAV, MP3, FLAC or OGG: {e}")))?.format;
     let track = format.default_track().ok_or_else(|| fail("This file contains no audio track."))?;
     let id = track.id;
     let mut out = SourceAudio {rate: 0, channels: 0, values: vec![], peaks: Default::default()};
@@ -401,7 +402,7 @@ fn stream_decode(source: Box<dyn symphonia::core::io::MediaSource>, extension: &
         if total > EDIT_MAX_SAMPLES as u64 {return Err(too_long());}
         out.values.reserve_exact(total as usize);
     }
-    let mut decoder = symphonia::default::get_codecs().make(&track.codec_params, &Default::default()).map_err(fail)?;
+    let mut decoder = symphonia::default::get_codecs().make(&track.codec_params, &Default::default()).map_err(|e| fail(format!("The audio file uses a kind of audio the app cannot decode: {e}")))?;
     loop {
         cancel.check()?;
         let packet = match format.next_packet() {

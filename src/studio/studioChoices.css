@@ -18,6 +18,11 @@
 .studio-option.disabled { cursor: default; opacity: .7; }
 .studio-option input[type=radio] { flex: none; width: 17px; height: 17px; min-height: 0; margin: 2px 0 0; accent-color: var(--accent); }
 .studio-option:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* A card holding controls of its own (`extra`): the label is its top line, the controls sit below the text. */
+.studio-option-boxed { flex-direction: column; gap: 0; cursor: default; }
+.studio-option-main { display: flex; gap: 11px; align-items: flex-start; cursor: pointer; min-width: 0; }
+.studio-option-boxed.disabled .studio-option-main { cursor: default; }
+.studio-option-extra { margin: 8px 0 0 28px; padding-top: 9px; border-top: 1px solid var(--border-subtle); display: grid; gap: 6px; min-width: 0; }
 .studio-option-text { display: grid; gap: 3px; min-width: 0; }
 .studio-option-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .studio-option-title strong { font-size: 13.5px; color: var(--text); }

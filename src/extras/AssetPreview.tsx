@@ -46,7 +46,10 @@ export function AssetPreview({
   volume,
   disabled,
   errorView,
+  answer,
 }: {
+  /** The answer to `request`, already asked for by the caller (nothing is sent again). */
+  answer?: ReturnType<typeof useExtraMedia>;
   /** Shown instead of the error text when it returns something (Sounds: a long file leads to the editor). */
   errorView?: (error: string) => ReactNode;
   request: ExtraPreviewRequest | null;
@@ -57,7 +60,8 @@ export function AssetPreview({
   disabled: boolean;
 }) {
   const t = useT();
-  const { media, url, loading, error } = useExtraMedia(request, identity);
+  const own = useExtraMedia(answer ? null : request, identity);
+  const { media, url, loading, error } = answer ?? own;
   // `label` stays English (callers and tests key on it); each label has its own whole sentences.
   const original = label === "Original";
   const loadingText = original ? t("Loading original…") : label === "Replacement" ? t("Loading replacement…") : `Loading ${label.toLowerCase()}…`;

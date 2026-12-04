@@ -25,19 +25,19 @@ pub(crate) fn append(s:&mut Surface,group:&Group,part:&Part,slots:&BTreeMap<&str
     let mut widths=BTreeMap::<String,[f64;3]>::new();
     for name in &group.bones {
         let i=lookup[name.as_str()];let p=pos(name);
-        let children:Vec<_>=group.bones.iter().filter(|n|sk.parents[lookup[n.as_str()]]==i as i32).collect();
+        let children:Vec<_>=group.bones.iter().filter(|n|*n!=&group.root&&group.joint_parent(sk,lookup[n.as_str()])==i).collect();
         // Prefer the actual downward continuation at a branch, then the
         // shortest child. This avoids letting a side ornament define the sheet.
         let child=children.iter().max_by(|a,b|skirt.coordinates[a.as_str()].total_cmp(&skirt.coordinates[b.as_str()])
             .then_with(||norm(sub(pos(b),p)).total_cmp(&norm(sub(pos(a),p)))));
         let delta=if let Some(child)=child {sub(pos(child),p)} else {
-            sub(p,pos(&sk.names[sk.parents[i] as usize]))
+            sub(p,pos(&sk.names[group.joint_parent(sk,i)]))
         };
         let tangent=unit(delta)?;
         let raw=skirt.widths[name];
         let projected=std::array::from_fn(|k|raw[k]-tangent[k]*dot(raw,tangent));
         let mut width=unit(projected)?;
-        if let Some(parent)=widths.get(&sk.names[sk.parents[i] as usize]) {
+        if let Some(parent)=widths.get(&sk.names[group.joint_parent(sk,i)]) {
             if dot(*parent,width)<0. {width=width.map(|v|-v);}
         }
         widths.insert(name.clone(),width);directions.insert(name.clone(),delta);
@@ -52,9 +52,11 @@ pub(crate) fn append(s:&mut Surface,group:&Group,part:&Part,slots:&BTreeMap<&str
     for name in &group.bones {
         let mut settings=parameters(part.kind,skirt.coordinates[name],name==&group.root,skirt.weighted_height_inches,radius,choice)?;
         settings[4]=skirt.travel_radius_by_bone[name];settings[6]=1.;
+        // A sheet column's own goal, drag and gravity (sheets.rs).
+        if let Some(v)=skirt.sheet_values.as_ref().and_then(|m|m.get(name)) {settings[0]=v[0];settings[1]=v[1];settings[3]=v[2];}
         let ids=patch(s,maps,pos(name),widths[name],directions[name],radius,slots[name.as_str()],true,settings);
         let parent=if name==&group.root {fixed} else {
-            frames[&sk.names[sk.parents[lookup[name.as_str()]] as usize]]
+            frames[&sk.names[group.joint_parent(sk,lookup[name.as_str()])]]
         };
         // Only the trailing/leading width edges are connected. No cap or
         // back-side braces oppose the intended fabric hinge.

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addEvent, builtText, eventItems, IGNORED_NOTIFICATIONS, MAX_EVENTS, Notifications, readIgnored, shortTime, writeIgnored, type AppEvent, type NotificationItem } from './Notifications';
+import { addEvent, builtText, eventItems, IGNORED_NOTIFICATIONS, MAX_EVENTS, Notifications, readIgnored, shortTime, topTitle, writeIgnored, type AppEvent, type NotificationItem } from './Notifications';
 
 const result = {prepared: null, compiled: true, vpk: String.raw`C:\Out\pak09_dir.vpk`, installed: String.raw`C:\Deadlock\game\citadel\addons\pak09_dir.vpk`, manifest: null};
 const completed = (id: string, operation = 'build'): AppEvent => ({id, at: 0, kind: 'success', operation, title: 'Build completed', project: 'My mod', lines: [builtText(result)], paths: [{label: 'Output', path: result.vpk}], open: {label: 'Open Build & install', page: 'build'}});
@@ -111,5 +111,14 @@ describe('Notification events and saved choices', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
     expect(readIgnored()).toEqual([]);
     expect(() => writeIgnored(['csdk12'])).not.toThrow();
+  });
+});
+
+describe('topTitle', () => {
+  it("names the step in front of the backend's message once, and not before the operation's own label", () => {
+    expect(topTitle({title: 'Compiler failed', details: '', help: null}, 'Build failed')).toBe('Build failed: Compiler failed');
+    expect(topTitle({title: 'build failed: the compiler crashed', details: '', help: null}, 'Build failed')).toBe('build failed: the compiler crashed');
+    expect(topTitle({title: 'Build did not complete', details: '', help: null, own: {title: {text: 'Build did not complete'}}}, 'Build failed')).toBe('Build did not complete');
+    expect(topTitle({title: 'Compiler failed', details: '', help: null})).toBe('Compiler failed');
   });
 });

@@ -53,25 +53,39 @@ skeleton. A project that started from a ready-made DMX is not
 carried that way, because the DMX was made for the first hero's skeleton: choose
 your model file again in the copy.
 
-## Appearance preferences in Settings
+## Preferences in Settings → General
 
-**Settings → Appearance** holds three preferences besides the theme. Each is
-saved at once.
+Settings shows one section at a time; pick it in the list at the left.
+**Settings → General** holds the preferences below, and **Open new-user
+setup** with the switch **Show New-user setup in the sidebar (Getting
+started)**; the theme, its effect and gradient and the 3D view backdrop are
+under **Settings → Appearance**. Each is saved at once. The [handbook's Settings page](handbook/settings.md) describes every
+section.
 
 - **Language (语言):** English or Simplified Chinese (简体中文). On a first
   start the app follows the Windows display language, and the new-user guide
   asks on its first card. Switching takes effect at once, without a restart,
-  and keeps unsaved work. With the Chinese interface, heroes and items are
-  named as the game's own Chinese text names them. Error messages with their
-  help steps, the notes under a check or a result, the log, and names made
-  from the game's file names (sounds, effects, animations, ability objects)
-  stay in English. Projects and settings are the same in either language.
+  and keeps unsaved work. With the Chinese interface, heroes, items and
+  abilities are named as the game's own Chinese text names them, the empty hero
+  tag fields show the game's Chinese tags, and the help steps under an error
+  are in Chinese too. The first line of an error message, the build log,
+  Technical details, Copy for support, game names in the Sounds group
+  headings and in a few notes (where else an effect is used, for example),
+  names made from
+  the game's file names (sounds, effects, animations, ability objects) and a
+  few notes from checks and steps stay in English. Projects and settings are the same in either language.
 - **Default fit for new models:** the Model fitting a model starts on when it is
   checked for the first time in a project, *Preserve source proportions* (the
   default) or *Match hero proportions*. It applies to rigged models and to
   models without a skeleton. You can still change the fit on Prepare model →
   Fit & review, and projects checked before keep their own fit. See
   [Model fitting](MODEL_PREPARATION.md#model-fitting).
+- **Arms for new models:** the Arms of *Preserve source proportions* a model
+  starts on when it is checked for the first time in a project, *Your model's
+  own arms* (the default) or *Arms fitted to the hero*. Where the own arms
+  cannot be made, the arms are fitted to the hero and Prepare model says why.
+  Projects checked before keep their own arms. See
+  [Arms](MODEL_PREPARATION.md#arms-your-models-own-arms).
 - **Load 3D previews automatically** (off by default): Prepare model,
   Appearance & weapons and Physics & preview load their 3D view by themselves
   when the page is shown, once per model and only when nothing else is running.
@@ -94,6 +108,12 @@ so the list stays right when a mod loader renames or renumbers files. Item
 icons count for every hero. A file that cannot be read as a VPK is listed as
 such.
 
+- **Size:** each row shows the file's size and a thin bar of what takes the
+  space (textures, model, sounds, animations, other); **Details** has the same
+  Size row as **Last completed build**. A mod made here whose textures are much
+  larger than the hero's own textures in the game says **Large textures**, and
+  its Size row says how much saving them at the hero's size would take off,
+  with **Show the large textures** for the largest files.
 - **Filter and search:** search by hero, file or label; the chips choose a
   hero, **Items** or **Other**; **Made by** chooses **Made here** (installed by
   this app) or **From elsewhere**.
@@ -115,3 +135,30 @@ such.
   update, and **Update** (or **Update N mods**) rewrites them in place,
   whichever tool made them, keeping the previous files as backups. See
   [the camera section of Troubleshooting](TROUBLESHOOTING.md#the-camera-is-sideways-or-too-low-with-a-model-mod-game-update-of-october-16-2026).
+- **The shared hero tags file:** the app's own file is listed first, as
+  **This app's own file**, marked **All your mods**, with what it holds (tag
+  words, tag and icon colors, name area). After every install the app writes the tag words
+  of all its installed mods into it, so the tags of several mods show together
+  (for the same hero, the mod installed last wins). When the app starts and
+  when Installed mods opens, it checks the file without changing it; when the
+  file no longer matches (the game was updated, a mod was removed or switched
+  off, the file is missing or was changed, an install stopped halfway), a
+  notice and a notification say why, with **Rebuild the tags file**. A file a
+  mod manager switched off is left alone. **Reset all to default…** in its
+  **Details** puts the game's own tag words and colors back on this PC for
+  every mod from this app, after two warnings; your projects keep theirs. The
+  first start after an update from 0.14.6 that finds mods carrying their own
+  hero text says so once, in Notifications (**Hero tags: one file now**). See
+  [Hero tags do not show](TROUBLESHOOTING.md#hero-tags-do-not-show).
+- **The app's items file:** item icons and names never go into a mod; the app
+  applies them on this PC in one items file of its own. Its **Details** list
+  each applied change with the project it comes from, with **Back to the
+  game's own**, **Reset all to default…** (two warnings), **Apply item
+  changes** and **Make an item pack…** to give them away. See
+  [Extras: Items](handbook/items.md).
+- **The app's map textures file:** map textures never go into a mod either;
+  the app applies them in one map textures file of its own. Its **Details**
+  list each applied picture with the project it comes from, with **Use the
+  game's own**, **Reset all to default…** (two warnings), **Apply map texture
+  changes** and **Make a map texture pack…**. See
+  [Extras: Map textures](handbook/map-textures.md).

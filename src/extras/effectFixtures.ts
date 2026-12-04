@@ -47,7 +47,7 @@ const bomb: EffectTree = {
     { rgb: RED, hex: hex(RED), members: [RED], weight: 0.2, parts: [SMOKE], slots: 1 },
   ],
   main: { rgb: TEAL, hex: hex(TEAL), swatch: 0, share: 0.75 },
-  also_used_by: { records: [], effects: [], note: "Also used by: Another ability (Other hero)" },
+  also_used_by: { records: [{ kind: "hero", record: "another_ability", name: "Another ability", heroes: ["Other hero"], text: "Another ability (Other hero)", parts: [] }], effects: [], note: "Also used by: Another ability (Other hero)" },
   shared_with_trees: [TRACER],
   follow: { may_not: 1, does_not: 0 },
   multipliers: { size: counts(1, 2), glow: counts(2, 2), opacity: counts(0, 2, { game_input: 1, no_setting: 1 }) },

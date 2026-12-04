@@ -1,0 +1,76 @@
+# Step 5: Physics & preview
+
+In this step you choose how your character's hair, cloth, tails and other
+moving parts move, and you watch your character stand, run and jump.
+
+![Physics & preview in Movement with Run playing](../images/handbook-physics-movement.png)
+*Physics & preview in Movement: Run playing, the clip buttons above the view and Fine-tune on the right.*
+
+## Choose the physics mode
+
+The first tab, **Physics mode**, asks "How should hair, cloth and other parts
+move?". Choose one:
+
+- **Preserve original physics** (the default): the hero's own hair and cloth
+  movement stays. Your model's own hair and clothes stay still.
+- **Automatic secondary motion**: the app makes movement for your model's hair,
+  ears, tail and clothes. Take this one when your model has such parts.
+- **Replacement cloth setup**: a tested hair and cloth setup made for your
+  model, set up on the **Tested cloth setup** tab. Rarely needed.
+
+You can change it at any time. The next build uses it. See
+[Which choice: Moving parts and cloth](choose-moving-parts.md).
+
+## The other tabs
+
+With Automatic secondary motion:
+
+- [Fine-tune](fine-tune.md): how stiff, heavy and free each kind of part is.
+- [Moving parts](physics-moving-parts.md): which parts move, and how.
+
+## See your character
+
+The view on the left has two modes:
+
+- **Still**: your character in 3D, with its gun and colors.
+- **Movement**: the hero's own clips played on your character, with the moving
+  parts swinging.
+
+1. Click **Show my character**.
+2. Switch to **Movement**. If the moving parts were not analyzed yet, the app
+   analyzes them first.
+3. Pick a clip: **Stand**, **Run**, **Back**, **Left**, **Right**, **Stop**,
+   **Jump** or **Fall**.
+4. **Play** and **Pause**; **Speed** slows it down to 0.25×. **Moving parts**
+   switches the swinging on or off.
+
+The preview comes close to the game's own cloth, but it is not the game. Always
+look at your character in a match.
+
+## When the page asks you to analyze
+
+The moving parts are read by **Analyze**. The page says when that is needed:
+
+- "Moving parts not analyzed yet" or "Your choices changed since the last
+  analysis": click **Analyze now**.
+- "Mesh mapping needs a choice": click **Go to Mesh mapping** first.
+
+## Labels on the character
+
+With Automatic secondary motion, labels on the character name each kind of
+moving part. Click one to open it on **Fine-tune**. Untick **Moving part
+labels** in the view's bar to hide them; they stay hidden in **Still** and in
+**Movement** until you tick it again.
+
+## Next
+
+Click **Continue to Build & install →**.
+
+> **If it goes wrong**
+>
+> - Parts do not move: see
+>   [Moving parts do not move](../TROUBLESHOOTING.md#moving-parts-do-not-move).
+> - Movement in game differs from the preview: see
+>   [Physics](../TROUBLESHOOTING.md#physics).
+> - The view stays empty: see
+>   [The 3D view stays empty](../TROUBLESHOOTING.md#the-3d-view-stays-empty).

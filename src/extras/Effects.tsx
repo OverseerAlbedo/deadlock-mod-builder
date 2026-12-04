@@ -7,11 +7,12 @@
 // i18n-area: effects
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { m, t, tc, tp, useT } from "../i18n";
-import { shownHero } from "../i18n/gameNames";
+import { shownHero, useGameNames } from "../i18n/gameNames";
 import { T } from "../i18n/T";
 import type { Project } from "../models";
 import type { ComponentCatalog } from "../components/AssetCatalog";
-import { api, errorHelp } from "../api";
+import { api, errorHelp, errorTranslations } from "../api";
+import { shownBackendMessage, shownHelp } from "../components/Notifications";
 import { ExtraIcon } from "./Icons";
 import { ColorPicker } from "./ColorPicker";
 import { GradientSlider, percentUnit, shiftUnit } from "./GradientSlider";
@@ -86,12 +87,27 @@ import {
   withPartSetting,
   ambientNote,
   withAmbientHidden,
-  joinAnd,
+  ambientList,
   type EffectsMode,
   type StripStop,
 } from "./effectEdits";
 import { EffectPlayer, desktopBridge, type PlayerBridge } from "./EffectPlayer";
+import { closed, nameList, sentences } from "../build/words";
 import "./effects.css";
+import { showEffectGroup, showStripRole, shownTreeName } from "./effectTexts";
+import { ReachBadge } from "../components/ReachBadge";
+import { rowBadge } from "../components/reach";
+
+/** The badge of an effect (reach table, `effect_edits`): "Every hero" when one of the game's records that use it
+ * is every hero's, "Also used" when the game's data names other users, else none. */
+export const effectBadge = (tree: Pick<EffectTree, "also_used_by">) => {
+  if (!tree.also_used_by) return null;
+  return rowBadge("effect_edits", tree.also_used_by.records.some((record) => record.kind === "every_hero") ? "every-hero" : "proven");
+};
+/** Whether an effect's other users include another hero: a game record of kind `hero` (an ability other heroes
+ * hold). Items, other game data and the parent effects of `effects` are not heroes, so without such a record the
+ * "Also used" badge speaks of other places (`ALSO_USED_ELSEWHERE`), not of other heroes. */
+export const effectUsersAreHeroes = (tree: Pick<EffectTree, "also_used_by">) => Boolean(tree.also_used_by?.records.some((record) => record.kind === "hero"));
 
 /** The desktop app's player bridge (null outside it: the page shows the strips only). */
 let defaultBridge: PlayerBridge | null | undefined;
@@ -107,8 +123,9 @@ const ALSO_USED = {
 /** The page's own notice (kept English in state, drawn translated). */
 const TOO_MANY_EFFECTS = `At most ${MAX_ROWS} effects can be changed. Reset one before changing another.`;
 const fold = (value: string) => value.toLowerCase();
-/** A group's name as shown: the catalog's as it comes; the page's own group for unknown ones translated. */
-const shownName = (group: { key: string; name: string }) => (group.key ? group.name : group.name === OTHER_EFFECTS ? t(OTHER_EFFECTS) : group.name);
+/** A group's name as shown: the catalog's through `showEffectGroup` (ability names as they come); the
+ * page's own group for unknown ones translated. */
+const shownName = (group: { key: string; name: string }) => (group.key ? showEffectGroup(group) : group.name === OTHER_EFFECTS ? t(OTHER_EFFECTS) : group.name);
 const unit = (rgb: Rgb) => toUnit(rgb);
 
 /** Edit colors | Replace a file (the old Effects library). Shown above both views. */
@@ -278,6 +295,8 @@ type Draft = { edit: EffectEdit; main: Rgb | null };
 
 export function Effects({ project, update, disabled, catalog, discovering, canDiscover, canReload, reload, openSetup, revision, hero, view, setView, playerBridge }: EffectsProps) {
   const t = useT();
+  // The game's names in the interface language: the search and the names below follow them.
+  const gameNames = useGameNames();
   const bridge = playerBridge === undefined ? appBridge() : playerBridge;
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -309,12 +328,12 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
   const rows = savedRows(project);
   const filter = { query, tags, changedOnly };
   const all = data?.trees ?? [];
-  const visible = useMemo(() => all.filter((tree) => matches(tree, filter, rows)), [all, query, tags, changedOnly, rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const visible = useMemo(() => all.filter((tree) => matches(tree, filter, rows)), [all, query, tags, changedOnly, rows, gameNames]); // eslint-disable-line react-hooks/exhaustive-deps
   const filtering = isFiltering(filter);
   const grouped = useMemo(() => (data ? groupTrees(data, visible, filtering) : []), [data, visible, filtering]);
   const groups = shownGroups(grouped, opened, filtering, rows, selected);
-  const counts = useMemo(() => tagCounts(all, filter, rows), [all, query, tags, changedOnly, rows]); // eslint-disable-line react-hooks/exhaustive-deps
-  const names = useMemo(() => treeNames(data), [data]);
+  const counts = useMemo(() => tagCounts(all, filter, rows), [all, query, tags, changedOnly, rows, gameNames]); // eslint-disable-line react-hooks/exhaustive-deps
+  const names = useMemo(() => treeNames(data), [data, gameNames]); // eslint-disable-line react-hooks/exhaustive-deps
   const flat = groups.flatMap((g) => g.trees);
   const tree = all.find((tid) => fold(tid.target) === fold(selected)) ?? flat[0] ?? null;
   const target = tree?.target ?? "";
@@ -447,9 +466,10 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
   const conflicts = tree ? tree.parts.filter((p) => isReplaced(replaced, p.path)) : [];
 
   // Effects of hero parts the replacement model removes: asked once the trees are here, again
-  // only when the model, its mapping or the loaded assets change. A failure shows no note.
+  // only when the model, its mapping, the hero's kept pieces or the loaded assets change. A
+  // failure shows no note.
   const modelOn = !project.customization.enabled || project.customization.model_enabled !== false;
-  const ambientKey = data && key && modelOn && project.dmx ? JSON.stringify([key, project.dmx, project.meshes ?? {}]) : "";
+  const ambientKey = data && key && modelOn && project.dmx ? JSON.stringify([key, project.dmx, project.meshes ?? {}, project.mesh_pieces ?? {}]) : "";
   const [ambient, setAmbient] = useState<{ key: string; parts: AmbientPart[] }>({ key: "", parts: [] });
   useEffect(() => {
     if (!ambientKey) return;
@@ -478,10 +498,10 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
       <div className="color-list-empty">
         <ExtraIcon name="sparkles" size={28} />
         <strong>{canDiscover ? t("Load your character's assets") : t("Connect your game to get started")}</strong>
-        <p>{canDiscover ? t("The hero's effects come from your game files. Your saved effect colors are kept.") : t("Choose the original game VPK in Setup, then return here.")}</p>
+        <p>{canDiscover ? t("The hero's effects come from your game files. Your saved effect colors are kept.") : t("Choose the original game VPK in Settings, then return here.")}</p>
         {canDiscover ? (
           <button className="extra-primary" onClick={reload} disabled={disabled || !canReload}>{t("Load character assets")}<ExtraIcon name="arrow" size={16} /></button>
-        ) : openSetup && <button className="extra-primary" onClick={openSetup}>{t("Open Setup")}<ExtraIcon name="arrow" size={16} /></button>}
+        ) : openSetup && <button className="extra-primary" onClick={openSetup}>{t("Open Settings")}<ExtraIcon name="arrow" size={16} /></button>}
       </div>
     );
     if (trees.status === "loading" || trees.status === "idle") return (
@@ -503,10 +523,22 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
     if (trees.status === "failed") {
       const help = errorHelp(trees.error);
       const message = previewError(trees.error);
+      // Drawn in the interface language when the backend sent it; the reload hint reads the English.
+      const translations = errorTranslations(trees.error), shown = shownHelp(help, translations);
       const reloadHint = /reload assets|load this character/i.test(`${message} ${help?.steps.join(" ") ?? ""} ${(trees.error as { code?: string })?.code ?? ""}`) || /EFFECTS_(NOT_LOADED|GAME_CHANGED)/.test(JSON.stringify(trees.error ?? ""));
+      // The title line, then the help as the error notice draws it (cause, What to do, the steps), each
+      // sentence closed: a backend title or step may come without its stop (a Chinese one with the
+      // Chinese stop, an English one, not translated, with its own).
+      const stop = (text: string) => closed(text, /[㐀-鿿][”’）]*$/.test(text) ? tc("sentence end", ".") : ".");
       return (
         <div className="color-list-empty">
-          <p className="effects-error-line" role="alert"><strong>{t("The effects could not be read.")}</strong> {message}{help?.steps.length ? ` ${help.steps.join(" ")}` : ""}</p>
+          <div className="effects-error" role="alert">
+            <p className="effects-error-line"><strong>{t("The effects could not be read.")}</strong> {stop(shownBackendMessage(message, translations))}</p>
+            {shown && (shown.cause || shown.steps.length > 0) && <div className="effects-error-help">
+              {shown.cause && <p className="effects-error-cause">{stop(shown.cause)}</p>}
+              {shown.steps.length > 0 && <><p className="effects-error-title">{t("What to do")}</p><ol>{shown.steps.map((step, index) => <li key={help?.steps[index] ?? step}>{stop(step)}</li>)}</ol></>}
+            </div>}
+          </div>
           <div className="row-actions">
             <button type="button" className="extra-secondary" onClick={() => { if (key) forgetTrees(key); setAttempt((v) => v + 1); }}>{t("Try again")}</button>
             {reloadHint && <button type="button" className="extra-secondary" disabled={disabled || !canReload} onClick={reload}>{t("Reload assets")}</button>}
@@ -558,7 +590,7 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
       )}
       {ambientShown && (() => {
         const count = ambientShown.effects.reduce((n, e) => n + e.parts.length, 0);
-        const effects = joinAnd(ambientShown.effects.map((e) => t("{effect} (at {places})", { effect: e.tree.label, places: e.places.join(", ") })));
+        const effects = ambientList(ambientShown.effects);
         const name = shownHero(data?.hero_name ?? "") || hero;
         return (
           <div className={`effects-ambient-note ${ambientShown.hidden ? "done" : ""}`} role="status">
@@ -715,7 +747,7 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
               {conflicts.length > 0 && (
                 <p className="effects-conflict-line" role="note">
                   <ExtraIcon name="warning" size={15} />
-                  {t("Your own file is used for {parts} (Replace a file); this edit changes the effect's other parts.", { parts: conflicts.map((p) => p.label).join(", ") })}
+                  {t("Your own file is used for {parts} (Replace a file); this edit changes the effect's other parts.", { parts: nameList(conflicts.map((p) => p.label)) })}
                 </p>
               )}
               {notice && <p className="effects-error-line" role="alert">{notice === TOO_MANY_EFFECTS ? t("At most {count} effects can be changed. Reset one before changing another.", { count: MAX_ROWS }) : notice}</p>}
@@ -799,14 +831,14 @@ function EffectList({ groups, rows, active, selected, select, toggleGroup }: { g
             const on = fold(tree.target) === fold(selected);
             return (
               <div key={tree.target} id={optionId(tree.target)} data-target={tree.target} role="option" aria-selected={on} className={`color-row effects-row ${on ? "selected" : ""}`} onClick={() => { stepped.current = true; select(tree.target); }}>
-                <span className="effects-row-swatch" role="img" aria-label={swatches.length ? t("Game colors {colors}", { colors: swatches.map((s) => s.hex).join(", ") }) : t("No colors")} title={swatches.map((s) => s.hex).join(" · ") || t("No colors")}>
+                <span className="effects-row-swatch" role="img" aria-label={swatches.length ? t("Game colors {colors}", { colors: nameList(swatches.map((s) => s.hex)) }) : t("No colors")} title={swatches.map((s) => s.hex).join(" · ") || t("No colors")}>
                   {swatches.length ? swatches.map((s, i) => <i key={i} style={{ background: s.hex }} />) : <i className="none" />}
                 </span>
-                <div className="color-row-text" title={`${tree.name}${byFileName(tree) && !group.byName ? `\n${t(BY_NAME)}` : ""}${tree.also_used_by ? `\n${tree.also_used_by.note}` : ""}`}>
+                <div className="color-row-text" title={`${shownTreeName(tree)}${byFileName(tree) && !group.byName ? `\n${t(BY_NAME)}` : ""}${tree.also_used_by ? `\n${tree.also_used_by.note}` : ""}`}>
                   <strong>{tree.label}</strong>
                   <small>{tp(tree.parts.length, { one: "{count} part", other: "{count} parts" })}</small>
                 </div>
-                {tree.also_used_by && <span className="color-pill" title={tree.also_used_by.note} aria-label={tree.also_used_by.note}>{t("Also used")}</span>}
+                {effectBadge(tree) && <ReachBadge kind={effectBadge(tree)!} users={tree.also_used_by?.note} elsewhere={!effectUsersAreHeroes(tree)} />}
                 {row && <span className={`color-pill ${rowActive(row, active) ? "changed" : ""}`}>{rowActive(row, active) ? t("Changed") : t("Paused")}</span>}
               </div>
             );
@@ -852,14 +884,14 @@ function EffectDetails({ tree, preview, stale, previewFailed, retry, edit, advan
   return (
     <div className="effects-details">
       <header className="effects-details-head">
-        <h3>{tree.name || tree.label}</h3>
+        <h3>{shownTreeName(tree)}</h3>
         <span className="color-count">{tp(tree.parts.length, { one: "{count} part", other: "{count} parts" })}</span>
         {status && <span className={`color-pill ${status === "Changed" ? "changed" : ""}`}>{t(status)}</span>}
         {hidden > 0 && <span className="effects-hidden-count">{tp(hidden, { one: "{count} part hidden", other: "{count} parts hidden" })}</span>}
       </header>
-      {byFileName(tree) && <p className="effects-note effects-by-name">{t("Grouped by its file name: the game's data does not link it to {group}.", { group: tree.group_name })}</p>}
-      {tree.also_used_by && <p className="effects-note">{tree.also_used_by.note}. {t(ALSO_USED[alsoUsedReach(tree, edit)])}</p>}
-      {tree.missing.length > 0 && <p className="effects-note">{tp(tree.missing.length, { one: "{count} part is not in your game files and cannot be shown: {files}.", other: "{count} parts are not in your game files and cannot be shown: {files}." }, { files: tree.missing.map((path) => path.split("/").pop()).join(", ") })}</p>}
+      {byFileName(tree) && <p className="effects-note effects-by-name">{t("Grouped by its file name: the game's data does not link it to {group}.", { group: showEffectGroup({ key: tree.group, name: tree.group_name }) })}</p>}
+      {tree.also_used_by && <p className="effects-note">{sentences(`${tree.also_used_by.note}.`, t(ALSO_USED[alsoUsedReach(tree, edit)]))}</p>}
+      {tree.missing.length > 0 && <p className="effects-note">{tp(tree.missing.length, { one: "{count} part is not in your game files and cannot be shown: {files}.", other: "{count} parts are not in your game files and cannot be shown: {files}." }, { files: nameList(tree.missing.map((path) => path.split("/").pop() ?? path)) })}</p>}
       {/* The moving preview (with its Compare with the game switch), above the parts. */}
       {player}
       <div className="effects-parts-head">
@@ -934,9 +966,9 @@ function PartRow({ part, after, left, advanced, disabled, others, replaced, togg
   const first = others.filter((o) => o.edited && o.earlier).map((o) => o.name);
   const later = others.filter((o) => o.edited && !o.earlier).map((o) => o.name);
   const plain = others.filter((o) => !o.edited).map((o) => o.name);
-  if (first.length) notes.push({ tone: "fixed", text: t("Also part of {effects}, which was changed first: that effect's edit is used for this part.", { effects: first.join(", ") }) });
-  if (later.length) notes.push({ tone: "", text: t("Also part of {effects}, changed later: this effect's edit is used for this part.", { effects: later.join(", ") }) });
-  if (plain.length) notes.push({ tone: "", text: t("Also part of {effects}.", { effects: plain.join(", ") }) });
+  if (first.length) notes.push({ tone: "fixed", text: t("Also part of {effects}, which was changed first: that effect's edit is used for this part.", { effects: nameList(first) }) });
+  if (later.length) notes.push({ tone: "", text: t("Also part of {effects}, changed later: this effect's edit is used for this part.", { effects: nameList(later) }) });
+  if (plain.length) notes.push({ tone: "", text: t("Also part of {effects}.", { effects: nameList(plain) }) });
   if (replaced) notes.push({ tone: "fixed", text: t("Your own file is used for this part (Replace a file); the color edit changes the effect's other parts.") });
   const afterStrips = new Map((after?.strips ?? []).map((s) => [s.id, s]));
   // "No color of its own" explains the Tint; while This part is open the Tint is right below, so its panel says it instead.
@@ -990,7 +1022,7 @@ function PartRow({ part, after, left, advanced, disabled, others, replaced, togg
             const yours = afterStrips.get(strip.id);
             return (
               <div className="effects-strip-pair" key={strip.id}>
-                {strips.length > 1 && <span className="effects-strip-role">{strip.role}</span>}
+                {strips.length > 1 && <span className="effects-strip-role">{showStripRole(strip.role)}</span>}
                 <Strip label={t("Game")} kind={strip.kind} stops={gameStops(strip.stops)} />
                 <Strip label={t("Yours")} kind={strip.kind} stops={yours ? afterStops(yours.stops) : gameStops(strip.stops)} dim={excluded || hidden} />
               </div>
@@ -1236,7 +1268,7 @@ function Palette({ tree, preview, edit, mainAt, selected, select, disabled, chan
       {swatch && selected !== null ? (
         <div className="effects-one-color">
           <p className="effects-one-head">
-            <T text="<strong>{hex}</strong> used by {parts}" values={{ hex: swatch.hex, parts: swatch.parts.map((p) => partNames.get(fold(p)) ?? p.split("/").pop()).join(", ") }} />
+            <T text="<strong>{hex}</strong> used by {parts}" values={{ hex: swatch.hex, parts: nameList(swatch.parts.map((p) => partNames.get(fold(p)) ?? p.split("/").pop() ?? p)) }} />
           </p>
           <ColorPicker
             label={m("Replacement color")}

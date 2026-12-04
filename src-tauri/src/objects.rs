@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Messages of the Objects commands (matched by `troubleshooting.rs`; the page compares them).
-pub const OBJECTS_NO_GAME: &str = "Choose the current Deadlock pak01_dir.vpk in Setup to see the hero's ability objects";
+pub const OBJECTS_NO_GAME: &str = "Choose the current Deadlock pak01_dir.vpk in Settings to see the hero's ability objects";
 pub const OBJECTS_NO_BLENDER: &str = "Ability objects are prepared with Blender. Choose blender.exe in Settings";
 
 type Stamp = (u64, u128);
@@ -127,7 +127,8 @@ impl Application {
         if let Some(k) = kept.as_ref().filter(|k| k.pak == settings.pak && k.stamp == current) {
             return Ok((k.pak.clone(), k.stamp, k.archive.clone()));
         }
-        let archive = Arc::new(deadlock_vpk::Vpk::open(Path::new(&settings.pak)).map_err(|e| AppError::validation("Could not read the game archive", e))?);
+        // Kept between calls, so released (the kept archive must not hold the game's file).
+        let archive = Arc::new(deadlock_vpk::Vpk::open(Path::new(&settings.pak)).map_err(|e| AppError::validation("Could not read the game archive", e))?.released());
         *kept = Some(Kept { pak: settings.pak.clone(), stamp: current, archive: archive.clone(), catalogs: BTreeMap::new() });
         Ok((settings.pak, current, archive))
     }
@@ -189,6 +190,39 @@ impl Application {
             let root = deadlock_pipeline::workspace::root(&settings, &project)?;
             let folder = preparation::folder(&root, &target);
             let object_root = objects::object_root(&target);
+            let prepared = self.step(clock, "Prepare the object's file with Blender", || {
+                preparation::prepare(&bridge, &path, &folder, &object_root, cancel).map_err(|e| AppError::validation("The object's file could not be prepared", e))
+            })?;
+            for warning in &prepared.warnings {
+                self.append_log("warning", warning)?;
+            }
+            Ok(PreparedObject { target: target.clone(), source: prepared.source.clone(), root: object_root, prepared })
+        })?;
+        Ok(prepared)
+    }
+
+    /// Prepares the user's file for the reload door's place (`reload_door_build`): as an
+    /// ability object, under its own id, only while the reload door's swap is offered.
+    pub fn prepare_reload_door(&self, project: Project, source: String) -> Result<PreparedObject> {
+        project.validate_action().map_err(|e| AppError::validation("Select a valid character project", e))?;
+        use deadlock_components::reload_doors;
+        if !(reload_doors::on() && reload_doors::swap_on()) || reload_doors::of(&project.original_model).is_none() {
+            return Err(AppError::validation(objects::NOT_OFFERED, &project.original_model));
+        }
+        let target = deadlock_pipeline::reload_door_build::target(&project);
+        let (prepared, _) = self.operation("Prepare an ability object", |clock, cancel| {
+            let settings = self.settings()?;
+            if settings.blender.is_empty() || !Path::new(&settings.blender).is_file() {
+                return Err(AppError::validation(OBJECTS_NO_BLENDER, "No Blender is configured."));
+            }
+            let path = PathBuf::from(&source);
+            deadlock_vpk::check_unlinked_path(&path, false).map_err(|e| AppError::validation("Unsupported object file", e))?;
+            preparation::check_source(&path).map_err(|e| AppError::validation(preparation::UNSUPPORTED_FILE, e))?;
+            let (runner, _observer) = self.create_runner(clock, cancel)?;
+            let bridge = deadlock_preparation::blender::BlenderBridge { executable: PathBuf::from(&settings.blender), executor: Arc::new(runner) };
+            let root = deadlock_pipeline::workspace::root(&settings, &project)?;
+            let folder = preparation::folder(&root, &target);
+            let object_root = deadlock_pipeline::reload_door_build::material_root(&project);
             let prepared = self.step(clock, "Prepare the object's file with Blender", || {
                 preparation::prepare(&bridge, &path, &folder, &object_root, cancel).map_err(|e| AppError::validation("The object's file could not be prepared", e))
             })?;
@@ -374,12 +408,19 @@ pub mod commands {
     #[tauri::command]
     pub async fn ability_object_catalog(state: State<'_>, project: Project, reload: Option<bool>) -> Result<ObjectCatalog> {
         let app = state.inner().clone();
-        background(move || app.ability_object_catalog(project, reload.unwrap_or(false))).await
+        use deadlock_components::reload_doors;
+        let door = reload_doors::on() && reload_doors::swap_on() && reload_doors::of(&project.original_model).is_some();
+        background(move || app.ability_object_catalog(project, reload.unwrap_or(false)).map(|catalog| ObjectCatalog { reload_door: door, ..catalog })).await
     }
     #[tauri::command]
     pub async fn prepare_ability_object(state: State<'_>, project: Project, target: String, source: String) -> Result<PreparedObject> {
         let app = state.inner().clone();
         background(move || app.prepare_ability_object(project, target, source)).await
+    }
+    #[tauri::command]
+    pub async fn prepare_reload_door(state: State<'_>, project: Project, source: String) -> Result<PreparedObject> {
+        let app = state.inner().clone();
+        background(move || app.prepare_reload_door(project, source)).await
     }
     #[tauri::command]
     pub async fn ability_object_motion(state: State<'_>, project: Project, target: String, clip: Option<String>) -> Result<tauri::ipc::Response> {

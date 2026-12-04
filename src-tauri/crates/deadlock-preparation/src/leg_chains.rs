@@ -134,6 +134,91 @@ pub fn equivalents(bones: &[Bone], weighted: &[String], roles: &BTreeMap<String,
     result
 }
 
+/// Where along its segment a twin's skin centre must sit (shares of the segment's length).
+pub const ARM_TWIN_ALONG: (f64, f64) = (0.1, 0.9);
+/// How far from its segment a twin's skin centre may sit (share of the segment's length).
+pub const ARM_TWIN_OFF: f64 = 0.25;
+
+/// Twins of the arm bones: a weighted deforming bone that is no role itself,
+/// starts where the upper arm (or forearm) starts (within 0.5% of the arm's
+/// length), hangs BESIDE that arm bone rather than below it (its parent is
+/// above the arm bone, or is itself a twin of a bone above it), and whose skin
+/// centre lies along that arm segment, and that carries more skin (weight sum)
+/// than the arm bone itself. Some rigs carry all of the arm's skin on
+/// such twins and drive them by IK, which is not exported: without this the
+/// twin follows the shoulder above it while the hand goes with the hero's hand.
+/// Twin -> the arm bone it stands for. A shoulder pad (it starts at the
+/// shoulder, or its skin sits around the joint, not along the arm), a loose
+/// sleeve beside an arm bone that carries more of the skin, a bone below the
+/// arm bone (it already follows it) and a bone with moving physics bodies are
+/// never twins. Keep in sync with leg_chains.py arm_twins.
+pub fn arm_twins(bones: &[Bone], weighted: &[String], roles: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let by_name: BTreeMap<&str, &Bone> = bones.iter().map(|b| (b.name.as_str(), b)).collect();
+    let mut result = BTreeMap::new();
+    for side in ["L", "R"] {
+        let joints: Vec<&Bone> = ["upperarm", "forearm", "hand"].iter()
+            .filter_map(|p| roles.get(&format!("{p}_{side}")).and_then(|n| by_name.get(n.as_str()).copied())).collect();
+        let [upper, lower, hand] = joints[..] else { continue };
+        if !ancestor(bones, &upper.name, &lower.name) || !ancestor(bones, &lower.name, &hand.name) { continue; }
+        let length = distance(upper.position, lower.position) + distance(lower.position, hand.position);
+        if !length.is_finite() || length < 1e-7 { continue; }
+        for (joint, next) in [(upper, lower), (lower, hand)] {
+            let found: Vec<&Bone> = bones.iter().filter(|b| {
+                b.name != joint.name && weighted.contains(&b.name) && !roles.values().any(|r| *r == b.name)
+                    && b.details.get("deform").and_then(|v| v.as_bool()) != Some(false)
+                    && !b.details.get("physics").and_then(|p| p.get("dynamic_bodies")).and_then(|v| v.as_array()).is_some_and(|v| !v.is_empty())
+                    && b.position.iter().all(|v| v.is_finite())
+                    && distance(b.position, joint.position) <= length * 0.005
+                    && !ancestor(bones, &joint.name, &b.name)
+                    && b.parent.as_deref().is_some_and(|p| ancestor(bones, p, &joint.name)
+                        || result.get(p).is_some_and(|primary: &String| ancestor(bones, primary, &joint.name)))
+                    && skin_along(b, joint.position, next.position)
+                    && skin_weight(b) > skin_weight(joint)
+            }).collect();
+            for bone in found { result.insert(bone.name.clone(), joint.name.clone()); }
+        }
+    }
+    result
+}
+fn skin_weight(bone: &Bone) -> f64 {
+    bone.details.get("skin").and_then(|s| s.get("weight_sum")).and_then(|v| v.as_f64()).filter(|v| v.is_finite()).unwrap_or(0.)
+}
+fn skin_along(bone: &Bone, start: [f64; 3], end: [f64; 3]) -> bool {
+    let Some(centre) = bone.details.get("skin").and_then(|s| s.get("centroid"))
+        .and_then(|v| serde_json::from_value::<[f64; 3]>(v.clone()).ok()) else { return false };
+    let axis: [f64; 3] = std::array::from_fn(|i| end[i] - start[i]);
+    let length2: f64 = axis.iter().map(|v| v * v).sum();
+    if !length2.is_finite() || length2 < 1e-12 { return false; }
+    let t = (0..3).map(|i| (centre[i] - start[i]) * axis[i]).sum::<f64>() / length2;
+    let off = (0..3).map(|i| (centre[i] - start[i] - axis[i] * t).powi(2)).sum::<f64>().sqrt() / length2.sqrt();
+    t.is_finite() && (ARM_TWIN_ALONG.0..=ARM_TWIN_ALONG.1).contains(&t) && off <= ARM_TWIN_OFF
+}
+
+/// The review issue kind of `arm_twins_message` (the page offers its one-click fix).
+pub const ARM_TWINS_KIND: &str = "arm_twins";
+/// Saved matches that keep a twin of an arm bone (`arm_twins`) off its arm:
+/// (twin, what it follows now), from `mapping` and `mapping_anchors`.
+pub fn arm_twins_off(bones: &[Bone], weighted: &[String], options: &deadlock_project::PreparationOptions) -> Vec<(String, String)> {
+    let map = |key: &str| crate::following::map(options, key);
+    let (roles, mapping, anchors) = (map("source_roles"), map("mapping"), map("mapping_anchors"));
+    arm_twins(bones, weighted, &roles).into_iter()
+        .filter_map(|(twin, primary)| {
+            let now = mapping.get(&twin)?;
+            (Some(now) != mapping.get(&primary) || anchors.contains_key(&twin)).then(|| (twin, now.clone()))
+        })
+        .collect()
+}
+/// One message for every twin of an arm bone that does not follow its arm (`arm_twins_off`).
+pub fn arm_twins_message(rows: &[(String, String)]) -> String {
+    use crate::page_names::{JOINT_MATCHES_TAB, REFRESH_MATCHES};
+    const SHOWN: usize = 4;
+    let mut list = rows.iter().take(SHOWN).map(|(twin, now)| format!("{twin} → {now}")).collect::<Vec<_>>().join(", ");
+    if rows.len() > SHOWN {
+        list.push_str(&format!(" and {} more", rows.len() - SHOWN));
+    }
+    format!("These bones carry the skin of the arms but follow another joint, so the arms would stay behind while the hands go with the hero's: {list}. Each starts at an arm joint beside the arm bone. On the {JOINT_MATCHES_TAB} tab, press {REFRESH_MATCHES} so they follow the arms.")
+}
+
 /// The parallel joints of whole chains alone (all three joints within 0.5% of
 /// the leg length of the reviewed chain).
 pub fn equivalent_chains(bones: &[Bone], roles: &BTreeMap<String, String>) -> BTreeMap<String, String> {

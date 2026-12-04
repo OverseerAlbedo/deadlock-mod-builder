@@ -137,7 +137,7 @@ fn hero() -> Skeleton {
     ])
 }
 fn fit() -> Value {
-    let joints = [("Clav", "clavicle", 1.5), ("Up", "arm_upper", 6.), ("Low", "arm_lower", 14.), ("Hand", "hand", 22.), ("Mid", "finger_middle_0", 24.)];
+    let joints = [("Clav", "clavicle", 1.5), ("Up", "arm_upper", 6.), ("Low", "arm_lower", 16.), ("Hand", "hand", 26.), ("Mid", "finger_middle_0", 28.)];
     let (mut maps, mut source, mut mapping, mut parents) = (json!({}), json!({}), json!({}), json!({}));
     let identity = json!([[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]]);
     for (side, sign) in [("L", 1.), ("R", -1.)] {
@@ -181,7 +181,7 @@ fn the_evaluator_gives_the_wrist_gaps_the_plan_recorded() {
     let mut skeleton = hero();
     let hero_names = skeleton.names.clone();
     let angles = [0., 0.4, 0.9, std::f64::consts::FRAC_PI_2, 2.1];
-    let wanted: BTreeSet<String> = own_arms::pose_bones(&skeleton).into_iter().collect();
+    let wanted: BTreeSet<String> = own_arms::pose_bones(&skeleton, &BTreeMap::new()).into_iter().collect();
     let frames: Vec<PoseFrame> = angles
         .iter()
         .map(|&a| PoseFrame {
@@ -194,7 +194,7 @@ fn the_evaluator_gives_the_wrist_gaps_the_plan_recorded() {
     let arm = |side: &str| -> Vec<(String, f64)> { ["clavicle", "arm_upper", "arm_lower", "hand", "finger_middle_0"].iter().map(|b| (format!("{b}_{side}"), 0.2)).collect() };
     let rows: Vec<Vec<(String, f64)>> = vec![arm("L"), arm("R")];
     let mut meshes: Vec<PreparedMesh> = vec![serde_json::from_value(json!({"name": "body", "weights": rows})).unwrap()];
-    let plan = own_arms::apply(&mut skeleton, &mut meshes, &fit(), &poses, &BTreeSet::new(), &BTreeSet::new()).unwrap();
+    let plan = own_arms::apply(&mut skeleton, &mut meshes, &fit(), &poses, &BTreeSet::new(), &BTreeSet::new(), &BTreeMap::new()).unwrap();
     let (target, _) = prepare_target(&skeleton).unwrap();
     assert!(has_own_arms(&target));
     let evaluator = Evaluator::new(&plan, &target).unwrap();

@@ -15,6 +15,7 @@ const TOP: Record<string, string> = {
   // Named exactly as `humanize` would name them, so that they can be translated.
   hero_name: m('Hero name'), allow_unskinned: m('Allow unskinned'), auto_split: m('Auto split'), split_target: m('Split target'),
   auto_map: m('Auto map'), generate_materials: m('Generate materials'), auto_decompile: m('Auto decompile'),
+  preparation_blend: m('Preparation blend'), source_root: m('Source root'), mesh_template: m('Mesh template'),
 };
 const PREPARATION: Record<string, string> = {
   fit_mode: m('Model fitting'), fit_arm_joints: m('Model fitting'), fit_own_arms: m('Model fitting'), fit_finger_curl: m('Finger bend'), fit_finger_joints: m('Finger joints'), fit_foot_turn: m('Foot direction'), fit_floor: m('Feet on the floor'), fit_leg_joints: m('Leg joints'), arm_skinning: m('Arm skinning'),
@@ -25,9 +26,9 @@ const PREPARATION: Record<string, string> = {
 const CUSTOMIZATION: Record<string, string> = {
   secondary_motion: m('Physics and moving parts'), physics: m('Cloth reference'), appearance: m('Colors and surfaces'),
   equipment: m('Equipment'), face: m('Face'), clothing: m('Clothing'), cloth_setup: m('Cloth setup'), icons: m('Icons'),
-  item_icons: m('Item icons'), item_names: m('Item names'), hero_tags: m('Hero tags'), name_pictures: m('Name picture'),
+  item_icons: m('Item icons'), item_names: m('Item names'), map_textures: m('Map textures'), hero_tags: m('Hero tags'), hero_colors: m('Tag and icon colors'), name_pictures: m('Name picture'), name_area: m('Name area'),
   animations: m('Animations'), effects: m('Effects'), audio: m('Audio'), enabled: m('Customization on or off'), model_enabled: m('Character model on or off'),
-  face_layers: m('Face layers'), hero_materials: m('Hero materials'), effect_edits: m('Effect edits'), ability_objects: m('Ability objects'),
+  face_layers: m('Face layers'), hero_materials: m('Hero materials'), effect_edits: m('Effect edits'), ability_objects: m('Ability objects'), reload_door: m('Reload door'),
 };
 /** Bookkeeping that changes on every save or analysis, never a reason the mod looks different. */
 const IGNORED = new Set(['schema', 'id', 'name', 'preparation_report', 'expected_dmx_sha256', 'reviewed', 'physics_offered', 'review_lods']);

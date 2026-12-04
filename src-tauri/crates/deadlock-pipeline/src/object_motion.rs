@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const FPS: f64 = 30.;
 pub const MAX_FRAMES: usize = 1200;
 /// Said when an object's animations are not in a form the app reads.
-pub const NOT_READ: &str = "The game animates this object in a way the app cannot show here; it shows your model at rest.";
+pub const NOT_READ: &str = "The game animates this object in a way the app cannot show here, so the object is shown at rest.";
 /// Said under the player for a clip longer than the packet holds.
 pub fn cut_line(shown: f64, duration: f64) -> String {
     format!("Shows the first {shown:.1} s of this {duration:.1} s animation.")

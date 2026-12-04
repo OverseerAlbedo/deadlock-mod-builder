@@ -5,9 +5,9 @@ Simple / Expert switch is at the top of the window). Without it your character p
 the hero's own animations. On it you can look at every clip of the hero, play it
 on your prepared character, and replace a clip in one of three ways: with a
 compiled clip file, with a clip the app makes from your own animation, or with
-the same kind of move taken from another hero in the game. The three buttons
-under **Replace this clip** choose the way: **A compiled clip file**, **Make it
-from my animation** or **Another hero’s animation**.
+an animation already in the game: another hero's move, or another of this hero's
+own animations. The three buttons under **Replace this clip** choose the way:
+**A compiled clip file**, **Make it from my animation** or **A game animation**.
 
 ![The Motion page with a clip playing on the character](images/motion.png)
 *Motion: the hero's clips in groups on the left, the selected clip playing on your character.*
@@ -29,7 +29,8 @@ animation graph of the hero names are folded at the end of their group.
 The **Clip player** plays the selected clip on your prepared character, so
 prepare the model first (step 2); the list, replacing and the checks work
 without it. Click **Show my character** to load it. The bar above the view
-chooses **The game's clip**, **Your clip** (or **Your animation**) or **Both**,
+chooses **The game's clip**, **Your clip** (**Your animation** for one made
+from your animation, **Yours** for a game animation) or **Both**,
 where yours plays in full and the game's clip is a see-through figure in step.
 Under the view are Play and Pause, the speeds 1×, ½× and ¼×, the time bar
 (its marks are the clip's events) and **Loop**. The clip plays in place, and hair and cloth are not
@@ -51,8 +52,9 @@ where it starts.
 3. **Does it fit the original?** lists the checks. The build stops on a clip
    that does not fit. A `.vnmclip` is compiled at build, so its last checks run
    then.
-4. Leave **Include in build** on. A clip other heroes also use needs **Allow
-   this replacement to affect other characters sharing the clip**.
+4. Leave **Include in build** on. A clip that other heroes' own animations play
+   too is marked **Also used**, with their names: the game uses one file for
+   them all, so they show your replacement as well.
 
 ## Making a clip from your own animation
 
@@ -75,10 +77,19 @@ does in your animation. Blender, FBX and glTF files (`.blend`, `.fbx`, `.glb`,
    moment. Animations that move none of your character's bones cannot be
    chosen.
 
-The clip keeps the game's length, events and root motion, so it always fits.
-When your animation moves the body's position, the app raises or lowers the
-whole body once, so the feet reach the floor as they do in the game's clip;
-**What the app makes** says by how much. These choices shape it:
+The clip keeps the game's length, events and root motion, so it always fits
+(a menu clip can instead play at your animation's own length: see
+[How a menu clip plays](#how-a-menu-clip-plays)). When your animation moves the
+body's position, the app raises or lowers the whole body once, so the feet
+reach the floor as they do in the game's clip; **What the app makes** says by
+how much. On a pose the hero holds on the hero selection screen the body is
+placed instead where the hero's own pose has it, with the head at the same
+height; **Height of your pose** chooses **Head where** the hero's is or **Feet
+where** the hero's are, and **Higher or lower** moves it up to 48 in either way
+(a menu scene may have the hero stand on something). With **Only the bones my
+animation moves** and an animation that does not move the hips, the body stays
+where the hero's is: the height rows are greyed and say why. These choices
+shape it:
 
 - **Part that plays:** **All of it, fitted to** the clip's length, or **A part
   at its own speed**, where you drag where the part starts.
@@ -107,36 +118,47 @@ the animation file, the animation or the prepared model afterwards, the page
 says so; click **Make it again**. Building needs no Blender.
 
 Some clips cannot be made from an animation: additive clips (a lean the game
-adds on top of other clips), clips that hold a single pose, and clips whose
-bones the game samples in the model's space or changes in size. The page says
+adds on top of other clips), clips that hold a single pose, clips whose bones
+the game samples in the model's space, clips with a bone whose size changes
+while they play, and clips where a bone your animation moves has a size of its
+own in the game's clip or hangs below a bone that has one. The page says
 why, and a compiled clip file can still replace them (**Use a compiled clip file
 instead**).
 
 ## Taking a move from another hero
 
-A clip can be replaced with another hero's animation from the game, for example
-to give your hero another hero's dash or run. It needs neither Blender nor a prepared
-model; only the player needs your prepared character to show the result.
+A clip can be replaced with an animation already in the game: another hero's,
+for example to give your hero another hero's dash or run, or another of this
+hero's own, for example its melee hit as its hero select pose. It needs neither
+Blender nor a prepared model; only the player needs your prepared character to
+show the result.
 
-1. Select the clip and choose **Another hero’s animation**.
-2. **Hero:** choose the hero to take the move from. Heroes whose body cannot be
-   carried over to this hero are greyed out with the reason.
-3. **Animation:** choose one of that hero's animations. The same move is listed
+1. Select the clip and choose **A game animation**.
+2. **Take it from:** **Another hero**, or this hero's **own animations**.
+3. **Hero** (another hero only): choose the hero to take the move from. Heroes
+   whose body cannot be carried over to this hero are greyed out with the reason.
+4. **Animation:** choose one of that hero's animations. The same move is listed
    first (**Same move**, suggested first), then similar moves, the same group
    and the others; animations that cannot be used are at the end with the
-   reason.
-4. **Timing:** **Fit it to this animation’s length** plays the whole animation
+   reason. This hero's own animations are listed by kind (menu screens,
+   movement, weapon, abilities and so on, each with its count; the buttons over
+   the search show one kind), without the clip being replaced and without the
+   layers; the search finds a name or a file name.
+5. **Timing:** **Fit it to this animation’s length** plays the whole animation
    faster or slower to fill the clip; **Play a part at its own speed** plays
    it at its own speed from **Starts at**, for as long as the clip lasts.
-5. **Arms and hands:** **From** the other hero (its arms and hands pose as if
-   holding that hero's own weapon) or **Keep** this hero's **own** (for this
-   hero's grip on its own weapon).
+6. **Arms and hands** (another hero only): **From** the other hero (its arms and
+   hands pose as if holding that hero's own weapon) or **Keep** this hero's
+   **own** (for this hero's grip on its own weapon). With this hero's own
+   animation the whole body follows it.
 
 The clip keeps this hero's length, events, sounds and travel (how far and how
 fast the move goes), so it always fits the game's clip; **What you get** lists
-what comes from the other hero and what stays. A move the game makes of several
-animations (a dash is five, a slide three) says so, and **Take all** takes every
-one of them from the other hero in one step.
+what comes from the animation and what stays. Only the body is carried: the
+fingers keep the replaced clip's own motion, also with this hero's own
+animation. A move the game makes of several animations (a dash is five, a slide
+three) says so, and **Take all** takes every one of them from the other hero in
+one step.
 
 The body is placed so the feet stand on this hero's floor, except on the menu
 poses the game plays once and holds (hero select, main menu, matchmaking, hero
@@ -151,10 +173,27 @@ A menu pose the game stores as a single frame (several heroes' hero select or
 menu pose) holds the last pose of the other hero's animation; it has no timing
 to choose, and the player shows it still.
 
+### How a menu clip plays
+
+On a menu clip, a clip made from your animation or taken from a game animation
+has **How it plays**, with only the ways that suit where the game plays the
+clip: **As the game plays it** (fitted to the game's clip, the default), **Play
+once, then stop at the end** (while the hero is hovered on the hero selection
+screen, or at the moment the hero is picked), **Hold one moment** (while the
+hero is hovered; a slider chooses the moment) and **Loop** (in the shop during
+a match). Once and Loop play the whole animation at its own speed and length.
+A bar shows the whole animation, the game's own length and the held moment.
+A game animation held or played once while the hero is hovered can also be
+turned **Towards the camera** under **Turn**, so its chest faces the camera of
+the hero selection screen.
+
 Some clips cannot be taken: additive clips (a lean or a layer the game adds on
 top of other clips), and clips the game stores as a single pose (other than the
-held menu poses above), with bones sampled in the model's space or bones that
-change size. The page says why, and a
+held menu poses above), with bones sampled in the model's space, with a bone
+whose size changes while the clip plays, or with a body bone that has a size of
+its own or hangs below a bone that has one. A prop with a fixed size of its own
+in the game's clip (shrunk out of sight in a menu pose, for example) is written
+as the game has it. The page says why a clip cannot be taken, and a
 compiled clip file can still replace them (**Use a compiled clip file
 instead**). If the other hero or its animation leaves the game after an update,
 the build says so; choose another one on the Motion page.
@@ -181,8 +220,8 @@ the build says so; choose another one on the Motion page.
 The **Select screen** page (in the sidebar under More customization, in Simple
 and Expert mode) gathers what a mod can change on the game's hero select
 screen. At the top is a small drawing of that screen with its parts numbered:
-**1** the roster picture, **2** the hero in the scene, **3** the name picture
-and **4** the hero tags. Selecting a part in the list beside the drawing, in the
+**1** the hero in the scene, **2** the roster picture, **3** the name picture,
+**4** the hero tags and **5** the ability pictures. Selecting a part in the list beside the drawing, in the
 drawing itself, or by using its card below lights its box. Opening the page or
 selecting a part never changes your project.
 
@@ -195,15 +234,70 @@ selecting a part never changes your project.
   screen. Replace it with a picture of your own as in Extras → Icons (drop a file,
   choose how it fits). The normal, gloat and injured card pictures stay in
   Extras → Icons.
-- **Hero tags** are the three short words under the hero's name. Type your own
-  (up to 24 characters each); an empty field keeps the game's text, shown faded,
-  and **Use the game's text** puts it back. Nothing is written until **Save**.
-  The same text is written for every language of the game; another mod that
-  changes the game's hero text may not combine with yours (the game uses only
-  one of them); after a game update, build the mod again.
 - **Name picture** is the lettering of the hero's name. Replace it with your own
-  SVG file: it is fitted into the game picture's box, centred and keeping its
-  shape, and written for every language of the game. Draw the lettering as
+  SVG file: it is written on its own page (moved so that the page starts at
+  0 0) for every language of the game. The game fits the page into the name's
+  area, keeping its shape and centring it: a wide, flat picture is drawn wide
+  and low, a tall one narrow, and only the page's shape counts, not its
+  numbers. When the SVG is made only of paths and basic shapes, with colours
+  and strokes set on the elements themselves, the page is cropped to the
+  shapes, so the name is drawn as large as the area allows. Otherwise (a style
+  sheet, classes or `style` attributes, transforms, filters, markers, text, or
+  a frame or background drawn along the page's edge) the page is kept as it
+  is, and empty margins around the lettering make the name smaller: to draw
+  the name larger, make the page fit the lettering closely. Draw the lettering as
   vector shapes (text turned into paths): the game does not draw a picture
   inside the name picture, so an SVG that holds an embedded or linked picture
   is refused. No scripts, no links to other files, no animation; at most 2 MB.
+  You can choose a PNG instead: the app traces its lettering (by transparency
+  when at least a tenth of the picture is transparent, otherwise by brightness)
+  into plain paths in one colour, the lettering's own, and keeps that SVG in its
+  own folder, so the PNG can change or move afterwards. A PNG over 4096 pixels
+  on its longer side is traced at that size, with a notice; one over 64
+  megapixels or 512 MiB is refused.
+  Under **How the picture sits in the name area** choose one of four ways,
+  each shown with a small drawing of the result:
+  - **Fit** (the default, as above): the whole drawing as large as the area
+    allows.
+  - **Fill**: the drawing covers the whole area; what sticks out at the sides
+    or at the top and bottom is cut off.
+  - **Stretch**: the drawing pulled to the area's shape (lines running across
+    the stretch get thicker).
+  - **As drawn**: your own page with its margins, not cropped.
+
+  For Fit and As drawn, **Size** (30 to 100 % of the largest) and **Place**
+  (nine points: a corner, the middle of a side or the centre) draw the picture
+  smaller or move it inside the area; Fill and Stretch always cover the whole
+  area, so these are greyed out for them. When a picture is drawn smaller or
+  placed to a side, shapes that reach beyond your page's edge can become
+  visible, because the page gets larger than your own. The area is the hero's
+  own (the game gives some heroes a taller one), read from the game's files for
+  the page's preview and when the mod is built; when they cannot be read,
+  500 × 160 is used and the page says so. The preview draws the area as a box
+  of that shape with the picture as the build writes it, and the tags and
+  ability icons under it (a drawing, not the game's screen). A picture the app
+  cannot measure (one with text, a style sheet, classes, `style` attributes,
+  transforms, filters, masks, markers, patterns, reused shapes (`use`) or a
+  drawing program's own data) is drawn as it is, with its own margins, whatever
+  way is saved: Fit, Fill and Stretch are greyed out, and Size and Place still
+  work. To use them, turn text into shapes, apply the transforms and save as
+  plain SVG in your drawing program. Fill, Stretch, a smaller size and a place
+  change only your own picture: every other mod and the game's own names stay
+  as they are.
+- **Hero tags** are the three short words under the hero's name. Type your own
+  (up to 24 characters each); an empty field keeps the game's text, shown faded,
+  and **Use the game's text** puts it back. Nothing is written until **Save**.
+  The same text is written for every language of the game. The tag words of
+  all your mods from this app show together, from one shared hero tags file
+  the app writes at every install (for the same hero, the mod installed last
+  wins); a mod from elsewhere that changes the hero text does not show its text
+  while that file is installed. After a game update, or whenever the file is
+  out of date, this card and Installed mods offer **Rebuild the tags file**. Under **Colors**, **Tag background**, **Tag words** and
+  **Ability icons** each take a color of your own (the game's is shown beside
+  it; **Game color** puts it back); the same shared file carries them, and a
+  notice says when the words may be hard to read on the background.
+- **Ability pictures** are each ability's own picture, at its place 1 to 4 in
+  the ability bar. Choose an ability and replace its picture as in
+  Extras → Icons. A hero shows only the pictures the game's data names for it.
+  Other pictures an ability uses, the background behind the hero and the stat
+  icons stay in Extras → Icons.

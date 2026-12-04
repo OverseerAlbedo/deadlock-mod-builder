@@ -60,7 +60,8 @@ pub struct IconDiscovery {
     #[serde(default)]
     pub shared: bool,
     /// What this picture is on the hero select screen (`icon_catalog::select_screen_pictures`):
-    /// the roster picture is edited on the Select screen page, not in Extras → Icons. Absent
+    /// the roster picture, the name pictures and the ability pictures are edited on the Select
+    /// screen page, not in Extras → Icons. Absent
     /// for every other picture.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub select_screen: Option<crate::icon_catalog::SelectScreenPicture>,
@@ -621,6 +622,21 @@ pub fn decode_image(raw: &[u8], cancel: &CancellationToken) -> Result<(RgbaImage
         .map_err(fail)?;
     Ok((image, info))
 }
+/// A PNG or JPEG of up to `MAX_PREVIEW_PIXELS` (the build's own limit) as sRGB
+/// pixels, decoded as a preview is: an image whose longer side is over `size`
+/// is averaged down while it is decoded to whole blocks whose longer side stays
+/// at least `size` (the full image is held once), with the same orientation
+/// and colour-profile handling as `decode_image`.
+pub fn decode_reduced(raw: &[u8], size: u32, cancel: &CancellationToken) -> Result<RgbaImage> {
+    cancel.check()?;
+    let budget = Budget { pixels: MAX_PREVIEW_PIXELS, bytes: MAX_PREVIEW_BYTES, reduce_to: Some(size) };
+    let (image, _, _) = match image::guess_format(raw).map_err(fail)? {
+        image::ImageFormat::Png => png_image(raw, &budget, cancel)?,
+        image::ImageFormat::Jpeg => jpeg_image(raw, &budget, cancel)?,
+        _ => return Err(fail("Choose a single, still PNG or JPEG image.")),
+    };
+    Ok(image)
+}
 /// How large a picture may be and how it is decoded.
 struct Budget {
     /// Pixels of the stored image.
@@ -929,6 +945,17 @@ pub fn preview_color_texture_level(raw: &[u8], max_dimension: u32, level: u8, ca
 pub(crate) fn texture_pixels(raw: &[u8], size: u32, cancel: &CancellationToken) -> Result<RgbaImage> {
     let meta = texture_metadata(raw)?;
     texture_image_level(raw, preview_level(&meta, size.clamp(1, 1024)), cancel)
+}
+/// A texture's full image (mip 0) with its alpha, at its own size: map
+/// picture sheets are painted on it, so nothing is scaled.
+pub(crate) fn texture_full(raw: &[u8], cancel: &CancellationToken) -> Result<RgbaImage> {
+    texture_image_level(raw, 0, cancel)
+}
+/// The icon writer's uncompressed RGBA8888 rebuild of `original` with `png`
+/// (the original's display size): its layout, mip count and runtime
+/// metadata kept. Map picture sheets use it when no compiler is set up.
+pub(crate) fn rgba_texture(original: &[u8], png: &[u8], cancel: &CancellationToken) -> Result<Vec<u8>> {
+    texture_write::build(original, png, cancel)
 }
 /// The smallest mip level whose larger side is still at least `size`.
 pub fn preview_level(meta: &TextureMetadata, size: u32) -> u8 {

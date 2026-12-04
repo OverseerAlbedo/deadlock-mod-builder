@@ -138,7 +138,8 @@ describe('Readiness is based on current native evidence', () => {
     const state = projectReadiness({ ...reviewedProject, review_lods: false }, report, true);
     expect(state.ready).toBe(false);
     expect(state.issues.map(issue => issue.text).join(' ')).toMatch(/Body exceeds vertex limit.*mapping.*material.*detail-level/);
-    expect(state.issues.some(issue => issue.section === 'build-settings')).toBe(true);
+    // A strategy is chosen and only the review box is open: the link goes to that box.
+    expect(state.issues.find(issue => issue.text.includes('detail-level'))).toMatchObject({ page: 'mapping', section: 'lod-review' });
   });
   it('does not claim compiled skeleton compatibility when the backend defers that check', () => {
     const state = projectReadiness(reviewedProject, { ...inspected, source_identity: { identity: { required: true, passed: false }, extension: null } }, true);

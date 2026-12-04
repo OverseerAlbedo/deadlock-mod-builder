@@ -37,6 +37,14 @@ pub struct MadeClipCheck {
     pub refusal: Option<String>,
     /// Why the prepared model cannot be used yet (`NEEDS_PREPARED`, `NO_FIT`), or none.
     pub fit_error: Option<String>,
+    /// Where the game plays the clip on a menu screen and the ways a made clip
+    /// may play there (`made_clips::menu_offer`); empty while `MENU_WAYS` is off.
+    #[serde(flatten)]
+    pub offer: deadlock_components::hero_clips::MenuOffer,
+    /// Whether the height of a held menu pose may be set for this clip
+    /// (`made_clips::height_offered`); false while `held_menu_pose` is off.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pose_height: bool,
 }
 /// What `make_clip` answers.
 #[derive(Debug, Clone, Serialize)]
@@ -73,6 +81,15 @@ fn made_row(row: &ResourceReplacement) -> Result<()> {
     row.check_made("animations").map_err(|e| AppError::validation("This clip cannot be made", e))
 }
 
+/// A made clip's animation file that is not there is called that (`making::SOURCE_MISSING`, the
+/// file in the details), not an unsupported file or a clip to make again: choosing it again is the way out.
+pub(crate) fn missing_source(path: &Path) -> Result<()> {
+    if making::source_missing(path) {
+        return Err(AppError::validation(making::SOURCE_MISSING, path.display()));
+    }
+    Ok(())
+}
+
 impl Application {
     fn made_inputs(&self, project: &Project) -> Result<MadeInputs> {
         let settings = self.settings()?;
@@ -85,7 +102,9 @@ impl Application {
         let archive = self.clip_archive()?;
         let refusal = made_clips::refusal(&archive, &target)?.map(str::to_string);
         let fit_error = making::fit_path(&project).err().map(|e| e.to_string());
-        Ok(MadeClipCheck { target, refusal, fit_error })
+        let offer = if refusal.is_none() { made_clips::menu_offer(&archive, &project.original_model, &target, made_clips::MENU_WAYS, &CancellationToken::new())? } else { Default::default() };
+        let pose_height = refusal.is_none() && made_clips::height_offered(&target, making::SWITCHES);
+        Ok(MadeClipCheck { target, refusal, fit_error, offer, pose_height })
     }
 
     /// The actions of an animation file (Blender, under the operation lease).
@@ -98,6 +117,7 @@ impl Application {
                 return Err(AppError::validation(MADE_NO_BLENDER, "No Blender is configured."));
             }
             let path = PathBuf::from(&source);
+            missing_source(&path)?;
             deadlock_vpk::check_unlinked_path(&path, false).map_err(|e| AppError::validation("Unsupported animation file", e))?;
             making::check_source(&path).map_err(|e| AppError::validation(making::ONLY_ANIMATION_FILES, e))?;
             let (runner, _observer) = self.create_runner(clock, cancel)?;
@@ -127,6 +147,7 @@ impl Application {
                 return Err(AppError::validation(MADE_NO_BLENDER, "No Blender is configured."));
             }
             let path = PathBuf::from(row.source.as_deref().unwrap_or_default());
+            missing_source(&path)?;
             deadlock_vpk::check_unlinked_path(&path, false).map_err(|e| AppError::validation("Unsupported animation file", e))?;
             let (runner, _observer) = self.create_runner(clock, cancel)?;
             let bridge = deadlock_preparation::blender::BlenderBridge { executable: PathBuf::from(&settings.blender), executor: Arc::new(runner) };
@@ -147,6 +168,7 @@ impl Application {
         let inputs = self.made_inputs(project)?;
         let fit = inputs.fit.clone().map_err(|e| AppError::validation(&e, "The prepared model has no fit for making clips."))?;
         let made = row.made.as_ref().expect("checked");
+        missing_source(Path::new(row.source.as_deref().unwrap_or_default()))?;
         let (stamp, _) = making::load(&inputs.project_root, Path::new(row.source.as_deref().unwrap_or_default()), &fit, made, cancel)
             .map_err(|e| AppError::validation(making::NOT_MADE, e))?;
         let key = (deadlock_core::text::casefold(target), serde_json::to_string(row).unwrap_or_default(), stamp.packet_sha256.clone());
@@ -156,7 +178,7 @@ impl Application {
             }
         }
         cancel.check()?;
-        let authored = made_clips::author_row(&archive, target, row, &inputs, cancel)?;
+        let authored = made_clips::author_row(&archive, &project.original_model, target, row, &inputs, cancel)?;
         let value = Arc::new((authored.bytes, authored.report));
         *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, value.clone()));
         Ok((value.0.clone(), value.1.clone()))

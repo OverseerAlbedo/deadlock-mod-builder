@@ -200,6 +200,62 @@ struct Accessor {
     count: usize,
     width: usize,
     integer: bool,
+    /// A shape key (morph target) stream is held by the rows it moves: when
+    /// set, `data` holds `width` values for each listed row, in this order,
+    /// and every other row is zero. A model with 70 shape keys on 600,000
+    /// vertices that move a few thousand of them is held and counted by
+    /// those rows, not by 70 full copies of the mesh.
+    rows: Option<Vec<usize>>,
+}
+impl Accessor {
+    /// Whether any row is not zero.
+    fn moves(&self) -> bool {
+        match &self.rows {
+            Some(rows) => !rows.is_empty(),
+            None => self.data.iter().any(|v| *v != 0.),
+        }
+    }
+    /// Add `weight` times this stream to `out` (a dense stream of the same shape).
+    fn add_to(&self, out: &mut [f64], weight: f64) {
+        match &self.rows {
+            Some(rows) => {
+                for (k, &row) in rows.iter().enumerate() {
+                    for c in 0..self.width {
+                        out[row * self.width + c] += self.data[k * self.width + c] * weight;
+                    }
+                }
+            }
+            None => {
+                for (o, v) in out.iter_mut().zip(&self.data) {
+                    *o += v * weight;
+                }
+            }
+        }
+    }
+}
+/// Bytes counted for a decoded value (an f64) and for a kept row's index.
+const VALUE_BYTES: usize = 8;
+const ROW_BYTES: usize = 8;
+/// The sparse substitution of an accessor, checked against its buffers.
+struct SparseStream<'b> {
+    n: usize,
+    iraw: &'b [u8],
+    io: usize,
+    ict: usize,
+    isize: usize,
+    vraw: &'b [u8],
+    vo: usize,
+}
+impl SparseStream<'_> {
+    /// The row of substitution `k`; rows must be unique and increasing.
+    fn index(&self, k: usize, count: usize, previous: &mut Option<usize>) -> Result<usize> {
+        let index = number(self.iraw, self.io + k * self.isize, self.ict)? as usize;
+        if index >= count || previous.is_some_and(|p| index <= p) {
+            return Err(fail("Sparse indices must be unique and increasing"));
+        }
+        *previous = Some(index);
+        Ok(index)
+    }
 }
 struct Document<'a> {
     path: PathBuf,
@@ -209,7 +265,42 @@ struct Document<'a> {
     total: usize,
     decoded: usize,
     cache: BTreeMap<usize, Arc<Accessor>>,
+    /// Accessors used only as shape key (morph target) streams; held by row.
+    morph_streams: BTreeSet<usize>,
     cancel: &'a CancellationToken,
+}
+/// The accessors a file uses only inside morph targets (never as a vertex
+/// attribute, index list, skin or animation stream). Malformed entries are
+/// skipped here; the validation reports them.
+fn morph_only_accessors(doc: &Value) -> BTreeSet<usize> {
+    let list = |v: &Value, k: &str| v.get(k).and_then(Value::as_array).cloned().unwrap_or_default();
+    let index = |v: &Value| v.as_u64().map(|i| i as usize);
+    let mut morph = BTreeSet::new();
+    let mut other = BTreeSet::new();
+    for mesh in list(doc, "meshes") {
+        for primitive in list(&mesh, "primitives") {
+            if let Some(attrs) = primitive.get("attributes").and_then(Value::as_object) {
+                other.extend(attrs.values().filter_map(index));
+            }
+            other.extend(primitive.get("indices").and_then(index));
+            for target in list(&primitive, "targets") {
+                if let Some(target) = target.as_object() {
+                    morph.extend(target.values().filter_map(index));
+                }
+            }
+        }
+    }
+    for skin in list(doc, "skins") {
+        other.extend(skin.get("inverseBindMatrices").and_then(index));
+    }
+    for animation in list(doc, "animations") {
+        for sampler in list(&animation, "samplers") {
+            for key in ["input", "output"] {
+                other.extend(sampler.get(key).and_then(index));
+            }
+        }
+    }
+    morph.difference(&other).copied().collect()
 }
 impl<'a> Document<'a> {
     fn load(path: &Path, cancel: &'a CancellationToken) -> Result<Self> {
@@ -289,6 +380,7 @@ impl<'a> Document<'a> {
             }
         }
         let dependencies = BTreeMap::from([(path.to_string_lossy().into_owned(), sha(&raw))]);
+        let morph_streams = morph_only_accessors(&doc);
         let mut d = Self {
             path,
             doc,
@@ -297,6 +389,7 @@ impl<'a> Document<'a> {
             total: raw.len(),
             decoded: 0,
             cache: BTreeMap::new(),
+            morph_streams,
             cancel,
         };
         for (i, entry) in array(&d.doc, "buffers")?.to_vec().iter().enumerate() {
@@ -424,14 +517,17 @@ impl<'a> Document<'a> {
         let bytes = values
             .checked_mul(size)
             .ok_or_else(|| fail("glTF accessor overflow"))?;
-        self.decoded = self
-            .decoded
-            .checked_add(
-                values
-                    .checked_mul(8)
-                    .ok_or_else(|| fail("glTF allocation overflow"))?,
-            )
-            .ok_or_else(|| fail("glTF allocation overflow"))?;
+        let morph = self.morph_streams.contains(&index);
+        if !morph {
+            self.decoded = self
+                .decoded
+                .checked_add(
+                    values
+                        .checked_mul(VALUE_BYTES)
+                        .ok_or_else(|| fail("glTF allocation overflow"))?,
+                )
+                .ok_or_else(|| fail("glTF allocation overflow"))?;
+        }
         if count > MAX_VERTICES * 4 || bytes > MAX_INPUT || self.decoded > MAX_INPUT * 2 {
             return Err(fail("Decoded glTF streams exceed memory budget"));
         }
@@ -443,79 +539,13 @@ impl<'a> Document<'a> {
         if normalized && ct == 5126 {
             return Err(fail("Floating glTF accessor cannot be normalized"));
         }
-        let mut data = vec![0.; values];
-        if let Some(view) = a.get("bufferView") {
-            let (raw, v) = self.view(int(view)?)?;
-            let stride = defint(v, "byteStride", width * size)?;
-            if stride < width * size || stride % size != 0 || offset % size != 0 {
-                return Err(fail("Invalid glTF accessor stride/alignment"));
-            }
-            let end = if count == 0 {
-                offset
-            } else {
-                offset
-                    .checked_add(
-                        (count - 1)
-                            .checked_mul(stride)
-                            .ok_or_else(|| fail("glTF stride overflow"))?,
-                    )
-                    .and_then(|n| n.checked_add(width * size))
-                    .ok_or_else(|| fail("glTF accessor overflow"))?
-            };
-            if end > raw.len() {
-                return Err(fail("Truncated glTF accessor"));
-            }
-            for row in 0..count {
-                if row % 65536 == 0 {
-                    self.cancel.check()?;
-                }
-                for col in 0..width {
-                    data[row * width + col] = number(raw, offset + row * stride + col * size, ct)?;
-                }
-            }
-        }
-        if let Some(s) = a.get("sparse") {
-            let n = field(s, "count")?;
-            if n > count {
-                return Err(fail("Oversized sparse glTF accessor"));
-            }
-            let indices = s
-                .get("indices")
-                .ok_or_else(|| fail("Missing sparse indices"))?;
-            let ict = field(indices, "componentType")?;
-            if ![5121, 5123, 5125].contains(&ict) {
-                return Err(fail("Invalid sparse index type"));
-            }
-            let isize = component_size(ict)?;
-            let (iraw, _) = self.view(field(indices, "bufferView")?)?;
-            let io = defint(indices, "byteOffset", 0)?;
-            let values = s
-                .get("values")
-                .ok_or_else(|| fail("Missing sparse values"))?;
-            let (vraw, _) = self.view(field(values, "bufferView")?)?;
-            let vo = defint(values, "byteOffset", 0)?;
-            if io.checked_add(n * isize).is_none_or(|e| e > iraw.len())
-                || vo
-                    .checked_add(n * width * size)
-                    .is_none_or(|e| e > vraw.len())
-            {
-                return Err(fail("Truncated sparse glTF accessor"));
-            }
-            let mut previous = None;
-            for row in 0..n {
-                if row % 65536 == 0 {
-                    self.cancel.check()?;
-                }
-                let index = number(iraw, io + row * isize, ict)? as usize;
-                if index >= count || previous.is_some_and(|p| index <= p) {
-                    return Err(fail("Sparse indices must be unique and increasing"));
-                }
-                previous = Some(index);
-                for col in 0..width {
-                    data[index * width + col] = number(vraw, vo + (row * width + col) * size, ct)?;
-                }
-            }
-        }
+        let (mut data, rows) = if morph {
+            let (rows, data) = self.morph_rows(&a, ct, width, count, offset)?;
+            self.decoded += rows.len() * (width * VALUE_BYTES + ROW_BYTES);
+            (data, Some(rows))
+        } else {
+            (self.dense_values(&a, ct, width, count, offset)?, None)
+        };
         if normalized {
             let max = match ct {
                 5120 => 127.,
@@ -551,8 +581,10 @@ impl<'a> Document<'a> {
             } else {
                 1.
             };
-            let mut lo = vec![f64::INFINITY; width];
-            let mut hi = vec![f64::NEG_INFINITY; width];
+            // Rows a shape key leaves out are zero.
+            let zero = rows.as_ref().is_some_and(|r| r.len() < count);
+            let mut lo = vec![if zero { 0. } else { f64::INFINITY }; width];
+            let mut hi = vec![if zero { 0. } else { f64::NEG_INFINITY }; width];
             for row in data.chunks_exact(width) {
                 for col in 0..width {
                     let v = row[col] * scale;
@@ -568,9 +600,181 @@ impl<'a> Document<'a> {
             count,
             width,
             integer: ct != 5126 && !normalized,
+            rows,
         });
         self.cache.insert(index, a.clone());
         Ok(a)
+    }
+    /// Where an accessor's values are: its buffer view (bytes and stride) and
+    /// its sparse substitution, both checked against the buffers.
+    fn streams(
+        &self,
+        a: &Value,
+        ct: usize,
+        width: usize,
+        count: usize,
+        offset: usize,
+    ) -> Result<(Option<(&[u8], usize)>, Option<SparseStream<'_>>)> {
+        let size = component_size(ct)?;
+        let base = if let Some(view) = a.get("bufferView") {
+            let (raw, v) = self.view(int(view)?)?;
+            let stride = defint(v, "byteStride", width * size)?;
+            if stride < width * size || stride % size != 0 || offset % size != 0 {
+                return Err(fail("Invalid glTF accessor stride/alignment"));
+            }
+            let end = if count == 0 {
+                offset
+            } else {
+                offset
+                    .checked_add(
+                        (count - 1)
+                            .checked_mul(stride)
+                            .ok_or_else(|| fail("glTF stride overflow"))?,
+                    )
+                    .and_then(|n| n.checked_add(width * size))
+                    .ok_or_else(|| fail("glTF accessor overflow"))?
+            };
+            if end > raw.len() {
+                return Err(fail("Truncated glTF accessor"));
+            }
+            Some((raw, stride))
+        } else {
+            None
+        };
+        let sparse = if let Some(s) = a.get("sparse") {
+            let n = field(s, "count")?;
+            if n > count {
+                return Err(fail("Oversized sparse glTF accessor"));
+            }
+            let indices = s
+                .get("indices")
+                .ok_or_else(|| fail("Missing sparse indices"))?;
+            let ict = field(indices, "componentType")?;
+            if ![5121, 5123, 5125].contains(&ict) {
+                return Err(fail("Invalid sparse index type"));
+            }
+            let isize = component_size(ict)?;
+            let (iraw, _) = self.view(field(indices, "bufferView")?)?;
+            let io = defint(indices, "byteOffset", 0)?;
+            let values = s
+                .get("values")
+                .ok_or_else(|| fail("Missing sparse values"))?;
+            let (vraw, _) = self.view(field(values, "bufferView")?)?;
+            let vo = defint(values, "byteOffset", 0)?;
+            if io.checked_add(n * isize).is_none_or(|e| e > iraw.len())
+                || vo
+                    .checked_add(n * width * size)
+                    .is_none_or(|e| e > vraw.len())
+            {
+                return Err(fail("Truncated sparse glTF accessor"));
+            }
+            Some(SparseStream { n, iraw, io, ict, isize, vraw, vo })
+        } else {
+            None
+        };
+        Ok((base, sparse))
+    }
+    /// Every value of an accessor, row by row (zeros where it has no buffer view).
+    fn dense_values(&self, a: &Value, ct: usize, width: usize, count: usize, offset: usize) -> Result<Vec<f64>> {
+        let size = component_size(ct)?;
+        let (base, sparse) = self.streams(a, ct, width, count, offset)?;
+        let mut data = vec![0.; count * width];
+        if let Some((raw, stride)) = base {
+            for row in 0..count {
+                if row % 65536 == 0 {
+                    self.cancel.check()?;
+                }
+                for col in 0..width {
+                    data[row * width + col] = number(raw, offset + row * stride + col * size, ct)?;
+                }
+            }
+        }
+        if let Some(s) = sparse {
+            let mut previous = None;
+            for row in 0..s.n {
+                if row % 65536 == 0 {
+                    self.cancel.check()?;
+                }
+                let index = s.index(row, count, &mut previous)?;
+                for col in 0..width {
+                    data[index * width + col] = number(s.vraw, s.vo + (row * width + col) * size, ct)?;
+                }
+            }
+        }
+        Ok(data)
+    }
+    /// The rows of a shape key stream that are not zero, and their values.
+    /// Counted against the decode budget as they are kept, so a stream that
+    /// truly moves more than the budget allows is refused while it is read.
+    fn morph_rows(
+        &self,
+        a: &Value,
+        ct: usize,
+        width: usize,
+        count: usize,
+        offset: usize,
+    ) -> Result<(Vec<usize>, Vec<f64>)> {
+        let size = component_size(ct)?;
+        let (base, sparse) = self.streams(a, ct, width, count, offset)?;
+        let per_row = width * VALUE_BYTES + ROW_BYTES;
+        let mut rows = Vec::new();
+        let mut data = Vec::new();
+        let keep = |row: usize, values: &[f64], rows: &mut Vec<usize>, data: &mut Vec<f64>| -> Result<()> {
+            if values.iter().any(|v| *v != 0.) {
+                if self.decoded + (rows.len() + 1) * per_row > MAX_INPUT * 2 {
+                    return Err(fail("Decoded glTF streams exceed memory budget"));
+                }
+                rows.push(row);
+                data.extend_from_slice(values);
+            }
+            Ok(())
+        };
+        let read = |raw: &[u8], at: usize, out: &mut [f64]| -> Result<()> {
+            for (col, v) in out.iter_mut().enumerate() {
+                *v = number(raw, at + col * size, ct)?;
+            }
+            Ok(())
+        };
+        let mut values = vec![0.; width];
+        // The sparse substitution, in increasing row order.
+        let mut substituted = Vec::new();
+        if let Some(s) = &sparse {
+            let mut previous = None;
+            for row in 0..s.n {
+                if row % 65536 == 0 {
+                    self.cancel.check()?;
+                }
+                substituted.push((s.index(row, count, &mut previous)?, row));
+            }
+        }
+        let mut next = substituted.iter().peekable();
+        match base {
+            Some((raw, stride)) => {
+                for row in 0..count {
+                    if row % 65536 == 0 {
+                        self.cancel.check()?;
+                    }
+                    match next.peek() {
+                        Some(&&(index, k)) if index == row => {
+                            let s = sparse.as_ref().unwrap();
+                            read(s.vraw, s.vo + k * width * size, &mut values)?;
+                            next.next();
+                        }
+                        _ => read(raw, offset + row * stride, &mut values)?,
+                    }
+                    keep(row, &values, &mut rows, &mut data)?;
+                }
+            }
+            None => {
+                if let Some(s) = &sparse {
+                    for &(index, k) in &substituted {
+                        read(s.vraw, s.vo + k * width * size, &mut values)?;
+                        keep(index, &values, &mut rows, &mut data)?;
+                    }
+                }
+            }
+        }
+        Ok((rows, data))
     }
     fn attr(
         &mut self,
@@ -1077,7 +1281,8 @@ impl Document<'_> {
                         .iter()
                         .map(|v| v.as_str().ok_or_else(|| fail("Morph name must be text")))
                         .collect::<Result<Vec<_>>>()?;
-                    if names.len() != targets.len()
+                    // A part without targets: see the part count check below.
+                    if (names.len() != targets.len() && !targets.is_empty())
                         || names.iter().collect::<BTreeSet<_>>().len() != names.len()
                     {
                         return Err(fail("Morph names are duplicated or mismatched"));
@@ -1092,7 +1297,7 @@ impl Document<'_> {
                     .into_iter()
                     .flatten()
                 {
-                    nums(weight, Some(targets.len()))?;
+                    nums(weight, (!targets.is_empty()).then_some(targets.len()))?;
                 }
                 if let Some(m) = primitive.get("material") {
                     let m = int(m)?;
@@ -1107,10 +1312,13 @@ impl Document<'_> {
                 if active.contains(&ni) {
                     // A renderer expands morph textures even when many targets
                     // share one cached accessor. Bound the expanded allocation.
+                    // A part no shape key moves is sent without its targets
+                    // (complete_streams), so only parts a key moves count.
+                    let sent = if self.shape_moves(primitive)? { targets.len() } else { 0 };
                     let morph_streams =
                         1 + usize::from(targets.iter().any(|t| t.get("NORMAL").is_some()));
                     let floats = 12usize
-                        .checked_add(targets.len() * 3 * morph_streams)
+                        .checked_add(sent * 3 * morph_streams)
                         .and_then(|n| n.checked_add(influences.len() * 8))
                         .ok_or_else(|| fail("Preview render allocation overflow"))?;
                     render_bytes = render_bytes
@@ -1127,33 +1335,31 @@ impl Document<'_> {
                     let default_weights = node
                         .get("weights")
                         .or_else(|| mesh.get("weights"))
+                        .filter(|_| !targets.is_empty())
                         .map(|v| nums(v, Some(targets.len())))
                         .transpose()?
                         .unwrap_or_else(|| vec![0.; targets.len()]);
-                    let morphs = targets
-                        .iter()
-                        .map(|t| {
-                            t.get("POSITION")
-                                .map(|v| self.accessor(int(v)?))
-                                .transpose()
-                        })
-                        .collect::<Result<Vec<_>>>()?;
+                    // The shape the file has saved: the base plus each key at its saved weight.
+                    let mut shaped = None;
+                    for (target, w) in targets.iter().zip(&default_weights) {
+                        if *w == 0. {
+                            continue;
+                        }
+                        if let Some(v) = target.get("POSITION") {
+                            let m = self.accessor(int(v)?)?;
+                            m.add_to(shaped.get_or_insert_with(|| position.data.clone()), *w);
+                        }
+                    }
+                    let shaped = shaped.as_ref().unwrap_or(&position.data);
                     for vertex in 0..count {
                         if vertex % 65536 == 0 {
                             self.cancel.check()?;
                         }
-                        let mut p = [
-                            position.data[vertex * 3],
-                            position.data[vertex * 3 + 1],
-                            position.data[vertex * 3 + 2],
+                        let p = [
+                            shaped[vertex * 3],
+                            shaped[vertex * 3 + 1],
+                            shaped[vertex * 3 + 2],
                         ];
-                        for (m, w) in morphs.iter().zip(&default_weights) {
-                            if let Some(m) = m {
-                                for r in 0..3 {
-                                    p[r] += m.data[vertex * 3 + r] * w;
-                                }
-                            }
-                        }
                         let posed = if let Some(si) = skin {
                             let mut result = [0.; 3];
                             for (ja, wa) in &influences {
@@ -1177,11 +1383,13 @@ impl Document<'_> {
                             return Err(fail("Preview rest pose exceeds finite float32 range"));
                         }
                     }
-                    if let Some(previous) = morph_width.insert(ni, targets.len()) {
-                        if previous != targets.len() {
-                            return Err(fail("Mesh primitive morph counts differ"));
-                        }
+                    // A part without targets beside parts with them is how this
+                    // reader sends a part no shape key moves (complete_streams).
+                    let width = morph_width.entry(ni).or_insert(targets.len());
+                    if *width != targets.len() && *width != 0 && !targets.is_empty() {
+                        return Err(fail("Mesh primitive morph counts differ"));
                     }
+                    *width = (*width).max(targets.len());
                     meshes += 1;
                     vertices = vertices
                         .checked_add(count)
@@ -1351,9 +1559,39 @@ impl Document<'_> {
                 count,
                 width,
                 integer: false,
+                rows: None,
             }),
         );
         Ok(index)
+    }
+    /// A shape key stream of `count` zero rows (it holds no rows at all).
+    fn zero_morph_accessor(&mut self, count: usize) -> Result<usize> {
+        let index = array(&self.doc, "accessors")?.len();
+        self.doc["accessors"].as_array_mut().unwrap().push(
+            json!({"count":count,"type":"VEC3","componentType":5126,"min":[0.,0.,0.],"max":[0.,0.,0.]}),
+        );
+        self.cache.insert(
+            index,
+            Arc::new(Accessor {
+                data: vec![],
+                count,
+                width: 3,
+                integer: false,
+                rows: Some(vec![]),
+            }),
+        );
+        Ok(index)
+    }
+    /// Whether any shape key of this primitive moves a vertex.
+    fn shape_moves(&mut self, primitive: &Value) -> Result<bool> {
+        for target in array(primitive, "targets")? {
+            if let Some(v) = target.get("POSITION") {
+                if self.accessor(int(v)?)?.moves() {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
     fn complete_streams(&mut self) -> Result<()> {
         let used = array(&self.doc, "nodes")?
@@ -1430,6 +1668,20 @@ impl Document<'_> {
                         ["NORMAL"] = json!(index);
                 }
                 let targets = array(part, "targets")?;
+                if !targets.is_empty() && !self.shape_moves(part)? {
+                    // No shape key moves this part: it is sent without its
+                    // targets, which would only be zeros. The renderer
+                    // (three.js GLTFLoader) gives such a part no morph
+                    // weights, and the mesh's other parts keep every key
+                    // under the same names and indices. glTF itself asks for
+                    // equal target counts on every part of a mesh; this
+                    // packet is read only by the app's own viewer.
+                    self.doc["meshes"][mesh_index]["primitives"][part_index]
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("targets");
+                    continue;
+                }
                 let has_normals = targets.iter().any(|t| t.get("NORMAL").is_some());
                 for (target_index, target) in targets.iter().enumerate() {
                     for key in ["POSITION", "NORMAL"] {
@@ -1437,7 +1689,7 @@ impl Document<'_> {
                             let zero = if let Some(&i) = zeros.get(&count) {
                                 i
                             } else {
-                                let i = self.generated_accessor(vec![0.; count * 3], count, 3)?;
+                                let i = self.zero_morph_accessor(count)?;
                                 zeros.insert(count, i);
                                 i
                             };
@@ -1473,11 +1725,24 @@ impl Document<'_> {
         // Canonical, tightly packed accessors avoid loader-specific ambiguity in
         // sparse matrices, sparse+interleaved arrays and partial final strides.
         // The decoded numeric values and original component types are retained.
+        // Shape key streams are the one sparse form written: no buffer view,
+        // 32-bit row indices and tightly packed values.
         let mut index_accessors = BTreeSet::new();
         for mesh in array(&self.doc, "meshes")? {
             for part in array(mesh, "primitives")? {
                 if let Some(i) = part.get("indices") {
                     index_accessors.insert(int(i)?);
+                }
+            }
+        }
+        // Shape key streams still sent (a part no key moves has lost its targets).
+        let mut sent = BTreeSet::new();
+        for mesh in array(&self.doc, "meshes")? {
+            for part in array(mesh, "primitives")? {
+                for target in array(part, "targets")? {
+                    for v in obj(target)?.values() {
+                        sent.insert(int(v)?);
+                    }
                 }
             }
         }
@@ -1510,35 +1775,68 @@ impl Document<'_> {
             } else {
                 1.
             };
-            align(&mut bin, 0);
-            let offset = bin.len();
-            let bytes = accessor
-                .data
-                .len()
-                .checked_mul(component_size(ct)?)
-                .ok_or_else(|| fail("Preview accessor size overflow"))?;
-            if bin.len().checked_add(bytes).is_none_or(|n| n > MAX_PACKET) {
-                return Err(fail("Preview binary exceeds 512 MiB"));
-            }
-            for (i, &value) in accessor.data.iter().enumerate() {
-                if i % 65536 == 0 {
-                    self.cancel.check()?;
+            let write = |bin: &mut Vec<u8>, data: &[f64], cancel: &CancellationToken| -> Result<(usize, usize)> {
+                align(bin, 0);
+                let offset = bin.len();
+                let bytes = data
+                    .len()
+                    .checked_mul(component_size(ct)?)
+                    .ok_or_else(|| fail("Preview accessor size overflow"))?;
+                if bin.len().checked_add(bytes).is_none_or(|n| n > MAX_PACKET) {
+                    return Err(fail("Preview binary exceeds 512 MiB"));
                 }
-                let value = if normalized {
-                    (value * scale).round()
-                } else {
-                    value
-                };
-                match ct {
-                    5120 => bin.push(value as i8 as u8),
-                    5121 => bin.push(value as u8),
-                    5122 => bin.extend_from_slice(&(value as i16).to_le_bytes()),
-                    5123 => bin.extend_from_slice(&(value as u16).to_le_bytes()),
-                    5125 => bin.extend_from_slice(&(value as u32).to_le_bytes()),
-                    5126 => bin.extend_from_slice(&(value as f32).to_le_bytes()),
-                    _ => unreachable!(),
+                for (i, &value) in data.iter().enumerate() {
+                    if i % 65536 == 0 {
+                        cancel.check()?;
+                    }
+                    let value = if normalized {
+                        (value * scale).round()
+                    } else {
+                        value
+                    };
+                    match ct {
+                        5120 => bin.push(value as i8 as u8),
+                        5121 => bin.push(value as u8),
+                        5122 => bin.extend_from_slice(&(value as i16).to_le_bytes()),
+                        5123 => bin.extend_from_slice(&(value as u16).to_le_bytes()),
+                        5125 => bin.extend_from_slice(&(value as u32).to_le_bytes()),
+                        5126 => bin.extend_from_slice(&(value as f32).to_le_bytes()),
+                        _ => unreachable!(),
+                    }
                 }
+                Ok((offset, bytes))
+            };
+            if let Some(rows) = &accessor.rows {
+                // A shape key stays sparse: the rows it moves and their
+                // values (no buffer view: every other row is zero).
+                let record = record.as_object_mut().unwrap();
+                record.remove("sparse");
+                record.remove("bufferView");
+                record.remove("byteOffset");
+                record.insert("componentType".into(), json!(ct));
+                if rows.is_empty() || !sent.contains(&index) {
+                    continue;
+                }
+                align(&mut bin, 0);
+                let offset = bin.len();
+                if bin.len().checked_add(rows.len() * 4).is_none_or(|n| n > MAX_PACKET) {
+                    return Err(fail("Preview binary exceeds 512 MiB"));
+                }
+                for &row in rows {
+                    bin.extend_from_slice(&(row as u32).to_le_bytes());
+                }
+                let indices = views.len();
+                views.push(json!({"buffer":0,"byteOffset":offset,"byteLength":rows.len() * 4}));
+                let (offset, bytes) = write(&mut bin, &accessor.data, self.cancel)?;
+                let values = views.len();
+                views.push(json!({"buffer":0,"byteOffset":offset,"byteLength":bytes}));
+                record.insert(
+                    "sparse".into(),
+                    json!({"count":rows.len(),"indices":{"bufferView":indices,"componentType":5125},"values":{"bufferView":values}}),
+                );
+                continue;
             }
+            let (offset, bytes) = write(&mut bin, &accessor.data, self.cancel)?;
             let view = views.len();
             views.push(json!({"buffer":0,"byteOffset":offset,"byteLength":bytes}));
             let record = record.as_object_mut().unwrap();
@@ -1775,7 +2073,7 @@ pub fn load_source_packet(
     deadlock_vpk::check_unlinked_path(blender, false).map_err(err)?;
     if !blender.is_file() {
         return Err(fail(
-            "Configure Blender in Setup to preview Blender or FBX sources",
+            "Configure Blender in Settings to preview Blender or FBX sources",
         ));
     }
     if workspace.as_os_str().is_empty() {

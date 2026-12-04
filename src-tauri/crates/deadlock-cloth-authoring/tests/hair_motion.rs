@@ -133,7 +133,9 @@ fn automatic_long_hair_is_softer_while_short_hair_keeps_its_pull_and_helpers_sta
         // short-hair limit have a third of the game's gravity (360); long
         // strands keep none.
         let gravity = if t > 0. && multiplier == 1. && lengths[bone.as_str()] >= 3. { 120. } else { 0. };
-        // The joint below the held root pulls at 0.9, the next one halfway there.
+        // The joint below the held root pulls at 0.9, the next one halfway there
+        // (every strand moves here, so no body vertex is left for a long
+        // strand's skin to hang clear of).
         let own = (0.6 - 0.2 * t) * multiplier;
         let joint: usize = bone.rsplit('_').next().unwrap().parse().unwrap();
         let share = match joint { 1 => 1., 2 => 0.5, _ => 0. };
@@ -198,10 +200,41 @@ fn long_hair_softens_even_when_no_short_hair_is_selected() {
     assert_eq!(single.hair_motion.as_ref().unwrap().length_adjusted_groups.len(), 1);
     let all_maps = maps(&Dmx::parse(all.proxy).unwrap());
     let single_maps = maps(&Dmx::parse(single.proxy).unwrap());
-    assert!((single_maps["dmb_secondary_ponytail_2"][0] - 0.57).abs() < 1e-6);
+    // Selected alone, the other strands stay still with the head. The
+    // ponytail's second and third joint hang clear of them (their skin is
+    // 3.8 in and more away), so they and the helpers that follow them keep
+    // the strand's own softened pull; with every strand moving they are firm.
+    // Its root is released as well (below), so the third joint (and the
+    // helper after it) moves two thirds of the way toward `HAIR_TAIL_PULL`
+    // 0.25 (2.5 × its own pull is more); the second joint's own pull is above
+    // it already.
+    assert!((all_maps["dmb_secondary_ponytail_1"][0] - 0.9).abs() < 1e-6);
+    assert!((all_maps["dmb_secondary_ponytail_2"][0] - 0.57).abs() < 1e-6);
+    let own = BTreeMap::from([("ponytail_1", 0.3), ("helper_between_1", 0.27), ("ponytail_2", 0.24 + (0.25 - 0.24) * 2. / 3.), ("helper_end", 0.24 + (0.25 - 0.24) * 2. / 3.)]);
+    // Its root (the leading helpers with it) hangs clear as well, so it may
+    // turn: 0.03 × the 12 in short-hair limit, as the report says; with every
+    // strand moving it is held.
+    let report = single.hair_motion.as_ref().unwrap();
+    let limit = report.length_adjusted_groups[0].short_hair_limit_inches;
+    let mut released = vec![];
     for (name, values) in single_maps {
-        assert_eq!(all_maps[&name], values, "{name}");
+        match own.get(name.trim_start_matches("dmb_secondary_")) {
+            Some(pull) => {
+                assert!((f64::from(values[0]) - pull).abs() < 1e-6, "{name}: pull {}", values[0]);
+                assert_eq!(all_maps[&name][1..], values[1..], "{name}: everything but the pull");
+            }
+            None if values[4] != all_maps[&name][4] => {
+                assert_eq!(all_maps[&name][4], 0.03, "{name}: held with every strand moving");
+                assert!((f64::from(values[4]) - 0.03 * limit).abs() < 1e-6, "{name}: travel {}", values[4]);
+                let plan = report.jump_protected_groups.iter().find(|p| p.travel_radius_by_bone.contains_key(&name)).unwrap();
+                assert!((f64::from(values[4]) - plan.travel_radius_by_bone[&name]).abs() < 1e-6, "{name}: the report's travel");
+                assert_eq!((&all_maps[&name][..4], all_maps[&name][5]), (&values[..4], values[5]), "{name}: everything but the travel");
+                released.push(name);
+            }
+            None => assert_eq!(all_maps[&name], values, "{name}"),
+        }
     }
+    assert_eq!(released, ["dmb_secondary_helper_leading", "dmb_secondary_ponytail_0", "dmb_secondary_spring_imported"]);
 }
 #[test]
 fn model_rotation_and_uniform_scale_do_not_change_shared_hair_settings() {
@@ -317,5 +350,46 @@ fn short_hair_alone_gets_jump_protection_and_the_native_travel_gate() {
         // along the strand plus 3% of the limit (lower near the body).
         assert!(row[4] > 0. && row[4] as f64 <= length * 0.8 * t + 0.36 + 1e-5, "{bone}: {}", row[4]);
         assert_eq!(row[3], if t > 0. && length >= 3. { 120. } else { 0. }, "{bone} gravity");
+    }
+}
+/// Bones left out of a strand, one, a run of them, all but the first, or one
+/// branch of a fork: Analyze passes for every strand type, the bones left out
+/// do not move, the others do, and no strand chain holds a bone left out. A
+/// strand left with one bone is refused only as a chosen Streamer,
+/// with the message that asks for another part type (as any one-bone part).
+#[test]
+fn bones_left_out_of_a_strand_never_stop_analyze() {
+    let (d, mut p, binding, _) = fixture();
+    let dense = |bones: &[usize]| bones.iter().map(|i| format!("hair_dense_{i}")).collect::<Vec<_>>();
+    let cases: Vec<(&str, Vec<String>)> = vec![
+        ("hair_dense_0", dense(&[2])),
+        ("hair_dense_0", dense(&[1, 2, 3])),
+        ("hair_dense_0", dense(&[1, 2, 3, 4])),
+        ("hair_dense_0", dense(&[3, 4])),
+        ("hair_branch", vec!["hair_branch_left".to_string()]),
+    ];
+    for kind in ["automatic", "hair", "streamer", "tail", "cloth"] {
+        for (root, bones) in &cases {
+            let cfg = p.customization.secondary_motion.as_mut().unwrap();
+            cfg.left_out_bones = Some(BTreeMap::from([(root.to_string(), bones.clone())]));
+            cfg.part_kinds = (kind != "automatic").then(|| BTreeMap::from([(root.to_string(), kind.to_string())]));
+            let result = secondary::setup(&p, &d, Some(&binding), &CancellationToken::new());
+            if bones.len() == 4 && kind == "streamer" {
+                let error = result.unwrap_err().to_string();
+                assert!(error.contains("needs one chain of at least two weighted bones"), "{error}");
+                continue;
+            }
+            let setup = result.unwrap_or_else(|e| panic!("{kind} {bones:?}: {e}")).unwrap();
+            let group = setup.groups.iter().find(|g| g.source_root == *root).unwrap();
+            let moving: Vec<&str> = setup.preview_nodes.iter().map(|n| n.bone.as_str()).collect();
+            for bone in bones {
+                let name = format!("dmb_secondary_{bone}");
+                assert!(!group.bones.contains(&name) && !moving.contains(&name.as_str()), "{kind} {bones:?}: {name}");
+                assert!(setup.roll_lock_chains.iter().all(|c| !c.bones.contains(&name)), "{kind} {bones:?}");
+                assert!(setup.strand_bends.iter().all(|c| !c.contains(&name)), "{kind} {bones:?}");
+            }
+            assert!(group.bones.iter().all(|b| moving.contains(&b.as_str())), "{kind} {bones:?}: {moving:?}");
+            assert!(setup.left_out_missing.is_empty());
+        }
     }
 }

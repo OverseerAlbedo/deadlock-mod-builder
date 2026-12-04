@@ -13,13 +13,15 @@ import { ColorRangeCard, ScopeChoice } from "./ColorRangeCard";
 import { GradientSlider, percentUnit, shiftUnit } from "./GradientSlider";
 import { cssColor, fromHsb, sameColor, toHex, toHsb } from "./colorMath";
 import { RANGE_LIMIT, type ColorEdit, type ColorKey, type ColorMaterial, type ColorMode, type Rgb } from "./colorAdapter";
-import { STATE_PILLS } from "./ColorMaterialList";
+import { MATERIAL_BADGE, STATE_PILLS, materialAlsoUsed, materialUsers } from "./ColorMaterialList";
 import { shownColorName, tintHidesRanges, type Bytes, type PickResult } from "./colorPick";
 import { OTHER_KEYS } from "./colorAdapter";
 import { NOTHING, percentText, type Coverage } from "./colorCoverage";
 import { changingRanges } from "./colorPixels";
 import { m, mc, t, tc, tp, useT } from "../i18n";
 import { T } from "../i18n/T";
+import { STEP_NAMES } from "../preparation/pageNames";
+import { ReachBadge } from "../components/ReachBadge";
 // i18n-area: colors
 
 /** Recolor by picking: first a click on a color ("point"), then its new color ("choose"). A
@@ -414,12 +416,12 @@ export function ColorEditor(props: EditorProps) {
           <p className="hint color-steps-order">{t("Applied in this order: recolored parts first, then the whole material, then the tint on top.")}</p>
         </div>
       )}
-      {material.sharedWith.length > 0 && !material.missing && (
-        <div className="extra-shared">
+      {materialAlsoUsed(material) && (
+        <div className="extra-shared color-also-used">
           <ExtraIcon name="warning" size={18} />
           <div>
-            <strong>{t("Shared material")}</strong>
-            <p>{t("Also used by {models}. Recoloring it changes those models too.", { models: material.sharedWith.join(tc("list separator", ", ")) })}</p>
+            {MATERIAL_BADGE && <ReachBadge kind={MATERIAL_BADGE} models />}
+            <p>{materialUsers(material)}</p>
             {values && (
               <label><input type="checkbox" checked={material.allowShared} disabled={disabled} onChange={(e) => edit({ allow_shared: e.target.checked })} />{t("Recolor everywhere it is used")}</label>
             )}
@@ -438,8 +440,8 @@ export function ColorEditor(props: EditorProps) {
       )}
       {material.otherChanges.length > 0 && (
         <p className="hint">{values
-          ? t("This material's row also holds {changes} from Appearance → Surface changes; they stay as they are, and Include in build switches them too.", { changes: material.otherChanges.map(otherName).join(tc("list separator", ", ")) })
-          : t("This material's row also holds {changes} from Appearance → Surface changes; they stay as they are.", { changes: material.otherChanges.map(otherName).join(tc("list separator", ", ")) })}</p>
+          ? t("This material's row also holds {changes} from {page} → Materials → Changes on top; they stay as they are, and Include in build switches them too.", { page: t(STEP_NAMES.appearance), changes: material.otherChanges.map(otherName).join(tc("list separator", ", ")) })
+          : t("This material's row also holds {changes} from {page} → Materials → Changes on top; they stay as they are.", { page: t(STEP_NAMES.appearance), changes: material.otherChanges.map(otherName).join(tc("list separator", ", ")) })}</p>
       )}
       <p className="extra-inline-note">
         {mode === "hero"

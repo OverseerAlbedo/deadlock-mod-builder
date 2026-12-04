@@ -15,8 +15,8 @@ import { ASSISTANT, ASSISTANT_KIND, KEPT_COLLISION, sinclairObjects } from "./ob
 import { deadmanDannyObjects, MISSILE, MISSILE_KIND, missileAnswer, PER_STATE_LINE } from "./objectFixtures";
 import { abramsObjects, doormanObjects, DOOR, DOOR_FRAME_KIND, DOOR_KIND, GROUND_IMPACT, GROUND_IMPACT_KIND, gravesHandObjects, HAND, HAND_KIND, KEPT_DOOR_FRAME, KEPT_DOOR_PORTAL, KEPT_PIECES } from "./objectFixtures";
 import { GAME_LOOK_ALWAYS, GAME_LOOK_SOMETIMES, KEPT_GAME_ANIMATIONS, KEPT_MATERIAL_ANIMATION_JITTER, LAUNCHPAD, LAUNCHPAD_KIND, mcginnisWallObjects, WALL, WALL_FOUND_BY, WALL_KIND, WALL_PHYSICS } from "./objectFixtures";
-import { OBJECT_MOTION_KEPT, OBJECT_MOTION_NOT_READ, OBJECT_NOT_PREPARED, SCENERY_NOTE, type AbilityObjectRow, type ObjectFit, type ObjectMovingView } from "./objectTypes";
-import { ObjectPlayer } from "./ObjectMoving";
+import { OBJECT_MOTION_NOT_READ, OBJECT_NOT_PREPARED, SCENERY_NOTE, type AbilityObjectRow, type ObjectFit, type ObjectMovingView } from "./objectTypes";
+import { OBJECT_MOTION_KEPT, ObjectPlayer } from "./ObjectMoving";
 import { itemCatalogFixture } from "./itemFixtures";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
 
@@ -725,10 +725,14 @@ describe("Extras → Objects", () => {
     });
     it("offers Stands on and saves it as one step, absent when centred", async () => {
       await open({ start: keg() });
+      const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
       fireEvent.click(await panel().findByRole("button", { name: "The game's base" }));
       expect(rows()![0].fit).toEqual({ on_base: true });
+      // A later click, so the two are two steps (edits of one choice within a second are one).
+      now.mockReturnValue(1_000_000 + 5_000);
       fireEvent.click(panel().getByRole("button", { name: "Centred on the game's" }));
       expect(rows()![0].fit).toEqual({});
+      now.mockRestore();
       act(() => controls().undo());
       expect(rows()![0].fit).toEqual({ on_base: true });
     });
@@ -854,6 +858,8 @@ describe("the player of an object whose animation the build keeps as the game's 
     const motion = vi.fn();
     render(<ObjectPlayer target="models/abilities/sample_trap.vmdl" load={async () => still()} onMotion={motion} onFrame={() => {}} onClips={() => {}} keptAnimation />);
     expect((await screen.findByRole("status")).textContent).toBe(OBJECT_MOTION_KEPT);
+    // With or without a file of your own, it is the object that stands at rest.
+    expect(OBJECT_MOTION_KEPT).toBe("Your build keeps the game's own animation of this object unchanged. It cannot be played here, so the object is shown at rest.");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(motion).toHaveBeenCalledWith(null);
     cleanup();

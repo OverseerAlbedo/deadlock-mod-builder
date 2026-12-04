@@ -110,6 +110,11 @@ pub enum SourceBoneInspection {
 }
 #[derive(Debug, Serialize)]
 pub struct InspectionReport {
+    /// A prop the hero shows only at a reload (Doorman's little door) and what
+    /// Mesh mapping's choice for it sets (`deadlock_components::reload_doors`);
+    /// absent while that switch is off.
+    #[serde(skip_serializing_if="Option::is_none")]
+    pub reload_door: Option<deadlock_components::reload_doors::Offer>,
     #[serde(skip_serializing_if="Option::is_none")]
     pub secondary_motion: Option<deadlock_cloth_authoring::secondary::Setup>,
     /// The movement preview's moving parts, also while mesh mapping is still
@@ -121,6 +126,12 @@ pub struct InspectionReport {
     /// Fine-tune page's note on which limit holds a part type back.
     #[serde(default, skip_serializing_if="std::collections::BTreeMap::is_empty")]
     pub motion_travel_before_body: std::collections::BTreeMap<String, f64>,
+    /// Kept moving parts (source roots) the prepared model hangs from another
+    /// hero bone than this version's rules would
+    /// (`deadlock_preparation::service::moving_parts_prepared_earlier`):
+    /// Prepare model again moves them. The build goes on with them as they are.
+    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    pub moving_parts_prepared_earlier: Vec<String>,
     /// Replacement meshes left out of the build that carry the moving-part
     /// bones kept from the rig: automatic motion waits for Mesh mapping.
     #[serde(default, skip_serializing_if="Vec::is_empty")]
@@ -408,6 +419,9 @@ impl<'a> ModelPipeline<'a> {
                 crate::built_in::analyze(&base,&original_source,pak,compiled.as_deref(),&crate::built_in::fitted_gun_bones(p,&dmx),self.cancel)
             })?;
             crate::built_in::apply(&mut model,&built_in);
+            // The reload prop's nodes and pieces come from its one stored choice (`reload_doors`).
+            let reload_door=deadlock_components::reload_doors::offer(&p.original_model,&model,deadlock_components::reload_doors::on(),deadlock_components::reload_doors::swap_on());
+            if let Some(offer)=reload_door.as_ref().filter(|_|p.customization.model_enabled()){let show=deadlock_components::reload_doors::choice(p,offer.swap);deadlock_components::reload_doors::apply(&mut p.meshes,&mut p.mesh_pieces,offer,show);}
             let names:Vec<_>=summary.meshes.iter().map(|m|m.name.clone()).collect();let name_set=names.iter().cloned().collect();
             let (mappings,_)=self.clock.measure("Resolve mesh and LOD mappings",Some(parent.id()),|_|model::suggest_mappings(&model,&names,&p.meshes,p.lod_strategy,p.auto_map).map_err(map_error))?;
             let project_mappings=mappings.clone();let mut mappings=model::equipment::apply_mappings(&model,&mappings,&p.customization,&name_set).map_err(map_error)?;
@@ -492,6 +506,9 @@ impl<'a> ModelPipeline<'a> {
                 None => vec![],
             };
             let motion_travel_before_body = secondary_motion.as_ref().map(|s| s.travel_before_body.clone()).unwrap_or_default();
+            let moving_parts_prepared_earlier = if deadlock_cloth_authoring::secondary::active(p) && !secondary_waiting_for_mesh_mapping {
+                deadlock_preparation::service::moving_parts_prepared_earlier(p)
+            } else { vec![] };
             let plans=self.clock.measure("Plan material and texture mappings",Some(parent.id()),|_|deadlock_materials::plan(&summary.materials,&effective,if p.textures.is_empty(){Path::new("__no_textures__")}else{Path::new(&p.textures)},&p.materials,self.cancel).map_err(material_error))?;
             let materials=deadlock_materials::apply_materials(&plans,&p.customization).map_err(material_error)?;
             // Linings made as an inward-facing copy of an outer layer, measured on the DMX read above.
@@ -526,12 +543,17 @@ impl<'a> ModelPipeline<'a> {
             if !left_out_roots.is_empty() {
                 warnings.push(deadlock_cloth_authoring::secondary::left_out_note(&left_out_roots));
             }
+            if let Some(setup) = secondary_motion.as_ref().filter(|s| !s.left_out_missing.is_empty()) {
+                warnings.push(deadlock_cloth_authoring::secondary::left_out_bones_note(&setup.left_out_missing));
+            }
             if let Some(e)=&source_identity.extension{warnings.push(format!("Custom skeleton: {} weighted or ancestor bones require source and compiled binding checks; motion needs an in-game check.",e.required_extra_names.len()));}
             else if source_identity.identity.required&&!source_identity.identity.passed&&!selected.is_empty(){warnings.push("Source skeleton differs from the original. Final compiled identity, binds and cloth still require validation.".into());}
             if original.runtime().is_some_and(|r|r.cloth_nodes>0){warnings.push("Original runtime cloth is present; source ModelDoc alone does not retain its compiled simulation.".into());}
             for(name,previous)in &p.meshes{let missing=previous.targets().map_err(map_error)?.into_iter().filter(|n|!name_set.contains(*n)).collect::<Vec<_>>();if !missing.is_empty(){warnings.push(format!("Previously mapped mesh(es) missing for {name}: {}",missing.join(", ")));}}
             let unused_meshes:Vec<_>=names.iter().filter(|n|!selected.contains(*n)).cloned().collect();
             if !unused_meshes.is_empty()&&!selected.is_empty(){warnings.push(format!("Not used by any render node, so missing in game: {}. Tick {} on step 4, {}, or use its button “Add {} to … and its lower-detail levels”.",unused_meshes.join(", "),if unused_meshes.len()==1{"it"}else{"them"},deadlock_preparation::page_names::MESH_MAPPING_STEP,if unused_meshes.len()==1{"it"}else{"them"}));}
+            // Face in the game: the eyes and the blink left out where the eyes sit too far from the hero's (never a refusal).
+            warnings.extend(deadlock_components::face_clips::left_out(p));
             if geometry.source_triangles>500000{warnings.push(format!("Replacement source has {} triangles. No new LODs are generated; choose a LOD strategy explicitly.",geometry.source_triangles));}
             let unskinned_meshes:Vec<_>=summary.meshes.iter().filter(|m|selected.contains(&m.name)&&!m.has_skin_weights).map(|m|m.name.clone()).collect();
             if !unskinned_meshes.is_empty()&&!summary.bones.is_empty(){warnings.push(format!("Replacement meshes have no skin weights: {}",unskinned_meshes.join(", ")));}
@@ -543,7 +565,7 @@ impl<'a> ModelPipeline<'a> {
             for(path,sha)in &initial_inputs{if input_hashes.get(path)!=Some(sha){return Err(invalid(format!("Source input changed during analysis: {}",path.display())));}}
             if input_hashes.get(Path::new(&p.dmx))!=Some(&source_sha256){return Err(invalid("Replacement DMX changed during analysis."));}
             let effective_hashes=inventory(&effective,self.cancel)?;
-            let report=InspectionReport{secondary_motion,motion_preview_nodes,motion_travel_before_body,secondary_meshes_left_out,inward_materials,generated_contract:None,project:p.name.clone(),hero_root:p.hero_root(),model,dmx:summary,geometry,source_materials,source_bones,source_identity,vertex_preflight,automatic_split,source_mappings,project_mappings,path_rebases,effective_sources:effective,mappings,unresolved_meshes,materials,warnings,unskinned_meshes,original,needs_review,source_sha256,project_sha256:project_hash(p)?,input_hashes,effective_hashes,built_in};
+            let report=InspectionReport{reload_door,secondary_motion,motion_preview_nodes,motion_travel_before_body,moving_parts_prepared_earlier,secondary_meshes_left_out,inward_materials,generated_contract:None,project:p.name.clone(),hero_root:p.hero_root(),model,dmx:summary,geometry,source_materials,source_bones,source_identity,vertex_preflight,automatic_split,source_mappings,project_mappings,path_rebases,effective_sources:effective,mappings,unresolved_meshes,materials,warnings,unskinned_meshes,original,needs_review,source_sha256,project_sha256:project_hash(p)?,input_hashes,effective_hashes,built_in};
             self.cancel.check()?;safety::write_json(&root.join("inspection.json"),&report)?;
             for warning in &report.warnings{(self.log)(warning);}
             (self.log)(&format!("Replacement DMX parsed: {} meshes, {} materials, {} bones",names.len(),report.dmx.materials.len(),report.dmx.bones.len()));Ok(report)

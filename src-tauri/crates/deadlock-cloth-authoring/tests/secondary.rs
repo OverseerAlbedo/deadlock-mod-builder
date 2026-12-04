@@ -99,6 +99,126 @@ fn selection_rejects_body_children_duplicates_unweighted_and_collapsed() {
     let groups = secondary::reviewed_groups(&d, &["garment_root".into()], &binding(&d)).unwrap();
     assert!(secondary::generate(&d, &groups, &BTreeMap::new(), &CancellationToken::new()).is_err());
 }
+/// The plain chain with one bone moved onto its parent (its own position, from
+/// its parent, set to zero).
+fn chain_with_a_bone_on_its_parent(bone: &str) -> Dmx {
+    on_its_parent(raw("chain.dmx"), bone)
+}
+/// `bytes` with one bone moved onto its parent.
+fn on_its_parent(mut bytes: Vec<u8>, bone: &str) -> Dmx {
+    let sk = surface::binds(&Dmx::parse(bytes.clone()).unwrap()).unwrap().skeleton;
+    let at = sk.names.iter().position(|n| n == bone).unwrap();
+    let own: Vec<u8> = sk.positions[at].iter().flat_map(|v| (*v as f32).to_le_bytes()).collect();
+    // Bones with the same own position are stored one after the other, in the skeleton's order.
+    let found: Vec<usize> = bytes.windows(12).enumerate().filter(|(_, w)| *w == own.as_slice()).map(|(i, _)| i).collect();
+    let same: Vec<usize> = (0..sk.names.len()).filter(|&i| sk.positions[i] == sk.positions[at]).collect();
+    assert_eq!(found.len(), same.len(), "each bone's position is stored once");
+    let rank = same.iter().position(|&i| i == at).unwrap();
+    bytes[found[rank]..found[rank] + 12].fill(0);
+    let d = Dmx::parse(bytes).unwrap();
+    let moved = surface::binds(&d).unwrap().skeleton.positions;
+    for (i, position) in moved.iter().enumerate() {
+        assert_eq!(*position, if i == at { [0.; 3] } else { sk.positions[i] }, "only {bone} moved");
+    }
+    d
+}
+/// A bone without length at the end of a chain (a rig's weight bone, for
+/// one) is no joint of its own: its parent carries it, with the mesh skinned
+/// to it. In the middle of a chain it is a fault, named with the part and
+/// both bones.
+#[test]
+fn a_bone_without_length_is_carried_at_the_end_of_a_chain_and_refused_inside_it() {
+    let c = CancellationToken::new();
+    let roots = vec!["garment_root".to_string()];
+    let d = chain_with_a_bone_on_its_parent("dmb_secondary_garment_tip");
+    let groups = secondary::reviewed_groups(&d, &roots, &binding(&d)).unwrap();
+    assert_eq!(groups[0].bones, ["dmb_secondary_garment_root", "dmb_secondary_garment_mid"]);
+    assert_eq!(groups[0].weighted_bones, groups[0].bones);
+    let (bytes, _, _) = secondary::generate(&d, &groups, &BTreeMap::new(), &c).unwrap();
+    // The carried bone stays in the skeleton where it was.
+    assert_eq!(surface::binds(&Dmx::parse(bytes).unwrap()).unwrap().skeleton.positions, surface::binds(&d).unwrap().skeleton.positions);
+    // Its parent is a joint as in the plain chain: only the end of the chain is gone.
+    let plain = Dmx::parse(raw("chain.dmx")).unwrap();
+    let whole = secondary::reviewed_groups(&plain, &roots, &binding(&plain)).unwrap();
+    assert_eq!(whole[0].bones[..2], groups[0].bones[..]);
+
+    let d = chain_with_a_bone_on_its_parent("dmb_secondary_garment_mid");
+    let groups = secondary::reviewed_groups(&d, &roots, &binding(&d)).unwrap();
+    assert_eq!(groups[0].bones.len(), 3, "a bone with a joint below it stays a joint");
+    let error = secondary::generate(&d, &groups, &BTreeMap::new(), &c).unwrap_err().to_string();
+    let message = secondary::joint_without_length("garment_root", "dmb_secondary_garment_mid", "dmb_secondary_garment_root");
+    assert_eq!(message, "The moving part garment_root has a joint without length: the bone garment_mid sits exactly on its parent garment_root and has other bones below it.");
+    assert!(error.contains(&message), "{error}");
+
+    // Several joints without length are named in one refusal (the groups of the
+    // plain chain, where every bone is a joint, on a chain with two bones moved).
+    let twice = on_its_parent(d.bytes().to_vec(), "dmb_secondary_garment_tip");
+    let error = secondary::generate(&twice, &whole, &BTreeMap::new(), &c).unwrap_err().to_string();
+    let both = "2 bones are joints without length: each sits exactly on its parent and has other bones below it. They are garment_mid on garment_root (moving part garment_root), garment_tip on garment_mid (moving part garment_root).";
+    assert!(error.contains(both), "{error}");
+    let many: Vec<(String, String, String)> = (0..10).map(|i| ("skirt".to_string(), format!("dmb_secondary_b{i}"), format!("dmb_secondary_a{i}"))).collect();
+    let message = secondary::joints_without_length(&many);
+    // The first line (the error's title) names eight; the line after it names every one.
+    let (title, all) = message.split_once('\n').unwrap();
+    assert!(title.starts_with("10 bones are joints without length:") && title.ends_with("b7 on a7 (moving part skirt) and 2 more (Technical details lists them all)."), "{title}");
+    assert!(all.starts_with("All 10: b0 on a0 (moving part skirt), ") && all.ends_with(", b9 on a9 (moving part skirt)"), "{all}");
+    let parts: Vec<String> = (0..9).map(|i| format!("strand_{i}")).collect();
+    let missing = secondary::no_bones_for(&parts);
+    assert!(missing.starts_with("The prepared model has no moving-part bones for 9 chosen moving parts (strand_0, strand_1, strand_2, strand_3, strand_4, strand_5, strand_6, strand_7 and 1 more (Technical details lists them all)). If you changed"), "{missing}");
+    assert!(missing.ends_with("\nAll 9: strand_0, strand_1, strand_2, strand_3, strand_4, strand_5, strand_6, strand_7, strand_8"), "{missing}");
+    // A list the first line holds has no second line.
+    assert!(!secondary::no_mesh_on(&parts[..8]).contains('\n'));
+}
+
+#[test]
+fn too_many_cloth_points_says_how_many_and_how_many_bones_must_go() {
+    assert_eq!(secondary::MAX_CLOTH_POINTS, 3840);
+    let message = secondary::too_many_points(4502);
+    // The title on its own first line (the error's title), then the sentence with the numbers.
+    assert_eq!(message, "Too many moving bones for the cloth\nYour moving parts need 4,502 cloth points; the cloth of a hero takes at most 3,840. Every moving bone takes 3 points, so about 221 bones have to stop moving.");
+    assert_eq!(message.lines().next(), Some(secondary::TOO_MANY_POINTS));
+    assert!(secondary::too_many_points(1_203_841).contains("need 1,203,841 cloth points") && secondary::too_many_points(1_203_841).contains("about 400,001 bones have"));
+    assert!(secondary::too_many_points(3841).ends_with("so about 1 bone has to stop moving."));
+    assert_eq!(message.lines().count(), 2);
+}
+/// Every chosen part is looked at before a selection is refused, so one message
+/// names all the parts with the same fault; a refusal holds one kind of fault.
+#[test]
+fn a_refused_selection_names_every_part_with_the_same_fault() {
+    let d = Dmx::parse(raw("chain.dmx")).unwrap();
+    let source = binding(&d);
+    let refused = |d: &Dmx, source: &SourceBinding, roots: &[&str]| {
+        let roots: Vec<String> = roots.iter().map(|r| r.to_string()).collect();
+        secondary::reviewed_groups(d, &roots, source).unwrap_err().to_string()
+    };
+    assert_eq!(secondary::NO_PARTS_CHOSEN, "Automatic secondary motion has nothing to move: no group is ticked under Detected groups on the Moving parts tab of Prepare model.");
+    assert!(refused(&d, &source, &[]).contains(secondary::NO_PARTS_CHOSEN));
+    let twice = refused(&d, &source, &["garment_root", "garment_root"]);
+    assert!(twice.contains("The moving part garment_root is in this project's list of moving parts twice. On the Moving parts tab of Prepare model, untick it and tick it again, then click Prepare model again."), "{twice}");
+    // No bones in the prepared model: one part by its name, several counted and listed.
+    let one = refused(&d, &source, &["sleeve_L"]);
+    assert!(one.contains("The prepared model has no moving-part bones for sleeve_L. If you changed the moving parts or breast motion since the model was prepared, open Prepare model and click Prepare model again; otherwise turn on Keep existing physics bones (rig only) on its Moving parts tab first."), "{one}");
+    let two = refused(&d, &source, &["sleeve_L", "garment_root", "sleeve_R"]);
+    assert!(two.contains("The prepared model has no moving-part bones for 2 chosen moving parts (sleeve_L, sleeve_R). If you changed"), "{two}");
+    // Parts that hang from another added bone instead of the body.
+    let off = refused(&d, &source, &["garment_mid", "garment_tip"]);
+    assert!(off.contains("2 moving parts do not hang from one of the hero's bones: garment_mid (hangs from garment_root), garment_tip (hangs from garment_mid). A moving part must start at the body. Open Prepare model and click Prepare model again; if this message comes back, untick them on its Moving parts tab and prepare the model once more."), "{off}");
+    let single = refused(&d, &source, &["garment_root", "garment_tip"]);
+    assert!(single.contains("A moving part does not hang from one of the hero's bones: garment_tip (hangs from garment_mid)."), "{single}");
+    // One kind of fault for each refusal: missing bones before the rest.
+    let first = refused(&d, &source, &["garment_mid", "sleeve_L"]);
+    assert!(first.contains("no moving-part bones for sleeve_L.") && !first.contains("garment_mid"), "{first}");
+    // A part that reaches a bone which is not an added one.
+    let mut hero_tip = binding(&d);
+    hero_tip.extra_names.retain(|n| n != "dmb_secondary_garment_tip");
+    let reaches = refused(&d, &hero_tip, &["garment_root"]);
+    assert!(reaches.contains("A moving part reaches one of the hero's own bones: garment_root (reaches dmb_secondary_garment_tip). The hero's bones cannot be part of a moving part. Open Prepare model and click Prepare model again; if this message comes back, untick it on its Moving parts tab and prepare the model once more."), "{reaches}");
+    // A part no mesh is skinned to.
+    let bare = Dmx::parse(raw("unweighted.dmx")).unwrap();
+    let meshless = refused(&bare, &binding(&bare), &["garment_root"]);
+    assert!(meshless.contains("No mesh is skinned to the moving part garment_root, so automatic motion has nothing to move there. Untick it on the Moving parts tab of Prepare model, then click Prepare model again."), "{meshless}");
+    assert_eq!(secondary::no_mesh_on(&["skirt".into(), "tail".into()]), "No mesh is skinned to 2 moving parts (skirt, tail), so automatic motion has nothing to move there. Untick them on the Moving parts tab of Prepare model, then click Prepare model again.");
+}
 /// A group may hang from an added bone only when it is a twin of the model's
 /// own arms (the stored plan's twins), never from any other added bone.
 #[test]
@@ -406,4 +526,95 @@ fn supplied_tangtang_reuses_r2_and_automatic_preserves_its_geometry() {
     let automatic = Dmx::parse(auto.proxy).unwrap();
     assert_eq!(surface::binds(&automatic).unwrap().skeleton, surface::binds(&d).unwrap().skeleton);
     println!("TangTang: exact R2 and accepted reference digests, 38 groups, 262 source bones, 900 points; automatic selects the accepted reference and two streamer roll locks. Render geometry and binds remain unchanged.");
+}
+/// The chain's project with automatic motion on its one part, `garment_root`,
+/// leaving out `left_out` (bones named as in the user's model).
+fn leaving_out(left_out: &[&str]) -> Project {
+    let mut p = Project::default();
+    p.original_model = "models/heroes_staging/haze/haze.vmdl".into();
+    p.customization.enabled = Some(true);
+    p.customization.secondary_motion = Some(SecondaryMotion {
+        enabled: Some(true),
+        preset: Some("automatic".into()),
+        left_out_bones: (!left_out.is_empty()).then(|| BTreeMap::from([("garment_root".to_string(), left_out.iter().map(|b| b.to_string()).collect())])),
+        ..Default::default()
+    });
+    p.preparation_options.values.insert("preserve_physics_bones".into(), true.into());
+    p.preparation_options.values.insert("physics_roots".into(), serde_json::json!(["garment_root"]));
+    p
+}
+/// A bone left out of a moving part is no joint: it stays in the skeleton and
+/// moves with the joint above it, and the mesh skinned to it with that joint.
+/// Left out in the middle of a chain, the bones below it still move, hanging
+/// from the joint above it; a joint without length that is left out no longer
+/// stops Analyze.
+#[test]
+fn a_bone_left_out_of_a_part_moves_with_the_joint_above_it() {
+    let c = CancellationToken::new();
+    let roots = vec!["garment_root".to_string()];
+    let none = std::collections::BTreeSet::new();
+    let mid = BTreeMap::from([("garment_root".to_string(), vec!["garment_mid".to_string()])]);
+    for d in [Dmx::parse(raw("chain.dmx")).unwrap(), chain_with_a_bone_on_its_parent("dmb_secondary_garment_mid")] {
+        let source = binding(&d);
+        let secondary::Reviewed { groups, not_in_part: missing, left_out } = secondary::reviewed_groups_leaving(&d, &roots, &source, &none, &mid).unwrap();
+        assert_eq!(left_out, BTreeMap::from([("dmb_secondary_garment_mid".to_string(), "garment_root".to_string())]));
+        assert!(missing.is_empty());
+        assert_eq!(groups[0].bones, ["dmb_secondary_garment_root", "dmb_secondary_garment_tip"]);
+        assert_eq!(groups[0].weighted_bones, groups[0].bones, "the left-out bone's mesh is its carrier's");
+        let (bytes, _, _) = secondary::generate(&d, &groups, &BTreeMap::new(), &c).unwrap();
+        assert_eq!(surface::binds(&Dmx::parse(bytes).unwrap()).unwrap().skeleton, surface::binds(&d).unwrap().skeleton);
+        // Automatic motion, every part type: the tip still moves, the left-out bone does not.
+        for kind in ["hair", "tail", "ear", "cloth", "streamer", "accessory", "breast", "butt", "charm"] {
+            let mut p = leaving_out(&["garment_mid"]);
+            p.customization.secondary_motion.as_mut().unwrap().part_kinds = Some(BTreeMap::from([("garment_root".into(), kind.into())]));
+            let setup = secondary::setup(&p, &d, Some(&source), &c).unwrap_or_else(|e| panic!("{kind}: {e}")).unwrap();
+            let moving: Vec<&str> = setup.preview_nodes.iter().map(|n| n.bone.as_str()).collect();
+            assert!(moving.contains(&"dmb_secondary_garment_tip"), "{kind}: {moving:?}");
+            assert!(!moving.contains(&"dmb_secondary_garment_mid"), "{kind}: {moving:?}");
+            assert!(setup.roll_lock_chains.iter().all(|chain| !chain.bones.iter().any(|b| b.ends_with("garment_mid"))), "{kind}");
+            assert_eq!(surface::binds(&Dmx::parse(setup.proxy).unwrap()).unwrap().skeleton, surface::binds(&d).unwrap().skeleton, "{kind}");
+        }
+    }
+    // The case that asked for it: refused while the joint without length moves, accepted once it is left out.
+    let d = chain_with_a_bone_on_its_parent("dmb_secondary_garment_mid");
+    let error = secondary::setup(&leaving_out(&[]), &d, Some(&binding(&d)), &c).unwrap_err().to_string();
+    assert!(error.contains("has a joint without length"), "{error}");
+    assert!(secondary::setup(&leaving_out(&["garment_mid"]), &d, Some(&binding(&d)), &c).unwrap().is_some());
+    // At the end of a chain the part keeps its other joints.
+    let d = Dmx::parse(raw("chain.dmx")).unwrap();
+    let tip = BTreeMap::from([("garment_root".to_string(), vec!["garment_tip".to_string()])]);
+    let groups = secondary::reviewed_groups_leaving(&d, &roots, &binding(&d), &none, &tip).unwrap().groups;
+    assert_eq!(groups[0].bones, ["dmb_secondary_garment_root", "dmb_secondary_garment_mid"]);
+}
+/// The first bone of a part is never left out (the part is unticked instead);
+/// a bone that is no longer in the part (the model prepared again) is dropped
+/// with a note, never refused; nothing left out is the part as before.
+#[test]
+fn left_out_bones_that_do_not_apply_are_noted_or_ignored() {
+    let c = CancellationToken::new();
+    let d = Dmx::parse(raw("chain.dmx")).unwrap();
+    let source = binding(&d);
+    let roots = vec!["garment_root".to_string()];
+    let none = std::collections::BTreeSet::new();
+    let whole = secondary::reviewed_groups(&d, &roots, &source).unwrap();
+    let odd = BTreeMap::from([
+        ("garment_root".to_string(), vec!["garment_root".to_string(), "garment_gone".to_string()]),
+        ("other_part".to_string(), vec!["other_bone".to_string()]),
+    ]);
+    let secondary::Reviewed { groups, not_in_part: missing, left_out } = secondary::reviewed_groups_leaving(&d, &roots, &source, &none, &odd).unwrap();
+    assert!(left_out.is_empty());
+    assert_eq!(groups, whole);
+    assert_eq!(missing, [("garment_root".to_string(), "garment_gone".to_string())]);
+    let note = secondary::left_out_bones_note(&missing);
+    assert_eq!(note, "Automatic motion: a bone left out on the Moving parts tab is no longer in its part and is ignored: garment_gone (garment_root).");
+    let setup = secondary::setup(&leaving_out(&["garment_gone"]), &d, Some(&source), &c).unwrap().unwrap();
+    assert_eq!(setup.left_out_missing, missing);
+    // Nothing left out: the same setup and proxy as a project without the list.
+    let plain = secondary::setup(&leaving_out(&[]), &d, Some(&source), &c).unwrap().unwrap();
+    let mut empty = leaving_out(&[]);
+    empty.customization.secondary_motion.as_mut().unwrap().left_out_bones = Some(BTreeMap::from([("garment_root".to_string(), vec![])]));
+    let same = secondary::setup(&empty, &d, Some(&source), &c).unwrap().unwrap();
+    assert_eq!(serde_json::to_string(&same).unwrap(), serde_json::to_string(&plain).unwrap());
+    assert_eq!(same.proxy, plain.proxy);
+    assert!(plain.left_out_missing.is_empty());
 }

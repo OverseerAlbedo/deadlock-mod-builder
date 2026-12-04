@@ -1,0 +1,91 @@
+{
+  "Changes here change the map on this PC": "这里的更改会改变这台电脑上的地图",
+  "Map textures are pictures of the map itself: the hideout’s pictures, and the posters, ads and banners of the match map. A change shows in every match and in the hideout, on any hero, for whoever plays on this PC, while it is applied.": "地图纹理是地图本身的图片：藏身处的图片，以及对局地图上的海报、广告和横幅。应用期间，更改会显示在每一场对局和藏身处中，无论使用哪个英雄，对在这台电脑上游玩的任何人都生效。",
+  "Other players see the game’s own pictures.": "其他玩家看到的是游戏原版图片。",
+  "They are never put into a hero mod. The app writes them, with the map texture changes of all your projects, into one map textures file of its own in the game’s addons folder.": "它们绝不会放进英雄模组。本应用会把它们与你所有项目的地图纹理更改一起，写入游戏 addons 文件夹中它自己的一个地图纹理文件。",
+  "A mod file you give to someone else does not carry them. To give them away, make a map texture pack on Installed mods.": "你发给别人的模组文件不包含它们。要把它们发给别人，请在“已安装的模组”中制作地图纹理包。",
+  "A changed picture is written with its whole sheet, as large as the game’s own. Each entry shows its size, and the total shows before you apply.": "更改后的图片会连同它所在的整张图集一起写入，大小与游戏原版相同。每个条目都会显示大小，应用前会显示总大小。",
+  "To undo one change, click “Use the game’s own” and apply again; “Reset all to default…” on Installed mods undoes them all.": "要撤销某项更改，请点击“使用游戏原版”并重新应用；“已安装的模组”中的“全部重置为默认…”会撤销全部更改。",
+  "Turn on map texture changes": "启用地图纹理更改",
+  "This project already has map texture changes, so it counts as accepted: they stay and can be changed, and its next install applies them. Other projects show the notice until it is accepted on this PC.": "此项目已有地图纹理更改，因此视为已接受：这些更改会保留并可修改，下次安装时会应用它们。在这台电脑上接受之前，其他项目仍会显示此提示。",
+  "A few of those places show a little less at the edges: keep faces and words away from them.": "其中几个位置的边缘会少显示一点：请让面孔和文字远离边缘。",
+  "Some of its places show it mirrored (the back of a banner or of a paper): words read backwards there.": "它的某些位置显示的是镜像（横幅或纸张的背面）：那里的文字是反的。",
+  "The game repeats this picture side by side across its surface: yours repeats the same way.": "游戏会在表面上把这张图片并排重复：你的图片也会同样重复。",
+  "It lies flat, so you see it from above and at an angle.": "它是平放的，所以你会从上方斜着看到它。",
+  "The game shows one of six stickers at this spot: yours shows when the game picks this one.": "游戏会在这个位置显示六种贴纸之一：游戏选中这一种时会显示你的图片。",
+  "Use the game’s own": "使用游戏原版",
+  "Fit": "适配",
+  "Fill": "填充",
+  "Stretch": "拉伸",
+  "square": "方形",
+  "wide": "横向",
+  "tall": "竖向",
+  "{shape}, {ratio}": "{shape}，{ratio}",
+  "{shape}, about {ratio}": "{shape}，约 {ratio}",
+  "All of it shows; black bars above and below": "完整显示；上下留黑边",
+  "All of it shows; black bars at the sides": "完整显示；左右留黑边",
+  "All of it shows": "完整显示",
+  "Fills the frame; the sides are cut off": "填满画框；两侧被裁掉",
+  "Fills the frame; the top and bottom are cut off": "填满画框；上下被裁掉",
+  "Fills the frame": "填满画框",
+  "Fills the frame; squeezed to its shape": "填满画框；按画框形状挤压",
+  "+0 MB: its sheet is already changed": "+0 MB：它的图集已更改",
+  "on a {side} sheet · {size}": "在 {side} 图集上 · {size}",
+  "Choose your picture for {picture}": "为 {picture} 选择你的图片",
+  "PNG or JPEG picture": "PNG 或 JPEG 图片",
+  "Applying…": "正在应用…",
+  "#|{count} changes not applied yet · the map textures file after applying: about {size}": {
+    "other": "{count} 项更改尚未应用 · 应用后的地图纹理文件：约 {size}"
+  },
+  "Every map texture change of this project is applied.": "此项目的所有地图纹理更改都已应用。",
+  "This project changes no map picture.": "此项目没有更改任何地图图片。",
+  "Writes the app’s map textures file again from the map texture changes of all your projects. No hero mod is built again.": "根据你所有项目的地图纹理更改重新写入本应用的地图纹理文件。不会重新构建任何英雄模组。",
+  "#|Taken back on Installed mods: {pictures}. They stay out until you apply them again.": {
+    "other": "已在“已安装的模组”中撤回：{pictures}。在你重新应用之前，它们不会放回。"
+  },
+  "#|Apply them again": {
+    "other": "再次应用"
+  },
+  "#|Large: the map textures file would be about {size} after applying ({count} changed sheets and pictures). It takes that much room in the addons folder, and a map texture pack is as large. More pictures on a sheet you already changed add nothing.": {
+    "other": "较大：应用后的地图纹理文件约为 {size}（{count} 张已更改的图集和图片）。它会占用 addons 文件夹中这么多空间，地图纹理包也一样大。在已更改的图集上再更改其他图片不会增加大小。"
+  },
+  "Hideout pictures": "藏身处图片",
+  "Match map": "对局地图",
+  "Replace…": "替换…",
+  "Map pictures": "地图图片",
+  "Search pictures, rooms or districts…": "搜索图片、房间或区域…",
+  "Show": "显示",
+  "filter|All": "全部",
+  "Changed only": "仅已更改",
+  "Reading the list of map pictures…": "正在读取地图图片列表…",
+  "#|{count} entries": {
+    "other": "{count} 个条目"
+  },
+  "No map picture matches.": "没有匹配的地图图片。",
+  "More kinds exist: not in this version": "还有更多种类：此版本不包含",
+  "#|{count} more pictures: where the game shows them is not checked yet.": {
+    "other": "另有 {count} 张图片：它们在游戏中的显示位置尚未核实。"
+  },
+  "Map picture": "地图图片",
+  "Pick a picture to see where it hangs and to replace it.": "选择一张图片，查看它挂在哪里并替换它。",
+  "the app’s map textures file {file}": "本应用的地图纹理文件 {file}",
+  "the app’s map textures file": "本应用的地图纹理文件",
+  "not written yet": "尚未写入",
+  "written in the game’s format by the picture compiler": "由图片编译器按游戏原格式写入",
+  "written uncompressed (RGBA8888)": "以未压缩方式写入（RGBA8888）",
+  "#|Part of a sheet of {pictures} pictures: the app paints yours into its place; the other {count} stay the game’s.": {
+    "other": "属于一张含 {pictures} 幅图片的图集：本应用会把你的图片画到它的位置；其他 {count} 幅保持游戏原版。"
+  },
+  "#|Hangs in {count} places: {places}. One change shows in all {count}.": {
+    "other": "挂在 {count} 个位置：{places}。一次更改会在这 {count} 个位置全部显示。"
+  },
+  "The game’s": "游戏原版",
+  "Yours ({fit})": "你的（{fit}）",
+  "Yours": "你的",
+  "The frame is {frame} ({frameShape}). Your picture is {picture} ({pictureShape}).": "画框为 {frame}（{frameShape}）。你的图片为 {picture}（{pictureShape}）。",
+  "The frame is {frame} ({frameShape}).": "画框为 {frame}（{frameShape}）。",
+  "How your picture fills the frame": "你的图片如何填充画框",
+  "default": "默认",
+  "Writes its whole sheet: {side}, about {size}. Other pictures of this sheet then add nothing.": "会写入它所在的整张图集：{side}，约 {size}。之后再更改这张图集中的其他图片不会再增加大小。",
+  "Writes the whole picture: {side}, about {size}.": "会写入整张图片：{side}，约 {size}。"
+}

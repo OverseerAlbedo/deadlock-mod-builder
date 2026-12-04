@@ -7,6 +7,7 @@
  * from the render loop (`useFrame`), never through React state per frame. Loaded on demand. */
 import { Component, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { useViewColors, useViewStage } from "../theme/ViewBackdrop";
 import { BufferAttribute, BufferGeometry, Color, DataTexture, DoubleSide, PerspectiveCamera, Raycaster, SRGBColorSpace, Vector2, Vector3, type Mesh, type MeshStandardMaterial, type Texture } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { floatBuffer, indexBuffer, type PreviewScene } from "../preview/packet";
@@ -206,10 +207,7 @@ function Model({ scene, materialOf, textures, colors, hidden, selected, select, 
   const min = scene.metadata.bounds.min, max = scene.metadata.bounds.max;
   const span = Math.max(new Vector3(...max).distanceTo(new Vector3(...min)), 0.01);
   const center = new Vector3(...min).add(new Vector3(...max)).multiplyScalar(0.5);
-  const grid = useMemo(() => {
-    const style = typeof getComputedStyle === "function" ? getComputedStyle(document.documentElement) : null;
-    return [style?.getPropertyValue("--border").trim() || "#30363d", style?.getPropertyValue("--border-subtle").trim() || "#24292f"];
-  }, []);
+  const grid = useViewColors().grid;
   function click(event: ThreeEvent<MouseEvent>, index: number) {
     // A drag that orbits the camera is not a click.
     if (event.delta > 5) return;
@@ -287,8 +285,9 @@ class SceneBoundary extends Component<{ children: ReactNode; fallback: (message:
   render() { return this.state.message ? this.props.fallback(this.state.message) : this.props.children; }
 }
 export default function ColorScene(props: ColorSceneProps) {
+  const stage = useViewStage();
   return (
-    <SceneBoundary fallback={(message) => <div className="color-stage-message" role="alert"><strong><T text="The 3D view could not render" /></strong><p>{message}</p></div>}>
+    <div className="view-stage" {...stage}><SceneBoundary fallback={(message) => <div className="color-stage-message" role="alert"><strong><T text="The 3D view could not render" /></strong><p>{message}</p></div>}>
       <Canvas
         className={props.picking ? "picking" : ""}
         frameloop="demand"
@@ -300,6 +299,6 @@ export default function ColorScene(props: ColorSceneProps) {
         <Model {...props} />
         <Controls scene={props.scene} reset={props.reset} frame={props.frame} />
       </Canvas>
-    </SceneBoundary>
+    </SceneBoundary></div>
   );
 }

@@ -82,26 +82,35 @@ pub struct RestorationReceipt {
 /// limits, while its animation rest table keeps the source values. They get
 /// the same reconciliation as generated bones (`bind_repair`), with no wider
 /// tolerances. Unchanged when the bones already match or the reconciliation
-/// cannot be proven; the usual check then reports as before.
+/// cannot be proven; the usual check then reports as before, and the reason
+/// the reconciliation could not run is returned for that report.
+type KeptBinds = (Vec<u8>, Option<crate::generated::bind_repair::Proof>, Option<String>);
 fn kept_binds(
     original: &[u8],
     canonical: &[u8],
     expected: &RuntimeAudit,
     source: &SourceBinding,
     constrained: &std::collections::BTreeSet<String>,
-) -> Result<(Vec<u8>, Option<crate::generated::bind_repair::Proof>)> {
-    let actual = audit_resource(canonical)?;
+) -> Result<KeptBinds> {
+    let mut actual = audit_resource(canonical)?;
+    // The hero's own cloth bones under their original names (the compiler may
+    // write `$name` as `_name`; the alias repair renames them afterwards).
+    if expected.cloth_nodes > 0 {
+        let aliases = deadlock_skeleton::aliases::original_cloth_aliases(&expected.skeleton, &actual.skeleton);
+        actual.skeleton = crate::generated::bind_repair::renamed(&actual.skeleton, &aliases);
+    }
     if !needs_extension(expected, &actual)
         || deadlock_skeleton::extensions::source_binding(&actual.skeleton, &expected.skeleton, source, &hash(original)).is_ok()
     {
-        return Ok((canonical.to_vec(), None));
+        return Ok((canonical.to_vec(), None, None));
     }
     match crate::generated::bind_repair::prepare_kept(original, canonical, source, constrained) {
         Ok((output, proof)) if !proof.corrected_bones.is_empty() => {
             unchanged_blocks(canonical, &output, &["DATA"])?;
-            Ok((output, Some(proof)))
+            Ok((output, Some(proof), None))
         }
-        _ => Ok((canonical.to_vec(), None)),
+        Ok(_) => Ok((canonical.to_vec(), None, None)),
+        Err(error) => Ok((canonical.to_vec(), None, Some(error.to_string()))),
     }
 }
 pub fn restore(
@@ -123,10 +132,30 @@ pub fn restore_with(
     // Audit external dependencies before allowing the no-op path.
     let expected = audit_resource(original)?;
     // Before the alias repair, which checks the kept bones against the source.
-    let (reconciled, kept_bind_repair) = match source {
+    let (reconciled, kept_bind_repair, not_run) = match source {
         Some(source) => kept_binds(original, candidate, &expected, source, constrained)?,
-        None => (candidate.to_vec(), None),
+        None => (candidate.to_vec(), None, None),
     };
+    // A later check that fails says why the kept-bone repair could not help.
+    restore_reconciled(original, candidate, expected, reconciled, kept_bind_repair, source, constrained).map_err(|error| {
+        let Some(reason) = not_run else { return error };
+        let because = format!(" The kept-bone repair did not run: {reason}");
+        match error {
+            crate::Error::Invalid(message) => crate::Error::Invalid(message + &because),
+            crate::Error::Skeleton(error) => crate::Error::Skeleton(deadlock_skeleton::Error(error.0 + &because)),
+            other => other,
+        }
+    })
+}
+fn restore_reconciled(
+    original: &[u8],
+    candidate: &[u8],
+    expected: RuntimeAudit,
+    reconciled: Vec<u8>,
+    kept_bind_repair: Option<crate::generated::bind_repair::Proof>,
+    source: Option<&SourceBinding>,
+    constrained: &std::collections::BTreeSet<String>,
+) -> Result<(Vec<u8>, RestorationReceipt)> {
     let (canonical, names) = if expected.cloth_nodes == 0 && source.is_none() {
         (reconciled, None)
     } else {

@@ -15,7 +15,13 @@ export type DialogPurpose =
   /** Motion → Make it from my animation: the animation file (.blend, .fbx, .glb, .gltf) the clip is made from. */
   | 'animation-blend'
   /** Select screen → Name picture: the SVG file of the hero's name. */
-  | 'name-picture';
+  | 'name-picture'
+  /** Installed mods → Make an item pack…: where the pack is saved. */
+  | 'item-pack'
+  /** Extras → Map textures → Replace…: the user's picture for a map picture. */
+  | 'map-picture'
+  /** Installed mods → Make a map texture pack…: where the pack is saved. */
+  | 'map-pack';
 
 export const DIALOG_FOLDERS = 'dmb.dialogFolders';
 

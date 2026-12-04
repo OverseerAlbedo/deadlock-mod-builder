@@ -1,0 +1,85 @@
+/* Prepare model → Shape keys (layout A of the shape key mock-up): tokens only, so every theme follows. */
+.sk-panel { display: grid; gap: 10px; }
+.sk-panel > p, .sk-panel .prep-fit-clear { margin: 0; }
+.sk-choices .studio-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+/* Chinese only: each card is at least as wide as its label's longest unbreakable part (min-content), so
+   保留保存时的形状 takes the width it needs instead of breaking inside; English keeps its layout. */
+:root:lang(zh) .sk-choices .studio-options { grid-template-columns: repeat(3, minmax(min-content, 1fr)); }
+.sk-choices .studio-option { padding: 8px 10px; gap: 8px; align-items: center; }
+.sk-choices .studio-option-title strong { font-size: 12.5px; line-height: 1.3; font-weight: 600; }
+:root:lang(zh) .sk-choices .studio-option-title strong { font-size: 12px; }
+/* A label breaks between its words, never inside "（静态）" / "(static)": Chinese keeps its
+   characters together (keep-all) and breaks before the bracket; a word too long for the card still wraps. */
+.sk-choices .studio-option-title strong { word-break: keep-all; overflow-wrap: anywhere; }
+/* In Chinese `anywhere` would let the min-content width drop to one character and the label break inside
+   a word (保留保存时的形 / 状); break-word only wraps a word that cannot fit on a card of its own width. */
+:root:lang(zh) .sk-choices .studio-option-title strong { overflow-wrap: break-word; }
+.prep-workspace .sk-choices .studio-option input[type=radio] { margin: 0; flex: none; }
+.sk-line { margin: 0; font-size: 12.5px; color: var(--secondary); }
+.sk-tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.sk-tool-buttons { display: flex; gap: 6px; flex-wrap: nowrap; align-items: center; }
+.prep-workspace .sk-tools input.sk-search { min-height: 34px; height: 34px; padding: 4px 10px; font-size: 12.5px; width: 100%; }
+.prep-workspace .sk-tools button, .prep-workspace .sk-groups button { min-height: 30px; padding: 3px 10px; font-size: 12px; border-radius: 7px; }
+.sk-toggle[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.sk-toggle small { color: inherit; opacity: .85; font-weight: 500; }
+.sk-groups { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.prep-workspace .sk-groups button.sk-group { border-radius: 15px; background: var(--surface); gap: 6px; font-weight: 600; }
+.sk-groups button.sk-group small { color: var(--secondary); font-weight: 500; }
+.sk-groups button.sk-group[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.sk-groups button.sk-group[aria-pressed=true] small { color: var(--accent-strong); }
+.sk-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); align-self: center; }
+/* The list scrolls in its own box beside the view (its height is measured: --sk-list-h). */
+/* The scroll bar as the app's other scrolling boxes have it (thin, no arrow buttons). The list is the
+   rows' container: the slider column is a share of the list, the same on every row. */
+.sk-list { height: var(--sk-list-h, 400px); border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); overflow-y: auto; overscroll-behavior: contain; min-height: 0;
+  scrollbar-width: thin; scrollbar-color: var(--border) transparent; container-type: inline-size; }
+.sk-group-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: 8px; padding: 5px 10px; background: var(--elevated); border-bottom: 1px solid var(--border-subtle); font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--secondary); }
+:root:lang(zh) .sk-group-head { letter-spacing: 0; text-transform: none; font-size: 12px; }
+.sk-group-head small { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
+.sk-group-head .sk-changed { color: var(--accent-strong); }
+.sk-row { display: grid; grid-template-columns: minmax(0, 1fr) clamp(70px, 33cqi, 260px) 54px 24px; gap: 8px; align-items: center; min-height: 36px; padding: 3px 8px 3px 10px; border-bottom: 1px solid var(--border-subtle); }
+.sk-group-rows:last-child .sk-row:last-child { border-bottom: 0; }
+.sk-row.on { background: var(--accent-faint); }
+/* One line: the file's name gives way first, then the readable name is cut (the hover has both). */
+.sk-name { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 7px; line-height: 1.3; }
+.sk-name > * { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.sk-name strong { font-size: 12.5px; font-weight: 500; color: var(--secondary); }
+.sk-row.on .sk-name strong { color: var(--text); font-weight: 600; }
+.sk-name small { font-size: 11px; color: var(--muted); }
+.sk-name .sk-own { font-size: 12.5px; color: var(--text); }
+.sk-name .sk-noword { flex: none; }
+.sk-noword { display: inline-flex; align-items: center; padding: 0 6px; border: 1px dashed var(--border); border-radius: 8px; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.sk-row input[type=range] { width: 100%; min-height: 0; padding: 0; accent-color: var(--accent); }
+.prep-workspace .sk-row input[type=number] { width: 54px; min-height: 26px; height: 26px; padding: 2px 5px; font-size: 12px; text-align: right; border-radius: 6px; }
+.prep-workspace .sk-row button.sk-zero { min-height: 24px; height: 24px; width: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--secondary); font-size: 14px; }
+.prep-workspace .sk-row button.sk-zero:hover { background: var(--hover); color: var(--text); }
+.sk-empty-list { margin: 0; padding: 18px 12px; text-align: center; color: var(--secondary); font-size: 12.5px; }
+.sk-missing { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 7px 10px; border: 1px solid rgba(var(--warn-rgb), .45); border-radius: 8px; background: rgba(var(--warn-rgb), .08); }
+.sk-missing .hint { margin: 0; color: var(--warn-text); }
+.prep-workspace .sk-missing button { min-height: 28px; padding: 2px 10px; font-size: 12px; }
+.sk-about { font-size: 12px; color: var(--muted); margin: 0; }
+.sk-view-notes { display: grid; gap: 6px; }
+.sk-view-notes p, .sk-notes-narrow p { margin: 0; font-size: 12px; }
+.sk-notes-narrow { display: none; gap: 6px; }
+
+/* The 3D view while the Shape keys tab is open: the framing on the stage, a caption at its foot. */
+.sk-frame { position: absolute; left: 10px; top: 10px; z-index: 2; }
+.prep-workspace .sk-frame.segmented button { min-height: 28px; padding: 3px 11px; font-size: 12px; font-weight: 600; color: var(--secondary); background: color-mix(in srgb, var(--elevated) 85%, transparent); }
+.prep-workspace .sk-frame.segmented button[aria-checked=true] { background: var(--accent-soft); color: var(--accent-strong); }
+.sk-caption { position: absolute; left: 10px; bottom: 10px; right: 10px; z-index: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--secondary); pointer-events: none; }
+.sk-caption .sk-live { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 11px; border: 1px solid var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.sk-caption .sk-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.sk-caption .sk-still { padding: 2px 9px; border-radius: 11px; border: 1px solid var(--border); background: var(--surface-secondary); color: var(--secondary); font-weight: 600; }
+
+/* Narrow (the frame's own breakpoint): stacked, one page scroll, the view shorter and kept in sight,
+   the group heads stick under it. Only while the Shape keys tab is open. A sticky box keeps clear of
+   its scroller's padding, so both offsets take the page's top padding back (else the list shows in a
+   strip above the stuck view). */
+@container prep-studio (max-width: 960px) {
+  .prep-studio .prep-studio-grid:has(#prep-panel-shapes:not([hidden])) > .prep-studio-view { position: sticky; top: calc(-2px - var(--workspace-pad-top, 0px)); z-index: 3; }
+  .prep-studio .prep-studio-grid:has(#prep-panel-shapes:not([hidden])) .prep-view .studio-view-foot { display: none; }
+  .prep-studio .prep-studio-grid:has(#prep-panel-shapes:not([hidden])) .prep-view .viewport { height: 230px; min-height: 0; }
+  .sk-notes-narrow { display: grid; }
+  .sk-list { height: auto; overflow: visible; }
+  .sk-group-head { top: calc(276px - var(--workspace-pad-top, 0px)); }
+}

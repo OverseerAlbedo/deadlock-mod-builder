@@ -118,8 +118,9 @@ export function suggestedMappings(report: InspectionReport, saved: Mappings, str
 /** The hero's own pieces as switched on Mesh mapping: render node to piece id to kept. */
 export type PieceChoices = Record<string, Record<string, boolean>>;
 /** Whether a build keeps a piece: the saved switch, else the analysis' default (a weapon built
- * into the body mesh that no fitted gun of yours stands in for). Rust `built_in::kept_ids`. */
-export const pieceKept = (piece: HeroPiece, saved?: boolean) => saved ?? (Boolean(piece.weapon) && !piece.gun_replaced);
+ * into the body mesh that no fitted gun of yours stands in for, or a piece held in a hand). Rust
+ * `Piece::kept_by_default` and `built_in::kept_ids`. */
+export const pieceKept = (piece: HeroPiece, saved?: boolean) => saved ?? (Boolean(piece.held) || (Boolean(piece.weapon) && !piece.gun_replaced));
 /** The render nodes whose own pieces can be kept: base nodes with pieces that show your meshes. */
 export function piecesNodes(report: InspectionReport, saved: Mappings) {
   const effective = effectiveMappings(report, saved);
@@ -270,7 +271,7 @@ export function MappingTable({ report, meshes, busy, update, point, marked, piec
 }
 
 /** Under a render node that shows your meshes: the hero's own pieces in it, each with a Keep switch
- * (weapons built into the body mesh are kept by default). Labels are the game's bone and material
+ * (weapons built into the body mesh and pieces held in a hand are kept by default). Labels are the game's bone and material
  * names and stay as they come. */
 function PiecesRow({ node, pieces, choices, busy, update }: { node: string; pieces: HeroPiece[]; choices: PieceChoices; busy: boolean; update: (pieces: PieceChoices) => void }) {
   const t = useT();
@@ -288,6 +289,7 @@ function PiecesRow({ node, pieces, choices, busy, update }: { node: string; piec
             <span className="mapping-piece-name">{piece.label}</span>
           </label>
           {piece.weapon && <span className="mapping-piece-tag">{t('weapon')}</span>}
+          {piece.held && <span className="mapping-piece-tag">{t('held')}</span>}
           <small className="muted">{tp(piece.faces, { one: '{count} face', other: '{count} faces' })}</small>
           {piece.weapon && piece.gun_replaced && <small className="muted">{t('Off by default: your fitted gun follows the same bones.')}</small>}
         </li>;

@@ -22,6 +22,8 @@ pub enum Kind {
     Ear,
     Cloth,
     LongSkirt,
+    /// One column of a flat sheet of loose bones tied by the model's joints (`sheets.rs`).
+    Sheet,
     Accessory,
     /// Gentle spring for breasts (optional breast motion).
     Breast,
@@ -41,6 +43,7 @@ impl Kind {
             "ear" => Ok(Self::Ear),
             "cloth" => Ok(Self::Cloth),
             "long_skirt" => Ok(Self::LongSkirt),
+            "sheet" => Ok(Self::Sheet),
             "accessory" => Ok(Self::Accessory),
             "breast" => Ok(Self::Breast),
             "butt" => Ok(Self::Butt),
@@ -461,6 +464,11 @@ struct Basis {
 }
 const JOINED_PANEL: &str = "Weighted mesh joins adjacent moving groups into one cloth panel";
 const NO_IDENTITY: &str = "No unambiguous part identity; conservative accessory support";
+/// Typed by the last fallback alone: an accessory nobody chose, for no reason
+/// but [`NO_IDENTITY`]. Only such a part has no evidence of its own.
+fn typed_by_fallback(explicit: bool, kind: Kind, reason: &str) -> bool {
+    !explicit && kind == Kind::Accessory && reason.starts_with(NO_IDENTITY)
+}
 
 /// The name with its side marker replaced (L/R, Left/Right as a word, 左/右),
 /// when it has exactly one: L_sleeveD_01_jnt_1 and R_sleeveD_01_jnt_1 match.
@@ -672,7 +680,7 @@ pub fn analyze(
             reason.push_str(if kind==Kind::Hair {"; shared hair movement and twist protection need one non-collapsed chain of at least two weighted bones"} else {"; twist protection needs one non-collapsed chain of at least two weighted bones"});
         }
         let basis=Basis{explicit:explicit.is_some(),by_join:reason==JOINED_PANEL,own_streamer:supported&&slender&&flat,bones:chain.len(),length,
-            fallback:explicit.is_none()&&kind==Kind::Accessory&&reason.starts_with(NO_IDENTITY),anchor:g.anchor.clone(),group_bones:g.bones.len()};
+            fallback:typed_by_fallback(explicit.is_some(),kind,&reason),anchor:g.anchor.clone(),group_bones:g.bones.len()};
         // Panels whose mesh joins their neighbors stay one sheet (panels such as PF_0_*).
         let strips=if explicit.is_none()&&kind==Kind::Cloth&&reason!=JOINED_PANEL {
             let shape=|bones:&[String]|radii(&bones.iter().flat_map(|b|bone_points.get(b).into_iter().flatten().copied()).collect::<Vec<_>>());
@@ -831,6 +839,16 @@ mod tests {
         // The chains differ (bone count or length).
         assert_eq!(kinds(vec![(part("L_sleeve", Kind::Cloth), basis(false, true, true, 12, 56.)), (part("R_sleeve", Kind::Streamer), basis(false, false, true, 30, 56.))]), [Kind::Cloth, Kind::Streamer]);
         assert_eq!(kinds(vec![(part("L_sleeve", Kind::Cloth), basis(false, true, true, 30, 30.)), (part("R_sleeve", Kind::Streamer), basis(false, false, true, 30, 56.))]), [Kind::Cloth, Kind::Streamer]);
+    }
+    #[test]
+    fn only_the_last_fallback_counts_as_a_part_with_no_evidence_of_its_own() {
+        assert!(typed_by_fallback(false, Kind::Accessory, NO_IDENTITY));
+        // A chosen type, a type found from a name or the mesh, and any other
+        // kind are evidence of their own.
+        assert!(!typed_by_fallback(true, Kind::Accessory, NO_IDENTITY));
+        assert!(!typed_by_fallback(false, Kind::Accessory, "Part name checked against its weighted mesh and attachment hierarchy"));
+        assert!(!typed_by_fallback(false, Kind::Cloth, JOINED_PANEL));
+        assert!(!typed_by_fallback(false, Kind::Rigid, NO_IDENTITY));
     }
     #[test]
     fn a_side_typed_only_by_the_fallback_follows_its_cloth_twin() {

@@ -187,7 +187,7 @@ pub fn diagnostic(output: &str) -> Option<String> {
     }
     if !missing.is_empty() {
         return Some(format!(
-            "Native ModelDoc class registration failed: {}. A loaded animationsystem.dll or modeldoc_utils.dll does not establish these node factories. Use Setup → Scan ModelDoc classes to inspect the actual binary family, then select a compatible model toolset. Required skeleton/AG2 nodes are retained; this is not a DMX or material error.",
+            "The model compiler could not load these ModelDoc classes: {}. Its files do not belong together (a model toolset with files copied in from another version). Choose Reduced CSDK 13 as the Community SDK in Settings, or set up the downloaded model toolset again (Settings → Advanced → Downloaded model toolset (older setups) → Set up model compiler…). Your model and its materials are not the cause.",
             missing.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
@@ -213,15 +213,15 @@ pub fn interpret_probe(output: &str) -> Result<u32> {
             return Err(invalid(problem));
         }
     }
-    let (from,target)=mismatch(output).ok_or_else(||invalid("Compiler format probe was inconclusive. See compiler-format.json and Copy Log. In Setup, select 40 or 41 only when confirmed by this compiler's own loader diagnostic. No model or input files were converted."))?;
+    let (from,target)=mismatch(output).ok_or_else(||invalid("The app could not tell which ModelDoc format the model compiler reads (compiler-format.json in the saved log shows its answer). Choose Reduced CSDK 13 as the Community SDK in Settings; with a downloaded model toolset, set ModelDoc format (Settings → Advanced, in Expert) to 40 or 41 only when the compiler's own messages name it. No model or input files were changed."))?;
     if from != PROBE_FORMAT {
         return Err(invalid(
-            "Compiler format probe was inconclusive. No model or input files were converted.",
+            "The app could not tell which ModelDoc format the model compiler reads. Choose Reduced CSDK 13 as the Community SDK in Settings. No model or input files were changed.",
         ));
     }
     if ![40, 41].contains(&target) {
         return Err(invalid(format!(
-            "Unsupported ModelDoc{target} compiler target. No automatic conversion is implemented."
+            "The model compiler reads the ModelDoc{target} format, which the app cannot write. Choose Reduced CSDK 13 as the Community SDK in Settings. No model or input files were changed."
         )));
     }
     Ok(target)
@@ -456,7 +456,7 @@ pub fn quaternion_of(angles: [f64; 3]) -> [f64; 4] {
 /// node's transforms over the DMX's, and decompiles from October 2026 write
 /// them around 0.002 inches off the compiled model: the compiled replacement
 /// then misses the exact bind pose that restoring the game's cloth requires
-/// ("Bind transform outside original-physics transfer budget"). Older
+/// (`deadlock_skeleton::transfer_moved`). Older
 /// decompiles match the compiled values and are left alone. Returns how many
 /// bones were changed.
 pub fn with_compiled_bone_transforms(text: &str, compiled: &deadlock_skeleton::Skeleton) -> Result<(String, usize)> {

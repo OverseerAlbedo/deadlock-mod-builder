@@ -2,6 +2,7 @@ import { useId, type PropsWithChildren, type ReactNode } from 'react';
 import { useState as useCopyState } from 'react';
 import type { ErrorHelp, StepStatus } from '../models';
 import { scrubUser } from '../api';
+import { withoutIntegrityHead } from '../errorDetails';
 import { mc, t, tc, useT } from '../i18n';
 // i18n-area: common
 
@@ -37,20 +38,21 @@ export function Field({ label, value, onChange, hint, disabled = false }: {
 }
 /** An error with what went wrong in plain words, the steps to fix it and a
  * button to the page where the fix happens (help from troubleshooting.rs). */
-/** `shownTitle` / `shownDetails`: what is drawn when it differs from what is copied (the app's own
- * words in the interface language); Copy for support always copies `title` and `details`. */
-export function ErrorNotice({ title, details, dismiss, help, go, shownTitle = title, shownDetails = details }: { title: string; details: string; dismiss?: () => void; help?: ErrorHelp | null; go?: (page: string) => void; shownTitle?: string; shownDetails?: string }) {
+/** `shownTitle` / `shownDetails` / `shownHelp`: what is drawn when it differs from what is copied (the
+ * app's own words, or the backend's translation, in the interface language); Copy for support always
+ * copies `title`, `help` and `details`. */
+export function ErrorNotice({ title, details, dismiss, help, go, shownTitle = title, shownDetails = details, shownHelp = help }: { title: string; details: string; dismiss?: () => void; help?: ErrorHelp | null; go?: (page: string) => void; shownTitle?: string; shownDetails?: string; shownHelp?: ErrorHelp | null }) {
   useT();
   const [copied, setCopied] = useCopyState(false);
   // Copied text never carries the Windows user name; it is meant to be shared.
   const copy = () => { void navigator.clipboard?.writeText(scrubUser([title, help?.cause, details].filter(Boolean).join('\n\n'))).then(() => setCopied(true)).catch(() => setCopied(false)); };
   return <div className="error-notice" role="alert"><div className="row"><strong>{shownTitle}</strong><div className="row"><button className="tertiary" onClick={copy}>{copied ? t('Copied') : t('Copy for support')}</button>{dismiss && <button className="tertiary" onClick={dismiss}>{t('Dismiss')}</button>}</div></div>
-    {help && <div className="error-help">
-      <p className="error-cause">{help.cause}</p>
-      {help.steps.length > 0 && <><p className="error-help-title">{t('What to do')}</p><ol>{help.steps.map(step => <li key={step}>{step}</li>)}</ol></>}
-      {help.action && go && <button className="primary" onClick={() => { go(help.action!.page); }}>{help.action.label}</button>}
+    {help && shownHelp && <div className="error-help">
+      <p className="error-cause">{shownHelp.cause}</p>
+      {shownHelp.steps.length > 0 && <><p className="error-help-title">{t('What to do')}</p><ol>{shownHelp.steps.map((step, index) => <li key={help.steps[index] ?? step}>{step}</li>)}</ol></>}
+      {help.action && go && <button className="primary" onClick={() => { go(help.action!.page); }}>{shownHelp.action?.label ?? help.action.label}</button>}
     </div>}
-    <details><summary>{t('Technical details')}</summary><pre>{shownDetails}</pre></details></div>;
+    <details><summary>{t('Technical details')}</summary><pre>{withoutIntegrityHead(shownDetails, title)}</pre></details></div>;
 }
 export function NavIcon({ type }: { type: 'project' | 'model' | 'time' | 'log' | 'settings' }) {
   const paths = {

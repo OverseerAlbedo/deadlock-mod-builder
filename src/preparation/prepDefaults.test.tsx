@@ -31,7 +31,8 @@ function Harness({start=fresh,...rest}:HarnessProps){
 }
 const gate={active:false};
 const current=()=>JSON.parse(screen.getByTestId('project').textContent!) as Project;
-const radios=(group:string)=>within(screen.getByRole('radiogroup',{name:group})).getAllByRole('radio') as HTMLInputElement[];
+/** The radios of one group, without those of a group inside it (the Arms rows inside a card). */
+const radios=(group:string)=>{const box=screen.getByRole('radiogroup',{name:group});return (within(box).getAllByRole('radio') as HTMLInputElement[]).filter(radio=>radio.parentElement!.closest('[role=radiogroup]')===box);};
 const chosen=(group:string)=>radios(group).find(radio=>radio.checked)?.value??'';
 const openGroup=(name:string)=>fireEvent.click(screen.getByRole('tab',{name:new RegExp(`^${name}`)}));
 /** Chooses the model file (as step 1 does without preparing). */
@@ -49,12 +50,12 @@ describe('Default fit for new models',()=>{
     expect(current().preparation_options.fit_mode).toBe('preserve_proportions');
     fireEvent.click(screen.getByRole('tab',{name:/Fit & review/}));
     expect(chosen('Model fitting')).toBe('preserve_proportions');
-    // Match hero proportions stays first; the badge goes with the setting, never to the own-arms card.
-    expect(radios('Model fitting').map(radio=>radio.value)).toEqual(['match_target','preserve_proportions','own_arms']);
-    expect(screen.getByRole('radio',{name:/Preserve source proportions\s*default/})).toBeInTheDocument();
+    // Preserve source proportions comes first; the badge goes with the setting.
+    expect(radios('Model fitting').map(radio=>radio.value)).toEqual(['preserve_proportions','match_target']);
+    expect(screen.getByRole('radio',{name:/^Preserve source proportions\s*default/})).toBeInTheDocument();
     expect(screen.queryByRole('radio',{name:/Match hero proportions\s*default/})).toBeNull();
-    expect(screen.queryByRole('radio',{name:/own arms \(new\)\s*default/})).toBeNull();
-    expect(current().preparation_options).not.toHaveProperty('fit_own_arms');
+    // Settings → Arms for new models (the model's own arms unless set otherwise) is written too.
+    expect(current().preparation_options.fit_own_arms).toBe(true);
     openGroup('Legs');expect(chosen('Leg joints')).toBe('pelvis');
     fireEvent.click(screen.getByRole('button',{name:'Prepare model'}));await screen.findByText('Prepared output');
     expect(native.preparationConvert.mock.calls.at(-1)![2]).toMatchObject({fit_mode:'preserve_proportions'});

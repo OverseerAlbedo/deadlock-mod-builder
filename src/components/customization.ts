@@ -19,7 +19,8 @@ export function changeCustomization(
       ...project.customization,
       ...changes,
       ...(activate ? { enabled: true } : {}),
-      schema: project.customization.schema ?? 1,
+      // The extras version stays as it was: absent means version 1 (Rust `Customization::schema`). Writing it here
+      // made a project differ from the one Analyze checked even after the change was undone.
     },
   };
 }

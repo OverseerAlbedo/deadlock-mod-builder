@@ -107,3 +107,7 @@ label.prep-switch-row .prep-switch-text { font-weight: 600; cursor: pointer; }
 .prep-gun-settings .prep-gun-apply p { margin: 3px 0 0; }
 @container prep-gun (max-width: 520px) { .prep-gun-settings .prep-gun-apply { grid-template-columns: minmax(0, 1fr); } .prep-gun-selects .field { grid-template-columns: minmax(0, 1fr); } }
 .prep-separate-gun { margin-top: 10px; }
+/* The gun's two choices have long names ("Copy the original gun's bone weights (moving parts follow)"): in a settings column below this
+   width the label goes above its select, which then takes the whole width instead of about 190 px. */
+.prep-gun-settings { container: prep-gun-settings / inline-size; }
+@container prep-gun-settings (max-width: 600px) { .prep-gun-selects .field { grid-template-columns: minmax(0, 1fr); gap: 4px; } }

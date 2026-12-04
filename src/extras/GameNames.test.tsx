@@ -11,14 +11,14 @@ import { ExtrasWorkspace } from "./ExtrasPage";
 import { clearExtraMediaCache } from "./media";
 import { forgetExtrasTabs } from "./extrasTabs";
 import { forgetItemCatalog, Items } from "./Items";
-import { itemCatalogFixture } from "./itemFixtures";
+import { itemCatalogFixture, itemsFileAnswers } from "./itemFixtures";
 import type { ItemNameRow, ItemNamesState } from "./itemNames";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
 
 // The game's own names in the interface language on the Extras pages and the copy notice:
 // shown (tiles, side panel, chips, sentences) and searched, while what is saved and sent stays
 // the English name, the token or the name the user typed.
-const native = vi.hoisted(() => ({ validateAssetPath: vi.fn(), previewExtra: vi.fn(), itemCatalog: vi.fn(), itemNamesState: vi.fn(), gameNames: vi.fn(), discoverWeaponModels: vi.fn() }));
+const native = vi.hoisted(() => ({ validateAssetPath: vi.fn(), previewExtra: vi.fn(), itemCatalog: vi.fn(), itemNamesState: vi.fn(), gameNames: vi.fn(), discoverWeaponModels: vi.fn(), projectItemsState: vi.fn(), checkItemsFile: vi.fn() }));
 vi.mock("../api", async (original) => ({ ...(await original<typeof import("../api")>()), api: native }));
 vi.mock("./AudioPlayer", () => ({ AudioPlayer: () => <div /> }));
 
@@ -30,6 +30,9 @@ function chineseNames(): GameNames {
     language: "zh-CN",
     heroes: { Haze: "海兹", Vindicta: "维迪塔" },
     items: { [items.items[0].items[0].toLowerCase()]: "近战专家", upgrade_clip_size: "扩容弹匣", item_projectile_test_01: "投射物测试" },
+    hero_search: {},
+    // Made-up search words.
+    item_search: { upgrade_clip_size: "扩容弹匣 sousuosan Kuo" },
     missing: [],
   };
 }
@@ -71,6 +74,7 @@ beforeEach(async () => {
   native.itemCatalog.mockImplementation(async () => structuredClone(items));
   native.itemNamesState.mockImplementation(async (rows: ItemNameRow[]) => namesState(rows));
   native.gameNames.mockImplementation(async () => chineseNames());
+  itemsFileAnswers(native);
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:test"), revokeObjectURL: vi.fn() }));
 });
 afterEach(async () => {
@@ -105,6 +109,24 @@ describe("Game item names on the Items page", () => {
     expect(screen.getByText("游戏中为扩容弹匣")).toBeInTheDocument();
     // The other record's name, as the game shows it.
     expect(screen.getByText(/投射物测试/)).toBeInTheDocument();
+  });
+
+  it("the search finds an item by the game's search words too, word by word, and never shows them", async () => {
+    await inChinese();
+    render(<ItemsPage />);
+    expect(await library().findByRole("button", { name: "扩容弹匣" })).toBeInTheDocument();
+    for (const query of ["sousuosan", "SOUSUOSAN", "kuo sousuo", "扩容 sousuosan"]) {
+      fireEvent.change(searchBox(), { target: { value: query } });
+      expect(library().getByRole("button", { name: "扩容弹匣" }), query).toBeInTheDocument();
+      expect(library().queryByRole("button", { name: "近战专家" }), query).toBeNull();
+    }
+    expect(library().getByRole("button", { name: "扩容弹匣" })).not.toHaveTextContent(/sousuo/i);
+    fireEvent.change(searchBox(), { target: { value: "sousuosan zzz" } });
+    expect(library().queryByRole("button", { name: "扩容弹匣" })).toBeNull();
+    // In English the search words are not used.
+    fireEvent.change(searchBox(), { target: { value: "sousuosan" } });
+    await act(() => setLanguage("en"));
+    expect(library().queryByRole("button", { name: "Extended Magazine" })).toBeNull();
   });
 
   it("a rename is saved exactly as typed under the item's token, and the game's shown name removes it again", async () => {

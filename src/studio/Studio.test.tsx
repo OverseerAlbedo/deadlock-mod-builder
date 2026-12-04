@@ -65,6 +65,8 @@ describe('Labels on the model', () => {
     const set = partLabels([node('t1', 'tail', 'tail'), node('h1', 'hair_l', 'hair'), node('h2', 'hair_l', 'hair'), node('h3', 'hair_r', 'hair'), node('c', 'clip', 'rigid'), node('x', 'odd', 'long_skirt')], 'tail', select)!;
     expect(set.items.map(item => [item.id, item.text, item.detail, item.active])).toEqual([['hair', 'Hair', '2 parts', false], ['tail', 'Tails', '1 part', true], ['long_skirt', 'Long skirts', '1 part', false]]);
     expect(set.items[0].bones).toEqual(['h1', 'h2', 'h3']);
+    // They can be hidden, in Still and in Movement alike.
+    expect(set.toggle).toBe('Moving part labels');
     expect(partLabels([node('c', 'clip', 'rigid')], null, select)).toBeNull();
   });
 });

@@ -94,6 +94,24 @@ fn quantile95(mut samples: Vec<f64>) -> f64 {
     samples[((samples.len() - 1) as f64 * 0.95).round() as usize]
 }
 
+/// The arm capsules (`ARMS`) on `skeleton`: each on the hero's arm bones, also
+/// when the hero names them behind one word (`own_arms::arm_names`), or on the
+/// own-arm twins of those bones (`twins`; a tip without a twin is left empty).
+fn arm_capsules(skeleton: &deadlock_skeleton::Skeleton, twins: &std::collections::BTreeSet<String>) -> Vec<(String, String, f64)> {
+    let names = deadlock_preparation::own_arms::arm_names(skeleton);
+    let named = |n: &str| names.get(n).cloned().unwrap_or_else(|| n.to_string());
+    let own = |name: &str| format!("{}{name}", deadlock_preparation::own_arms::PREFIX);
+    ARMS.iter()
+        .map(|&(bone, tip, start)| {
+            let (bone, tip) = (named(bone), named(tip));
+            if twins.contains(&own(&bone)) {
+                (own(&bone), if twins.contains(&own(&tip)) { own(&tip) } else { String::new() }, start)
+            } else {
+                (bone, tip, start)
+            }
+        })
+        .collect()
+}
 /// Leg colliders for the character in `d` (the prepared model, on the hero
 /// skeleton), within the limits of `clear` (the automatic proxy at rest, in
 /// model space). Legs the skeleton or the mesh does not have are skipped.
@@ -112,14 +130,7 @@ pub fn leg_colliders_with(d: &Dmx, clear: &Clearance, twins: &std::collections::
     let palette: Vec<Option<usize>> = bind.palette.iter().map(|&e| lookup.get(d.elements[e].name.as_str()).copied()).collect();
     let meshes = surface::mesh_data(d)?;
     let mut out = vec![];
-    let own = |name: &str| format!("{}{name}", deadlock_preparation::own_arms::PREFIX);
-    let arms = ARMS.map(|(bone, tip, start)| {
-        if twins.contains(&own(bone)) {
-            (own(bone), if twins.contains(&own(tip)) { own(tip) } else { String::new() }, start)
-        } else {
-            (bone.to_string(), tip.to_string(), start)
-        }
-    });
+    let arms = arm_capsules(skeleton, twins);
     let named = |list: &[(&str, &str, f64)]| list.iter().map(|&(b, t, s)| (b.to_string(), t.to_string(), s)).collect::<Vec<_>>();
     for (bone, tip, start) in named(&LEGS).into_iter().chain(named(&[NECK])).chain(arms) {
         let (bone, tip) = (bone.as_str(), tip.as_str());
@@ -196,7 +207,9 @@ fn head_collider(
         }
         _ => [0., 0., 1.],
     };
-    let forward = match (lookup.get("arm_upper_L"), lookup.get("arm_upper_R")) {
+    let arms = deadlock_preparation::own_arms::arm_names(skeleton);
+    let upper = |side: &str| arms.get(&format!("arm_upper_{side}")).and_then(|name| lookup.get(name.as_str()));
+    let forward = match (upper("L"), upper("R")) {
         (Some(&l), Some(&r)) => {
             let lateral = sub(joint(l), joint(r));
             let side = sub(lateral, up.map(|x| x * dot(lateral, up)));
@@ -413,6 +426,37 @@ impl Clearance {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn skeleton(names: &[&str]) -> deadlock_skeleton::Skeleton {
+        let n = names.len();
+        deadlock_skeleton::Skeleton { names: names.iter().map(|s| s.to_string()).collect(), parents: (-1..n as i32 - 1).collect(),
+            positions: vec![[0., 0., 1.]; n], rotations: vec![[0., 0., 0., 1.]; n], scales: vec![1.; n], flags: vec![0; n] }
+    }
+    /// The arm capsules go on the hero's arm bones also when their names sit behind
+    /// one word, and on the own-arm twins of those bones.
+    #[test]
+    fn the_arm_capsules_find_arms_named_behind_one_word() {
+        let plain = skeleton(&["chest", "arm_upper_L", "arm_lower_L", "hand_L", "arm_upper_R", "arm_lower_R", "hand_R"]);
+        let names = |list: Vec<(String, String, f64)>| list.into_iter().map(|(b, t, _)| format!("{b}>{t}")).collect::<Vec<_>>();
+        assert_eq!(names(arm_capsules(&plain, &Default::default())), ["arm_upper_L>arm_lower_L", "arm_lower_L>hand_L", "arm_upper_R>arm_lower_R", "arm_lower_R>hand_R"]);
+        let word = skeleton(&["chest", "pet_arm_upper_L", "pet_arm_lower_L", "hand_L", "pet_arm_upper_R", "pet_arm_lower_R", "hand_R"]);
+        assert_eq!(names(arm_capsules(&word, &Default::default())), ["pet_arm_upper_L>pet_arm_lower_L", "pet_arm_lower_L>hand_L", "pet_arm_upper_R>pet_arm_lower_R", "pet_arm_lower_R>hand_R"]);
+        let twins = ["dmb_own_pet_arm_upper_L", "dmb_own_pet_arm_lower_L"].map(String::from).into_iter().collect();
+        assert_eq!(names(arm_capsules(&word, &twins))[..2], ["dmb_own_pet_arm_upper_L>dmb_own_pet_arm_lower_L", "dmb_own_pet_arm_lower_L>"]);
+    }
+    #[test]
+    fn the_way_to_the_body_stops_where_it_first_comes_near_a_body_point() {
+        // A wall of body points at x = 5 (y and z from -2 to 2).
+        let wall: Vec<V> = (-8..=8).flat_map(|y| (-8..=8).map(move |z| [5., y as f64 * 0.25, z as f64 * 0.25])).collect();
+        let grid = BodyGrid::new(&wall);
+        let (s, at) = way_to_body(&grid, [0., 0., 0.], [10., 0., 0.], 20.).unwrap();
+        assert!((s - (5. - WAY_CONTACT)).abs() <= 0.25, "{s}");
+        assert!((at[0] - s).abs() < 1e-9 && at[1] == 0. && at[2] == 0.);
+        // Not within the reach, or away from the wall: no contact.
+        assert_eq!(way_to_body(&grid, [0., 0., 0.], [10., 0., 0.], 3.), None);
+        assert_eq!(way_to_body(&grid, [0., 0., 0.], [-10., 0., 0.], 20.), None);
+        // The way ends before the wall.
+        assert_eq!(way_to_body(&grid, [0., 0., 0.], [2., 0., 0.], 20.), None);
+    }
     #[test]
     fn a_fixed_node_never_sits_deeper_than_its_nearest_cloth_reaches() {
         // Issue #4: a hair's fixed ring deep in the head capsule, one short rod
@@ -492,6 +536,46 @@ impl BodyGrid {
         }
         (best <= limit).then_some(best)
     }
+}
+
+/// A point on its way toward the body counts as touching it within this many
+/// inches of a body point.
+pub const WAY_CONTACT: f64 = 0.5;
+/// How far a joint may go from `from` straight toward `to`, at most `reach`
+/// inches, before it comes within [`WAY_CONTACT`] of the body, with the point
+/// where it does; `None` when it never does on that stretch.
+pub(crate) fn way_to_body(grid: &BodyGrid, from: V, to: V, reach: f64) -> Option<(f64, V)> {
+    const STEP: f64 = 0.25;
+    let way = sub(to, from);
+    let length = norm(way);
+    if length <= 1e-9 { return None; }
+    let end = reach.min(length);
+    let mut s: f64 = 0.;
+    loop {
+        let at = [from[0] + way[0] / length * s, from[1] + way[1] / length * s, from[2] + way[2] / length * s];
+        if grid.nearest(at, WAY_CONTACT).is_some() { return Some((s, at)); }
+        if s >= end { return None; }
+        s = (s + STEP).min(end);
+    }
+}
+/// The body points of a model, as `fabric_gaps` measures to them: drawn
+/// vertices that bones outside `moving` weight at least half.
+pub(crate) fn body_grid(d: &Dmx, moving: &std::collections::BTreeSet<usize>, cancel: &CancellationToken) -> Result<BodyGrid> {
+    let bind = surface::binds(d)?;
+    let lookup = bind.skeleton.indices();
+    let palette: Vec<Option<usize>> = bind.palette.iter().map(|&e| lookup.get(d.elements[e].name.as_str()).copied()).collect();
+    let mut body = vec![];
+    for mesh in surface::mesh_data(d)?.values() {
+        for i in 0..mesh.positions.len() {
+            if i % 4096 == 0 { cancel.check()?; }
+            if !mesh.drawn[i] { continue; }
+            let still: f64 = mesh.joints[i].iter().zip(&mesh.weights[i])
+                .filter(|(slot, _)| !palette.get(**slot).copied().flatten().is_some_and(|bone| moving.contains(&bone)))
+                .map(|(_, w)| w).sum();
+            if still >= 0.5 { body.push(mesh.positions[i]); }
+        }
+    }
+    Ok(BodyGrid::new(&body))
 }
 
 /// How close each moving joint's own fabric comes to the body, for the joints

@@ -9,7 +9,7 @@
  * an undo or redo, and at a fence, so nothing merges into it any more.
  *
  * Fences: an operation that writes files the project points at (preparing, Analyze, a build, a
- * loaded outfit, another project, another hero) clears the history, so Undo never steps back
+ * loaded outfit, another project, a copy for another hero) clears the history, so Undo never steps back
  * across it. */
 import type { Project } from '../models';
 

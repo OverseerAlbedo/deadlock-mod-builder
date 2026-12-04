@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project, ResourceReplacement } from '../models';
@@ -15,12 +17,16 @@ import type { TakenReport, TakenSources } from '../motion/takenTypes';
 import { ExtrasWorkspace } from '../extras/ExtrasPage';
 import { TAG_TOO_LONG, type HeroTagsState } from '../extras/heroTags';
 import { SelectScreenPage } from './SelectScreenPage';
-import { forgetHeroTagStates } from './HeroTagsEditor';
+import { forgetHeroTagStates, resetQuestion } from './HeroTagsEditor';
+import { setLanguage, t } from '../i18n';
+import { resetHeroTags } from '../build/heroTagsCheck';
+import { acceptNotice, forgetReachNotices, NOTICES_ACCEPTED } from '../components/reachNotices';
 import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 
 const native = vi.hoisted(() => ({
   motionCatalog: vi.fn(), clipFit: vi.fn(), clipPreview: vi.fn(), validateAssetPath: vi.fn(), previewExtra: vi.fn(), heroTagsState: vi.fn(),
   madeClipCheck: vi.fn(), takenClipCheck: vi.fn(), takenClipHeroes: vi.fn(), takenClipSources: vi.fn(), takenClipReport: vi.fn(), takenClipPreview: vi.fn(),
+  checkHeroTags: vi.fn(), rebuildHeroTags: vi.fn(),
 }));
 vi.mock('../api', async original => ({ ...await original<typeof import('../api')>(), api: native }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
@@ -45,7 +51,14 @@ const ENTRIES = [
 ];
 const ROSTER = 'panorama/images/heroes/sample_vertical_psd.vtex_c';
 const icon = (path: string, extra: Partial<CatalogEntry> = {}): CatalogEntry => ({ path, target: path, label: path.split('/').pop()!.replace(/_psd\.vtex_c$|\.vsvg_c$/, '').replace(/_/g, ' '), supported: true, width: 120, height: 200, original_sha256: 'aa', ...extra });
-const ICONS = [icon('panorama/images/heroes/sample_card_psd.vtex_c'), icon(ROSTER, { select_screen: 'roster' }), icon('panorama/images/heroes/hero_names/sample.vsvg_c', { supported: false, select_screen: 'name' })];
+// The ability pictures: each ability's own picture at its place 1 to 4, as the catalog labels it, and a
+// buff picture that ability 3 reaches (same group and place, named by the ability's definition).
+const ABILITY_NAMES = ['First Strike', 'Second Wind', 'Third Eye', 'Fourth Wall'];
+const ABILITY = (slot: number) => `panorama/images/hud/abilities/sample/sample_ability${slot}_psd.vtex_c`;
+const ability = (slot: number) => icon(ABILITY(slot), { label: ABILITY_NAMES[slot - 1], width: 128, height: 128, select_screen: 'ability', picture: { group: 'ability', slot, order: slot, place: `Ability ${slot} in the ability bar` } });
+const BUFF = 'panorama/images/hud/modifiers/sample_buff_psd.vtex_c';
+const ICONS = [icon('panorama/images/heroes/sample_card_psd.vtex_c'), icon(ROSTER, { select_screen: 'roster' }), icon('panorama/images/heroes/hero_names/sample.vsvg_c', { supported: false, select_screen: 'name' }),
+  ability(1), ability(2), ability(3), ability(4), icon(BUFF, { label: 'Third Eye buff', picture: { group: 'ability', slot: 3, order: 3, place: 'Named by the definition of Third Eye' } })];
 const assets: ComponentCatalog = { hero_path: HERO, icons: ICONS, animations: [], effects: [], audio: [], variants: [], animation_unavailable: null, warnings: [] };
 const TAGS: HeroTagsState = { settable: true, keys: ['Citadel_Sample_HeroTag_1', 'Citadel_Sample_HeroTag_2', 'Citadel_Sample_HeroTag_3'], tags: ['Sniper', 'Soaring', 'One Shot Kill'], languages: ['english'], max_tags: 3, max_tag_chars: 24 };
 const base = { ...reference.cases[1].expected, original_model: HERO, hero_name: 'Sample', dmx: 'C:\\work\\prepared.dmx', animation_policy: 'preserve', ag2_mode: 'auto' } as unknown as Project;
@@ -88,7 +101,7 @@ async function open(ui: ReactElement) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks(); forgetClipPackets(); forgetMadeState(); forgetTakenState(); forgetHeroTagStates(); probe.mounts = 0; probe.unmounts = 0; history = new ProjectHistory(); writes = 0;
+  vi.clearAllMocks(); forgetClipPackets(); forgetMadeState(); forgetTakenState(); forgetHeroTagStates(); resetHeroTags(); native.checkHeroTags.mockReset(); probe.mounts = 0; probe.unmounts = 0; history = new ProjectHistory(); writes = 0;
   native.motionCatalog.mockImplementation(async () => ({ hero_path: HERO, animations: ENTRIES }));
   native.clipFit.mockResolvedValue({ kind: 'compiled', fits: true, checks: [] });
   native.clipPreview.mockImplementation(async (_p: Project, path: string) => packet(path.split('/').pop()!.replace('.vnmclip_c', '')));
@@ -134,6 +147,22 @@ describe('Select screen page', () => {
     expect(lit()).toBe('pose');
   });
 
+  it('shows its sections in the order of the numbers on the drawing, the legend and the headings', async () => {
+    await open(<Page initial={withCustomization()}/>);
+    const drawn = [...document.querySelectorAll('.ss-map-part[data-part]')].map(g => ({ id: g.getAttribute('data-part')!, mark: g.querySelector('.ss-map-mark text')!.textContent! }));
+    const byNumber = [...drawn].sort((a, b) => Number(a.mark) - Number(b.mark));
+    expect(byNumber.map(p => p.mark)).toEqual(['1', '2', '3', '4', '5']);
+    expect(byNumber.map(p => p.id)).toEqual(['pose', 'roster', 'name', 'tags', 'abilities']);
+    const legend = [...document.querySelectorAll('.ss-legend .ss-legend-row')];
+    expect(legend.map(row => row.querySelector('.ss-mark')!.textContent)).toEqual(['1', '2', '3', '4', '5']);
+    const sections = [...document.querySelectorAll<HTMLElement>('[data-section]')];
+    expect(sections.map(s => s.getAttribute('data-section'))).toEqual(byNumber.map(p => p.id));
+    for (const section of sections) {
+      const own = drawn.find(p => p.id === section.getAttribute('data-section'))!;
+      expect(section.querySelector('h3 .ss-mark')!.textContent).toBe(own.mark);
+    }
+  });
+
   it('keeps the 3D player mounted when another clip, part or section is chosen', async () => {
     await open(<Page initial={withCustomization()}/>);
     await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveTextContent('ui_hero_select'));
@@ -150,7 +179,7 @@ describe('Select screen page', () => {
   it('takes a pose with the Motion page’s own card: one step per choice', async () => {
     await open(<Page initial={withCustomization()}/>);
     const card = () => screen.getByRole('region', { name: 'Clip Menu screen: hero select' });
-    fireEvent.click(within(card()).getByRole('button', { name: 'Another hero’s animation' }));
+    fireEvent.click(within(card()).getByRole('button', { name: 'A game animation' }));
     fireEvent.click(await within(card()).findByRole('button', { name: 'Hero' }));
     fireEvent.click(await within(card()).findByRole('option', { name: 'Other' }));
     await waitFor(() => expect(within(card()).getByRole('button', { name: 'Animation' })).not.toBeDisabled());
@@ -163,6 +192,16 @@ describe('Select screen page', () => {
     expect(screen.getByText('1 change')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Test undo' }));
     expect(saved().customization.animations).toEqual([]);
+  });
+
+  it('counts changed tag and icon colors as changes of the hero tags', async () => {
+    await open(<Page initial={withCustomization({ hero_colors: { tag_background: '#2a7f3f', ability_icons: '#3a5fcd' } })}/>);
+    const tags = screen.getByRole('button', { name: /Hero tags · the three words/ });
+    expect(tags).toHaveTextContent('2 changed');
+    expect(tags).not.toHaveTextContent('the game’s text');
+    expect(screen.getByText('2 changes')).toBeInTheDocument();
+    // The card counts as its overview row does: its Reset to default… takes the colors back too.
+    expect(within(screen.getByRole('region', { name: 'Hero tags' })).getByText('2 changed')).toBeInTheDocument();
   });
 
   it('edits the roster picture with Extras’ editor and shows the name picture as the game’s', async () => {
@@ -178,14 +217,121 @@ describe('Select screen page', () => {
     expect(name).toHaveTextContent('Cannot be replaced yet');
     await waitFor(() => expect(native.previewExtra).toHaveBeenCalledWith(expect.objectContaining({ target: 'panorama/images/heroes/hero_names/sample.vsvg_c', kind: 'icons' })));
   });
+
+  it('shows the ability pictures as part 5 and opens the chosen one in the picture editor without writing', async () => {
+    await open(<Page initial={withCustomization()}/>);
+    const part = screen.getByRole('region', { name: 'Ability pictures' });
+    expect(part.querySelector('h3 .ss-mark')).toHaveTextContent('5');
+    const abilities = within(within(part).getByRole('list', { name: 'Abilities' })).getAllByRole('button');
+    expect(abilities.map(b => b.textContent)).toEqual(ABILITY_NAMES.map(name => expect.stringContaining(name)));
+    expect(part).not.toHaveTextContent('Third Eye buff');
+    expect(part).toHaveTextContent('0 of 4 replaced');
+    expect(screen.getByRole('button', { name: /Ability pictures · / })).toHaveTextContent('the game’s pictures');
+    fireEvent.pointerDown(abilities[1]);
+    fireEvent.click(abilities[1]);
+    expect(abilities[1]).toHaveAttribute('aria-pressed', 'true');
+    expect(lit()).toBe('abilities');
+    expect(within(part).getByRole('heading', { name: 'Second Wind' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Roster picture · the card/ }));
+    fireEvent.click(document.querySelector('.ss-map-part[data-part="abilities"]')!);
+    expect(lit()).toBe('abilities');
+    expect(writes).toBe(0);
+  });
+
+  it('writes an ordinary icons row for the chosen ability’s picture', async () => {
+    native.validateAssetPath.mockImplementation(async (path: string) => path);
+    await open(<Page initial={withCustomization()}/>);
+    const part = screen.getByRole('region', { name: 'Ability pictures' });
+    fireEvent.click(within(part).getByRole('button', { name: /Third Eye/ }));
+    act(() => { part.querySelector('.extra-dropzone')!.dispatchEvent(new CustomEvent('dmb-file-drop', { detail: ['C:\\pictures\\third.png'] })); });
+    await waitFor(() => expect(saved().customization.icons).toEqual([expect.objectContaining({ enabled: true, target: ABILITY(3), source: 'C:\\pictures\\third.png' })]));
+    expect(writes).toBe(1);
+    await waitFor(() => expect(part).toHaveTextContent('1 of 4 replaced'));
+    expect(screen.getByRole('button', { name: /Ability pictures · / })).toHaveTextContent('1 of 4 replaced');
+  });
+
+  it('shows an ability picture replaced in Extras → Icons as replaced and leaves its row as it is', async () => {
+    const row: ResourceReplacement = { enabled: true, source: 'C:\\pictures\\second.png', target: ABILITY(2), allow_shared: false, fit: 'contain' };
+    await open(<Page initial={withCustomization({ icons: [row] })}/>);
+    const part = screen.getByRole('region', { name: 'Ability pictures' });
+    const second = within(part).getByRole('button', { name: /Second Wind/ });
+    expect(second).toHaveTextContent('Replaced');
+    expect(second).toHaveAttribute('aria-pressed', 'true');
+    expect(part).toHaveTextContent('1 of 4 replaced');
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(writes).toBe(0);
+    expect(saved().customization.icons).toEqual([row]);
+  });
+
+  it('shows only the ability pictures the hero’s data labels', async () => {
+    const fewer = { ...assets, icons: ICONS.filter(entry => entry.target !== ABILITY(2) && entry.target !== ABILITY(4)) };
+    await open(<Page initial={withCustomization()} catalog={fewer}/>);
+    const part = screen.getByRole('region', { name: 'Ability pictures' });
+    const abilities = within(within(part).getByRole('list', { name: 'Abilities' })).getAllByRole('button');
+    expect(abilities.map(b => b.textContent)).toEqual([expect.stringContaining('First Strike'), expect.stringContaining('Third Eye')]);
+    expect(part).toHaveTextContent('0 of 2 replaced');
+  });
+});
+
+describe('The notice before hero tags', () => {
+  beforeEach(() => { localStorage.removeItem(NOTICES_ACCEPTED); forgetReachNotices(); });
+
+  it('greys the card under the notice until it is accepted once on this PC', async () => {
+    const view = await open(<Page initial={withCustomization()}/>);
+    const notice = await screen.findByRole('region', { name: 'Changes here go into a file of the app’s own' });
+    expect(notice).toHaveTextContent('A mod file you give to someone else does not carry them.');
+    expect(notice).toHaveTextContent('citadel_hero_tags.vcss_c');
+    // Greyed and out of reach: the tag fields cannot be found or used.
+    expect(screen.queryByRole('textbox', { name: 'Tag 1' })).not.toBeInTheDocument();
+    expect(document.querySelector('.ss-tags .reach-gate-content')).toHaveAttribute('inert');
+    fireEvent.click(within(notice).getByRole('button', { name: 'Turn on hero tags' }));
+    expect(await screen.findByRole('textbox', { name: 'Tag 1' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Changes here go into a file of the app’s own' })).not.toBeInTheDocument();
+    expect(screen.getByText('Accepted on this PC.')).toBeInTheDocument();
+    expect(localStorage.getItem(NOTICES_ACCEPTED)).toBe('["all-mods"]');
+    expect(writes).toBe(0);
+    // Not asked again on a later visit.
+    view.unmount();
+    await open(<Page initial={withCustomization()}/>);
+    expect(await screen.findByRole('textbox', { name: 'Tag 1' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Turn on hero tags' })).not.toBeInTheDocument();
+  });
+
+  it('names no game files in Simple mode', async () => {
+    await open(<Page initial={withCustomization()} expert={false}/>);
+    const notice = await screen.findByRole('region', { name: 'Changes here go into a file of the app’s own' });
+    expect(notice).not.toHaveTextContent('citadel_hero_tags.vcss_c');
+  });
+
+  it('counts a project that already has tag words as accepted: nothing greyed, nothing lost', async () => {
+    const tags = [{ slot: 1, enabled: true, text: 'Silent Blade' }];
+    await open(<Page initial={withCustomization({ hero_tags: tags })}/>);
+    expect(await screen.findByText(/already has tag words or colors, so it counts as accepted/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Turn on hero tags' })).not.toBeInTheDocument();
+    const tag1 = screen.getByLabelText('Tag 1');
+    expect(tag1).toHaveValue('Silent Blade');
+    // Removing its last tag does not grey the card while it is open.
+    fireEvent.change(tag1, { target: { value: '' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(saved().customization.hero_tags ?? []).toEqual([]);
+    expect(screen.getByRole('textbox', { name: 'Tag 1' })).toBeInTheDocument();
+    expect(localStorage.getItem(NOTICES_ACCEPTED)).toBeNull();
+  });
 });
 
 describe('Hero tags editor', () => {
+  beforeEach(() => { acceptNotice('all-mods'); });
+
   it('shows the game’s text as placeholders, counts to 24 and writes nothing before Save', async () => {
     await open(<Page initial={withCustomization()}/>);
     const tag1 = await screen.findByLabelText('Tag 1');
     await waitFor(() => expect(tag1).toHaveAttribute('placeholder', 'Sniper'));
     expect(tag1.parentElement).toHaveTextContent('game’s');
+    // Every tag row carries "All your mods" (the app's own file for all your mods).
+    expect(document.querySelectorAll('.ss-tag-row [data-reach="all-mods"]')).toHaveLength(3);
+    // With the field and its button, so a narrow row wraps the badge under the field.
+    expect(document.querySelectorAll('.ss-tag-row > .ss-tag-controls > .ss-tag-input + .ss-tag-reset + [data-reach="all-mods"]')).toHaveLength(3);
     fireEvent.change(tag1, { target: { value: 'Silent Blade' } });
     expect(tag1.parentElement).toHaveTextContent('12 / 24');
     fireEvent.change(screen.getByLabelText('Tag 3'), { target: { value: 'x'.repeat(25) } });
@@ -213,11 +359,82 @@ describe('Hero tags editor', () => {
     expect(saved().customization.hero_tags).toHaveLength(2);
   });
 
+  it('Reset to default… asks once, then puts every tag word and color back to the game’s in one step', async () => {
+    const view = await open(<Page initial={withCustomization()}/>);
+    expect(await screen.findByRole('button', { name: 'Reset to default…' })).toBeDisabled();
+    view.unmount();
+    const tags = [{ slot: 1, enabled: true, text: 'Silent Blade' }, { slot: 2, enabled: true, text: 'Quiet' }, { slot: 3, enabled: false, text: 'Cold' }];
+    const colors = { tag_background: '#2a7f3f', ability_icons: '#3a5fcd' };
+    await open(<Page initial={withCustomization({ hero_tags: tags, hero_colors: colors })}/>);
+    const reset = await screen.findByRole('button', { name: 'Reset to default…' });
+    expect(reset).toBeEnabled();
+    expect(screen.getByText('After a reset, the next install of this mod makes the game show its own words and colors again.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Tag 1'), { target: { value: 'Draft' } });
+    // No: nothing changes, the draft stays.
+    fireEvent.click(reset);
+    const question = screen.getByRole('group', { name: 'Reset the hero tags and colors' });
+    expect(question).toHaveTextContent('3 tag words and 2 colors of this project go back to the game’s.');
+    // Reset and Keep sit together after the sentence, one row that never splits between them.
+    const [yes, keep] = [within(question).getByRole('button', { name: 'Reset' }), within(question).getByRole('button', { name: 'Keep' })];
+    expect(yes.parentElement).toBe(keep.parentElement);
+    expect(yes.parentElement).toHaveClass('ss-confirm-buttons');
+    expect(question.textContent!.indexOf('go back to the game’s.')).toBeLessThan(question.textContent!.indexOf('Reset'));
+    const styles = readFileSync(join(process.cwd(), 'src', 'selectscreen', 'selectScreen.css'), 'utf8');
+    expect(styles).toMatch(/\.ss-confirm-buttons\s*\{[^}]*display:\s*inline-flex[^}]*white-space:\s*nowrap/);
+    fireEvent.click(within(question).getByRole('button', { name: 'Keep' }));
+    expect(writes).toBe(0);
+    expect(screen.getByLabelText('Tag 1')).toHaveValue('Draft');
+    // Yes: one step, no tag and no color row left, the drafts gone.
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to default…' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Reset the hero tags and colors' })).getByRole('button', { name: 'Reset' }));
+    expect(writes).toBe(1);
+    expect(saved().customization.hero_tags).toBeUndefined();
+    expect(saved().customization.hero_colors).toBeUndefined();
+    expect(screen.getByLabelText('Tag 1')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Reset to default…' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Test undo' }));
+    expect(saved().customization.hero_tags).toEqual(tags);
+    expect(saved().customization.hero_colors).toEqual(colors);
+  });
+
+  it('asks the reset question with counts, in Chinese too', async () => {
+    expect(resetQuestion(1, 0)).toBe('1 tag word of this project goes back to the game’s.');
+    expect(resetQuestion(0, 2)).toBe('2 colors of this project go back to the game’s.');
+    await act(() => setLanguage('zh-CN'));
+    try {
+      expect(resetQuestion(3, 2)).toBe('此项目的 3 个标签文字和 2 种颜色将恢复为游戏原版。');
+      expect(t('Reset to default…')).toBe('重置为默认…');
+    } finally { await act(() => setLanguage('en')); }
+  });
+
   it('says why the tags cannot be set and offers nothing to type', async () => {
     native.heroTagsState.mockResolvedValue({ ...TAGS, settable: false, reason: 'The game’s data does not give this hero three tags.', keys: [], tags: [] });
     await open(<Page initial={withCustomization()}/>);
     expect(await screen.findByText('The game’s data does not give this hero three tags.')).toBeInTheDocument();
     expect(screen.getByLabelText('Tag 1')).toBeDisabled();
+  });
+
+  it('says in one line when the shared hero tags file is out of date, with the button that rebuilds it', async () => {
+    native.checkHeroTags.mockResolvedValueOnce({ state: 'out_of_line', reasons: [{ kind: 'game_updated' }], file: 'pak02_dir.vpk', holds: [], hidden: [], doubt: null })
+      .mockResolvedValue({ state: 'in_line', reasons: [], file: 'pak02_dir.vpk', holds: [], hidden: [], doubt: null });
+    native.rebuildHeroTags.mockResolvedValue("Hero tags: the app's shared package pak02_dir.vpk now holds the tag words of the installed mods.");
+    await open(<Page initial={withCustomization()}/>);
+    expect(await screen.findByText('The hero tags file is out of date: the game was updated.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Rebuild the tags file' }));
+    expect(await screen.findByText(/now holds the tag words of the installed mods/)).toBeInTheDocument();
+    expect(native.rebuildHeroTags).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('The hero tags file is out of date: the game was updated.')).not.toBeInTheDocument();
+    // The note says that the tags of this app's mods combine, and what another maker's hero text does.
+    expect(screen.queryByText(/may not combine with this one/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Tag words of all your mods from this app show together/)).toBeInTheDocument();
+    expect(writes).toBe(0);
+  });
+
+  it('says in one line when the shared hero tags file is switched off, without a button', async () => {
+    native.checkHeroTags.mockResolvedValue({ state: 'switched_off', reasons: [], file: 'pak02_dir_off.vpk', holds: [], hidden: [], doubt: null });
+    await open(<Page initial={withCustomization()}/>);
+    expect(await screen.findByText(/The hero tags file is switched off in your mod manager/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rebuild the tags file' })).not.toBeInTheDocument();
   });
 });
 
@@ -245,17 +462,29 @@ describe('Around the page', () => {
     expect(saved().customization.animations).toEqual([menu]);
   });
 
-  it('Extras → Icons lists every picture but the roster picture, and says where it went', async () => {
+  it('Extras → Icons lists every picture but the roster and ability pictures, and says where they went', async () => {
     const row: ResourceReplacement = { enabled: true, source: 'C:\\pictures\\roster.png', target: ROSTER, allow_shared: false };
-    render(<ExtrasWorkspace project={withCustomization({ icons: [row] })} update={vi.fn()} disabled={false} fail={vi.fn()} catalog={assets} discover={vi.fn()} openSelectScreen={vi.fn()}/>);
+    const abilityRow: ResourceReplacement = { enabled: true, source: 'C:\\pictures\\first.png', target: ABILITY(1), allow_shared: false };
+    render(<ExtrasWorkspace project={withCustomization({ icons: [row, abilityRow] })} update={vi.fn()} disabled={false} fail={vi.fn()} catalog={assets} discover={vi.fn()} openSelectScreen={vi.fn()}/>);
     const library = screen.getByRole('region', { name: 'Icons assets' });
     expect(within(library).getByRole('button', { name: /sample card/ })).toBeInTheDocument();
     expect(within(library).queryByRole('button', { name: /sample vertical/ })).not.toBeInTheDocument();
+    for (const name of ABILITY_NAMES) expect(within(library).queryByRole('button', { name: new RegExp(`^${name}\d`) })).not.toBeInTheDocument();
+    // A picture an ability reaches besides its own stays in Icons.
+    expect(within(library).getByRole('button', { name: /Third Eye buff/ })).toBeInTheDocument();
     expect(within(library).getByRole('button', { name: 'Changed (0)' })).toBeInTheDocument();
     const tab = screen.getByRole('tab', { name: /Icons/ });
-    expect(tab).toHaveTextContent('Icons2');
+    expect(tab).toHaveTextContent('Icons3');
     expect(tab.querySelector('i')).toBeNull();
     expect(screen.getByRole('note')).toHaveTextContent('Sample’s roster picture (sample vertical) is on the Select screen page');
+    expect(screen.getByRole('note')).toHaveTextContent('The ability pictures are there too.');
+  });
+
+  it('Extras → Icons says where the ability pictures went when the hero has no roster picture', async () => {
+    const noRoster = { ...assets, icons: ICONS.filter(entry => entry.select_screen !== 'roster') };
+    render(<ExtrasWorkspace project={withCustomization()} update={vi.fn()} disabled={false} fail={vi.fn()} catalog={noRoster} discover={vi.fn()} openSelectScreen={vi.fn()}/>);
+    expect(screen.getByRole('note')).toHaveTextContent('Sample’s ability pictures are on the Select screen page');
+    expect(within(screen.getByRole('note')).getByRole('button', { name: 'Open Select screen' })).toBeInTheDocument();
   });
 });
 

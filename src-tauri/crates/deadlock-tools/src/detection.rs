@@ -311,7 +311,36 @@ pub fn detect(
     }
     // Correct what was found or typed: nested SDK folders, a folder instead of
     // the program, the acquisition folder instead of its toolset.
-    Ok(crate::setup_checks::apply_fixes(&result))
+    Ok(tidy_separators(settings, crate::setup_checks::apply_fixes(&result)))
+}
+/// The paths detection filled, written with one kind of separator on Windows (they are
+/// found by joining parts such as `steamapps/common`, which reads oddly beside `\`).
+/// A value detection did not change comes back exactly as it was.
+fn tidy_separators(before: &Settings, mut after: Settings) -> Settings {
+    if !cfg!(windows) {
+        return after;
+    }
+    for (old, new) in [
+        (&before.steam, &mut after.steam),
+        (&before.deadlock, &mut after.deadlock),
+        (&before.pak, &mut after.pak),
+        (&before.csdk, &mut after.csdk),
+        (&before.resourcecompiler, &mut after.resourcecompiler),
+        (&before.cswin, &mut after.cswin),
+        (&before.cswin_resourcecompiler, &mut after.cswin_resourcecompiler),
+        (&before.model_game, &mut after.model_game),
+        (&before.optional_cs2, &mut after.optional_cs2),
+        (&before.source2viewer, &mut after.source2viewer),
+        (&before.vpk_tool, &mut after.vpk_tool),
+        (&before.ag2_adapter, &mut after.ag2_adapter),
+        (&before.workspace, &mut after.workspace),
+        (&before.blender, &mut after.blender),
+    ] {
+        if new != old {
+            *new = new.replace('/', "\\");
+        }
+    }
+    after
 }
 pub fn status(settings: &Settings) -> BTreeMap<String, bool> {
     [
@@ -344,7 +373,27 @@ pub fn status(settings: &Settings) -> BTreeMap<String, bool> {
 pub fn model_status(settings: &Settings) -> String {
     match crate::toolchain::select(settings, true) {
         Ok(tool) if tool.backend == "csdk" && crate::toolchain::sdk_compiles_models(settings) =>"Models are compiled with the Community SDK (Reduced CSDK 13); no separate model toolset is needed. Test my setup checks it.".into(),
-        Ok(tool) => format!("Model compiler found ({}). Test it once with your hero in Set up model compiler… (Settings → Advanced configuration → Downloaded model toolset).", tool.backend),
+        Ok(tool) => format!("Model compiler found ({}). Test it once with your hero in Set up model compiler… (Settings → Advanced → Downloaded model toolset (older setups)).", tool.backend),
         Err(error) => error.to_string().trim_start_matches("Integrity check failed: ").to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(windows)]
+    fn paths_detection_fills_read_with_one_kind_of_separator_and_saved_ones_stay_as_they_are() {
+        let before = Settings { csdk: "D:/Kept/as typed".into(), ..Settings::default() };
+        let mut found = before.clone();
+        found.deadlock = r"G:\SteamLibrary\steamapps/common\Deadlock".into();
+        found.pak = r"G:\SteamLibrary\steamapps/common\Deadlock\game/citadel/pak01_dir.vpk".into();
+        found.resourcecompiler = r"C:/DeadlockModdingTools\Reduced_CSDK_13/game\bin\win64\resourcecompiler.exe".into();
+        let shown = tidy_separators(&before, found);
+        assert_eq!(shown.deadlock, r"G:\SteamLibrary\steamapps\common\Deadlock");
+        assert_eq!(shown.pak, r"G:\SteamLibrary\steamapps\common\Deadlock\game\citadel\pak01_dir.vpk");
+        assert_eq!(shown.resourcecompiler, r"C:\DeadlockModdingTools\Reduced_CSDK_13\game\bin\win64\resourcecompiler.exe");
+        assert_eq!(shown.csdk, "D:/Kept/as typed", "a value detection did not change comes back byte for byte");
     }
 }

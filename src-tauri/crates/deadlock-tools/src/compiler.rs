@@ -92,20 +92,42 @@ fn native_path(path: &Path) -> Result<PathBuf> {
         Ok(path.to_owned())
     }
 }
+/// What a compile with a target game makes again even when it is up to date.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Force {
+    /// `-f`: the resource and everything it uses.
+    All,
+    /// `-fshallow`: the resource itself; what it uses only when missing or out
+    /// of date. A material's textures are named after the picture and its
+    /// settings, so a texture several materials share is made once per build.
+    TopLevel,
+}
 pub fn compile_command(
     compiler: &Path,
     source: &Path,
     target_game: Option<&Path>,
 ) -> Result<CommandSpec> {
+    compile_command_forcing(compiler, source, target_game, Force::All)
+}
+/// [`compile_command`] with the chosen [`Force`] (used only with a target game).
+pub fn compile_command_forcing(
+    compiler: &Path,
+    source: &Path,
+    target_game: Option<&Path>,
+    force: Force,
+) -> Result<CommandSpec> {
     if !compiler.is_file() {
-        return Err(failure("Select resourcecompiler.exe in Setup."));
+        return Err(failure("Select resourcecompiler.exe in Settings."));
     }
     let compiler = native_path(compiler)?;
     let source = native_path(source)?;
     require_native_path(&source)?;
     let spec = if let Some(game) = target_game {
         CommandSpec::new(&compiler)
-            .arg("-f")
+            .arg(match force {
+                Force::All => "-f",
+                Force::TopLevel => "-fshallow",
+            })
             .arg("-i")
             .arg(&source)
             .arg("-game")
@@ -135,8 +157,23 @@ pub fn compile_resource(
     parent: Option<&str>,
     cancel: &CancellationToken,
 ) -> Result<CompileResult> {
+    compile_resource_forcing(runner, compiler, source, output, target_game, Force::All, timing, parent, cancel)
+}
+/// [`compile_resource`] with the chosen [`Force`].
+#[allow(clippy::too_many_arguments)]
+pub fn compile_resource_forcing(
+    runner: &dyn ToolExecutor,
+    compiler: &Path,
+    source: &Path,
+    output: &Path,
+    target_game: Option<&Path>,
+    force: Force,
+    timing: &TimingRecorder,
+    parent: Option<&str>,
+    cancel: &CancellationToken,
+) -> Result<CompileResult> {
     timing.measure("Compile and verify resource",parent,|span|{
-        cancel.check()?;require_native_path(output)?;let command=compile_command(compiler,source,target_game)?;
+        cancel.check()?;require_native_path(output)?;let command=compile_command_forcing(compiler,source,target_game,force)?;
         match fs::remove_file(output){Ok(())=>{},Err(e)if e.kind()==std::io::ErrorKind::NotFound=>{},Err(e)=>return Err(CoreError::io("Remove stale compiler output",e))}
         let process=timing.measure("Run resource compiler",Some(span.id()),|_|runner.run(&command))?;
         timing.measure("Verify compiler output",Some(span.id()),|_|{
@@ -215,7 +252,7 @@ pub fn decompile_from_archive(
     destination: &Path,
 ) -> Result<CommandSpec> {
     if !cli.is_file() {
-        return Err(failure("Select Source2Viewer CLI in Setup."));
+        return Err(failure("Select Source2Viewer CLI in Settings."));
     }
     let resource = relative_asset(resource)?;
     let source = resource.strip_suffix("_c").unwrap_or(&resource);

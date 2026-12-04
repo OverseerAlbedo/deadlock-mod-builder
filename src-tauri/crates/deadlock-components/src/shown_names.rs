@@ -1,4 +1,4 @@
-//! Hero and item names in an interface language, as the game itself writes
+//! Hero, item and ability names and hero tags in an interface language, as the game itself writes
 //! them. Display only: every identity (roster hero names, item tokens, saved
 //! rows) stays English, and nothing here is part of a build, a receipt or a
 //! catalog.
@@ -22,6 +22,23 @@
 //! * An entry is left out when its text in the language is empty, a `#`
 //!   placeholder, or equal to its English text, or when the English file lacks
 //!   the token.
+//! * Search words: the game's own search token beside each name token
+//!   (`<definition key>_search:n` for a joined hero, `<item token>_search` for
+//!   an item), keyed as the names are, with the language file's text as it is
+//!   (pinyin and nicknames included). Kept also when equal to English; left out
+//!   when absent, empty or a `#` placeholder. Matched by the searches only,
+//!   never shown, saved or sent.
+//! * Ability names and hero tags: the game's hero text,
+//!   `resource/localization/citadel_heroes/citadel_heroes_<language>.txt`
+//!   (the file the hero tags are written into). An ability's name token is its
+//!   record name, so `abilities` is keyed by the casefolded record; only texts
+//!   that read as a name are kept (`is_name_text`, in both files: no text codes,
+//!   no sentence, at most `MAX_NAME_CHARS`). A hero tag's token is its text key
+//!   (`Citadel_<hero>_HeroTag_<n>`), keyed casefolded in `hero_tags`, with the
+//!   language's text exactly as the file writes it: the game spaces the
+//!   characters of its Chinese tags apart, and the spaces are kept (the field
+//!   shows the game's text as the game shows it). Both are left out as names are
+//!   (empty, `#`, equal to English, absent in English).
 //! * Nothing here fails: a missing folder, a stub or unreadable file, or an
 //!   interface language without a game language gives empty maps.
 use crate::heroes::{GameModels, GameTarget, Hero};
@@ -58,9 +75,25 @@ pub struct ShownNames {
     pub heroes: BTreeMap<String, String>,
     /// Casefolded item token → the game's item name in the language.
     pub items: BTreeMap<String, String>,
+    /// Roster hero name (keyed as `heroes`) → the game's search words for it in
+    /// the language (`<definition key>_search:n`), as the file has the text.
+    pub hero_search: BTreeMap<String, String>,
+    /// Casefolded item token (keyed as `items`) → the game's search words for it
+    /// in the language (`<item token>_search`), as the file has the text.
+    pub item_search: BTreeMap<String, String>,
+    /// Casefolded ability record (the token of its name in the game's hero
+    /// text) → the ability's name in the language. Also holds the few other
+    /// records named in that file (a weapon, a summon); looked up by record only.
+    pub abilities: BTreeMap<String, String>,
+    /// Casefolded hero tag text key (`citadel_<hero>_herotag_<n>`) → the tag in
+    /// the language, exactly as the game's file writes it (spacing kept).
+    pub hero_tags: BTreeMap<String, String>,
     /// Roster heroes without a name in the language (sorted).
     pub missing: Vec<String>,
 }
+
+/// The longest text read as an ability's name (characters, in either file).
+pub const MAX_NAME_CHARS: usize = 48;
 
 fn localization(archive: &Path) -> PathBuf {
     archive.parent().unwrap_or(Path::new("")).join("resource").join("localization")
@@ -73,10 +106,36 @@ pub fn hero_file(archive: &Path, language: &str) -> PathBuf {
 pub fn item_file(archive: &Path, language: &str) -> PathBuf {
     item_names::folder(archive).join(format!("{}{language}.txt", item_names::PREFIX))
 }
-/// The four files an answer for `language` reads (hero English, hero language,
-/// item English, item language), for keeping an answer while they are the same.
-pub fn files(archive: &Path, language: &str) -> [PathBuf; 4] {
-    [hero_file(archive, ENGLISH), hero_file(archive, language), item_file(archive, ENGLISH), item_file(archive, language)]
+/// The game's hero text file (ability names, hero tags) beside an archive.
+pub fn heroes_text_file(archive: &Path, language: &str) -> PathBuf {
+    localization(archive).join(crate::hero_tags::FOLDER).join(format!("{}{language}.txt", crate::hero_tags::PREFIX))
+}
+/// The six files an answer for `language` reads (hero names, item names and
+/// the hero text, each English then the language), for keeping an answer while
+/// they are the same.
+pub fn files(archive: &Path, language: &str) -> [PathBuf; 6] {
+    [
+        hero_file(archive, ENGLISH),
+        hero_file(archive, language),
+        item_file(archive, ENGLISH),
+        item_file(archive, language),
+        heroes_text_file(archive, ENGLISH),
+        heroes_text_file(archive, language),
+    ]
+}
+/// Whether a hero text token is a hero tag's text key.
+fn is_hero_tag_token(key: &str) -> bool {
+    key.contains("_herotag_")
+}
+/// Whether a text reads as a name: one line, no text codes (`{…}`, `<…>`,
+/// `%`), not a sentence (no closing full stop; an exclamation mark is part of
+/// some ability names), at most `MAX_NAME_CHARS`.
+fn is_name_text(text: &str) -> bool {
+    let text = text.trim();
+    !text.is_empty()
+        && text.chars().count() <= MAX_NAME_CHARS
+        && !text.chars().any(|c| matches!(c, '{' | '}' | '<' | '>' | '%') || c.is_control())
+        && !text.ends_with(['.', '。'])
 }
 
 /// The tokens of a names file (casefolded key → text, escapes resolved);
@@ -108,6 +167,18 @@ fn shown(english: &BTreeMap<String, String>, language: &BTreeMap<String, String>
     let text = language.get(key)?;
     let trimmed = text.trim();
     (!trimmed.is_empty() && !trimmed.starts_with('#') && text != english).then(|| text.clone())
+}
+/// The search words a token (casefolded) holds in the language, as the file has
+/// them; `None` when the file lacks the token or its text is empty or a `#`
+/// placeholder. Unlike names, words equal to English are kept.
+fn search_words(language: &BTreeMap<String, String>, key: &str) -> Option<String> {
+    let text = language.get(key)?;
+    let trimmed = text.trim();
+    (!trimmed.is_empty() && !trimmed.starts_with('#')).then(|| text.clone())
+}
+/// A hero's search token for its name token: `hero_x:n` → `hero_x_search:n`.
+fn hero_search_token(name_token: &str) -> String {
+    format!("{}_search:n", name_token.strip_suffix(":n").unwrap_or(name_token))
 }
 
 /// The name token joined to a roster hero (see the module notes), or `None`.
@@ -141,15 +212,19 @@ pub fn hero_join(hero: &Hero, english: &BTreeMap<String, String>, definitions: O
 pub fn read(archive: &Path, id: &str, roster: &[Hero], definitions: impl FnOnce() -> Option<GameModels>) -> ShownNames {
     let mut out = ShownNames { language: id.to_owned(), ..Default::default() };
     let Some(language) = game_language(id) else { return out };
-    let [hero_english, hero_language, item_english, item_language] = files(archive, language);
+    let [hero_english, hero_language, item_english, item_language, text_english, text_language] = files(archive, language);
     let language_heroes = tokens(&hero_language);
     if !language_heroes.is_empty() {
         let english = tokens(&hero_english);
         if !english.is_empty() {
             let definitions = definitions();
             for hero in roster {
-                if let Some(text) = hero_join(hero, &english, definitions.as_ref()).and_then(|token| shown(&english, &language_heroes, &token)) {
+                let Some(token) = hero_join(hero, &english, definitions.as_ref()) else { continue };
+                if let Some(text) = shown(&english, &language_heroes, &token) {
                     out.heroes.insert(hero.name.clone(), text);
+                }
+                if let Some(words) = search_words(&language_heroes, &hero_search_token(&token)) {
+                    out.hero_search.insert(hero.name.clone(), words);
                 }
             }
         }
@@ -160,6 +235,21 @@ pub fn read(archive: &Path, id: &str, roster: &[Hero], definitions: impl FnOnce(
         for key in english.keys().filter(|k| item_names::is_item_token(k)) {
             if let Some(text) = shown(&english, &language_items, key) {
                 out.items.insert(key.clone(), text);
+            }
+            if let Some(words) = search_words(&language_items, &format!("{key}_search")) {
+                out.item_search.insert(key.clone(), words);
+            }
+        }
+    }
+    let language_text = tokens(&text_language);
+    if !language_text.is_empty() {
+        let english = tokens(&text_english);
+        for key in english.keys() {
+            let Some(text) = shown(&english, &language_text, key) else { continue };
+            if is_hero_tag_token(key) {
+                out.hero_tags.insert(key.clone(), text);
+            } else if is_name_text(&english[key]) && is_name_text(&text) {
+                out.abilities.insert(key.clone(), text);
             }
         }
     }
@@ -303,6 +393,62 @@ mod tests {
     }
 
     #[test]
+    fn search_words_are_keyed_as_the_names_with_the_file_s_text() {
+        let temp = tempfile::tempdir().unwrap();
+        let archive = temp.path().join("pak01_dir.vpk");
+        sample_game(&archive);
+        let english = [
+            ("hero_alpha:n", "Sample One"),
+            ("hero_alpha_search:n", "Sample One"),
+            ("hero_beta:n", "Old Name"),
+            ("hero_gamma:n", "Sample Three"),
+            ("hero_delta:n", "Sample Four"),
+        ];
+        heroes_file(&archive, "english", &english);
+        heroes_file(
+            &archive,
+            "schinese",
+            &[
+                ("hero_alpha:n", "样本一"),
+                ("HERO_ALPHA_SEARCH:n", "样本一 yangben \\\"yi\\\""),
+                ("hero_beta:n", "样本二"),
+                // Its name equals English (not in `heroes`), its search words are kept.
+                ("hero_gamma:n", "Sample Three"),
+                ("hero_gamma_search:n", "Sample Three sanhao"),
+                // Empty search words: absent.
+                ("hero_delta:n", "样本四"),
+                ("hero_delta_search:n", "  "),
+                ("hero_only_here_search:n", "只在这里"),
+            ],
+        );
+        items_file(
+            &archive,
+            "schinese",
+            &[
+                ("upgrade_sample_clip", "样本弹匣"),
+                ("Upgrade_Sample_Clip_Search", "样本弹匣 yangben YB"),
+                ("upgrade_same", "Same Name"),
+                ("upgrade_same_search", "Same Name tongming"),
+                ("upgrade_english_only_search", ""),
+                ("upgrade_language_only", "只有中文"),
+                ("upgrade_language_only_search", "只有中文 zhiyou"),
+            ],
+        );
+        let answer = read(&archive, "zh-CN", &roster(), || Some(sample_definitions()));
+        let heroes: Vec<(&str, &str)> = answer.hero_search.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(heroes, [("Sample One", "样本一 yangben \"yi\""), ("Sample Three", "Sample Three sanhao")]);
+        let items: Vec<(&str, &str)> = answer.item_search.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        // Keyed by the item token, casefolded; an item the English file lacks is left out.
+        assert_eq!(items, [("upgrade_same", "Same Name tongming"), ("upgrade_sample_clip", "样本弹匣 yangben YB")]);
+        // The names themselves are as before.
+        assert_eq!(answer.heroes.get("Sample One").map(String::as_str), Some("样本一"));
+        assert!(!answer.heroes.contains_key("Sample Three"));
+        // English and unknown languages: no search words either.
+        assert!(read(&archive, "en", &roster(), || None).hero_search.is_empty());
+        assert!(read(&archive, "en", &roster(), || None).item_search.is_empty());
+    }
+
+    #[test]
     fn without_definitions_only_an_exact_unique_english_name_joins() {
         let temp = tempfile::tempdir().unwrap();
         let archive = temp.path().join("pak01_dir.vpk");
@@ -355,6 +501,92 @@ mod tests {
             let answer = read(&archive, id, &roster(), || panic!("nothing to read"));
             assert_eq!(answer, ShownNames { language: id.into(), ..Default::default() });
         }
+    }
+
+    fn heroes_text(archive: &Path, language: &str, rows: &[(&str, &str)]) {
+        write(archive, crate::hero_tags::FOLDER, crate::hero_tags::PREFIX, language, &names(language, rows));
+    }
+    fn sample_heroes_text(archive: &Path) {
+        heroes_text(
+            archive,
+            "english",
+            &[
+                ("Citadel_Sample_HeroTag_1", "Sturdy"),
+                ("Citadel_Sample_HeroTag_2", "Quick Hands"),
+                ("Citadel_Sample_HeroTag_3", "Same Word"),
+                ("citadel_ability_sample_dash", "Sample Dash"),
+                ("citadel_ability_sample_dash_desc", "Dash forward and deal {s:damage} damage."),
+                ("ability_sample_wall", "Sample Wall"),
+                ("ability_sample_shout", "Stand Back!"),
+                ("ability_sample_same", "Kept Name"),
+                ("ability_sample_empty", "Empty One"),
+                ("ability_sample_marked", "Marked One"),
+                ("ability_sample_english_only", "English Only"),
+                ("citadel_weapon_sample_set", "Sample Blaster"),
+                ("sample_stat_label", "A rather long label that says a great deal more than a name"),
+            ],
+        );
+        heroes_text(
+            archive,
+            "schinese",
+            &[
+                ("Citadel_Sample_HeroTag_1", "坚  固"),
+                ("Citadel_Sample_HeroTag_2", "快 手 快 脚"),
+                ("Citadel_Sample_HeroTag_3", "Same Word"),
+                ("CITADEL_ABILITY_SAMPLE_DASH", "样本冲刺"),
+                ("citadel_ability_sample_dash_desc", "向前冲刺，造成 {s:damage} 点伤害。"),
+                ("ability_sample_wall", "样本\\\"墙\\\""),
+                ("ability_sample_shout", "退后！"),
+                ("ability_sample_same", "Kept Name"),
+                ("ability_sample_empty", " "),
+                ("ability_sample_marked", "#Citadel_Other"),
+                ("ability_sample_language_only", "只有中文"),
+                ("citadel_weapon_sample_set", "样本冲击枪"),
+                ("sample_stat_label", "很长的标签"),
+            ],
+        );
+    }
+
+    #[test]
+    fn ability_names_and_hero_tags_come_from_the_heroes_text() {
+        let temp = tempfile::tempdir().unwrap();
+        let archive = temp.path().join("pak01_dir.vpk");
+        sample_heroes_text(&archive);
+        let answer = read(&archive, "zh-CN", &roster(), || panic!("the heroes text needs no definitions"));
+        let abilities: Vec<(&str, &str)> = answer.abilities.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        // Keyed by the record (the name's token, casefolded); escapes resolved. Left out: equal to
+        // English, empty, a `#` reference, absent in English, descriptions (text with
+        // codes or a sentence), long labels, and the hero tags (their own map).
+        // A name may end in an exclamation mark.
+        assert_eq!(abilities, [("ability_sample_shout", "退后！"), ("ability_sample_wall", "样本\"墙\""), ("citadel_ability_sample_dash", "样本冲刺"), ("citadel_weapon_sample_set", "样本冲击枪")]);
+        let tags: Vec<(&str, &str)> = answer.hero_tags.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        // Keyed by the tag's text key, casefolded; the text exactly as the game writes it, its
+        // spaces between the characters kept; a tag equal to English left out.
+        assert_eq!(tags, [("citadel_sample_herotag_1", "坚  固"), ("citadel_sample_herotag_2", "快 手 快 脚")]);
+        // The other maps are untouched by the heroes text.
+        assert!(answer.heroes.is_empty() && answer.items.is_empty());
+        // English, or the language file missing or a stub: empty maps, never an error.
+        assert!(read(&archive, "en", &roster(), || None).abilities.is_empty());
+        heroes_text(&archive, "schinese", &[]);
+        let stub = read(&archive, "zh-CN", &roster(), || None);
+        assert!(stub.abilities.is_empty() && stub.hero_tags.is_empty());
+        std::fs::remove_file(heroes_text_file(&archive, "schinese")).unwrap();
+        assert!(read(&archive, "zh-CN", &roster(), || None).hero_tags.is_empty());
+        // Without the English file nothing is joined.
+        sample_heroes_text(&archive);
+        std::fs::remove_file(heroes_text_file(&archive, ENGLISH)).unwrap();
+        let alone = read(&archive, "zh-CN", &roster(), || None);
+        assert!(alone.abilities.is_empty() && alone.hero_tags.is_empty());
+    }
+
+    #[test]
+    fn the_answer_s_files_include_the_heroes_text_pair() {
+        let archive = Path::new("game").join("pak01_dir.vpk");
+        let files = files(&archive, "schinese");
+        assert_eq!(files.len(), 6);
+        assert!(files.contains(&heroes_text_file(&archive, "english")));
+        assert!(files.contains(&heroes_text_file(&archive, "schinese")));
+        assert!(heroes_text_file(&archive, "schinese").ends_with(Path::new("resource/localization/citadel_heroes/citadel_heroes_schinese.txt")));
     }
 
     #[test]

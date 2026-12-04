@@ -8,8 +8,8 @@
 //!   its body can be carried onto this hero (and why not).
 //! * `taken_clip_check`: whether this hero's clip can be taken at all (a
 //!   layer or a clip stored in a form the app does not write cannot).
-//! * `taken_clip_sources`: the other hero's clips for one of this hero's
-//!   clips, the same name first, then the same group and direction, each with
+//! * `taken_clip_sources`: the other hero's clips (or this hero's own, but
+//!   the clip itself) for one of this hero's clips, the same name first, then the same group and direction, each with
 //!   its length and whether it can be used; and the set the clip belongs to
 //!   (the dash: `dash_ground` and the four air dashes), each member matched
 //!   by name, so one click can write a row for each.
@@ -34,12 +34,16 @@ pub const TAKEN_NOT_A_ROW: &str = "Choose the other hero and the clip this clip 
 pub const TAKEN_NOT_A_CLIP: &str = "Choose one of this hero's clips to take from another hero";
 
 /// What `taken_clip_check` answers: why this hero's clip cannot be taken from
-/// another hero (`hero_clips::TARGET_ADDITIVE` or `TARGET_NOT_FULL`), or
-/// nothing when it can.
+/// another hero (one of the `hero_clips::TARGET_` sentences: the one reason
+/// that applies), or nothing when it can; then what the card may offer on a
+/// menu screen (`hero_clips::menu_offer` with the app's switches: the
+/// places, the ways and the turn, each absent when there is none).
 #[derive(Debug, Clone, Serialize)]
 pub struct TakenClipCheck {
     pub target: String,
     pub refusal: Option<String>,
+    #[serde(flatten)]
+    pub offer: hero_clips::MenuOffer,
 }
 
 /// What `taken_clip_sources` answers.
@@ -131,24 +135,30 @@ impl Application {
         let own = clips_of(&*self.hero_catalog(&project.original_model, false)?);
         let wanted = deadlock_core::text::casefold(&target);
         let chosen = own.iter().find(|c| deadlock_core::text::casefold(&c.row.target) == wanted).ok_or_else(|| AppError::validation(&format!("{TAKEN_NOT_A_CLIP}: {target}"), "The clip is not in the hero's list."))?;
-        let refusal = hero_clips::target_refusal(&*self.clip_archive()?, &chosen.row.target)?.map(str::to_string);
-        Ok(TakenClipCheck { target, refusal })
+        let archive = self.clip_archive()?;
+        let refusal = hero_clips::target_refusal(&archive, &chosen.row.target)?.map(str::to_string);
+        let offer = if refusal.is_some() { hero_clips::MenuOffer::default() } else { hero_clips::menu_offer(&archive, &project.original_model, &chosen.row.target, hero_clips::taken_switches(), &CancellationToken::new())? };
+        Ok(TakenClipCheck { target, refusal, offer })
     }
 
-    /// The other hero's clips for this hero's clip `target`, and its set (lease-free).
+    /// The source hero's clips for this hero's clip `target`, and its set
+    /// (lease-free). The source may be this hero itself: then its own clips
+    /// (already read for its list) but `target`, and no set.
     pub fn taken_clip_sources(&self, project: Project, target: String, hero: String) -> Result<TakenSources> {
         let own = clips_of(&*self.hero_catalog(&project.original_model, false)?);
         let wanted = deadlock_core::text::casefold(&target);
         let chosen = own.iter().find(|c| deadlock_core::text::casefold(&c.row.target) == wanted).ok_or_else(|| AppError::validation(&format!("{TAKEN_NOT_A_CLIP}: {target}"), "The clip is not in the hero's list."))?;
         if deadlock_core::text::casefold(&deadlock_components::compiled(&hero)?) == deadlock_core::text::casefold(&deadlock_components::compiled(&project.original_model)?) {
-            return Err(AppError::validation(hero_clips::SAME_HERO, &hero));
+            let (clips, set) = hero_clips::sources_for(chosen, &own, None);
+            return Ok(TakenSources { clips, set, target, hero });
         }
         let known = deadlock_components::heroes::roster()?.iter().any(|h| deadlock_components::compiled(&h.path).ok().map(|p| deadlock_core::text::casefold(&p)) == deadlock_components::compiled(&hero).ok().map(|p| deadlock_core::text::casefold(&p)));
         if !known || !self.clip_archive()?.entries.contains_key(&deadlock_core::text::casefold(&deadlock_components::compiled(&hero)?)) {
             return Err(AppError::validation(&format!("{}: {hero}", hero_clips::NO_SOURCE_HERO), "The hero is not in the roster or not in this game."));
         }
         let other = clips_of(&*self.hero_catalog(&hero, false)?);
-        Ok(TakenSources { clips: hero_clips::source_clips(chosen, &other), set: hero_clips::clip_set(&chosen.row.label, &own, &other), target, hero })
+        let (clips, set) = hero_clips::sources_for(chosen, &own, Some(&other));
+        Ok(TakenSources { clips, set, target, hero })
     }
 
     /// The clip the build would write for `row` (bytes and report), kept for the last row.

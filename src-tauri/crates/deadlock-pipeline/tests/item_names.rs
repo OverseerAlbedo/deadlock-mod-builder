@@ -1,7 +1,7 @@
-//! Renamed shop items through the real asset-only build: the package holds the
-//! whole names file of every language with tokens, the manifest check binds it
-//! to the rows, and install refuses changed rows and a changed game list. On a
-//! made-up names folder beside the hero fixture.
+//! Renamed shop items through the real asset-only build while the items file
+//! is on: the package holds no names file (the app applies the names through
+//! its items file) and installs. On a made-up names folder beside the hero
+//! fixture.
 use deadlock_components::item_names;
 use deadlock_core::{
     process::{Runner, RunnerOptions},
@@ -70,7 +70,7 @@ fn project() -> Project {
 }
 
 #[test]
-fn renamed_items_build_as_whole_names_files_and_install_only_while_current() {
+fn renamed_items_alone_build_a_mod_without_names_files() {
     let w = world();
     let clock = TimingRecorder::new("item names build");
     let service = BuildService {
@@ -79,34 +79,13 @@ fn renamed_items_build_as_whole_names_files_and_install_only_while_current() {
     let mut project = project();
     let output = service.build(&mut project, false, false).unwrap().vpk.unwrap();
     let built = Vpk::open(&output).unwrap();
-    assert_eq!(built.entries.keys().collect::<Vec<_>>(), [ENGLISH, GERMAN], "the two languages with tokens, nothing else");
-    let english = String::from_utf8(built.read(ENGLISH).unwrap()).unwrap();
-    // The app's switches: the buff name takes the new name too.
-    assert_eq!(english, names("English", "Sample Rite", "Plain Item").replace("\"Sample Rite\"", "\"New Rite\"").replace("\"Sample Rite SR\"", "\"Sample Rite SR New Rite\"").replace("\"Plain Item\"", "\"Plainer\""));
-    drop(built); // an open archive denies the rebuild below its write
+    let paths: Vec<&String> = built.entries.keys().collect();
+    assert!(!paths.iter().any(|p| p.as_str() == ENGLISH || p.as_str() == GERMAN), "no names file in the mod: {paths:?}");
+    assert!(paths.iter().all(|p| p.starts_with("resource/deadlock_mod_builder/")), "only the note: {paths:?}");
+    drop(built);
     let manifest = service.read_manifest(&project).unwrap().customization.unwrap();
-    assert_eq!(manifest.item_names.files.len(), 2);
-    assert_eq!(manifest.item_names.switches, item_names::SWITCHES);
-    assert!(english.contains("\"modifier_sample_regen\"\t\"New Rite\""));
-    assert!(manifest.original_resources.is_empty(), "loose text files are not game archive files");
-
-    // Install, then another name stops a reinstall.
+    assert!(manifest.item_names.files.is_empty());
     service.install(&mut project, &output, false).unwrap();
     let installed = Path::new(&w.settings.deadlock).join("game/citadel/addons").join(output.file_name().unwrap());
     assert_eq!(fs::read(&installed).unwrap(), fs::read(&output).unwrap());
-    let mut renamed = project.clone();
-    renamed.customization.item_names = Some(vec![row("upgrade_sample_rite", "Newer Rite"), row("upgrade_plain_item", "Plainer")]);
-    assert!(service.install(&mut renamed, &output, true).is_err());
-    // A game update that changed a names file: the install is refused, saying so.
-    let folder = item_names::folder(Path::new(&w.settings.pak));
-    fs::write(folder.join("citadel_gc_mod_names_german.txt"), names("German", "Probe Ritus", "Neues Ding")).unwrap();
-    let error = service.install(&mut project, &output, true).unwrap_err().to_string();
-    assert!(error.contains(item_names::GAME_NAMES_CHANGED), "{error}");
-    // Built again from the current files, it installs.
-    let output = service.build(&mut project, true, false).unwrap().vpk.unwrap();
-    service.install(&mut project, &output, true).unwrap();
-    // A row for an item the game does not have stops the build, naming it.
-    project.customization.item_names = Some(vec![row("upgrade_gone", "Gone")]);
-    let error = service.build(&mut project, true, false).unwrap_err().to_string();
-    assert!(error.contains(item_names::UNKNOWN_ITEM) && error.contains("upgrade_gone"), "{error}");
 }

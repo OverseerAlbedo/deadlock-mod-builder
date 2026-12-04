@@ -1,5 +1,6 @@
 //! An item icon (Extras → Items) through the real asset-only build, its
-//! manifest check and install, without a native compiler.
+//! manifest check and install, without a native compiler. The items file is
+//! on: the picture is applied through it, never packed into the mod.
 use deadlock_core::{
     process::{Runner, RunnerOptions},
     safety, CancellationToken, TimingRecorder,
@@ -48,7 +49,7 @@ fn texture(size: u16) -> Vec<u8> {
 }
 
 #[test]
-fn an_item_icon_builds_and_installs_as_an_asset_only_mod() {
+fn an_item_icon_alone_builds_a_mod_without_the_picture() {
     let temp = tempfile::tempdir().unwrap();
     let token = CancellationToken::new();
     // The hero fixture plus one sold item and its picture.
@@ -93,12 +94,12 @@ fn an_item_icon_builds_and_installs_as_an_asset_only_mod() {
     let result = service.build(&mut project, false, false).unwrap();
     let output = result.vpk.unwrap();
     let built = Vpk::open(&output).unwrap();
-    assert_eq!(built.entries.keys().collect::<Vec<_>>(), [MAGAZINE], "an asset-only VPK holds exactly the item icon");
-    assert!(service.read_manifest(&project).unwrap().customization.unwrap().item_icons.entries.len() == 1);
+    let paths: Vec<&String> = built.entries.keys().collect();
+    assert!(!paths.iter().any(|p| p.as_str() == MAGAZINE), "the picture is not in the mod: {paths:?}");
+    assert!(paths.iter().all(|p| p.starts_with("resource/deadlock_mod_builder/")), "only the note: {paths:?}");
+    drop(built);
+    assert!(service.read_manifest(&project).unwrap().customization.unwrap().item_icons.entries.is_empty());
     service.install(&mut project, &output, false).unwrap();
     let installed = Path::new(&settings.deadlock).join("game/citadel/addons").join(output.file_name().unwrap());
     assert_eq!(fs::read(&installed).unwrap(), fs::read(&output).unwrap());
-    // Changing the saved item icon after the build stops a reinstall.
-    project.customization.item_icons = None;
-    assert!(service.install(&mut project, &output, true).is_err());
 }

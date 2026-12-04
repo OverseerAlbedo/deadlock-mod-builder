@@ -39,7 +39,9 @@ impl Stamp {
 
 #[derive(Debug)]
 pub(crate) struct Baseline {
-    identity: Handle,
+    /// The file's identity, which holds the file open (on Windows no other
+    /// program can then write, replace or delete it); `None` after `release`.
+    identity: Option<Handle>,
     stamp: Stamp,
 }
 impl Baseline {
@@ -47,7 +49,12 @@ impl Baseline {
         self.stamp.len
     }
     pub(crate) fn same(&self, other: &Self) -> bool {
-        self.identity == other.identity && self.stamp == other.stamp
+        self.identity.is_some() && self.identity == other.identity && self.stamp == other.stamp
+    }
+    /// Lets go of the open file: from here on a check compares the size and
+    /// the timestamps only.
+    pub(crate) fn release(&mut self) {
+        self.identity = None;
     }
     pub(crate) fn capture(path: &Path) -> Result<Self> {
         let file = open_read(path)?;
@@ -67,13 +74,14 @@ impl Baseline {
         let identity = Handle::from_file(file.try_clone().map_err(|e| Error::io(path, e))?)
             .map_err(|e| Error::io(path, e))?;
         Ok(Self {
-            identity,
+            identity: Some(identity),
             stamp: Stamp::of(path, &metadata)?,
         })
     }
     pub(crate) fn check_file(&self, path: &Path, file: &File) -> Result<()> {
         let current = Self::from_file(path, file)?;
-        if self.identity != current.identity || self.stamp != current.stamp {
+        let another_file = self.identity.is_some() && self.identity != current.identity;
+        if another_file || self.stamp != current.stamp {
             return Err(Error::Unstable(format!(
                 "{} (file identity, size or timestamps)",
                 path.display()

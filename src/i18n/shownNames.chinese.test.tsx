@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InstalledMod, Project, VpkContents } from '../models';
 
 // Chinese names and words the pages draw themselves: the game's hero names in Installed mods and
-// in Another hero's animation (found by either name, while filters and saved rows keep English),
+// in A game animation (found by either name, while filters and saved rows keep English),
 // body-role names next to their identifiers, the effect player's "list not loaded" line as one
 // Chinese sentence, and counts joined with a full-width comma. In English everything is as before.
 const api = vi.hoisted(() => ({
@@ -15,6 +15,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({ ask: vi.fn(async () => true) }));
 import { InstalledMods } from '../build/InstalledMods';
 import { countList } from '../build/words';
 import { shownPickerLabel } from '../components/HeroPicker';
+import roster from '../../resources/catalog/hero_roster.json';
 import { boneLabelText, roleIdText } from '../preparation/mapping';
 import { TakeClip, forgetTakenState } from '../motion/TakeClip';
 import type { AnimationEntry } from '../components/AssetCatalog';
@@ -24,7 +25,8 @@ import { BOMB, effectTrees } from '../extras/effectFixtures';
 import { MIRROR_KEY, setLanguage } from './index';
 import { forgetGameNames, loadGameNames } from './gameNames';
 
-const NAMES = { language: 'zh-CN', heroes: { Haze: '岚梦', 'Lady Geist': '盖斯特夫人', Abrams: '亚伯拉姆斯' }, items: {}, missing: [] };
+// The search words are made up; the command answers with the game's own.
+const NAMES = { language: 'zh-CN', heroes: { Haze: '岚梦', 'Lady Geist': '盖斯特夫人', Abrams: '亚伯拉姆斯' }, items: {}, hero_search: { Haze: '岚梦 sousuoyi', Abrams: '亚伯拉姆斯 sousuoer' }, item_search: {}, missing: [] };
 const contents = (o: Partial<VpkContents>): VpkContents => ({ files: 0, kinds: {}, heroes: [], every_hero: 0, unattributed: 0, ability_objects: [], samples: {}, ...o });
 const ADDONS = 'G:\\Deadlock\\game\\citadel\\addons\\';
 const mods: InstalledMod[] = [
@@ -34,7 +36,7 @@ const mods: InstalledMod[] = [
   { path: `${ADDONS}pak04_dir.vpk`, file: 'pak04_dir.vpk', bytes: 1048576, status: 'no_hero_model', note: '', models: [], identity: `vpk-tree-v1:${'2'.repeat(64)}`,
     contents: contents({ files: 2, kinds: { sound: 2 }, heroes: [{ name: 'Lady Geist', files: 2 }] }) },
 ];
-const row = (file: string) => screen.getByText(file, { selector: '.installed-file b' }).closest('li') as HTMLElement;
+const row = (file: string) => screen.getByText((_, el) => !!el?.matches('.installed-file b') && el.textContent === file).closest('li') as HTMLElement;
 const shownFiles = () => [...document.querySelectorAll('.installed-file b')].map(b => b.textContent);
 
 beforeEach(async () => {
@@ -70,6 +72,10 @@ describe('Names the pages draw themselves, in Chinese', () => {
     expect(shownFiles()).toEqual(['pak03_dir.vpk']);
     fireEvent.change(search, { target: { value: 'geist' } });
     expect(shownFiles()).toEqual(['pak04_dir.vpk']);
+    // The game's search words find the row too, and are never shown.
+    fireEvent.change(search, { target: { value: 'SOUSUOYI' } });
+    expect(shownFiles()).toEqual(['pak03_dir.vpk']);
+    expect(screen.getByRole('list', { name: '已安装的模组' })).not.toHaveTextContent(/sousuo/i);
     // The details name the hero the mod was built for as the game does, closed up to the Chinese text.
     fireEvent.change(search, { target: { value: '' } });
     fireEvent.click(within(row('pak03_dir.vpk')).getByRole('button', { name: /详情/ }));
@@ -80,7 +86,7 @@ describe('Names the pages draw themselves, in Chinese', () => {
     expect(within(screen.getByRole('group', { name: 'Hero' })).getByRole('button', { name: /^Haze/ })).toBeInTheDocument();
   });
 
-  it('Another hero’s animation: the list shows the game’s names with the English beside them, finds both, and saves the hero’s path', async () => {
+  it('A game animation: the list shows the game’s names with the English beside them, finds both, and saves the hero’s path', async () => {
     const OTHER = 'models/heroes_staging/haze/haze.vmdl';
     api.takenClipCheck.mockImplementation(async (_p: Project, path: string) => ({ target: path, refusal: null }));
     api.takenClipHeroes.mockResolvedValue([
@@ -101,6 +107,12 @@ describe('Names the pages draw themselves, in Chinese', () => {
     expect(within(list).getAllByRole('option').map(option => option.getAttribute('aria-label'))).toEqual(['岚梦']);
     fireEvent.change(search, { target: { value: 'abr' } });
     expect(within(list).getAllByRole('option').map(option => option.getAttribute('aria-label'))).toEqual(['亚伯拉姆斯']);
+    // The game's search words find a hero too, and are never shown.
+    fireEvent.change(search, { target: { value: 'sousuoyi' } });
+    expect(within(list).getAllByRole('option').map(option => option.getAttribute('aria-label'))).toEqual(['岚梦']);
+    fireEvent.change(search, { target: { value: 'sousuo' } });
+    expect(within(list).getAllByRole('option').map(option => option.getAttribute('aria-label'))).toEqual(['岚梦', '亚伯拉姆斯']);
+    expect(list).not.toHaveTextContent(/sousuo/i);
     fireEvent.change(search, { target: { value: '' } });
     fireEvent.click(within(list).getByRole('option', { name: '岚梦' }));
     await waitFor(() => expect(api.takenClipSources).toHaveBeenCalledWith(project, entry.target, OTHER));
@@ -120,10 +132,19 @@ describe('Names the pages draw themselves, in Chinese', () => {
   });
 
   it('a hero label shows the game’s name and the app’s own words after it; other words stay as they come', async () => {
-    expect(shownPickerLabel('Haze · Alternate model')).toBe('岚梦 · 其他模型');
+    expect(shownPickerLabel('Haze · Alternate model')).toBe('岚梦 · 另一模型');
     expect(shownPickerLabel('Lady Geist · Not used in game')).toBe('盖斯特夫人 · 游戏中未使用');
     expect(shownPickerLabel('Haze · book fx model')).toBe('岚梦 · book fx model');
+    // The roster's own names of a hero's other models read in Chinese too, every one of them.
+    expect(shownPickerLabel('Haze · Unused model')).toBe('岚梦 · 游戏中未使用的模型');
+    for (const hero of roster) for (const extra of hero.extras ?? []) expect(shownPickerLabel(`Haze · ${extra.name}`), extra.name).not.toMatch(/[A-Za-z]/);
+    // Words made from a model's file name that have their own Chinese (another hero's model of a select screen
+    // and of a prop); the other made-up words stay as they come.
+    expect(shownPickerLabel('Haze · helper hero select')).toBe('岚梦 · 选人界面辅助模型');
+    expect(shownPickerLabel('Haze · pillow')).toBe('岚梦 · 枕头模型');
     await act(() => setLanguage('en'));
+    expect(shownPickerLabel('Haze · Unused model')).toBe('Haze · Unused model');
+    expect(shownPickerLabel('Haze · pillow')).toBe('Haze · pillow');
     expect(shownPickerLabel('Haze · Alternate model')).toBe('Haze · Alternate model');
     expect(shownPickerLabel('Lady Geist · Not used in game')).toBe('Lady Geist · Not used in game');
   });
@@ -147,6 +168,6 @@ describe('Names the pages draw themselves, in Chinese', () => {
     expect(alert).toHaveTextContent('特效列表尚未加载，请重新打开“附加内容 → 特效”。下方的颜色条仍会显示你的编辑。');
     expect(within(alert).getByRole('button', { name: '重试' })).toBeInTheDocument();
     await act(() => setLanguage('en'));
-    expect(screen.getByRole('alert')).toHaveTextContent(`${EFFECTS_NOT_LOADED} The color strips below still show your edit.`);
+    expect(screen.getByRole('alert')).toHaveTextContent(`${EFFECTS_NOT_LOADED}. The color strips below still show your edit.`);
   });
 });

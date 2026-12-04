@@ -347,4 +347,129 @@ fn hero_text_files_are_their_own_kind_and_say_that_one_copy_is_used() {
     assert_eq!(tags.note, deadlock_components::hero_tags::ONE_COPY_NOTE);
     let other = by("pak11_dir.vpk");
     assert!(other.contents.kinds.contains_key(&Kind::Text) && other.note.is_empty());
+    assert!(!tags.own_package && !other.own_package);
+}
+
+#[test]
+fn the_apps_shared_package_is_flagged_without_the_one_copy_note_or_shared_files() {
+    use deadlock_pipeline::shared_package::{MARKER, MARKER_TEXT};
+    let temp = tempfile::tempdir().unwrap();
+    let game_root = temp.path().join("Deadlock");
+    let addons = game_root.join("game/citadel/addons");
+    std::fs::create_dir_all(&addons).unwrap();
+    let game_pak = vpk(temp.path(), "original_dir.vpk", &[(MODEL, &current())]);
+    let english = "resource/localization/citadel_heroes/citadel_heroes_english.txt";
+    vpk(&addons, "pak02_dir.vpk", &[(MARKER, MARKER_TEXT.as_bytes()), (english, &names_file(&[("Citadel_Sample_HeroTag_1", "Ours")]))]);
+    vpk(&addons, "pak10_dir.vpk", &[(english, &names_file(&[("Citadel_Sample_HeroTag_1", "Theirs")]))]);
+    vpk(&addons, "pak11_dir.vpk", &[(english, &names_file(&[("Citadel_Sample_HeroTag_1", "Another")]))]);
+    let settings = Settings { deadlock: game_root.display().to_string(), pak: game_pak.display().to_string(), ..Settings::default() };
+    let scan = mod_update::scan(&settings, &CancellationToken::new()).unwrap();
+    let by = |name: &str| scan.iter().find(|m| m.file == name).unwrap();
+    let own = by("pak02_dir.vpk");
+    assert!(own.own_package && own.note.is_empty() && own.shared.is_empty(), "{own:?}");
+    // Two other makers' copies still share the file with each other, never with the app's package.
+    let theirs = by("pak10_dir.vpk");
+    assert!(!theirs.own_package && theirs.note == deadlock_components::hero_tags::ONE_COPY_NOTE);
+    assert_eq!(theirs.shared.iter().map(|s| s.file.as_str()).collect::<Vec<_>>(), ["pak11_dir.vpk"]);
+}
+
+/// A compiled texture: the resource container with one DATA block whose texture
+/// header holds the width and height, then `payload` bytes of pixels.
+fn vtex(width: u16, height: u16, payload: usize) -> Vec<u8> {
+    let mut data = vec![0u8; 40];
+    data[0..2].copy_from_slice(&1u16.to_le_bytes());
+    data[20..22].copy_from_slice(&width.to_le_bytes());
+    data[22..24].copy_from_slice(&height.to_le_bytes());
+    data[24..26].copy_from_slice(&1u16.to_le_bytes());
+    data[27] = 1;
+    let size = 16 + 12 + data.len();
+    let mut out = vec![];
+    out.extend_from_slice(&(size as u32).to_le_bytes());
+    out.extend_from_slice(&12u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&8u32.to_le_bytes());
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(b"DATA");
+    out.extend_from_slice(&8u32.to_le_bytes());
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&data);
+    out.extend(std::iter::repeat_n(7u8, payload));
+    out
+}
+
+#[test]
+fn the_scan_measures_each_mod_and_compares_its_textures_with_the_heros_own() {
+    use deadlock_components::mod_size::Group;
+    let temp = tempfile::tempdir().unwrap();
+    let game_root = temp.path().join("Deadlock");
+    let addons = game_root.join("game/citadel/addons");
+    std::fs::create_dir_all(&addons).unwrap();
+    // The game: the hero's model and two of its textures, the larger 2048 px; another hero's 4096 px texture.
+    let game_pak = vpk(temp.path(), "original_dir.vpk", &[
+        (MODEL, &current()),
+        ("models/heroes_staging/haze/materials/haze_body_color.vtex_c", &vtex(2048, 2048, 64)),
+        ("models/heroes_staging/haze/materials/haze_mask_color.vtex_c", &vtex(1024, 1024, 64)),
+        ("models/heroes_staging/ghost/materials/ghost_color.vtex_c", &vtex(4096, 4096, 64)),
+    ]);
+    // A skin with five 4096 px textures; a mod without a hero; a broken file.
+    let model = current();
+    let big = vtex(4096, 4096, 200_000);
+    let small = vtex(1024, 1024, 1_000);
+    vpk(&addons, "pak02_dir.vpk", &[
+        (MODEL, &model),
+        ("materials/models/heroes/haze/body.vmat_c", b"material"),
+        ("materials/models/heroes/haze/t1_color.vtex_c", &big),
+        ("materials/models/heroes/haze/t2_color.vtex_c", &big),
+        ("materials/models/heroes/haze/t3_color.vtex_c", &big),
+        ("materials/models/heroes/haze/t4_color.vtex_c", &big),
+        ("materials/models/heroes/haze/t5_color.vtex_c", &big),
+        ("materials/models/heroes/haze/t6_color.vtex_c", &small),
+        ("sounds/abilities/haze/haze_dagger_cast.vsnd_c", b"sound"),
+    ]);
+    vpk(&addons, "pak03_dir.vpk", &[("panorama/layout/main_menu.vxml_c", b"menu"), ("materials/dev/big_color.vtex_c", &big)]);
+    std::fs::write(addons.join("pak04_dir.vpk"), b"not a vpk at all").unwrap();
+    let settings = Settings { deadlock: game_root.display().to_string(), pak: game_pak.display().to_string(), ..Settings::default() };
+    let cancel = CancellationToken::new();
+
+    let scan = mod_update::scan(&settings, &cancel).unwrap();
+    let by = |name: &str| scan.iter().find(|m| m.file == name).unwrap();
+    let skin = by("pak02_dir.vpk").size.as_ref().expect("a readable mod is measured");
+    let textures = 5 * big.len() as u64 + small.len() as u64;
+    assert_eq!(skin.groups.textures, textures);
+    assert_eq!(skin.groups.model, model.len() as u64);
+    assert_eq!(skin.groups.sounds, 5);
+    assert_eq!(skin.groups.other, 8);
+    assert_eq!(skin.total, textures + model.len() as u64 + 5 + 8);
+    assert_eq!(skin.textures, 6);
+    assert_eq!(skin.largest[0].pixels, Some([4096, 4096]));
+    assert_eq!(deadlock_components::mod_size::group(skin.largest[0].kind), Group::Textures);
+    // Compared with the hero's own largest texture (2048 px), not another hero's.
+    assert_eq!((skin.hero.as_deref(), skin.hero_side), (Some("Haze"), Some(2048)));
+    let hint = skin.hint.as_ref().expect("five textures twice the hero's size are most of the mod");
+    assert_eq!((hint.count, hint.bytes, hint.hero_side), (5, 5 * big.len() as u64, 2048));
+    // A mod without a hero is measured, but has nothing to compare with.
+    let other = by("pak03_dir.vpk").size.as_ref().unwrap();
+    assert_eq!((other.hero.as_ref(), other.hero_side, other.hint.as_ref()), (None, None, None));
+    assert_eq!(other.largest[0].pixels, Some([4096, 4096]));
+    // A file that is not a VPK has no size of its contents.
+    assert!(by("pak04_dir.vpk").size.is_none());
+}
+
+#[test]
+fn a_built_package_is_measured_against_its_projects_hero() {
+    let temp = tempfile::tempdir().unwrap();
+    let game_pak = vpk(temp.path(), "original_dir.vpk", &[(MODEL, &current()), ("models/heroes_staging/haze/materials/haze_body_color.vtex_c", &vtex(2048, 2048, 64))]);
+    let built = vpk(temp.path(), "pak41_dir.vpk", &[(MODEL, &current()), ("materials/models/heroes/haze/t1_color.vtex_c", &vtex(4096, 4096, 300_000))]);
+    let settings = Settings { pak: game_pak.display().to_string(), ..Settings::default() };
+    let size = deadlock_pipeline::mod_size::of_package(&built, &settings, MODEL, &CancellationToken::new()).expect("measured");
+    assert_eq!((size.hero.as_deref(), size.hero_side), (Some("Haze"), Some(2048)));
+    assert_eq!(size.hint.map(|h| h.count), Some(1));
+    // A game archive that cannot be read leaves the size without the comparison.
+    let settings = Settings { pak: temp.path().join("missing_dir.vpk").display().to_string(), ..Settings::default() };
+    let size = deadlock_pipeline::mod_size::of_package(&built, &settings, MODEL, &CancellationToken::new()).expect("still measured");
+    assert_eq!((size.hero_side, size.hint), (None, None));
+    assert!(size.total > 300_000);
+    // A package that cannot be read is not measured.
+    std::fs::write(temp.path().join("broken_dir.vpk"), b"nope").unwrap();
+    assert!(deadlock_pipeline::mod_size::of_package(&temp.path().join("broken_dir.vpk"), &settings, MODEL, &CancellationToken::new()).is_none());
 }

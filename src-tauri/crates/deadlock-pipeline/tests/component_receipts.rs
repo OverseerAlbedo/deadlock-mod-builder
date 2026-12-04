@@ -73,12 +73,12 @@ fn component_receipt_cannot_be_removed_or_replaced_with_unselected_targets() {
         .read_manifest(&project)
         .unwrap_err()
         .to_string()
-        .contains("receipt"));
+        .contains("The extras changed since this mod was built"));
     assert!(service
         .install(&mut project, &output, false)
         .unwrap_err()
         .to_string()
-        .contains("receipt"));
+        .contains("The extras changed since this mod was built"));
     assert!(!installed.exists());
     // Both assets-only and model-plus-assets require the typed component receipt.
     let mut model = project.clone();
@@ -89,7 +89,7 @@ fn component_receipt_cannot_be_removed_or_replaced_with_unselected_targets() {
         .read_manifest(&model)
         .unwrap_err()
         .to_string()
-        .contains("receipt"));
+        .contains("The extras changed since this mod was built"));
     // Editing the saved and current selections together cannot silently authorize
     // packaged extras with no review/receipt either.
     model.customization.audio = None;
@@ -99,7 +99,7 @@ fn component_receipt_cannot_be_removed_or_replaced_with_unselected_targets() {
         .read_manifest(&model)
         .unwrap_err()
         .to_string()
-        .contains("selected targets"));
+        .contains("The extras changed since this mod was built"));
     let mut added = valid.clone();
     added["package"]["files"]["sounds/shared/unreviewed.vsnd_c"] =
         serde_json::Value::String("a".repeat(64));
@@ -108,7 +108,7 @@ fn component_receipt_cannot_be_removed_or_replaced_with_unselected_targets() {
         .read_manifest(&project)
         .unwrap_err()
         .to_string()
-        .contains("selected targets"));
+        .contains("The extras changed since this mod was built"));
     let mut removed = valid.clone();
     removed["customization"]["files"] = serde_json::json!({});
     safety::write_json(&manifest_path, &removed).unwrap();
@@ -116,7 +116,7 @@ fn component_receipt_cannot_be_removed_or_replaced_with_unselected_targets() {
         .read_manifest(&project)
         .unwrap_err()
         .to_string()
-        .contains("receipt"));
+        .contains("The extras changed since this mod was built"));
     let mut changed = valid.clone();
     changed["customization"]["files"]["sounds/heroes/hornet/rifle.vsnd_c"] =
         serde_json::Value::String("b".repeat(64));
@@ -125,7 +125,7 @@ fn component_receipt_cannot_be_removed_or_replaced_with_unselected_targets() {
         .read_manifest(&project)
         .unwrap_err()
         .to_string()
-        .contains("hashes"));
+        .contains("are not the ones this mod was built with"));
     assert_eq!(before, safety::digest(&output).unwrap());
     assert!(!installed.exists());
     // The original receipt still reaches fresh current-game validation and installs.

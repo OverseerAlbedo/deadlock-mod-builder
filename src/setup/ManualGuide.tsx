@@ -4,6 +4,7 @@ import {PrepIcon} from '../preparation/PreparationChrome';
 import type {ManualPreview} from './models';
 import {m,t,tc,useT} from '../i18n';
 import {T} from '../i18n/T';
+import {nameList} from '../build/words';
 // i18n-area: setup
 
 const gb=(bytes:number)=>`${(bytes/2**30).toFixed(1)} GB`;
@@ -31,7 +32,7 @@ export function ManualGuide({preview}:{preview:ManualPreview}){
   const name=ACCOUNT.test(account.trim())?account.trim():'';
   const fill=(text:string)=>name?text.split('YOUR_STEAM_USERNAME').join(name):text;
   const downloads=commands?.download_commands??[];
-  const depots=(commands?.downloads??[]).map(argv=>{const rest=argv.slice(argv.indexOf('-depot')+1);const end=rest.findIndex(word=>word.startsWith('-'));return (end<0?rest:rest.slice(0,end)).join(', ');});
+  const depots=(commands?.downloads??[]).map(argv=>{const rest=argv.slice(argv.indexOf('-depot')+1);const end=rest.findIndex(word=>word.startsWith('-'));return nameList(end<0?rest:rest.slice(0,end));});
   const partLabel=(index:number)=>downloads.length===1?t('One command for depots {depots}',{depots:depots[0]}):t('Part {part} of {count} · depot {depot}',{part:index+1,count:downloads.length,depot:depots[index]});
   const signIn=mode==='qr'
     ?<T text="A QR code appears in the PowerShell window. Scan it with the Steam app on your phone (Steam Guard → <strong>Scan a QR code</strong>). Every command shows a new code."/>

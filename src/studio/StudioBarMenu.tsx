@@ -1,7 +1,7 @@
 import { useCallback, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { StudioTone } from './Studio';
 import './studioBarMenu.css';
-import { t, useT } from '../i18n';
+import { t, useLanguage, useT } from '../i18n';
 // i18n-area: common
 
 /** Top-bar menus whose panel opens UNDER the bar, across its whole width (a disclosure, not a
@@ -25,10 +25,11 @@ export const barMenuPanelId = (base: string, id: string) => `${base}-menu-panel-
 /** A menu button: its name, an optional short detail (the current choice or a count) and a mark
  * when something in it needs a look (`tone` attention). */
 export function StudioBarMenuButton({base, id, open, onToggle, label, hiddenLabel, detail, tone, disabled}: {base: string; id: string; open: boolean; onToggle: () => void; label: string; /** Read before the label by screen readers only (when the label is a value, say what it is). */hiddenLabel?: string; detail?: ReactNode; tone?: StudioTone; disabled?: boolean}) {
-  useT();
+  // The hidden label and the label are read as one name: a full-width colon joins them in Chinese.
+  const colon = useLanguage() === 'zh-CN' ? '：' : ': ';
   return <button type="button" id={barMenuButtonId(base, id)} className={`studio-barmenu-button ${tone ?? ''}`} aria-expanded={open} aria-controls={open ? barMenuPanelId(base, id) : undefined} disabled={disabled} onClick={onToggle}>
     {tone === 'attention' && <span className="studio-barmenu-mark" aria-hidden="true"/>}
-    {hiddenLabel && <span className="sr-only">{hiddenLabel}: </span>}<span>{label}</span>{detail !== undefined && detail !== null && detail !== '' && <small>{detail}</small>}
+    {hiddenLabel && <span className="sr-only">{hiddenLabel}{colon}</span>}<span>{label}</span>{detail !== undefined && detail !== null && detail !== '' && <small>{detail}</small>}
     {tone === 'attention' && <span className="sr-only">{' '}{t('(needs a look)')}</span>}
     <span className="studio-barmenu-caret" aria-hidden="true">▾</span>
   </button>;

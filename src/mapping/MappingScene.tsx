@@ -5,14 +5,18 @@ import { BufferAttribute, BufferGeometry, Color, DoubleSide, MeshStandardMateria
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { floatBuffer, indexBuffer, type PreviewMesh, type PreviewScene } from '../preview/packet';
 import { useT } from '../i18n';
+import { useViewColors, useViewStage } from '../theme/ViewBackdrop';
+import { pieceKey, scenePieces } from './pieces';
 
 /** How a part is drawn: your mesh shown in game, your mesh no part shows, the hero's part kept,
  * a hero part that still needs a choice, a hero part switched off (drawn faint only when asked),
  * or not drawn. */
 export type PartLook = 'yours' | 'missing' | 'kept' | 'choice' | 'off' | 'hidden';
-/** What the scene draws: a look per mesh of your model (by its source mesh name) and per render
- * node of the hero, and the meshes and nodes lit (the row or the name the pointer is on). */
-export interface MappingDraw { yours: Record<string, PartLook>; hero: Record<string, PartLook>; litMeshes: string[]; litNodes: string[] }
+/** What the scene draws: a look per mesh of your model (by its source mesh name), per render
+ * node of the hero and per own piece of a node the build keeps beside your meshes (`pieceKey`;
+ * a piece without a look is not drawn), and the meshes and nodes lit (the row or the name the
+ * pointer is on). */
+export interface MappingDraw { yours: Record<string, PartLook>; hero: Record<string, PartLook>; pieces: Record<string, PartLook>; litMeshes: string[]; litNodes: string[] }
 /** A click on a drawn part: your mesh by its source name, or a hero part by its render node. */
 export type MappingPick = {kind: 'mesh' | 'node'; name: string};
 /** A hero scene mesh as `hero_scene` gives it (`node`, and `default_hidden` for parts the game
@@ -44,8 +48,8 @@ function geometryOf(scene: PreviewScene, mesh: PreviewMesh) {
   return geometry;
 }
 /** One drawn mesh: its geometry, its own material (changed in place when the look changes) and
- * what a click on it picks. */
-interface Drawn { geometry: BufferGeometry; material: MeshStandardMaterial; pick: MappingPick; key: string }
+ * what a click on it picks; `piece` for one of the hero's own pieces (its `pieceKey`). */
+interface Drawn { geometry: BufferGeometry; material: MeshStandardMaterial; pick: MappingPick; key: string; piece?: string }
 function drawnOf(scene: PreviewScene | null, kind: 'mesh' | 'node'): Drawn[] {
   if (!scene) return [];
   return (scene.metadata.meshes as HeroMesh[]).flatMap((mesh, index) => {
@@ -54,6 +58,16 @@ function drawnOf(scene: PreviewScene | null, kind: 'mesh' | 'node'): Drawn[] {
     const name = kind === 'node' ? mesh.node! : mesh.source_name;
     return [{geometry: geometryOf(scene, mesh), material: new MeshStandardMaterial({roughness: .72, metalness: 0, side: DoubleSide}), pick: {kind, name}, key: `${kind}:${index}`}];
   });
+}
+/** The hero's own pieces: each part is some triangles of one hero mesh, over that mesh's vertices.
+ * A click on one picks its render node. */
+function drawnPieces(scene: PreviewScene | null): Drawn[] {
+  if (!scene) return [];
+  return scenePieces(scene).flatMap((piece, at) => piece.parts.flatMap((part, index) => {
+    const mesh = scene.metadata.meshes[part.mesh];
+    if (!mesh) return [];
+    return [{geometry: geometryOf(scene, {...mesh, indices: part.indices}), material: new MeshStandardMaterial({roughness: .72, metalness: 0, side: DoubleSide}), pick: {kind: 'node' as const, name: piece.node}, piece: pieceKey(piece.node, piece.id), key: `piece:${at}:${index}`}];
+  }));
 }
 /** Applies a look to a material in place (never through React state per frame). */
 function style(material: MeshStandardMaterial, look: PartLook, lit: boolean, colors: Colors, showOff: boolean): boolean {
@@ -95,7 +109,7 @@ function Parts({drawn, draw, showOff, colors, onPick}: {drawn: Drawn[]; draw: Ma
   // The looks change only when the mapping, the pointer or the switch changes: the materials are
   // set here, and the canvas draws one frame.
   const visible = useMemo(() => drawn.map(part => {
-    const look = (part.pick.kind === 'mesh' ? draw.yours : draw.hero)[part.pick.name] ?? 'hidden';
+    const look = (part.piece ? draw.pieces[part.piece] : (part.pick.kind === 'mesh' ? draw.yours : draw.hero)[part.pick.name]) ?? 'hidden';
     const lit = part.pick.kind === 'mesh' ? litMeshes.has(part.pick.name) : litNodes.has(part.pick.name);
     return style(part.material, look, lit, colors, showOff);
   }), [drawn, draw, litMeshes, litNodes, colors, showOff]);
@@ -109,9 +123,15 @@ function Parts({drawn, draw, showOff, colors, onPick}: {drawn: Drawn[]; draw: Ma
  * changes only when another model is shown or on Reset view. */
 export default function MappingScene({yours, hero, draw, showOff, reset, onPick}: {yours: PreviewScene | null; hero: PreviewScene | null; draw: MappingDraw; showOff: boolean; reset: number; onPick: (pick: MappingPick) => void}) {
   const t = useT();
-  const [colors] = useState(themeColors);
+  const [themed] = useState(themeColors);
+  // The looks as they read on the 3D view's backdrop (a white 'lit' turns dark on the light one).
+  const view = useViewColors(), stage = useViewStage();
+  const colors = useMemo(() => {
+    const inked = (css: string) => view.ink(`#${new Color(css).getHexString()}`);
+    return {yours: inked(themed.yours), missing: inked(themed.missing), choice: inked(themed.choice), kept: inked(themed.kept), off: inked(themed.off), lit: inked(themed.lit), grid: view.grid[0], grid2: view.grid[1]};
+  }, [themed, view]);
   const own = useMemo(() => drawnOf(yours, 'mesh'), [yours]);
-  const theirs = useMemo(() => drawnOf(hero, 'node'), [hero]);
+  const theirs = useMemo(() => [...drawnOf(hero, 'node'), ...drawnPieces(hero)], [hero]);
   useEffect(() => () => own.forEach(part => { part.geometry.dispose(); part.material.dispose(); }), [own]);
   useEffect(() => () => theirs.forEach(part => { part.geometry.dispose(); part.material.dispose(); }), [theirs]);
   const drawn = useMemo(() => [...own, ...theirs], [own, theirs]);
@@ -123,12 +143,12 @@ export default function MappingScene({yours, hero, draw, showOff, reset, onPick}
     return {center: min.clone().add(max).multiplyScalar(.5), radius: Math.max(min.distanceTo(max) * .5, .01)};
   }, [boundsKey]); // eslint-disable-line react-hooks/exhaustive-deps -- the same bounds keep the camera where the user put it
   const span = frame ? frame.radius * 4 : 100;
-  return <Canvas frameloop="demand" dpr={[1, 1.5]} gl={{antialias: true}} camera={{position: [2, -4, 2], up: [0, 0, 1], fov: 40}}
+  return <div className="view-stage" {...stage}><Canvas frameloop="demand" dpr={[1, 1.5]} gl={{antialias: true}} camera={{position: [2, -4, 2], up: [0, 0, 1], fov: 40}}
     fallback={<div className="empty-state">{t('A WebGL 2 capable graphics driver is required for this preview.')}</div>}>
     <ambientLight intensity={.65}/><directionalLight position={[span, -span, span * 2]} intensity={2}/><directionalLight position={[-span, span, span]} intensity={.6}/>
     {/* The game's floor is at height 0 (the prepared model stands on it). */}
     <gridHelper args={[span, 24, colors.grid, colors.grid2]} position={[frame?.center.x ?? 0, frame?.center.y ?? 0, 0]} rotation={[Math.PI / 2, 0, 0]}/>
     <Parts drawn={drawn} draw={draw} showOff={showOff} colors={colors} onPick={onPick}/>
     <Controls frame={frame} reset={reset}/>
-  </Canvas>;
+  </Canvas></div>;
 }

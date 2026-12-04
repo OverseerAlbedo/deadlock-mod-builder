@@ -6,7 +6,7 @@ Use reviewed joint positions for alignment; leave the target bind matrices intac
 """
 import re
 import numpy as np
-from leg_chains import equivalents, POLICY as LEG_CHAINS_POLICY
+from leg_chains import equivalents, arm_twins, POLICY as LEG_CHAINS_POLICY
 from arm_helpers import detect as arm_matches, POLICY as ARM_POLICY
 
 POLICY = 'anatomical-rest-alignment-v1'
@@ -48,7 +48,7 @@ FIT_MODES = {'match_target', 'preserve_proportions'}
 FLOOR_POLICY = 'feet-on-floor-v1'
 # Model fitting -> Feet on the floor. 'ankles' (the default) keeps the fit's
 # ankle alignment; the others correct it so the soles stand on the floor.
-FLOOR_MODES = ('ankles', 'legs', 'lift')
+FLOOR_MODES = ('ankles', 'legs', 'lift', 'shins')
 # Below this many inches between the soles and the floor nothing is corrected.
 FLOOR_TOLERANCE = 0.05
 LEG_JOINT_POLICY = 'leg-joint-fit-v1'
@@ -63,14 +63,48 @@ LEG_JOINT_POLICY = 'leg-joint-fit-v1'
 #   'joints':        'hips', and the legs on the hero's joints (no even scale).
 LEG_JOINT_MODES = ('pelvis', 'hips', 'scaled', 'scaled_joints', 'joints')
 # Choices that put the legs on the hero's joints. Feet on the floor -> 'legs'
-# rescales the legs below the hips and would take them off again: refused.
+# rescales the legs below the hips and 'lift' moves them up or down, so both
+# would take them off again: only ON_JOINTS_FLOORS are accepted with them.
 LEGS_ON_HERO_JOINTS = ('scaled_joints', 'joints')
+# Must equal fitting.rs ON_JOINTS_FLOORS and models.ts ON_JOINTS_FLOORS.
+ON_JOINTS_FLOORS = ('ankles', 'shins')
 # Choices that scale the whole character by the leg-length ratio.
 EVENLY_SCALED = ('scaled', 'scaled_joints')
-LEG_FLOOR_REFUSED = ('Feet on the floor -> Shorten or lengthen the legs cannot be used with a Leg joints choice that '
-                     'puts the legs on the hero\'s joints: it would take them off the joints again. '
-                     'Choose another Feet on the floor option.')
+LEG_FLOOR_REFUSED = ('Feet on the floor -> Shorten or lengthen the legs and Move the whole character up or down cannot '
+                     'be used with a Leg joints choice that puts the legs on the hero\'s joints: they would take them '
+                     'off the joints again. Choose Line up the ankles or Shorten the shins.')
+SHINS_NEEDS_JOINTS = ('Feet on the floor -> Shorten the shins works only with Preserve source proportions and a Leg joints '
+                      'choice that puts the legs on the hero\'s joints. Choose another Feet on the floor option.')
 
+
+def shin_corrections(sole, knee, ankle, floor=0.):
+    """Feet on the floor -> 'shins': the vertical scale of each shin about its
+    knee and the shift of each foot that stand the fitted soles (`sole`) on
+    the floor while the hips and knees stay where the fit put them (Leg joints
+    on the hero's joints): the shin (knee height `knee` to ankle height
+    `ankle`, both fitted) gets shorter (or longer) by the sole's depth and the
+    foot moves up (or down) by it, unscaled. The feet then turn about the
+    model's own ankles (the application adds them, `own_arms.rs`).
+
+    Returns (scale, shift); (1, 0) within the tolerance, for an unknown joint
+    or a scale outside 0.2–3."""
+    delta = floor - sole
+    shin = knee - ankle
+    if not np.isfinite(delta) or abs(delta) < FLOOR_TOLERANCE or not np.isfinite(shin) or shin <= 1e-3:
+        return 1., 0.
+    scale = (shin - delta) / shin
+    if not 0.2 <= scale <= 3.:
+        return 1., 0.
+    return scale, delta
+
+
+def default_floor(fit_mode, leg_joints, own_ankles):
+    """Feet on the floor when none was ever chosen (Rust fitting::default_floor,
+    models.ts floorDefault): Shorten the shins with Preserve source proportions
+    and the legs on the hero's joints when the model's own ankles can be added
+    (Line up the ankles would put taller shoes through the floor there), Line up
+    the ankles everywhere else."""
+    return 'shins' if fit_mode == 'preserve_proportions' and leg_joints in LEGS_ON_HERO_JOINTS and own_ankles else 'ankles'
 
 def floor_corrections(mode, sole, hip, floor=0.):
     """The correction that stands the fitted soles (`sole`, the height of the
@@ -91,8 +125,9 @@ def floor_corrections(mode, sole, hip, floor=0.):
                 inside the heel.
       'lift':   the whole character moves up (or down); the body and arms leave
                 the hero's joints by that much.
-    (Scaling only the feet about the ankles is not offered.) A scale outside 0.2–3 (a hip at the floor) corrects
-    nothing."""
+    (Scaling only the feet about the ankles is not offered; 'shins' is per
+    side, `shin_corrections`.) A scale outside 0.2–3 (a hip at the floor)
+    corrects nothing."""
     none = np.eye(4)
     delta = floor - sole
     if mode == 'ankles' or not np.isfinite(delta) or abs(delta) < FLOOR_TOLERANCE:
@@ -252,14 +287,18 @@ def leg_joint_offsets(fitted, target_points):
     return offsets, round(2. * max(knees) * np.sin(np.radians(45.)), 4) if knees else None
 
 
-def leg_fit_after_floor(audit, every, leg):
+def leg_fit_after_floor(audit, every, leg, roles=None):
     """Measure the leg-joint offsets again after Feet on the floor changed the
-    maps (`every` on every bone, `leg` on the leg bones first)."""
+    maps (`every` on every bone, `leg` on the leg bones first, or one matrix
+    per joint role in `roles`, e.g. 'shin_L', for the shortened shins)."""
     if not audit or 'fitted' not in audit:
         return
     moved = {}
     for role, point in audit['fitted'].items():
-        m = every @ leg if role.split('_')[0] in ('thigh', 'shin', 'foot') else every
+        if roles is not None:
+            m = roles.get(role, np.eye(4))
+        else:
+            m = every @ leg if role.split('_')[0] in ('thigh', 'shin', 'foot') else every
         moved[role] = (m @ np.r_[np.asarray(point, dtype=float), 1.])[:3]
     targets = {role: np.asarray(p, dtype=float) for role, p in audit['hero_joints'].items()}
     audit['joint_offsets_inches'], audit['knee_gap_at_90_degrees_inches'] = leg_joint_offsets(moved, targets)
@@ -374,7 +413,7 @@ def turn_feet(role_maps, sp, source_roles, foot_turn):
 
 
 def proportion_maps(source, target, mapping, source_roles, target_roles, source_parents,
-                    follow_anchors, sf, tf, parallel, matched, fit_arm_joints, fit_leg_joints='pelvis', foot_turn=None):
+                    follow_anchors, sf, tf, parallel, matched, fit_arm_joints, fit_leg_joints='pelvis', foot_turn=None, own_arms=False):
     """Retain source torso/legs, with optional joint-centered arm fitting.
 
     Torso, neck and head share one rigid transform. Each limb starts at its
@@ -386,6 +425,9 @@ def proportion_maps(source, target, mapping, source_roles, target_roles, source_
     Leg joints (`fit_leg_joints`, LEG_JOINT_MODES) can place the body by its
     hip joints, scale it evenly to the hero's leg length and put the legs on
     the hero's joints; 'pelvis' (the default) is the fit as before.
+    `own_arms` (the model's own arms are added after this fit, own_arms.rs):
+    a hero with only short legs is fitted as an ordinary hero, so the model
+    keeps its own lengths.
     """
     sp = {name: np.asarray(matrix)[:3, 3] for name, matrix in source.items()}
     tp = {name: np.asarray(matrix)[:3, 3] for name, matrix in target.items()}
@@ -394,8 +436,11 @@ def proportion_maps(source, target, mapping, source_roles, target_roles, source_
     # the hero's shoulders and the arms stretch to reach the hero's hands. For
     # those heroes the torso is scaled evenly so the hips and neck land on the
     # hero's, the legs follow the hero's leg joints, and any arm difference is
-    # spread over the whole arm (below). Other heroes keep the source fit.
+    # spread over the whole arm (below). Other heroes keep the source fit, and
+    # so do short legs with the model's own arms (its hands follow the hero's).
     extremes, measured = hero_extremes(tp, target_roles)
+    own_lengths = [e for e in extremes if own_arms and e == 'legs']
+    extremes = [e for e in extremes if e not in own_lengths]
     # Leg joints is ignored for these heroes: their own path already puts the
     # legs on the hero's joints.
     legs_mode = 'pelvis' if extremes else fit_leg_joints
@@ -594,7 +639,8 @@ def proportion_maps(source, target, mapping, source_roles, target_roles, source_
                     'source_leg_lengths_preserved': not extremes and legs_mode in ('pelvis', 'hips'), 'arm_joint_fit': arm_fit,
                     'leg_joint_fit': leg_fit,
                     'hero_fit': {'policy': HERO_FIT_POLICY, 'extremes': extremes, 'measured': measured,
-                                 'torso_scale': round(float(scale), 4), 'arm_spread': arm_spread},
+                                 'torso_scale': round(float(scale), 4), 'arm_spread': arm_spread,
+                                 **({'own_lengths_kept': own_lengths} if own_lengths else {})},
                     'joint_offsets': offsets, 'max_joint_offset_mm': max(x['distance_mm'] for x in offsets),
                     'inherited_secondary_rotations': inherited}
 
@@ -675,6 +721,35 @@ def finger_curl(result, source, target, mapping, source_parents, follow_anchors,
     return {'policy': FINGER_CURL_POLICY, 'segments': segments, 'skipped': skipped}
 
 
+def finger_siblings(follow_anchors, source_parents, mapping):
+    """The fingers that follow the finger beside them (automap.rs finger_sibling,
+    a hero hand with one finger chain): a following anchor that is not an
+    ancestor, both mapped to the same hero finger bone. Such a finger takes the
+    hero finger's motion and needs no review of lost motion."""
+    out = {}
+    for name, anchor in follow_anchors.items():
+        dest = mapping.get(name)
+        if not dest or not FINGER.match(dest) or mapping.get(anchor) != dest:
+            continue
+        seen, parent = {name}, source_parents.get(name)
+        while parent is not None and parent != anchor and parent not in seen:
+            seen.add(parent); parent = source_parents.get(parent)
+        if parent != anchor:
+            out[name] = anchor
+    return out
+
+
+def share_finger_maps(result, siblings, audit):
+    """Each finger beside its anchor takes the anchor's final rest map (its rest
+    curl and its joint move as well), so it keeps its place beside that finger
+    and bends with it; recorded as `finger_siblings`."""
+    shared = {name: anchor for name, anchor in siblings.items() if name in result and anchor in result}
+    for name, anchor in shared.items():
+        result[name] = np.array(result[anchor], dtype=float, copy=True)
+    if shared:
+        audit['finger_siblings'] = shared
+
+
 def finger_joints_apply(fit_finger_joints, fit_arm_joints, fit_own_arms=False):
     """Whether Put finger joints on the hero's takes effect under Preserve source
     proportions: the choice is on AND the arms are aligned to the hero's joints
@@ -728,13 +803,14 @@ def finger_joint_fit(result, source, target, mapping, follow_anchors, source_rol
 
 
 def rest_maps(source, target, mapping, source_roles, target_roles, source_parents, follow_anchors=None, anchor_mapping=None, fit_mode='match_target', source_bones=None, target_bones=None, fit_arm_joints=True, fit_finger_curl=True,
-              foot_turn=None, fit_leg_joints='pelvis', fit_finger_joints=True):
+              foot_turn=None, fit_leg_joints='pelvis', fit_finger_joints=True, own_arms=False, face_bones=None):
     """Return rigid anatomical transforms; never copy foreign bone roll.
 
     Non-primary weighted bones inherit the closest reviewed ancestor's rotation
     and retain their own mapped joint pivot. Unanchored bones are rejected.
     `foot_turn` (Preserve source proportions only): the foot_turn_record whose
     applied turns are given to the feet; None leaves the feet as fitted.
+    `own_arms`: the model's own arms are added after this fit (proportion_maps).
     """
     if not isinstance(fit_mode, str) or fit_mode not in FIT_MODES:
         raise ValueError('Choose a supported Model fitting option before conversion.')
@@ -754,6 +830,16 @@ def rest_maps(source, target, mapping, source_roles, target_roles, source_parent
                                 or name in follow_anchors):
             raise ValueError('Parallel leg joint ' + name + ' must use the same joint as ' + primary +
                              '. Re-detect body mapping before preparation.')
+    # Twins of the arm bones (leg_chains.arm_twins) take their arm bone's rest
+    # map, as parallel leg joints do; the review refuses one on another joint.
+    twins = {name: primary for name, primary in
+             arm_twins(bones, source_roles, [b['name'] for b in bones if b.get('skin')]).items() if name in mapping}
+    for name, primary in twins.items():
+        if primary in anchor_mapping and (anchor_mapping.get(name) != anchor_mapping[primary] or name in follow_anchors):
+            raise ValueError('These bones carry the skin of the arms but follow another joint: ' + name +
+                             '. On the Joint matches tab, press Refresh suggestions using my roles so they follow the arms.')
+    legs_only = parallel
+    parallel = {**parallel, **twins}
     role_bones = set(source_roles.values())
     def role_orphan(name):
         seen, parent = {name}, source_parents.get(name)
@@ -762,9 +848,12 @@ def rest_maps(source, target, mapping, source_roles, target_roles, source_parent
                 return False
             seen.add(parent); parent = source_parents.get(parent)
         return True
+    siblings = finger_siblings(follow_anchors, source_parents, anchor_mapping)
     for name, anchor in follow_anchors.items():
         if name == anchor or name not in source or anchor not in source or anchor in follow_anchors or name in source_roles.values():
             raise ValueError('Invalid body-following anchor for ' + name)
+        if name in siblings:
+            continue  # A finger beside its anchor (finger_siblings).
         # A bone with no body joint above it (root-level prop/accessory bones)
         # may follow a reviewed body joint directly, keeping its rest offset.
         if anchor in role_bones and role_orphan(name):
@@ -784,8 +873,10 @@ def rest_maps(source, target, mapping, source_roles, target_roles, source_parent
     matched = {n: m for n, m in matched.items() if anchor_mapping.get(n) == m['target'] and n not in follow_anchors}
     if fit_mode == 'preserve_proportions':
         result, audit = proportion_maps(source, target, mapping, source_roles, target_roles, source_parents,
-                               follow_anchors, sf, tf, parallel, matched, fit_arm_joints, fit_leg_joints, foot_turn)
-        audit.update(arm_deformation_policy=ARM_POLICY, arm_deformation=matched)
+                               follow_anchors, sf, tf, parallel, matched, fit_arm_joints, fit_leg_joints, foot_turn, own_arms)
+        audit.update(arm_deformation_policy=ARM_POLICY, arm_deformation=matched, parallel_leg_joints=legs_only)
+        if twins:
+            audit['arm_twins'] = twins
         if foot_turn is not None:
             audit['foot_turn'] = foot_turn
         # The finger joints go onto the hero's only where the hand itself sits on
@@ -804,6 +895,7 @@ def rest_maps(source, target, mapping, source_roles, target_roles, source_parent
         if fit_finger_curl:
             # With the joints on the hero's, each segment turns about its hero joint.
             audit['finger_curl'] = finger_curl(result, source, target, mapping, source_parents, follow_anchors, snapped=fingers_on_joints)
+        share_finger_maps(result, siblings, audit)
         return result, audit
     source_role = {name: role for role, name in source_roles.items()}
     source_role.update({name: source_role[primary] for name, primary in parallel.items()})
@@ -838,14 +930,23 @@ def rest_maps(source, target, mapping, source_roles, target_roles, source_parent
         if helper and helper['kind'] == 'twist':
             geometry_anchor = source_roles[helper['role']]
             geometry_dest = target_roles[helper['role']]
+        # Face follows the hero: a face bone (and what follows it) keeps the
+        # head's place, so the face is not pulled toward the hero's jaw or eye
+        # pivots; it only turns with them.
+        if face_bones and geometry_anchor in face_bones and 'head' in source_roles and 'head' in target_roles:
+            geometry_anchor = source_roles['head']
+            geometry_dest = target_roles['head']
         matrix[:3, 3] = np.asarray(target[geometry_dest])[:3, 3] - rotation @ np.asarray(source[geometry_anchor])[:3, 3]
         result[name] = matrix
         if anchor != name: inherited.append({'bone': name, 'target': dest, 'rotation_from_role': role})
     audit = {'policy': FOLLOWING_POLICY if follow_anchors else POLICY,
              'arm_deformation_policy': ARM_POLICY, 'arm_deformation': matched,
-             'parallel_leg_policy': LEG_CHAINS_POLICY, 'parallel_leg_joints': parallel,
+             'parallel_leg_policy': LEG_CHAINS_POLICY, 'parallel_leg_joints': legs_only,
              'following_anchors': dict(follow_anchors), 'foreign_bone_axes_used_for_geometry': False,
              'target_bind_matrices_modified': False, 'inherited_secondary_rotations': inherited}
+    if twins:
+        audit['arm_twins'] = twins
     if fit_finger_curl:
         audit['finger_curl'] = finger_curl(result, source, target, mapping, source_parents, follow_anchors, snapped=True)
+    share_finger_maps(result, siblings, audit)
     return result, audit

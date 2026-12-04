@@ -86,6 +86,22 @@
 .prep-fit-note { margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--accent-soft-border); border-radius: 8px; background: var(--accent-soft); color: var(--text); font-size: 12.5px; }
 .prep-fit-clear { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
 .prep-fit-clear .hint { margin: 0; font-size: 12px; }
+/* Model fitting → Preserve source proportions → Arms: two rows inside the card. */
+.prep-fit-arms { display: grid; gap: 6px; }
+.prep-fit-arms-label { font-size: 12px; font-weight: 700; letter-spacing: .02em; color: var(--text); }
+.prep-fit-arms-rows { display: grid; gap: 4px; }
+.prep-fit-arm-row { display: flex; gap: 9px; align-items: flex-start; padding: 6px 9px; border: 1px solid transparent; border-radius: 7px; cursor: pointer; min-width: 0; }
+.prep-fit-arm-row.selected { border-color: var(--accent-soft-border); background: var(--surface); }
+.prep-fit-arm-row.disabled { opacity: .75; cursor: default; }
+.prep-workspace .prep-fit-arm-row input[type=radio], .prep-fit-arm-row input[type=radio] { flex: none; width: 15px; height: 15px; min-height: 0; margin: 2px 0 0; accent-color: var(--accent); }
+.prep-fit-arm-row:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+.prep-fit-arm-text { display: grid; gap: 2px; min-width: 0; }
+.prep-fit-arm-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.prep-fit-arm-title strong { font-size: 13px; color: var(--text); }
+.prep-fit-arm-row.selected .prep-fit-arm-title strong { color: var(--accent-strong); }
+.prep-fit-arm-help { color: var(--secondary); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.prep-fit-arms .prep-fit-arms-notice { margin: 2px 0 0; }
+.prep-fit-arms .hint { margin: 0; font-size: 12px; }
 .prep-fit-switches { margin-top: 10px; padding-top: 4px; border-top: 1px solid var(--border-subtle); }
 .prep-fit-switches .hint { margin: 0 0 8px 2px; font-size: 12px; }
 .prep-fit-switches .field { max-width: 260px; margin-top: 10px; }
@@ -204,5 +220,10 @@
 @container prep-studio (max-width: 1500px) { .prep-match-row { grid-template-columns: auto minmax(0, 1fr); } .prep-match-target { grid-column: 2; } }
 
 /* The Joint check view: the lit line (the view pink of the selected weighted bone) */
-.prep-studio .mapping-lit { margin: 6px 12px 0; padding: 6px 10px; border-left: 3px solid #ff71d7; border-radius: 4px; background: var(--surface); font-size: 12.5px; }
+.prep-studio .mapping-lit { margin: 6px 12px 0; padding: 6px 10px; border-left: 3px solid hsl(from #ff71d7 h s calc(var(--shade-flip-n) + var(--shade-sign) * l)); border-radius: 4px; background: var(--surface); font-size: 12.5px; }
 .prep-studio .mapping-lit.none { border-left-color: var(--warn-text); color: var(--warn-text); }
+/* Fit & review → Face in the game (Beta): one row per part, its switch and its state. */
+.prep-face-row { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
+.prep-face-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+.prep-face-row .hint { margin: 4px 0 6px 2px; font-size: 12px; }
+.prep-face-bone { max-width: 360px; }

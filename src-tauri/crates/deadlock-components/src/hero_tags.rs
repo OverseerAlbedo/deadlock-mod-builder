@@ -2,11 +2,15 @@
 //! the hero's name in the hero grid). They are values of the game's heroes
 //! text, loose text files beside the game archive, one per language:
 //! `resource/localization/citadel_heroes/citadel_heroes_<language>.txt`. A
-//! mod's file of that name is read INSTEAD of the game's (as with the shop's
-//! item names), so the build writes each language's WHOLE file: the game's own
-//! bytes with only the quoted values of the hero's renamed tags replaced. The
-//! reader and writer are `item_names::NamesFile` (each value's byte span kept,
-//! so the byte-order mark, line ends, comments and spacing stay).
+//! mod's file of that name is read INSTEAD of the game's, and the game uses only
+//! one package's copy, so a mod never carries it: the build checks the rows and
+//! keeps them with the hero's keys in its receipt, and the install hands them to
+//! the app, which writes the whole text of every hero's values into its own
+//! shared package (`deadlock_pipeline::shared_package`, through `render_many`:
+//! the game's own bytes with only the quoted values of the renamed tags
+//! replaced). The reader and writer are `item_names::NamesFile` (each value's
+//! byte span kept, so the byte-order mark, line ends, comments and spacing stay).
+//! A build of only tag words packages a small marker file (`project_marker`).
 //!
 //! * The keys come from the game's hero definitions (`scripts/heroes.vdata`,
 //!   the `m_vecHeroTags` of the enabled definitions that load the project's
@@ -23,12 +27,14 @@
 //!   (else the build is refused, naming the key); a language file the reader
 //!   cannot carry exactly is skipped with a note, except the English file,
 //!   which refuses the build.
-//! * The install check reads the game's files and definitions again: a file
-//!   whose digest changed since the build, or other keys, refuse the install
-//!   (`GAME_TEXT_CHANGED`).
+//! * The install check reads the game's definitions again: other keys refuse the
+//!   install (`GAME_TEXT_CHANGED`); a build that still packages the heroes text
+//!   is refused (`OLD_BUILD`).
 use crate::item_names::{LanguageFile, NamesFile, Skipped, MAX_FILE_BYTES};
 use crate::{Result, fail, sha};
 use deadlock_core::{safety, text::casefold};
+use deadlock_project::hero_colors::HeroColors;
+use deadlock_project::name_area::NameArea;
 use deadlock_project::hero_tags::HeroTagRow;
 use deadlock_resource::Value;
 use serde::{Deserialize, Serialize};
@@ -47,10 +53,25 @@ pub const TAG_FIELD: &str = "m_vecHeroTags";
 
 pub const TEXT_MISSING: &str = "The game's hero text was not found beside the game archive (resource/localization/citadel_heroes, with an English file that holds the hero tags). Check the Deadlock folder in Settings.";
 pub const NOT_CARRIED: &str = "The game's hero text file could not be read and written back exactly";
+/// An install of a build that still packages the heroes text (made before the
+/// app applied the tags through its own shared package).
+pub const OLD_BUILD: &str = "Build the mod again: this build still carries the hero text, which the app now applies through its own shared package.";
+/// The folder of the app's own small files inside a package.
+pub const MARKER_FOLDER: &str = "resource/deadlock_mod_builder/";
+/// What a project's marker file says (a build of only tag words has nothing else to package).
+pub const PROJECT_MARKER_TEXT: &str = "This mod sets hero tag words. The app that installs it applies them on that PC.\n";
 pub const TAGS_UNKNOWN: &str = "The tags of this project's hero cannot be renamed";
 pub const TAG_MISSING: &str = "A hero tag is not in the game's English hero text now";
 pub const GAME_TEXT_CHANGED: &str = "The game's hero text changed since this mod was built: build the mod again before installing.";
 pub const HERO_TAGS_CHANGED: &str = "Hero tags changed since this mod was built: build the mod again before installing.";
+pub const HERO_COLORS_CHANGED: &str = "The tag or icon colors changed since this mod was built: build the mod again before installing.";
+/// The hero's classes (for its colours) cannot be read from the game's definitions.
+/// The name area changed between the build and the install.
+pub const AREA_CHANGED: &str = "The name area changed since this mod was built: build the mod again before installing.";
+/// The hero's classes (for its name area) cannot be read from the game's definitions.
+pub const AREA_CLASSES_UNKNOWN: &str = "The name area of this project's hero cannot be set: no enabled hero of the installed game loads its model, or the game's hero definitions could not be read.";
+pub const CLASSES_UNKNOWN: &str = "The colors of this project's hero cannot be set: no enabled hero of the installed game loads its model, or the game's hero definitions could not be read.";
+pub const GAME_HEROES_CHANGED: &str = "The game's hero definitions changed since this mod was built: build the mod again before installing.";
 
 /// Why a hero's tags cannot be set (also shown by the page).
 pub const KEYS_NO_DEFINITIONS: &str = "The game's hero definitions could not be read, so this hero's tags are not known.";
@@ -93,6 +114,68 @@ pub fn tag_keys(definitions: &Value, model: &str) -> std::result::Result<[String
     let keys = found.ok_or(KEYS_NOT_LOADED)?;
     Ok([keys[0].clone(), keys[1].clone(), keys[2].clone()])
 }
+/// The hero classes (the definitions' keys, `hero_<code>`) of every enabled
+/// hero definition that loads `model`, sorted; `None` when there are none or
+/// the definitions cannot be read.
+pub fn hero_classes(definitions: &Value, model: &str) -> Option<Vec<String>> {
+    let game = crate::heroes::GameModels::from_definition(definitions).ok()?;
+    let mut heroes = match game.target(model).ok()? {
+        Some(crate::heroes::GameTarget::Active { heroes } | crate::heroes::GameTarget::PreRelease { heroes }) => heroes,
+        _ => return None,
+    };
+    heroes.sort();
+    heroes.dedup();
+    (!heroes.is_empty()).then_some(heroes)
+}
+fn definitions_of(archive: &deadlock_vpk::Vpk) -> Option<Value> {
+    let key = ["scripts/heroes.vdata_c", "scripts/heroes.vdata"].into_iter().find(|k| archive.entries.contains_key(*k))?;
+    crate::read(archive, key).and_then(|raw| crate::icon_catalog::definition(&raw)).ok()
+}
+/// `hero_classes` from a game archive's definitions.
+pub fn read_classes(archive: &deadlock_vpk::Vpk, model: &str) -> Option<Vec<String>> {
+    hero_classes(&definitions_of(archive)?, model)
+}
+/// Build: the hero's classes, and its colours written once into the game's
+/// current stylesheets (nothing kept: the app writes them into its shared
+/// package at install), set on the receipt. Refuses when the classes are not
+/// known (`CLASSES_UNKNOWN`) or the stylesheets cannot take the colours.
+pub fn stage_colors(archive: &deadlock_vpk::Vpk, model: &str, colors: &HeroColors, receipt: &mut TagsReceipt) -> Result<()> {
+    let classes = read_classes(archive, model).ok_or_else(|| fail(CLASSES_UNKNOWN))?;
+    let edits: Vec<(String, HeroColors)> = classes.iter().map(|c| (c.clone(), colors.clone())).collect();
+    crate::hero_styles::restyle_archive(archive, &edits)?;
+    receipt.classes = classes;
+    receipt.colors = Some(colors.clone());
+    Ok(())
+}
+/// Build: the hero's classes, and its name area written once into the game's
+/// current stylesheets (nothing kept: the app writes it into its shared
+/// package at install), set on the receipt. Refuses when the classes are not
+/// known (`AREA_CLASSES_UNKNOWN`) or the stylesheets cannot take the area.
+pub fn stage_area(archive: &deadlock_vpk::Vpk, model: &str, area: &NameArea, receipt: &mut TagsReceipt) -> Result<()> {
+    let classes = read_classes(archive, model).ok_or_else(|| fail(AREA_CLASSES_UNKNOWN))?;
+    let edits: Vec<(String, NameArea)> = classes.iter().map(|c| (c.clone(), *area)).collect();
+    crate::name_area::restyle_archive(archive, &edits)?;
+    receipt.classes = classes;
+    receipt.name_area = Some(*area);
+    Ok(())
+}
+/// Analyze: `stage_area`, with the reason in `unknown` (when there is none yet) instead of an error.
+pub fn inspect_area(archive: &deadlock_vpk::Vpk, model: &str, area: &NameArea, receipt: &mut TagsReceipt) {
+    if let Err(error) = stage_area(archive, model, area, receipt) {
+        receipt.name_area = Some(*area);
+        if receipt.unknown.is_none() {
+            receipt.unknown = Some(error.to_string());
+        }
+    }
+}/// Analyze: `stage_colors`, with the reason in `unknown` (when there is none yet) instead of an error.
+pub fn inspect_colors(archive: &deadlock_vpk::Vpk, model: &str, colors: &HeroColors, receipt: &mut TagsReceipt) {
+    if let Err(error) = stage_colors(archive, model, colors, receipt) {
+        receipt.colors = Some(colors.clone());
+        if receipt.unknown.is_none() {
+            receipt.unknown = Some(error.to_string());
+        }
+    }
+}
 /// `tag_keys` from a game archive's definitions (`KEYS_NO_DEFINITIONS` when it has none).
 pub fn read_keys(archive: &deadlock_vpk::Vpk, model: &str) -> std::result::Result<[String; 3], &'static str> {
     let Some(key) = ["scripts/heroes.vdata_c", "scripts/heroes.vdata"].into_iter().find(|k| archive.entries.contains_key(*k)) else {
@@ -117,18 +200,42 @@ pub struct TagsReceipt {
     /// Why the tags cannot be written (inspection only: a build refuses).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unknown: Option<String>,
+    /// A build of only tag words or colours: its small marker file (`project_marker`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub marker: Option<String>,
+    /// The colours of the hero's tags and ability icons the build checked
+    /// (`hero_styles`); the app writes them into its shared package at install.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colors: Option<HeroColors>,
+    /// The hero classes the colours apply to (`hero_<code>`, every enabled hero
+    /// definition that loads the model), read by the build.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub classes: Vec<String>,
+    /// The hero's name area the build checked (`name_area`); the app writes it
+    /// into its shared package at install.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_area: Option<NameArea>,
 }
 impl TagsReceipt {
     pub fn is_empty(&self) -> bool {
-        self.rows.is_empty() && self.files.is_empty()
+        // A marker alone is a build of only item changes (`items_file`).
+        self.rows.is_empty() && self.files.is_empty() && self.colors.is_none() && self.name_area.is_none() && self.marker.is_none()
     }
     /// Whether these are the rows the receipt applied.
     pub fn same_rows(&self, rows: &[HeroTagRow]) -> bool {
         self.rows == rows
     }
-    /// The packaged paths.
+    /// Whether these are the colours the receipt applied.
+    pub fn same_colors(&self, colors: Option<&HeroColors>) -> bool {
+        self.colors.as_ref() == colors
+    }
+    /// Whether this is the name area the receipt applied.
+    pub fn same_area(&self, area: Option<&NameArea>) -> bool {
+        self.name_area.as_ref() == area
+    }
+    /// The packaged paths (heroes text files of an older build, or the marker).
     pub fn packaged(&self) -> Vec<String> {
-        self.files.iter().map(|f| f.path.clone()).collect()
+        self.files.iter().map(|f| f.path.clone()).chain(self.marker.iter().cloned()).collect()
     }
     /// The notes Analyze shows.
     pub fn notes(&self) -> Vec<String> {
@@ -143,6 +250,34 @@ impl TagsReceipt {
         }
         out
     }
+}
+/// A project's marker file: `resource/deadlock_mod_builder/<project id>.txt`
+/// (letters, digits, `-` and `_` of the id; `project` when none are left).
+pub fn project_marker(id: &str) -> String {
+    let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    format!("{MARKER_FOLDER}{}.txt", if id.is_empty() { "project" } else { &id })
+}
+/// Whether a packaged path is a project's marker file.
+pub fn is_project_marker(path: &str) -> bool {
+    let path = casefold(path);
+    path.strip_prefix(MARKER_FOLDER).is_some_and(|name| name.len() > 4 && name.ends_with(".txt") && !name.contains('/'))
+}
+/// Whether a packaged path belongs to the hero tags (a heroes text file or a marker).
+pub fn is_packaged_file(path: &str) -> bool {
+    is_text_file(path) || is_project_marker(path)
+}
+/// A build of only tag words: writes the project's marker into `game` (by its
+/// package path) and names it in the receipt.
+pub fn mark(receipt: &mut TagsReceipt, id: &str, game: &Path) -> Result<()> {
+    mark_with(receipt, id, game, PROJECT_MARKER_TEXT)
+}
+/// [`mark`] with other words in the marker (a build of only item changes,
+/// `items_file::MARKER_TEXT`).
+pub fn mark_with(receipt: &mut TagsReceipt, id: &str, game: &Path, text: &str) -> Result<()> {
+    let marker = project_marker(id);
+    safety::atomic_write(&safety::inside(game, &marker)?, text.as_bytes().to_vec())?;
+    receipt.marker = Some(marker);
+    Ok(())
 }
 /// Whether a packaged path is a heroes text file.
 pub fn is_text_file(path: &str) -> bool {
@@ -196,9 +331,9 @@ pub fn english(folder: &Path) -> Result<NamesFile> {
 fn missing_key(key: &str) -> String {
     format!("{TAG_MISSING}: {key}. Remove the hero tags in Extras, or build again after the game's text has it.")
 }
-/// The (casefolded key, text) pairs the rows give.
-fn wanted(keys: &[String; 3], rows: &[HeroTagRow]) -> Vec<(String, String)> {
-    rows.iter().filter_map(|row| keys.get(usize::from(row.slot).checked_sub(1)?).map(|key| (casefold(key), row.text.clone()))).collect()
+/// The (casefolded key, key as given, text) triples the rows give.
+fn wanted(keys: &[String; 3], rows: &[HeroTagRow]) -> Vec<(String, String, String)> {
+    rows.iter().filter_map(|row| keys.get(usize::from(row.slot).checked_sub(1)?).map(|key| (casefold(key), key.clone(), row.text.clone()))).collect()
 }
 
 /// The files the rows give from a heroes text folder, and what was written.
@@ -211,13 +346,24 @@ pub struct Rendered {
 /// The renamed tags applied to every language file with tokens in `folder`.
 /// A key the English file lacks is named in `receipt.unknown` and nothing is written.
 pub fn render(folder: &Path, keys: &[String; 3], rows: &[HeroTagRow]) -> Result<Rendered> {
+    render_many(folder, &[(keys.clone(), rows.to_vec())])
+}
+/// `render` for several heroes at once, each with its three keys and rows: one
+/// file per language holds every hero's values. The receipt lists the heroes'
+/// rows and keys in the order given; a key given twice takes the later text.
+/// A key of any hero that the English file lacks is named in
+/// `receipt.unknown` and nothing is written.
+pub fn render_many(folder: &Path, heroes: &[([String; 3], Vec<HeroTagRow>)]) -> Result<Rendered> {
     let files = language_files(folder).ok_or_else(|| fail(TEXT_MISSING))?;
     let english = english(folder)?;
-    let mut receipt = TagsReceipt { rows: rows.to_vec(), keys: keys.to_vec(), ..Default::default() };
-    let wanted = wanted(keys, rows);
-    if let Some((key, _)) = wanted.iter().find(|(key, _)| english.raw(key).is_none()) {
-        let key = keys.iter().find(|k| casefold(k) == *key).cloned().unwrap_or_default();
-        receipt.unknown = Some(missing_key(&key));
+    let mut receipt = TagsReceipt {
+        rows: heroes.iter().flat_map(|(_, rows)| rows.iter().cloned()).collect(),
+        keys: heroes.iter().flat_map(|(keys, _)| keys.iter().cloned()).collect(),
+        ..Default::default()
+    };
+    let wanted: Vec<(String, String, String)> = heroes.iter().flat_map(|(keys, rows)| wanted(keys, rows)).collect();
+    if let Some((_, key, _)) = wanted.iter().find(|(key, _, _)| english.raw(key).is_none()) {
+        receipt.unknown = Some(missing_key(key));
         return Ok(Rendered { receipt, outputs: BTreeMap::new() });
     }
     let mut outputs = BTreeMap::new();
@@ -237,11 +383,11 @@ pub fn render(folder: &Path, keys: &[String; 3], rows: &[HeroTagRow]) -> Result<
         }
         let mut changes = BTreeMap::new();
         let mut missing = vec![];
-        for (key, text) in &wanted {
+        for (key, given, text) in &wanted {
             if file.raw(key).is_some() {
                 changes.insert(key.clone(), text.clone());
-            } else {
-                missing.push(keys.iter().find(|k| casefold(k) == *key).cloned().unwrap_or_else(|| key.clone()));
+            } else if !missing.contains(given) {
+                missing.push(given.clone());
             }
         }
         if changes.is_empty() {
@@ -279,22 +425,20 @@ pub fn inspect(archive: &deadlock_vpk::Vpk, model: &str, rows: &[HeroTagRow]) ->
         Err(reason) => Ok(TagsReceipt { rows: rows.to_vec(), unknown: Some(format!("{TAGS_UNKNOWN}: {reason}")), ..Default::default() }),
     }
 }
-/// Build: writes every language file into `game` (by its package path) and
-/// returns the receipt; refuses when the tags cannot be written.
-pub fn stage(archive: &deadlock_vpk::Vpk, model: &str, rows: &[HeroTagRow], game: &Path) -> Result<TagsReceipt> {
+/// Build: checks that the tags can be written from the game's current text and
+/// returns the receipt (rows and keys; no files: the app writes the text into
+/// its own shared package at install); refuses when they cannot.
+pub fn stage(archive: &deadlock_vpk::Vpk, model: &str, rows: &[HeroTagRow]) -> Result<TagsReceipt> {
     let keys = read_keys(archive, model).map_err(|reason| fail(format!("{TAGS_UNKNOWN}: {reason}")))?;
     let rendered = render(&folder(&archive.path), &keys, rows)?;
     if let Some(reason) = &rendered.receipt.unknown {
         return Err(fail(reason));
     }
-    for (path, bytes) in &rendered.outputs {
-        safety::atomic_write(&safety::inside(game, path)?, bytes.clone())?;
-    }
-    Ok(rendered.receipt)
+    Ok(TagsReceipt { files: vec![], ..rendered.receipt })
 }
-/// Install and frozen-build check: the game's files and keys are the ones the
-/// build read, and every packaged file (in `directory`, by package path) is
-/// what the rows give from them now. Free without rows.
+/// Install and frozen-build check: the hero's keys are the ones the build read
+/// and the marker (if any) is the app's. A build that still packages the
+/// heroes text is refused (`OLD_BUILD`). Free without rows.
 pub fn verify_entries(archive: &deadlock_vpk::Vpk, model: &str, receipt: &TagsReceipt, directory: &Path) -> Result<()> {
     if receipt.is_empty() {
         return Ok(());
@@ -302,28 +446,35 @@ pub fn verify_entries(archive: &deadlock_vpk::Vpk, model: &str, receipt: &TagsRe
     if receipt.unknown.is_some() {
         return Err(fail(HERO_TAGS_CHANGED));
     }
-    let folder = folder(&archive.path);
-    for file in &receipt.files {
-        let name = file.path.strip_prefix(PACKAGE_FOLDER).unwrap_or(&file.path);
-        let now = read_text(&folder.join(name)).map(|raw| sha(&raw)).ok();
-        if now.as_deref() != Some(file.game_sha256.as_str()) {
+    if !receipt.files.is_empty() {
+        return Err(fail(OLD_BUILD));
+    }
+    if !receipt.rows.is_empty() {
+        let keys = read_keys(archive, model).map_err(|_| fail(GAME_TEXT_CHANGED))?;
+        if keys.as_slice() != receipt.keys.as_slice() {
             return Err(fail(GAME_TEXT_CHANGED));
         }
     }
-    let keys = read_keys(archive, model).map_err(|_| fail(GAME_TEXT_CHANGED))?;
-    if keys.as_slice() != receipt.keys.as_slice() {
-        return Err(fail(GAME_TEXT_CHANGED));
+    if receipt.colors.is_some() {
+        if !crate::hero_styles::switches().colors {
+            return Err(fail(crate::hero_styles::SWITCHED_OFF));
+        }
+        if read_classes(archive, model).as_deref() != Some(receipt.classes.as_slice()) {
+            return Err(fail(GAME_HEROES_CHANGED));
+        }
     }
-    let rendered = render(&folder, &keys, &receipt.rows).map_err(|_| fail(GAME_TEXT_CHANGED))?;
-    if rendered.receipt.unknown.is_some() || rendered.receipt.files.iter().map(|f| &f.path).ne(receipt.files.iter().map(|f| &f.path)) {
-        return Err(fail(GAME_TEXT_CHANGED));
+    if receipt.name_area.is_some() {
+        if !crate::name_area::switches().area {
+            return Err(fail(crate::name_area::SWITCHED_OFF));
+        }
+        if read_classes(archive, model).as_deref() != Some(receipt.classes.as_slice()) {
+            return Err(fail(GAME_HEROES_CHANGED));
+        }
     }
-    if rendered.receipt != *receipt {
-        return Err(fail(HERO_TAGS_CHANGED));
-    }
-    for (path, bytes) in &rendered.outputs {
-        let packaged = std::fs::read(safety::inside(directory, path)?).map_err(|_| fail(HERO_TAGS_CHANGED))?;
-        if packaged != *bytes {
+    if let Some(marker) = &receipt.marker {
+        let packaged = std::fs::read(safety::inside(directory, marker)?).ok();
+        let known = packaged.as_deref().is_some_and(|text| text == PROJECT_MARKER_TEXT.as_bytes() || text == crate::items_file::MARKER_TEXT.as_bytes());
+        if !is_project_marker(marker) || !known {
             return Err(fail(HERO_TAGS_CHANGED));
         }
     }

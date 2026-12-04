@@ -74,6 +74,8 @@
 .clip-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .clip-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .clip-card-head h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.clip-card-marks { display: inline-flex; flex: none; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+.clip-also-used { margin: 4px 0 0; }
 .clip-path { margin: 3px 0 0; color: var(--secondary); font-size: 11.5px; overflow-wrap: anywhere; }
 .clip-card h4 { margin: 10px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--secondary); }
 .clip-card .hint { margin: 0; font-size: 12.5px; }
@@ -112,8 +114,10 @@
 /* List rows: one line for the name and one for the clip name and its length; a long name is cut. */
 .clip-row-text { flex: 1 1 auto; }
 .clip-row-text strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
-.clip-row-meta { display: flex; align-items: baseline; gap: 0; min-width: 0; white-space: nowrap; overflow-wrap: normal; }
-.clip-row-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The file name is what tells two clips apart: in a narrow list (1280 px) it wraps, and the length moves under it,
+   rather than being cut to a few letters. */
+.clip-row-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0; min-width: 0; white-space: nowrap; overflow-wrap: normal; }
+.clip-row-label { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .clip-row-length { flex: none; margin-left: .6ch; white-space: nowrap; }
 
 /* The replacement file in the card: the name over the card's width, the actions beside or under it. */
@@ -142,6 +146,8 @@
 .made-value { display: grid; gap: 6px; min-width: 0; }
 .made-file { display: grid; gap: 6px; min-width: 0; padding: 7px 10px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); }
 .made-file .hint { margin: 0; }
+/* The chosen file's name wraps after its separators, keeping its end with the extension (FileName). */
+.made-file-name { min-width: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .made-action-name { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .made-from { margin: 0 !important; }
 .studio-workspace select.made-select { width: 100%; min-width: 0; min-height: 32px; font-size: 13px; }
@@ -217,5 +223,22 @@
 .studio-workspace .taken-set button, .studio-workspace .taken-panel .made-saved button, .studio-workspace .taken-panel .hint button { min-height: 28px; padding: 3px 10px; font-size: 12.5px; }
 .taken-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: var(--secondary); }
 .studio-workspace .taken-start input, .taken-start input { width: 90px; min-height: 28px; padding: 3px 8px; font-size: 13px; }
+.studio-workspace .taken-moment input[type="range"], .taken-moment input[type="range"] { width: min(260px, 100%); padding: 0; }
+.taken-topdown { display: block; margin-top: 6px; color: var(--secondary); }
+/* The strip of a menu animation (MenuStrip.tsx): the whole animation, the game's length, the held moment. */
+.menu-strip { margin-top: 8px; display: grid; gap: 4px; }
+.menu-strip-bar { position: relative; height: 10px; border-radius: 5px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; }
+.menu-strip-part { position: absolute; left: 0; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.menu-strip-game { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: var(--text); }
+.menu-strip-held { position: absolute; top: -1px; bottom: -1px; width: 3px; margin-left: -1px; background: var(--accent); }
+.menu-strip input[type="range"] { width: 100%; margin: 0; }
+.menu-strip-scale { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--secondary); }
+.menu-strip-limits { margin: 2px 0 0; padding-left: 16px; font-size: 12px; }
+/* the hero's own animations: kind buttons with counts over the list */
+.taken-kinds { display: flex; flex-wrap: wrap; gap: 4px; }
+.studio-workspace .taken-kinds button, .taken-kinds button { min-height: 0; padding: 2px 9px; border: 1px solid var(--border); border-radius: 12px; background: transparent; color: var(--text); font-size: 11.5px; font-weight: 500; }
+.studio-workspace .taken-kinds button[aria-pressed="true"], .taken-kinds button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-soft-border); }
+.taken-kinds button .muted { margin-left: 2px; font-size: 10.5px; }
+.taken-count { margin: 0 2px; font-size: 11.5px; }
 /* where the menu-screen clips went (the Select screen page) */
 .motion-elsewhere { margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; color: var(--secondary); }

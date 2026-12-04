@@ -63,6 +63,9 @@ impl BundleMemberBuilder for BuildService<'_> {
             contract: manifest,
         })
     }
+    fn tag_values(&self, contract: &BuildManifest) -> Vec<crate::shared_package::HeroValues> {
+        crate::shared_package::hero_values(contract.customization.as_ref().map(|r| (r.hero_path.as_str(), &r.hero_tags)))
+    }
     fn validate_member(
         &self,
         saved: &Project,
@@ -196,12 +199,14 @@ impl BuildService<'_> {
             log: self.model.log,
         }
         .build(project, overwrite_output, overwrite_install)?;
+        let size = crate::mod_size::of_package(&bundle.package.path, self.model.settings, &project.original_model, self.model.cancel);
         Ok(BuildResult {
             prepared: Some(self.model.root(project)?),
             compiled: true,
             vpk: Some(bundle.package.path),
             installed: bundle.installed,
             manifest: Some(bundle.manifest_path),
+            size,
         })
     }
     pub(crate) fn install_bundle_owned(
@@ -251,6 +256,10 @@ impl ResourceValidator for InstallGate<'_, '_> {
         Err(invalid(
             "Existing bundle installation requires its actual archive.",
         ))
+    }
+    fn tag_values(&self) -> Vec<crate::shared_package::HeroValues> {
+        let receipts = self.manifest.bundle.members.iter().filter_map(|m| m.contract.customization.as_ref());
+        crate::shared_package::hero_values(receipts.map(|r| (r.hero_path.as_str(), &r.hero_tags)))
     }
     fn validate_install(
         &self,

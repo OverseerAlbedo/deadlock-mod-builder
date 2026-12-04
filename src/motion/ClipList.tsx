@@ -1,5 +1,6 @@
 // i18n-area: motion
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { shownClipName } from './clipNameTexts';
 import { tc, tp, tpc, useT } from '../i18n';
 import type { ClipGroup } from '../components/AssetCatalog';
 import type { Project } from '../models';
@@ -11,7 +12,7 @@ export type ListFilter = 'all' | 'replaced';
 function Row({item, selected, select, state}: {item: ClipItem; selected: boolean; select: () => void; state: ReturnType<typeof clipState>}) {
   // Drawn again by the list (which follows the language) whenever it changes.
   return <li><button type="button" className={`clip-row ${selected ? 'selected' : ''}`} aria-pressed={selected} onClick={select}>
-    <span className="clip-row-text"><span className="clip-row-head"><strong title={item.entry.name}>{item.entry.name}</strong>{state !== 'original' && <span className={`clip-row-badge ${state}`}>{tc('clip state', STATE_WORDS[state])}</span>}</span><span className="mono clip-row-meta"><span className="clip-row-label" title={item.entry.label}>{item.entry.label}</span>{' '}<span className="clip-row-length">· {seconds(item.entry.duration)} · {tpc('clip row', item.entry.frames, {one: '{count} frame', other: '{count} frames'})}</span></span></span>
+    <span className="clip-row-text"><span className="clip-row-head"><strong title={shownClipName(item.entry.name)}>{shownClipName(item.entry.name)}</strong>{state !== 'original' && <span className={`clip-row-badge ${state}`}>{tc('clip state', STATE_WORDS[state])}</span>}</span><span className="mono clip-row-meta"><span className="clip-row-label" title={item.entry.label}>{item.entry.label}</span>{' '}<span className="clip-row-length">· {seconds(item.entry.duration)} · {tpc('clip row', item.entry.frames, {one: '{count} frame', other: '{count} frames'})}</span></span></span>
   </button></li>;
 }
 

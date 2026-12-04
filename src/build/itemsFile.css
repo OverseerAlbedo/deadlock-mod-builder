@@ -1,0 +1,20 @@
+/* Installed mods → the app's items file (ItemsFileRow.tsx): theme tokens only. */
+.items-file-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; }
+.items-file-table th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: .4px; text-transform: uppercase; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.items-file-table td { padding: 5px 6px; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; overflow-wrap: anywhere; }
+.items-file-table td:last-child { text-align: right; white-space: nowrap; }
+.items-file-table tr.items-file-hidden td { opacity: .8; }
+.items-file-shows { color: var(--accent); font-weight: 600; }
+.items-file-gone { color: var(--warn-text, var(--text)); }
+.items-file-other { margin: 8px 0 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 12.5px; }
+.items-file-files { margin: 6px 0 0; font-size: 11px; overflow-wrap: anywhere; }
+.items-pack { display: grid; gap: 6px; margin: 10px 0 0; padding: 8px 10px; border: 1px solid var(--accent-soft-border); border-radius: 9px; background: var(--accent-soft); font-size: 12.5px; }
+.items-pack p { margin: 0; }
+.items-pack-choice { display: flex; flex-wrap: wrap; gap: 14px; }
+.items-pack-choice label { display: inline-flex; align-items: center; gap: 6px; }
+@media (max-width: 700px) {
+  .items-file-table thead { display: none; }
+  .items-file-table tr { display: grid; grid-template-columns: minmax(0, 1fr); padding: 4px 0; border-bottom: 1px solid var(--border-subtle); }
+  .items-file-table td { border: 0; padding: 2px 6px; }
+  .items-file-table td:last-child { text-align: left; }
+}

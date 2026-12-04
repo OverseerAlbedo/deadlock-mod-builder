@@ -23,6 +23,10 @@ use std::{
 pub const MAX_LABEL_CHARS: usize = 80;
 /// At most this many labels and install records are kept (oldest dropped).
 const MAX_ROWS: usize = 2000;
+/// The items file is switched off in this version.
+pub const ITEMS_OFF: &str = "This version of the app does not apply item changes on this PC; build the hero mod to carry them.";
+/// The Deadlock folder is not set or has no addons folder.
+pub const NO_ADDONS: &str = "Set the Deadlock folder in Settings first: the app's items file goes into its game/citadel/addons folder.";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct InstallRecord {
@@ -158,7 +162,7 @@ impl Application {
     }
     /// A saved project file of `id` on this PC: a remembered one that still
     /// carries the ID, else the workspace copy.
-    fn project_file(&self, settings: &deadlock_project::Settings, id: &str) -> Option<String> {
+    pub(crate) fn project_file(&self, settings: &deadlock_project::Settings, id: &str) -> Option<String> {
         if let Some(found) = self.known_projects(settings, None).remove(id).and_then(|k| k.files.into_iter().find(|f| f.is_file())) {
             return Some(found.display().to_string());
         }
@@ -237,6 +241,250 @@ impl Application {
         }
     }
 
+    /// The install records of this app's mods as the reconcile reads them (by
+    /// identity: which mod, installed when, and the model of the hero the record
+    /// names). No file: none. A file that cannot be read: what could not be read
+    /// (the reconcile then changes nothing).
+    pub(crate) fn old_mods(&self) -> std::result::Result<BTreeMap<String, deadlock_pipeline::shared_package::OldMod>, String> {
+        let path = self.records_path();
+        let unread = || format!("The app's install records ({})", path.display());
+        let records: Records = match fs::read(&path) {
+            Ok(raw) => serde_json::from_slice(&raw).map_err(|_| unread())?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Records::default(),
+            Err(_) => return Err(unread()),
+        };
+        let roster = deadlock_components::heroes::roster().unwrap_or_default();
+        Ok(records
+            .records
+            .into_iter()
+            .map(|(identity, r)| {
+                let model = roster.iter().find(|h| !r.hero.trim().is_empty() && h.name.eq_ignore_ascii_case(r.hero.trim())).map(|h| h.path.clone());
+                let source = if r.project_name.trim().is_empty() { r.file } else { r.project_name };
+                (identity, deadlock_pipeline::shared_package::OldMod { source, recorded: r.recorded, model })
+            })
+            .collect())
+    }
+    /// Whether the app's shared hero tags file is in line with the loaded mods
+    /// (`shared_tags::check`): reads only, takes no operation lease, never writes.
+    pub fn check_hero_tags(&self) -> Result<crate::shared_tags::TagsCheck> {
+        let settings = self.settings()?;
+        Ok(crate::shared_tags::check(&self.state_directory, &settings, self.old_mods()))
+    }
+    /// Rebuild the tags file: the reconcile an install runs, without an
+    /// install, under the operation lease. Its line (`None`: nothing to do).
+    pub fn rebuild_hero_tags(&self) -> Result<Option<String>> {
+        self.operation("Rebuild hero tags", |_, token| {
+            let settings = self.settings()?;
+            let line = crate::shared_tags::reconcile(&self.state_directory, &settings, self.old_mods(), token);
+            if let Some(line) = &line {
+                let _ = self.append_log("info", line);
+            }
+            Ok(line)
+        })
+        .map(|(line, _)| line)
+    }
+    /// Reset all to default for the hero tags file (`shared_tags::reset`), under
+    /// the operation lease: every mod of the record taken back, then the reconcile.
+    pub fn reset_hero_tags(&self) -> Result<crate::shared_tags::ResetDone> {
+        self.operation("Reset hero tags", |_, token| {
+            let settings = self.settings()?;
+            let done = crate::shared_tags::reset(&self.state_directory, &settings, self.old_mods(), token).map_err(AppError::from)?;
+            if done.marked > 0 {
+                let _ = self.append_log("info", &format!("Hero tags: the tag values of {} installed mods were reset to the game's.", done.marked));
+            }
+            if let Some(line) = &done.line {
+                let _ = self.append_log("info", line);
+            }
+            Ok(done)
+        })
+        .map(|(done, _)| done)
+    }
+    /// Where the items file and its record are; an error while the items file
+    /// is switched off or the Deadlock folder has no addons folder.
+    fn items_place(&self) -> Result<(deadlock_project::Settings, crate::items_file::Place)> {
+        if !deadlock_components::items_file::on() {
+            return Err(AppError::validation("Item changes are not available", ITEMS_OFF));
+        }
+        let settings = self.settings()?;
+        let place = crate::items_file::Place::of(&self.state_directory, &settings).ok_or_else(|| AppError::validation("Item changes are not available", NO_ADDONS))?;
+        Ok((settings, place))
+    }
+    /// Whether a project's file is there (the list marks the rows of a project that is gone).
+    fn items_found(&self, settings: &deadlock_project::Settings) -> impl Fn(&str, Option<&str>) -> bool + '_ {
+        let settings = settings.clone();
+        move |id: &str, file: Option<&str>| file.is_some_and(|f| Path::new(f).is_file()) || self.project_file(&settings, id).is_some()
+    }
+    /// Whether the items file is in line with the record (`items_file::check`):
+    /// reads only, takes no operation lease, never writes.
+    pub fn check_items_file(&self) -> Result<crate::items_file::ItemsCheck> {
+        let (settings, place) = self.items_place()?;
+        let records = self.old_mods().unwrap_or_default();
+        let older = |identity: &str| records.get(identity).map(|m| m.source.clone());
+        Ok(crate::items_file::check(&place, &self.items_found(&settings), &older))
+    }
+    /// Write the items file again from the record (after a game update or a stopped write).
+    pub fn rewrite_items_file(&self) -> Result<Option<String>> {
+        let (_, place) = self.items_place()?;
+        self.items_operation("Write the items file", |token| Ok(crate::items_file::rewrite(&place, token)))
+    }
+    /// Apply on a project's Items page: its item changes (and the taken-back
+    /// rows `again` names) applied on this PC. The project is not written.
+    pub fn apply_project_items(&self, project: Project, project_path: Option<PathBuf>, again: Vec<String>) -> Result<Option<String>> {
+        let (settings, place) = self.items_place()?;
+        let file = project_path.or_else(|| self.project_file(&settings, &project.id).map(PathBuf::from));
+        self.items_operation("Apply item changes", |token| Ok(crate::items_file::apply_project(&place, &project, file.as_deref(), &again, token)))
+    }
+    /// "Back to the game's own" for one row of the list: the change of every project the row names, in one step.
+    pub fn take_back_item(&self, projects: Vec<String>, kind: crate::items_file::ChangeKind, key: String) -> Result<Option<String>> {
+        let (settings, place) = self.items_place()?;
+        let record = crate::items_file::load(&place).map_err(|e| AppError::from(deadlock_core::CoreError::Integrity(e)))?;
+        let found = self.items_found(&settings);
+        let projects: Vec<(String, bool)> = projects.into_iter().map(|id| {
+            let present = record.projects.get(&id).is_some_and(|p| found(&id, p.file.as_deref()));
+            (id, present)
+        }).collect();
+        self.items_operation("Take back an item change", |token| crate::items_file::take_back(&place, &projects, kind, &key, token).map_err(AppError::from))
+    }
+    /// How many item changes Reset all to default would take back (its second warning).
+    pub fn items_counts(&self) -> Result<crate::items_file::Counts> {
+        let (_, place) = self.items_place()?;
+        let record = crate::items_file::load(&place).map_err(|e| AppError::from(deadlock_core::CoreError::Integrity(e)))?;
+        Ok(crate::items_file::counts(&record))
+    }
+    /// Reset all to default: every applied item change taken back, the items file removed.
+    pub fn reset_items(&self) -> Result<(crate::items_file::Counts, Option<String>)> {
+        let (_, place) = self.items_place()?;
+        self.items_operation("Reset item changes", |token| crate::items_file::reset(&place, token).map_err(AppError::from))
+    }
+    /// Make an item pack…: the applied item changes into a package at `dest`.
+    pub fn make_item_pack(&self, dest: PathBuf, kind: deadlock_pipeline::items_package::PackKind) -> Result<(deadlock_pipeline::items_package::Pack, Vec<String>)> {
+        let (_, place) = self.items_place()?;
+        self.items_operation("Make an item pack", |token| crate::items_file::make_pack(&place, &dest, kind, token).map_err(AppError::from))
+    }
+    /// A project's item rows against what is applied on this PC (reads only).
+    pub fn project_items_state(&self, project: Project) -> Result<crate::items_file::ProjectState> {
+        let (_, place) = self.items_place()?;
+        let record = crate::items_file::load(&place).map_err(|e| AppError::from(deadlock_core::CoreError::Integrity(e)))?;
+        let mut state = crate::items_file::project_state(&record, &project);
+        state.older_build = self.older_items_build(&place.addons, &project.id);
+        Ok(state)
+    }
+    /// An installed mod this app installed for the project (by its install record, still the same
+    /// contents) that carries item pictures or item names: its file name. Reads only.
+    fn older_items_build(&self, addons: &Path, project_id: &str) -> Option<String> {
+        let records: Records = read(&self.records_path());
+        records.records.iter().filter(|(_, r)| r.project_id == project_id && !r.file.is_empty()).find_map(|(identity, r)| {
+            let path = addons.join(&r.file);
+            let vpk = deadlock_vpk::Vpk::open(&path).ok()?;
+            let same = deadlock_components::vpk_contents::identity(vpk.entries.values()) == *identity;
+            (same && vpk.entries.keys().any(|k| deadlock_components::items_file::is_items_path(k))).then(|| r.file.clone())
+        })
+    }
+    /// The items file's writes take the lease and wait their turn behind a running operation.
+    fn items_operation<T>(&self, name: &str, work: impl FnOnce(&deadlock_core::CancellationToken) -> Result<T>) -> Result<T> {
+        self.waiting_operation(name, |_, token| {
+            let value = work(token)?;
+            Ok(value)
+        })
+        .map(|(value, _)| value)
+    }
+    /// Where the map textures file and its record are; an error while map
+    /// textures are switched off or the Deadlock folder has no addons folder.
+    fn maps_place(&self) -> Result<(deadlock_project::Settings, crate::items_file::Place)> {
+        if !deadlock_components::map_pictures::on() {
+            return Err(AppError::validation(deadlock_components::map_pictures::MAP_TEXTURES_OFF, "The map pictures switch is off."));
+        }
+        let settings = self.settings()?;
+        let place = crate::items_file::Place::of(&self.state_directory, &settings).ok_or_else(|| AppError::validation("Map texture changes are not available", NO_ADDONS))?;
+        Ok((settings, place))
+    }
+    /// Whether the map textures file is in line with the record, with its list
+    /// (`map_textures_file::check`; the app-start check too): reads only, takes
+    /// no operation lease, never writes.
+    pub fn check_map_textures_file(&self) -> Result<crate::map_textures_file::MapCheck> {
+        let (settings, place) = self.maps_place()?;
+        let catalog = deadlock_components::map_pictures::catalog();
+        let game = crate::map_textures_file::GameSheets::read(Path::new(&settings.pak), catalog);
+        Ok(crate::map_textures_file::check(&place, &self.items_found(&settings), catalog, &game))
+    }
+    /// A map textures write under the lease, with the app's painter.
+    fn maps_operation<T>(&self, name: &str, work: impl FnOnce(&deadlock_components::service::ComponentService<'_>) -> Result<T>) -> Result<T> {
+        self.waiting_operation(name, |clock, token| {
+            let settings = self.settings()?;
+            let (runner, _observer) = self.create_runner(clock, token)?;
+            let log = |line: &str| {
+                let _ = self.append_log("info", line);
+            };
+            let service = deadlock_components::service::ComponentService { settings: &settings, runner: &runner, cancel: token, clock, log: &log };
+            work(&service)
+        })
+        .map(|(value, _)| value)
+    }
+    fn log_line(&self, line: Option<String>) -> Option<String> {
+        if let Some(line) = &line {
+            let _ = self.append_log("info", line);
+        }
+        line
+    }
+    /// Write the map textures file again from the record: the fix after a game
+    /// update (a changed sheet leaves the file) or a stopped write.
+    pub fn rewrite_map_textures_file(&self) -> Result<Option<String>> {
+        let (_, place) = self.maps_place()?;
+        let line = self.maps_operation("Write the map textures file", |service| {
+            Ok(crate::map_textures_file::with_painter(service, |painter| crate::map_textures_file::rewrite(&place, painter, service.cancel).0)?)
+        })?;
+        Ok(self.log_line(line))
+    }
+    /// Apply map texture changes on a project's Map textures tab (and the
+    /// taken-back rows `again` names). The project is not written.
+    pub fn apply_project_map_textures(&self, project: Project, project_path: Option<PathBuf>, again: Vec<String>) -> Result<Option<String>> {
+        let (settings, place) = self.maps_place()?;
+        let file = project_path.or_else(|| self.project_file(&settings, &project.id).map(PathBuf::from));
+        let line = self.maps_operation("Apply map texture changes", |service| Ok(crate::map_textures_file::apply_with(service, &place, &project, file.as_deref(), &again).0))?;
+        Ok(self.log_line(line))
+    }
+    /// "Use the game's own" for one row of the list, for every project it names.
+    pub fn take_back_map_texture(&self, projects: Vec<String>, picture: String) -> Result<Option<String>> {
+        let (settings, place) = self.maps_place()?;
+        let record = crate::map_textures_file::load(&place).map_err(|e| AppError::from(deadlock_core::CoreError::Integrity(e)))?;
+        let found = self.items_found(&settings);
+        let projects: Vec<(String, bool)> = projects
+            .into_iter()
+            .map(|id| {
+                let present = record.projects.get(&id).is_some_and(|p| found(&id, p.file.as_deref()));
+                (id, present)
+            })
+            .collect();
+        let line = self.maps_operation("Take back a map texture change", |service| {
+            Ok(crate::map_textures_file::with_painter(service, |painter| crate::map_textures_file::take_back(&place, &projects, &picture, painter, service.cancel))??.0)
+        })?;
+        Ok(self.log_line(line))
+    }
+    /// How many map texture changes Reset all to default would take back.
+    pub fn map_textures_counts(&self) -> Result<crate::map_textures_file::Counts> {
+        let (_, place) = self.maps_place()?;
+        let record = crate::map_textures_file::load(&place).map_err(|e| AppError::from(deadlock_core::CoreError::Integrity(e)))?;
+        Ok(crate::map_textures_file::counts(&record))
+    }
+    /// Reset all to default: every applied map texture change taken back, the file removed.
+    pub fn reset_map_textures(&self) -> Result<(crate::map_textures_file::Counts, Option<String>)> {
+        let (_, place) = self.maps_place()?;
+        let (counts, line) = self.maps_operation("Reset map texture changes", |service| {
+            Ok(crate::map_textures_file::with_painter(service, |painter| crate::map_textures_file::reset(&place, painter, service.cancel))??)
+        })?;
+        Ok((counts, self.log_line(line)))
+    }
+    /// Make a map texture pack… at `dest`.
+    pub fn make_map_texture_pack(&self, dest: PathBuf) -> Result<deadlock_pipeline::map_package::Pack> {
+        let (_, place) = self.maps_place()?;
+        self.waiting_operation("Make a map texture pack", |_, token| crate::map_textures_file::make_pack(&place, &dest, token).map_err(AppError::from)).map(|(pack, _)| pack)
+    }
+    /// A project's map rows against what is applied on this PC (reads only).
+    pub fn project_map_textures_state(&self, project: Project) -> Result<crate::map_textures_file::ProjectState> {
+        let (_, place) = self.maps_place()?;
+        let record = crate::map_textures_file::load(&place).map_err(|e| AppError::from(deadlock_core::CoreError::Integrity(e)))?;
+        Ok(crate::map_textures_file::project_state(&record, &project))
+    }
     /// After Update rewrote a file in place: its label and install record
     /// follow the new contents.
     pub(crate) fn carry_identity(&self, before: &str, after: &str) {
@@ -248,6 +496,7 @@ impl Application {
             labels.labels.entry(after.to_owned()).or_insert(label);
             let _ = deadlock_core::safety::write_json(&self.labels_path(), &labels);
         }
+        crate::shared_tags::carry(&self.state_directory.join(crate::shared_tags::VALUES_FILE), before, after);
         let mut records: Records = read(&self.records_path());
         if let Some(record) = records.records.remove(before) {
             records.records.entry(after.to_owned()).or_insert(record);
@@ -268,8 +517,11 @@ impl Application {
         // The file's folder is resolved, not the file: a linked VPK is shown where it is listed.
         let parent = file.parent().map(fs::canonicalize).transpose().map_err(|e| AppError::io("The file is no longer in the addons folder", e))?;
         let name = file.file_name().filter(|n| *n != ".." && *n != ".");
+        if !file.is_file() {
+            return Err(AppError::io("The file is no longer in the addons folder", file.display()));
+        }
         match (parent, name) {
-            (Some(parent), Some(name)) if parent == folder && file.is_file() => Ok(folder.join(name)),
+            (Some(parent), Some(name)) if parent == folder => Ok(folder.join(name)),
             _ => Err(AppError::validation("Only files in the game's addons folder are shown here", file.display().to_string())),
         }
     }
@@ -315,6 +567,120 @@ pub mod commands {
         })
         .await
     }
+    /// Whether the shared hero tags file is in line (no lease, nothing written).
+    #[tauri::command]
+    pub async fn check_hero_tags(state: State<'_>) -> Result<crate::shared_tags::TagsCheck> {
+        let app = state.inner().clone();
+        background(move || app.check_hero_tags()).await
+    }
+    /// Rebuild the tags file now; its line.
+    #[tauri::command]
+    pub async fn rebuild_hero_tags(state: State<'_>) -> Result<Option<String>> {
+        let app = state.inner().clone();
+        background(move || app.rebuild_hero_tags()).await
+    }
+    /// Reset all to default for the hero tags file: what was taken back, and the line.
+    #[tauri::command]
+    pub async fn reset_hero_tags(state: State<'_>) -> Result<crate::shared_tags::ResetDone> {
+        let app = state.inner().clone();
+        background(move || app.reset_hero_tags()).await
+    }
+    /// Whether the items file is in line, with its list (no lease, nothing written).
+    #[tauri::command]
+    pub async fn check_items_file(state: State<'_>) -> Result<crate::items_file::ItemsCheck> {
+        let app = state.inner().clone();
+        background(move || app.check_items_file()).await
+    }
+    /// Write the items file again from the record; its line.
+    #[tauri::command]
+    pub async fn rewrite_items_file(state: State<'_>) -> Result<Option<String>> {
+        let app = state.inner().clone();
+        background(move || app.rewrite_items_file()).await
+    }
+    /// Apply a project's item changes on this PC; its line.
+    #[tauri::command]
+    pub async fn apply_project_items(state: State<'_>, project: Project, project_path: Option<PathBuf>, again: Vec<String>) -> Result<Option<String>> {
+        let app = state.inner().clone();
+        background(move || app.apply_project_items(project, project_path, again)).await
+    }
+    /// A project's item rows against what is applied on this PC.
+    #[tauri::command]
+    pub async fn project_items_state(state: State<'_>, project: Project) -> Result<crate::items_file::ProjectState> {
+        let app = state.inner().clone();
+        background(move || app.project_items_state(project)).await
+    }
+    /// One row of the list back to the game's own, for every project it names; the line.
+    #[tauri::command]
+    pub async fn take_back_item(state: State<'_>, projects: Vec<String>, kind: crate::items_file::ChangeKind, key: String) -> Result<Option<String>> {
+        let app = state.inner().clone();
+        background(move || app.take_back_item(projects, kind, key)).await
+    }
+    /// How many item changes are applied (Reset all to default's second warning).
+    #[tauri::command]
+    pub async fn items_counts(state: State<'_>) -> Result<crate::items_file::Counts> {
+        let app = state.inner().clone();
+        background(move || app.items_counts()).await
+    }
+    /// Reset all to default: what was taken back, and the line.
+    #[tauri::command]
+    pub async fn reset_items(state: State<'_>) -> Result<(crate::items_file::Counts, Option<String>)> {
+        let app = state.inner().clone();
+        background(move || app.reset_items()).await
+    }
+    /// Make an item pack… at `dest`, with names or pictures only.
+    #[tauri::command]
+    pub async fn make_item_pack(state: State<'_>, dest: PathBuf, kind: deadlock_pipeline::items_package::PackKind) -> Result<(deadlock_pipeline::items_package::Pack, Vec<String>)> {
+        let app = state.inner().clone();
+        background(move || app.make_item_pack(dest, kind)).await
+    }
+    /// Whether the map textures file is in line, with its list (no lease, nothing written).
+    #[tauri::command]
+    pub async fn check_map_textures_file(state: State<'_>) -> Result<crate::map_textures_file::MapCheck> {
+        let app = state.inner().clone();
+        background(move || app.check_map_textures_file()).await
+    }
+    /// Write the map textures file again from the record; its line.
+    #[tauri::command]
+    pub async fn rewrite_map_textures_file(state: State<'_>) -> Result<Option<String>> {
+        let app = state.inner().clone();
+        background(move || app.rewrite_map_textures_file()).await
+    }
+    /// Apply a project's map texture changes on this PC; its line.
+    #[tauri::command]
+    pub async fn apply_project_map_textures(state: State<'_>, project: Project, project_path: Option<PathBuf>, again: Vec<String>) -> Result<Option<String>> {
+        let app = state.inner().clone();
+        background(move || app.apply_project_map_textures(project, project_path, again)).await
+    }
+    /// A project's map rows against what is applied on this PC.
+    #[tauri::command]
+    pub async fn project_map_textures_state(state: State<'_>, project: Project) -> Result<crate::map_textures_file::ProjectState> {
+        let app = state.inner().clone();
+        background(move || app.project_map_textures_state(project)).await
+    }
+    /// One row of the list back to the game's own, for every project it names; the line.
+    #[tauri::command]
+    pub async fn take_back_map_texture(state: State<'_>, projects: Vec<String>, picture: String) -> Result<Option<String>> {
+        let app = state.inner().clone();
+        background(move || app.take_back_map_texture(projects, picture)).await
+    }
+    /// How many map texture changes are applied (Reset all to default's second warning).
+    #[tauri::command]
+    pub async fn map_textures_counts(state: State<'_>) -> Result<crate::map_textures_file::Counts> {
+        let app = state.inner().clone();
+        background(move || app.map_textures_counts()).await
+    }
+    /// Reset all to default: what was taken back, and the line.
+    #[tauri::command]
+    pub async fn reset_map_textures(state: State<'_>) -> Result<(crate::map_textures_file::Counts, Option<String>)> {
+        let app = state.inner().clone();
+        background(move || app.reset_map_textures()).await
+    }
+    /// Make a map texture pack… at `dest`.
+    #[tauri::command]
+    pub async fn make_map_texture_pack(state: State<'_>, dest: PathBuf) -> Result<deadlock_pipeline::map_package::Pack> {
+        let app = state.inner().clone();
+        background(move || app.make_map_texture_pack(dest)).await
+    }
     /// Shows a saved project file of a known project selected in Explorer.
     #[tauri::command]
     pub async fn show_project_file(state: State<'_>, path: PathBuf) -> Result<()> {
@@ -350,6 +716,10 @@ mod tests {
             unreadable: None,
             contents: Contents::default(),
             shared: vec![],
+            own_package: false,
+            items_file: false,
+            map_file: false,
+            size: None,
         }
     }
 

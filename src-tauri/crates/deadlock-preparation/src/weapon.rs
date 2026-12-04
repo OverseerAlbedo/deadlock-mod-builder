@@ -229,6 +229,12 @@ pub struct Attachment {
     pub position: Vec3,
 }
 
+/// Vertices on weapon bones a body mesh needs before its weapon counts as
+/// built into it (the smallest piece the build keeps beside the user's model).
+const WEAPON_IN_BODY_VERTICES: usize = 30;
+/// The note of a hero model without any gun mesh (and without a weapon in its body).
+const NO_GUN_MESH: &str = "This hero model has no gun mesh of its own.";
+
 /// The hero's original gun, measured from the decompiled original model.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct Reference {
@@ -238,6 +244,11 @@ pub struct Reference {
     /// The project's model is itself the weapon (separate weapon model).
     #[serde(default)]
     pub separate_model: bool,
+    /// No gun mesh of its own, but the body mesh holds a weapon (faces on the
+    /// weapon bones): the build keeps it beside the user's model, so there is
+    /// no separate gun to fit the user's gun to.
+    #[serde(default)]
+    pub gun_in_body: bool,
     /// Original render meshes that show the gun, including lower LODs.
     #[serde(default)]
     pub meshes: Vec<String>,
@@ -743,6 +754,13 @@ fn principal(points: &[Vec3]) -> (Vec3, [f64; 3], [Vec3; 3]) {
 /// Measure a gun from its points. Hints come from the hand holding it and
 /// from muzzle bones/attachments when they exist.
 pub fn measure(points: &[Vec3], grip_hint: Option<Vec3>, muzzle_hint: Option<Vec3>) -> Result<Frame> {
+    measure_held(points, grip_hint, muzzle_hint, None)
+}
+
+/// `measure` with the world's up in the gun's own space, read from how the
+/// hero holds the gun. It settles which side is the top only when the grip
+/// does not (the grip sits on the barrel line and the shape decides).
+fn measure_held(points: &[Vec3], grip_hint: Option<Vec3>, muzzle_hint: Option<Vec3>, held_up: Option<Vec3>) -> Result<Frame> {
     if points.len() < 4 || points.iter().flatten().any(|v| !v.is_finite()) {
         return Err(invalid("The gun has too little valid geometry to measure."));
     }
@@ -845,6 +863,13 @@ pub fn measure(points: &[Vec3], grip_hint: Option<Vec3>, muzzle_hint: Option<Vec
         let rms = (offsets.iter().map(|d| dot(*d, *d)).sum::<f64>() / offsets.len() as f64).sqrt();
         if norm(m) > rms * 0.15 {
             up = unit(mul(m, -1.));
+            // The bulk is not always below the barrel: a gun held with its
+            // bulk on top keeps the top the holding pose shows.
+            if let (Some(u), Some(h)) = (up, held_up.and_then(unit)) {
+                if dot(u, h) < -0.5 {
+                    up = Some(mul(u, -1.));
+                }
+            }
         }
     }
     let up = match up {
@@ -984,7 +1009,22 @@ pub fn target_frame(reference: &Reference, target: &[Bone]) -> Result<Frame> {
                 .find(fits);
             (grip, muzzle)
         };
-        let mut frame = measure(&reference.points, grip, muzzle)?;
+        // The world's up in the gun's rest space (the transposed turn of the
+        // hand's rest-to-stance matrix).
+        let hand = if reference.side.is_empty() { "right" } else { reference.side.as_str() };
+        let held_up = reference.stance.as_ref().and_then(|s| s.hands.get(hand)).map(|m| [m[2][0], m[2][1], m[2][2]]);
+        let mut frame = measure_held(&reference.points, grip, muzzle, held_up)?;
+        // A gun the hero holds level and aimed ahead (heroes face +X) shows its
+        // top plainly: a grip above the barrel (a carrying handle) gives way to it.
+        let pose = reference.stance.as_ref().and_then(|s| s.hands.get(hand));
+        if let Some(m) = pose {
+            let turned = |v: Vec3| [0, 1, 2].map(|i| (0..3).map(|k| m[i][k] * v[k]).sum::<f64>());
+            let (barrel, top) = (turned(frame.forward), turned(frame.up));
+            let ahead = unit(barrel).is_some_and(|b| b[0] > 0.8 && b[2].abs() < 0.5);
+            if ahead && unit(top).is_some_and(|t| t[2] < -0.5) {
+                frame.up = mul(frame.up, -1.);
+            }
+        }
         frame.notes.insert(0, match reference.side.as_str() {
             "" => "Measured from the hero's original gun meshes.".into(),
             side => format!("Measured from the hero's original {side}-hand gun."),
@@ -1371,7 +1411,8 @@ pub fn suggest_choice(cx: &Context) -> Option<Choice> {
     let reference = cx.reference;
     let action = if cx.weapon_model || reference.is_some_and(|r| !r.meshes.is_empty()) {
         "replace"
-    } else if reference.is_some_and(|r| r.notes.iter().any(|n| n.contains("separate model"))) {
+    } else if reference.is_some_and(|r| r.gun_in_body || r.notes.iter().any(|n| n == NO_GUN_MESH || n.contains("separate model"))) {
+        // No gun mesh to replace (older inspections said "separate model"): your gun is left out.
         "remove"
     } else {
         "keep"
@@ -1609,6 +1650,7 @@ pub fn reference_with_placements(
             Some((clip.file_stem()?.to_string_lossy().into_owned(), crate::stance::follow_unsimulated(crate::stance::skin_matrices(target, &pose), target, simulated)))
         });
     let mut unreadable = vec![];
+    let mut weapon_in_body = 0usize;
     let hidden_meshes = optional_meshes(&document);
     // Rest bone positions and a third of the hero's height, to spot decompiled
     // skin weights that name the wrong bone (holding pose view only).
@@ -1724,6 +1766,11 @@ pub fn reference_with_placements(
         let on_weapon: f64 = weights.iter().flatten().filter(|(n, _)| weapon.contains(n)).map(|(_, w)| w).sum();
         let is_gun = separate_model || (total > 0. && on_weapon / total >= 0.85) || (keyword_mesh(name) && total > 0. && on_weapon / total >= 0.5);
         if !is_gun {
+            // Faces of a weapon inside the body mesh: vertices nearly all on weapon bones.
+            weapon_in_body += weights.iter().filter(|row| {
+                let all: f64 = row.iter().map(|(_, w)| w).sum();
+                all > 0. && row.iter().filter(|(n, _)| weapon.contains(n)).map(|(_, w)| w).sum::<f64>() / all >= 0.85
+            }).count();
             // Parts the game does not show in play stay out of the preview body:
             // other choices of a body group (Viscous inflated, Paradox's gun on
             // the hip) and parts under a `*_scale` bone that the game scales away
@@ -1839,8 +1886,11 @@ pub fn reference_with_placements(
             unreadable.join(", ")
         ));
         reference.unreadable = unreadable;
+    } else if !separate_model && weapon_in_body >= WEAPON_IN_BODY_VERTICES {
+        reference.gun_in_body = true;
+        reference.notes.push("This hero's weapon is part of its body mesh, so there is no separate gun to fit yours to; the build keeps that weapon beside your model.".into());
     } else if !separate_model {
-        reference.notes.push("This hero model has no gun mesh of its own; its gun is a separate model.".into());
+        reference.notes.push(NO_GUN_MESH.into());
     }
     if body.len() > 4_000 {
         body = body.iter().step_by(body.len() / 4_000 + 1).copied().collect();
@@ -2265,6 +2315,105 @@ mod tests {
         assert!(dot(frame.forward, [0., -1., 0.]) > 0.99, "{:?}", frame.forward);
         assert!(dot(frame.up, [0., 0., 1.]) > 0.95, "{:?}", frame.up);
         assert!(frame.grip[2] < 3.0);
+    }
+    /// A hero gun held at the back end of its barrel line, with its bulk above
+    /// the barrel (+Y), the muzzle at +Z: its grip says nothing about its top.
+    fn top_heavy_gun() -> Vec<Vec3> {
+        let mut points = vec![];
+        for i in 0..=40 {
+            let z = 20. * i as f64 / 40.;
+            for k in 0..8 {
+                let angle = k as f64 * std::f64::consts::FRAC_PI_4;
+                points.push([0.3 * angle.cos(), 0.3 * angle.sin(), z]);
+            }
+        }
+        for i in 0..=10 {
+            for (a, b) in [(-1., -1.), (-1., 1.), (1., -1.), (1., 1.)] {
+                points.push([1.2 * a, 2.5 + 1.5 * b, 10. * i as f64 / 10.]);
+            }
+        }
+        points
+    }
+    #[test]
+    fn a_hero_gun_without_a_grip_below_its_barrel_takes_its_top_from_the_holding_pose() {
+        let points = top_heavy_gun();
+        let target: Vec<Bone> = serde_json::from_value(serde_json::json!([
+            {"name":"hand_L","parent":null,"position":[5,20,58]},
+            {"name":"weapon_hand_L","parent":"hand_L","position":[0.05,0,0]},
+            {"name":"weapon_hand_R","parent":"hand_L","position":[0.05,0,0]}
+        ])).unwrap();
+        let mut reference = Reference {
+            policy: POLICY.into(), source: "meshes".into(), weights: vec![vec![("weapon_hand_L".into(), 1.)]; points.len()],
+            attachments: vec![Attachment { name: "muzzle_fx".into(), position: [0., 0., 20.] }], points, ..Default::default()
+        };
+        // Without the holding pose the shape guesses: the bulk hangs below, like a grip.
+        let guessed = target_frame(&reference, &target).unwrap();
+        assert!(guessed.up[1] < -0.9, "{:?}", guessed.up);
+        // Held level with the bulk on top (+Y of the gun turns to the world's up).
+        let held = [[1., 0., 0., 0.], [0., 0., -1., 0.], [0., 1., 0., 0.], [0., 0., 0., 1.]];
+        reference.stance = Some(Stance { clip: "weapon_stand_idle".into(), hands: BTreeMap::from([("right".to_string(), held)]), ..Default::default() });
+        let frame = target_frame(&reference, &target).unwrap();
+        assert!(frame.up[1] > 0.9, "{:?}", frame.up);
+        assert!(dot(frame.forward, [0., 0., 1.]) > 0.99, "{:?}", frame.forward);
+        // Held with the bulk underneath, the shape's guess stands.
+        let under = [[1., 0., 0., 0.], [0., 0., 1., 0.], [0., -1., 0., 0.], [0., 0., 0., 1.]];
+        reference.stance.as_mut().unwrap().hands.insert("right".into(), under);
+        assert!(target_frame(&reference, &target).unwrap().up[1] < -0.9);
+    }
+    #[test]
+    fn a_grip_below_the_barrel_decides_the_top_of_a_gun_not_aimed_ahead() {
+        // A pistol (muzzle +Z, top +X) with its grip bone in the handle.
+        let points = pistol([0., 0., 0.], [0., 0., 1.], [1., 0., 0.], 40.);
+        let target: Vec<Bone> = serde_json::from_value(serde_json::json!([
+            {"name":"weapon","parent":null,"position":[0,0,0]},
+            {"name":"weapon_grip","parent":"weapon","position":[-2,0,0]}
+        ])).unwrap();
+        // Held out to the side (the barrel to the world's +Y), its top to the floor.
+        let upside_down = [[0., -1., 0., 0.], [0., 0., 1., 0.], [-1., 0., 0., 0.], [0., 0., 0., 1.]];
+        let reference = Reference {
+            policy: POLICY.into(), source: "meshes".into(), weights: vec![vec![("weapon".into(), 1.)]; points.len()], points,
+            stance: Some(Stance { clip: "weapon_stand_idle".into(), hands: BTreeMap::from([("right".to_string(), upside_down)]), ..Default::default() }),
+            ..Default::default()
+        };
+        let frame = target_frame(&reference, &target).unwrap();
+        assert!(frame.up[0] > 0.95, "{:?}", frame.up);
+    }
+    #[test]
+    fn a_gun_held_by_a_handle_on_top_and_aimed_ahead_keeps_its_top_up() {
+        // A heavy gun aimed at +X: barrel at Z 0, its body below, a carrying
+        // handle above it where the grip bone is.
+        let mut points = vec![];
+        for i in 0..=40 {
+            let x = 20. * i as f64 / 40.;
+            for k in 0..8 {
+                let angle = k as f64 * std::f64::consts::FRAC_PI_4;
+                points.push([x, 0.5 * angle.cos(), 0.5 * angle.sin()]);
+            }
+        }
+        for i in 0..=12 {
+            for (a, b) in [(-1., -1.), (-1., 1.), (1., -1.), (1., 1.)] {
+                points.push([i as f64, 1.5 * a, -2. + b]);
+            }
+        }
+        for i in 0..=4 {
+            points.push([4. + i as f64, 0., 2.5]);
+        }
+        let target: Vec<Bone> = serde_json::from_value(serde_json::json!([
+            {"name":"weapon","parent":null,"position":[0,0,0]},
+            {"name":"weapon_grip","parent":"weapon","position":[6,0,2.5]}
+        ])).unwrap();
+        let mut reference = Reference {
+            policy: POLICY.into(), source: "meshes".into(), weights: vec![vec![("weapon".into(), 1.)]; points.len()],
+            attachments: vec![Attachment { name: "muzzle".into(), position: [20., 0., 0.] }], points, ..Default::default()
+        };
+        // Without the holding pose the grip says the top is away from the handle.
+        assert!(target_frame(&reference, &target).unwrap().up[2] < -0.9);
+        // Held level and aimed ahead (the hero faces +X) as it rests: the top is up.
+        let level = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [0., 0., 0., 1.]];
+        reference.stance = Some(Stance { clip: "weapon_stand_idle".into(), hands: BTreeMap::from([("right".to_string(), level)]), ..Default::default() });
+        let frame = target_frame(&reference, &target).unwrap();
+        assert!(frame.up[2] > 0.9, "{:?}", frame.up);
+        assert!(frame.forward[0] > 0.99 && (frame.grip[2] - 2.5).abs() < 1e-9, "{frame:?}");
     }
     #[test]
     fn a_gun_inside_the_body_mesh_is_kept_only_below_a_hand_role() {

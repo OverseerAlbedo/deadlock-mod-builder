@@ -35,7 +35,7 @@ fn every_customization_field_is_in_the_table() {
         clothing: Some(Clothing::default()), physics: Some(Physics::default()), cloth_setup: Some(ClothSetup::default()),
         secondary_motion: Some(SecondaryMotion::default()), appearance: Some(Appearance::default()), equipment: Some(Equipment::default()),
         face: Some(Face::default()), face_layers: Some(FaceLayers::default()), hero_materials: Some(HeroMaterials::default()),
-        effect_edits: Some(vec![]), ability_objects: Some(vec![]), item_names: Some(vec![]), hero_tags: Some(vec![]), name_pictures: Some(vec![]), extensions: Default::default(),
+        effect_edits: Some(vec![]), ability_objects: Some(vec![]), item_names: Some(vec![]), hero_tags: Some(vec![]), name_pictures: Some(vec![]), hero_colors: Some(Default::default()), name_area: Some(Default::default()), reload_door: Some(Default::default()), map_textures: Some(vec![]), extensions: Default::default(),
     };
     let mut expected = names(CUSTOMIZATION_FIELDS);
     expected.remove("extensions");
@@ -86,6 +86,7 @@ fn source() -> Project {
         "ability_objects": [{"target": "models/abilities/sample_dagger_model.vmdl", "source": "D:/shape.fbx"}],
         "item_names": [{"item": "upgrade_sample", "name": "New Name"}],
         "hero_tags": [{"slot": 1, "text": "Sample"}],
+        "hero_colors": {"tag_background": "#123456", "tag_words": "#abcdef"},
         "name_pictures": [{"target": "panorama/images/heroes/hero_names/sample.vsvg_c", "source": "D:/name.svg"}],
         "some_future": {"x": 1}
     })).unwrap();
@@ -131,6 +132,7 @@ fn keeps_nothing_that_names_the_old_heros_files() {
     assert!(c.ability_objects.is_none(), "ability objects name the old hero's models");
     assert!(c.hero_tags.is_none(), "the tags are the old hero's");
     assert!(c.name_pictures.is_none(), "the name picture is the old hero's");
+    assert!(c.hero_colors.is_none(), "the tag and icon colors are the old hero's");
     assert!(c.hero_path.is_none() && c.extensions.is_empty());
     for key in ["target_roles", "mapping", "mapping_anchors", "weapon", "reviewed", "future_key"] {
         assert!(!p.preparation_options.values.contains_key(key), "{key}");
@@ -158,7 +160,7 @@ fn leaves_the_original_untouched_and_says_what_it_did() {
         "Color and surface changes of your model's materials (1)", "Physics fine-tuning and preset", "1 item icon", "Face expression and face details"] {
         assert!(report.carried.iter().any(|l| l == line), "carried {line}: {:?}", report.carried);
     }
-    for line in ["2 sounds", "1 effect file", "1 hero tag", "1 name picture", "1 hero icon", "1 hero color", "Equipment choices on the hero's meshes and bones (1)", "The tested cloth setup", "The gun fit", "Settings this version does not know"] {
+    for line in ["2 sounds", "1 effect file", "1 hero tag", "2 tag and icon colors", "1 name picture", "1 hero icon", "1 hero color", "Equipment choices on the hero's meshes and bones (1)", "The tested cloth setup", "The gun fit", "Settings this version does not know"] {
         assert!(report.not_carried.iter().any(|l| l == line), "not carried {line}: {:?}", report.not_carried);
     }
     assert_eq!(report.remade, ["Joint matches", "Mesh mapping", "The prepared model", "VPK slot"]);

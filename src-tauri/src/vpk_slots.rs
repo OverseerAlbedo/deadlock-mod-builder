@@ -54,21 +54,21 @@ fn filename_slot(name: &str) -> Option<u32> {
     digits.parse().ok()
 }
 
+/// Why a folder could not be searched for a free slot when its path is not Unicode.
+const UNREADABLE_PATH: &str = "The path of the game's addons folder or of the project's output folder holds characters that are not valid Unicode. Choose a Deadlock installation and a Workspace folder in Settings whose paths use plain characters.";
+
 /// Slot numbers of the VPK files in one folder (read fresh every time).
 fn slots_in(folder: &PathBuf, cancel: &CancellationToken) -> Result<BTreeSet<u32>> {
     let mut slots = BTreeSet::new();
     let text = folder.to_str().ok_or_else(|| {
-        AppError::validation(
-            "Could not check VPK slots",
-            "The folder path cannot be represented losslessly.",
-        )
+        AppError::validation("Could not look for a free VPK slot", UNREADABLE_PATH)
     })?;
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(slots),
         Err(error) => {
             return Err(AppError::io(
-                &format!("Could not check VPK slots in {text}"),
+                &format!("Could not read {text} to find a free VPK slot"),
                 error,
             ))
         }
@@ -76,7 +76,7 @@ fn slots_in(folder: &PathBuf, cancel: &CancellationToken) -> Result<BTreeSet<u32
     for entry in entries {
         cancel.check()?;
         let entry = entry.map_err(|error| {
-            AppError::io(&format!("Could not check VPK slots in {text}"), error)
+            AppError::io(&format!("Could not read {text} to find a free VPK slot"), error)
         })?;
         // Non-Unicode names cannot match this ASCII-only filename grammar.
         if let Some(slot) = entry.file_name().to_str().and_then(filename_slot) {
@@ -126,10 +126,7 @@ fn scan(folders: Vec<PathBuf>, output: Option<PathBuf>, preferred: u32, cancel: 
             continue;
         }
         let text = folder.to_str().ok_or_else(|| {
-            AppError::validation(
-                "Could not check VPK slots",
-                "The folder path cannot be represented losslessly.",
-            )
+            AppError::validation("Could not look for a free VPK slot", UNREADABLE_PATH)
         })?;
         scanned.push(text.to_owned());
         occupied.extend(slots_in(&folder, cancel)?);
@@ -166,12 +163,12 @@ impl Application {
     fn scan_vpk_slots(&self, project: &Project, cancel: &CancellationToken) -> Result<VpkSlots> {
         project
             .validate_draft()
-            .map_err(|e| AppError::validation("Project choices are invalid", e))?;
+            .map_err(|e| AppError::validation("Could not look for a free VPK slot: a choice of the project is not valid", e))?;
         let settings = self.settings()?;
         if settings.deadlock.is_empty() {
             return Err(AppError::validation(
-                "Select Deadlock in Setup to find a free VPK slot",
-                "No Deadlock folder is configured.",
+                "Choose the Deadlock folder in Settings (Deadlock installation) to find a free VPK slot",
+                "Settings → Deadlock installation is empty.",
             ));
         }
         let folders = vec![PathBuf::from(&settings.deadlock).join("game/citadel/addons")];
@@ -199,8 +196,8 @@ impl Application {
             self.step(clock, "Choose free addon VPK slot", || {
                 cancel.check()?;
                 let slot = slots.available_slot.ok_or_else(|| AppError::validation(
-                    "All addon VPK slots 02–99 are occupied",
-                    "Free a slot, or choose an existing number manually and confirm replacement when building. Slot 01 is reserved."))?;
+                    "Every VPK slot from pak02 to pak99 is taken",
+                    "The game's addons folder and this project's output folder use every number from 02 to 99 (pak01 is the game's own). Remove a mod you no longer use from the addons folder, or type a VPK slot and switch on Replace an existing installed VPK at the selected slot."))?;
                 Ok(VpkSlotChoice { slot, filename: format!("pak{slot:02}_dir.vpk"),
                     occupied_slots: slots.occupied_slots, previous_outputs: slots.previous_outputs, scanned_folders: slots.scanned_folders })
             })
@@ -219,13 +216,13 @@ pub mod commands {
         let app = state.inner().clone();
         tauri::async_runtime::spawn_blocking(move || app.get_vpk_slots(project))
             .await
-            .map_err(|e| AppError::new("internal", "The VPK slot worker stopped", e))?
+            .map_err(|e| AppError::new("internal", "Looking for a free VPK slot stopped unexpectedly", e))?
     }
     #[tauri::command]
     pub async fn choose_free_vpk_slot(state: State<'_>, project: Project) -> Result<VpkSlotChoice> {
         let app = state.inner().clone();
         tauri::async_runtime::spawn_blocking(move || app.choose_free_vpk_slot(project))
             .await
-            .map_err(|e| AppError::new("internal", "The VPK slot worker stopped", e))?
+            .map_err(|e| AppError::new("internal", "Looking for a free VPK slot stopped unexpectedly", e))?
     }
 }

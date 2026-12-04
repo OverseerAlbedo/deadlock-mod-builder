@@ -97,7 +97,8 @@ describe("Extras in Chinese", () => {
     await drop("C:\\Icons\\portrait.png");
     await waitFor(() => expect(saved().customization.icons).toHaveLength(1));
     expect(saved().customization.icons![0]).toMatchObject({ source: "C:\\Icons\\portrait.png", target: catalog.icons[0].target, fit: "contain" });
-    fireEvent.click(editor.getByRole("button", { name: /填充并裁剪/ }));
+    expect(editor.queryByRole("button", { name: /填充并裁剪|完整显示/ })).not.toBeInTheDocument();
+    fireEvent.click(editor.getByRole("button", { name: /填充/ }));
     expect(saved().customization.icons![0].fit).toBe("cover");
     expect(screen.getByText("1 项更改")).toBeVisible();
     expect(editor.getByText("已替换")).toBeVisible();

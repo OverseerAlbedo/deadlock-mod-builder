@@ -47,7 +47,7 @@ import {
 
 export const SOUNDS_PAGE_SIZE = 40;
 /** Refusals of a file too long for a replacement without an edit (Rust `prepare_audio`, `read_file`, `preview_file`). */
-const LONG_FILE = /Trim longer audio|16-million-sample|smaller than 128 MiB|Converted audio is too large|longer than the game/i;
+const LONG_FILE = /Choose the part that plays|16-million-sample|smaller than 128 MiB|Converted audio is too large|longer than the game/i;
 // Stable empties keep the memoised rows when a project has no sound replacements.
 const NO_ROWS: ResourceReplacement[] = [];
 const NO_ENTRIES: ComponentCatalog["audio"] = [];
@@ -630,7 +630,7 @@ export function Sounds({
             <p>
               {canDiscover
                 ? t("Browse the original sounds before choosing what to replace. Your saved replacements stay in Replaced only.")
-                : t("Choose the original game VPK in Setup, then return here to load this character’s icons, sounds and effects.")}
+                : t("Choose the original game VPK in Settings, then return here to load this character’s icons, sounds and effects.")}
             </p>
             {canDiscover ? (
               <button className="extra-primary" onClick={reload} disabled={disabled || !canReload}>
@@ -640,7 +640,7 @@ export function Sounds({
             ) : (
               openSetup && (
                 <button className="extra-primary" onClick={openSetup}>
-                  {t("Open Setup")}
+                  {t("Open Settings")}
                   <ExtraIcon name="arrow" size={16} />
                 </button>
               )

@@ -56,7 +56,6 @@
   "Compatibility validation still required": "仍需进行兼容性验证",
   "Selected. Analyze to read mesh and bone details.": "已选择。请分析以读取网格和骨骼详情。",
   "Need to prepare Blender, FBX, GLB, glTF or MMD?": "需要准备 Blender、FBX、GLB、glTF 或 MMD 文件？",
-  "Open Model preparation →": "打开“准备模型” →",
   "Model": "模型",
   "{file} · source checks passed": "{file} · 源检查已通过",
   "{file} · model read": "{file} · 已读取模型",
@@ -334,7 +333,6 @@
     "other": "查找形态键…（{count}）"
   },
   "Reset all": "全部重置",
-  "No source shape keys have been discovered. Existing expression weights are preserved when you open and save a project.": "未发现源模型的形态键。打开和保存项目时，已有的表情权重会被保留。",
   "A static expression requires model preparation. It does not add facial animation.": "静态表情需要准备模型。它不会添加面部动画。",
   "Other saved surface changes": "其他已保存的表面更改",
   "Surface changes": "表面更改",
@@ -363,7 +361,6 @@
   "#|Weapon model ({count})": {
     "other": "武器模型（{count}）"
   },
-  "Some heroes carry their gun as a separate model. To replace it with your gun, create a weapon project for that model: it uses your character file or a separate gun file, keeps only the gun and fits it to the original gun's grip, barrel and size. It is built into this mod together with the character. Open the new project afterwards and run Model preparation once.": "有些英雄的枪械是一个独立的模型。要用你的枪械替换它，请为该模型创建一个武器项目：它使用你的角色文件或单独的枪械文件，只保留枪械，并按原枪的握把、枪管和大小进行适配。它会和角色一起构建到这个模组中。之后打开新项目，运行一次“准备模型”。",
   "Take the gun from": "枪械取自",
   "The character file ({file})": "角色文件（{file}）",
   "The character file": "角色文件",
@@ -379,5 +376,10 @@
   "camera|View": "视角",
   "Texture could not be selected": "无法选择贴图",
   "Weapon models could not be listed": "无法列出武器模型",
-  "The weapon project could not be created": "无法创建武器项目"
+  "The weapon project could not be created": "无法创建武器项目",
+  "Material labels": "材质标签",
+  "Open Prepare model →": "打开“准备模型” →",
+  "Faces inward: drawn without an outline": "面朝内：绘制时不加轮廓",
+  "No shape keys are chosen yet. Choose them on Prepare model → Shape keys → Choose an expression (static).": "尚未选择形态键。请在“准备模型 → 形态键 → 选择表情（静态）”中选择。",
+  "Some heroes carry their gun as a separate model. To replace it with your gun, create a weapon project for that model: it uses your character file or a separate gun file, keeps only the gun and fits it to the original gun's grip, barrel and size. It is built into this mod together with the character. Open the new project afterwards and prepare its model once on Prepare model.": "有些英雄的枪械是单独的模型。要把它换成你的枪械，请为该模型创建一个武器项目：它使用你的角色文件或单独的枪械文件，只保留枪械，并按原版枪械的握把、枪管和尺寸进行适配。它会与角色一起构建到这个模组中。之后打开新项目，在“准备模型”中为它准备一次模型。"
 }

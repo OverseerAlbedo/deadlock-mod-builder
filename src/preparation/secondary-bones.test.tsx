@@ -291,3 +291,18 @@ describe('breast bones named Chest_L and Chest_R',()=>{
     expect(project.preparation_options.physics_roots).toEqual(['Hair_0','DMB_Breast_L','DMB_Breast_R','Butt_L']);
   });
 });
+
+describe('kept bones count and the gun choice',()=>{
+  const roles=hanging.roles as PreparationOptions['source_roles'],bones=hanging.bones as Bone[],gun=hanging.gun;
+  const base:PreparationOptions={source_roles:roles,target_roles:roles};
+  const kept={...automaticPhysicsOptions(bones,hanging.weighted,base),weapon:{enabled:true,action:'replace' as const,objects:[gun]}};
+  const count=(options:PreparationOptions)=>keptPhysicsBones(physicsGroups(bones,hanging.weighted,options),options).size;
+  it('counts the charms of a gun that is left out as no kept bones, and of a replaced gun as kept',()=>{
+    const charmBones=physicsGroups(bones,hanging.weighted,kept).filter(g=>hanging.gun_charm_roots.includes(g.root)).flatMap(g=>g.source_bones).length;
+    expect(charmBones).toBeGreaterThan(0);
+    const removed={...kept,weapon:{...kept.weapon,action:'remove' as const}};
+    expect(count(kept)-count(removed)).toBe(charmBones);
+    // Saved roots that a left-out gun hides do not count either, whatever the stored list says.
+    expect(removed.physics_roots).toEqual(kept.physics_roots);
+  });
+});

@@ -35,6 +35,24 @@ describe('The still view outside the Physics page', () => {
     expect(mocks.previewImage).not.toHaveBeenCalled();
     expect(textureStore.cached(project.id, textureRequests(project, ['body'])).body).toBe(stored!.textures.body);
   });
+  it('draws labels that have a tick box only while it is ticked, and it starts ticked', () => {
+    const labels = {items: [{id: 'body', text: 'body', point: [0, 0, 0] as [number, number, number]}], select: vi.fn()};
+    const shown = () => [document.querySelectorAll('.model-label').length, document.querySelectorAll('.model-label-dot').length];
+    const first = render(<Viewport scene={scene} project={project} labels={{...labels, toggle: 'Material labels'}}/>);
+    const box = screen.getByRole('checkbox', {name: 'Material labels'});
+    expect(box).toBeChecked();
+    expect(shown()).toEqual([1, 1]);
+    fireEvent.click(box);
+    expect(box).not.toBeChecked();
+    expect(shown()).toEqual([0, 0]);
+    fireEvent.click(box);
+    expect(shown()).toEqual([1, 1]);
+    first.unmount();
+    // Labels without a tick box of their own are always drawn, and the toolbar gets no box for them.
+    render(<Viewport scene={scene} project={project} labels={labels}/>);
+    expect(screen.queryByRole('checkbox', {name: 'Material labels'})).toBeNull();
+    expect(shown()).toEqual([1, 1]);
+  });
   it('keeps its own Solid default whatever the Physics page remembered, and changes nothing there', () => {
     viewChoices.clear();
     viewChoices.set(project, 'physics', {shading: 'textured', mode: 'still', packet: null, scene: null});

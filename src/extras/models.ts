@@ -3,6 +3,7 @@ import type { CatalogEntry, PictureGroup } from "../components/AssetCatalog";
 import type { ResourceReplacement } from "../models";
 import { m } from "../i18n";
 import { NOT_A_PICTURE_STATUS, isUnreadablePicture } from "./pictureChecks";
+import { showPictureName, showPicturePlace } from "./pictureTexts";
 export type ExtraKind = "icons" | "audio" | "effects";
 export interface ExtraPreviewRequest {
   hero_path: string;
@@ -13,6 +14,10 @@ export interface ExtraPreviewRequest {
   fit?: string;
   audio_fit?: string;
   max_dimension?: number;
+  /** The name picture: how it sits in the hero's name area. */
+  name_layout?: import("./namePicture").NameLayout;
+  /** The name picture: the project's own name area (absent: the game's). */
+  name_area?: import("../selectscreen/heroNameArea").NameAreaValues;
 }
 export interface ExtraMedia {
   mime_type: string;
@@ -106,6 +111,14 @@ export const sameTarget = (a: string, b: string) =>
  * (`icon_catalog::select_screen_pictures`), or null. */
 export const rosterEntry = (catalog: { icons?: CatalogEntry[] } | null | undefined) =>
   catalog?.icons?.find((entry) => entry.select_screen === "roster") ?? null;
+/** The hero's ability pictures, edited on the Select screen page: the rows Rust marks
+ * `select_screen: "ability"` (`icon_catalog::select_screen_pictures`: each ability's own picture), in
+ * the order of their places. The other pictures an ability reaches (a buff icon) are not marked and
+ * stay in Icons. */
+export const abilityPictures = (catalog: { icons?: CatalogEntry[] } | null | undefined) =>
+  (catalog?.icons ?? [])
+    .filter((entry) => entry.select_screen === "ability")
+    .sort((a, b) => (a.picture?.slot ?? 0) - (b.picture?.slot ?? 0));
 /** The hero's name pictures (`select_screen: "name"`). */
 export const namePictures = (catalog: { icons?: CatalogEntry[] } | null | undefined) =>
   catalog?.icons?.filter((entry) => entry.select_screen === "name") ?? [];
@@ -131,7 +144,8 @@ export function iconGroups(items: AssetItem[]): { id: PictureGroup; items: Asset
 /** What the search looks through for a row: its label, its game path (also with its file name's
  * words apart, so the old labels made from file names still find it) and the user's file. */
 export function searchText(item: AssetItem): string {
-  return `${assetLabel(item.entry)} ${item.entry.path} ${item.entry.path.replace(/[_/.]+/g, " ")} ${item.entry.picture?.place ?? ""} ${item.row?.source ?? ""}`.toLowerCase();
+  const shown = `${shownAssetLabel(item.entry)} ${shownPlace(item.entry)}`;
+  return `${assetLabel(item.entry)} ${item.entry.path} ${item.entry.path.replace(/[_/.]+/g, " ")} ${item.entry.picture?.place ?? ""} ${item.row?.source ?? ""} ${shown}`.toLowerCase();
 }
 /** A new replacement row for a picked file, as Extras writes it (the icon fit, the sound defaults). */
 export function newReplacementRow(kind: ExtraKind, entry: CatalogEntry, source: string): ResourceReplacement {
@@ -145,6 +159,14 @@ export function newReplacementRow(kind: ExtraKind, entry: CatalogEntry, source: 
     ...(kind === "audio" ? { volume_percent: 100, audio_fit: "pad" as const } : {}),
   };
 }
+/** The row's name as shown: a name Rust gave from the game's data (`picture`) in the interface
+ * language, any other as `assetLabel` gives it. Display and search only. */
+export function shownAssetLabel(entry: CatalogEntry) {
+  const label = assetLabel(entry);
+  return entry.picture ? showPictureName(label, entry.picture.name_record) : label;
+}
+/** Where the game shows the picture (`picture.place`), in the interface language; "" without one. */
+export const shownPlace = (entry: CatalogEntry) => (entry.picture ? showPicturePlace(entry.picture.place, entry.picture.place_record) : "");
 export function assetLabel(entry: CatalogEntry) {
   // A label Rust made from the game's data (`picture`) is shown as it is.
   if (entry.picture && entry.label) return entry.label;

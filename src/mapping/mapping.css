@@ -22,10 +22,10 @@
 
 .mapping-swatch { display: inline-block; width: 11px; height: 11px; border-radius: 3px; flex-shrink: 0; }
 .mapping-swatch.yours { background: var(--accent); }
-.mapping-swatch.kept { background: hsl(calc(var(--hue) + 4) 12% 64%); }
+.mapping-swatch.kept { background: hsl(calc(var(--hue) + 4) 12% calc(var(--shade-flip) + var(--shade-sign) * 64%)); }
 .mapping-swatch.choice { background: var(--warn-text); }
 .mapping-swatch.missing { border: 1.5px dashed var(--problem-text); }
-.mapping-swatch.off { border: 1.5px dashed hsl(calc(var(--hue) + 4) 8% 52%); }
+.mapping-swatch.off { border: 1.5px dashed hsl(calc(var(--hue) + 4) 8% calc(var(--shade-flip) + var(--shade-sign) * 52%)); }
 .mapping-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--elevated); color: var(--secondary); font-size: 11px; font-weight: 600; }
 
 .mapping-side { display: grid; gap: 18px; min-width: 0; }
@@ -58,8 +58,16 @@
 .mapping-side .mapping-table td:nth-child(3):has(.muted:only-child) { font-size: 12.5px; }
 .mapping-side .mapping-table select { width: 100%; min-width: 0; }
 .mapping-side .mapping-table tbody tr:hover { background: var(--hover); }
+/* The row is one block here, so the row carries the hover colour: the cells' own hover colour
+   (the studio's table rule) would draw bands across it. */
+.mapping-side .mapping-table tbody tr:hover td { background: none; }
 .mapping-side .mapping-table tbody tr.marked { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
-.mapping-side .table-scroll { overflow: visible; }
+/* The table is one card on the card surface of the column (as "In game"), so it reads over a theme
+   backdrop too: the header cells take that surface instead of bars of their own, and the last row
+   follows the card's rounded corners with its hover and mark. */
+.mapping-side .table-scroll { overflow: visible; background: var(--surface-secondary); }
+.mapping-side .mapping-table th { background: none; }
+.mapping-side .mapping-table tbody tr:last-child { border-radius: 0 0 8px 8px; }
 
 /* The hero's own pieces under a part that shows your meshes, each with its Keep switch. */
 .mapping-side .mapping-table tbody tr.mapping-pieces { display: block; padding: 4px 12px 12px 24px; border-top: 0; }

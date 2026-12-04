@@ -113,6 +113,14 @@ pub const CUSTOMIZATION_FIELDS: &[(&str, Carry)] = &[
     ("hero_tags", Dropped),
     // The lettering of the old hero's name.
     ("name_pictures", Dropped),
+    // The colors of the old hero's tags and ability icons.
+    ("hero_colors", Dropped),
+    // The old hero's name area.
+    ("name_area", Dropped),
+    // The old hero's reload prop (another hero has none).
+    ("reload_door", Dropped),
+    // Map textures are the same for every hero.
+    ("map_textures", Carried),
     ("extensions", Dropped),
 ];
 
@@ -137,6 +145,17 @@ pub const PREPARATION_KEYS: &[(&str, Carry)] = &[
     ("fit_finger_joints", Carried),
     ("fit_foot_turn", Carried),
     ("fit_own_arms", Carried),
+    // Face follows the hero and the model bones chosen for it (the model stays).
+    ("face_follows_hero", Carried),
+    ("face_bones", Carried),
+    // The blink turns the old hero's own eyelid bones; another hero may have none.
+    ("face_blink", Dropped),
+    // The face movement the app adds is made for the old hero's own animations only.
+    ("face_motion", Dropped),
+    // The blink from a shape key goes with the blink (listed heroes only).
+    ("face_blink_shape", Dropped),
+    // The mouth from a shape key is made for the old hero's jaw and amount (listed heroes only).
+    ("face_mouth_shape", Dropped),
     ("fit_floor", Carried),
     ("fit_leg_joints", Carried),
     ("arm_skinning", Carried),
@@ -234,7 +253,7 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
     let Customization {
         schema: customization_schema, enabled, model_enabled, hero_path: _, icons, item_icons,
         animations, effects, audio, clothing, physics, cloth_setup, secondary_motion, appearance,
-        equipment, face, face_layers, hero_materials, effect_edits, ability_objects, item_names, hero_tags, name_pictures, extensions,
+        equipment, face, face_layers, hero_materials, effect_edits, ability_objects, item_names, hero_tags, name_pictures, hero_colors, name_area, reload_door: _, map_textures, extensions,
     } = customization;
     let mut report = CopyReport { from_hero: if from_hero.is_empty() { "the original hero".into() } else { from_hero.clone() }, ..Default::default() };
     let carried = |report: &mut CopyReport, text: String| report.carried.push(text);
@@ -285,6 +304,8 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
     if items > 0 { carried(&mut report, plural(items, "item icon", "item icons")); }
     let renamed = rows(&item_names);
     if renamed > 0 { carried(&mut report, plural(renamed, "renamed item", "renamed items")); }
+    let maps = rows(&map_textures);
+    if maps > 0 { carried(&mut report, plural(maps, "map picture", "map pictures")); }
     if clothing.as_ref().is_some_and(|c| c.source.as_deref().is_some_and(|s| !s.is_empty())) { carried(&mut report, "Clothing file".into()); }
     carried(&mut report, "Output and detail-level settings".into());
 
@@ -295,6 +316,8 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
         (rows(&effect_edits), "effect edit", "effect edits"),
         (rows(&ability_objects), "ability object", "ability objects"),
         (rows(&hero_tags), "hero tag", "hero tags"),
+        (hero_colors.as_ref().map_or(0, |c| c.values().iter().flatten().count()), "tag and icon color", "tag and icon colors"),
+        (name_area.as_ref().map_or(0, |a| a.values().iter().flatten().count()), "name area value", "name area values"),
         (rows(&name_pictures), "name picture", "name pictures"),
         (rows(&icons), "hero icon", "hero icons"),
         (rows(&animations), "animation clip", "animation clips"),
@@ -323,7 +346,7 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
         preparation_source: model_file,
         preparation_options: options,
         customization: Customization {
-            schema: customization_schema, enabled, model_enabled, item_icons, item_names, clothing, secondary_motion,
+            schema: customization_schema, enabled, model_enabled, item_icons, item_names, map_textures, clothing, secondary_motion,
             appearance, face, face_layers, ..Customization::default()
         },
         schema,

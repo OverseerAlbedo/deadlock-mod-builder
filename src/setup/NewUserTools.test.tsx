@@ -18,7 +18,7 @@ const emptyChecks: FieldCheck[] = [
   {field:'workspace',state:'problem',message:String.raw`Choose a folder where the app can keep project files, for example C:\DeadlockModBuilder\workspaces. Click Detect tools to use the default folder.`},
   {field:'deadlock',state:'problem',message:String.raw`Choose the Deadlock game folder (the one that contains the game folder), for example C:\Program Files (x86)\Steam\steamapps\common\Deadlock. Click Detect tools to find it through Steam.`},
   {field:'pak',state:'problem',message:String.raw`Choose pak01_dir.vpk from the game, for example C:\Program Files (x86)\Steam\steamapps\common\Deadlock\game\citadel\pak01_dir.vpk.`},
-  {field:'blender',state:'warning',message:'Blender is not set. It is needed to prepare Blender, FBX and glTF models; Detect tools finds an installed Blender.'},
+  {field:'blender',state:'warning',message:'Blender is not set. It is needed to prepare Blender, FBX, glTF and MMD models; Detect tools finds an installed Blender.'},
   {field:'source2viewer',state:'problem',message:String.raw`Choose Source2Viewer-CLI.exe from the Windows x64 command-line download (cli-windows-x64.zip), for example C:\Tools\Source2Viewer\Source2Viewer-CLI.exe.`},
   {field:'csdk',state:'problem',message:String.raw`Choose the extracted Reduced_CSDK_13 folder (it contains the folders game and content), for example C:\CSDK13.`},
   {field:'resourcecompiler',state:'problem',message:String.raw`Choose resourcecompiler.exe in the SDK's game\bin\win64 folder, for example C:\CSDK13\game\bin\win64\resourcecompiler.exe.`},
@@ -86,6 +86,16 @@ describe('What a new user sees', () => {
     const rows = [...document.querySelectorAll('.tool-downloads > .disclosure-content > .tool-download-row strong')].map(e => e.textContent);
     expect(rows).toEqual(['Deadlock', 'Blender 5.2 LTS', 'Source 2 Viewer CLI', 'Reduced CSDK 13']);
     expect(screen.getByText(/Still needed/).textContent).toContain('Reduced CSDK 13 (Community SDK)');
+  });
+});
+
+describe('The project on the first step', () => {
+  it('names the user\'s own model file, not the prepared model made from it', () => {
+    const project = {name:'New mod',original_model:'models/heroes/test.vmdl',dmx:'D:\\Workspace\\prepared-1\\prepared.dmx',preparation_source:'D:\\Workspace\\prepared-1\\source\\sample.blend',customization:{}} as unknown as Project;
+    render(<OnboardingPage startStep={0} active project={project} settings={empty} busy={false} dirty={false} status={emptyStatus}
+      updateSettings={noop} saveSettings={noop} detect={noop} check={noop} verify={noop} fail={noop} go={noop} openProject={noop} chooseModel={noop} analyze={noop}/>);
+    expect(screen.getByText('sample.blend')).toBeInTheDocument();
+    expect(screen.queryByText('prepared.dmx')).not.toBeInTheDocument();
   });
 });
 

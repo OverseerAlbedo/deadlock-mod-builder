@@ -1241,13 +1241,13 @@
       "name": "diagnostic_54",
       "operation": "diagnostic",
       "output": "WARNING: Unknown class NmSkeletonReference",
-      "expected": "Native ModelDoc class registration failed: NmSkeletonReference. A loaded animationsystem.dll or modeldoc_utils.dll does not establish these node factories. Use Setup → Scan ModelDoc classes to inspect the actual binary family, then select a compatible model toolset. Required skeleton/AG2 nodes are retained; this is not a DMX or material error."
+      "expected": "The model compiler could not load these ModelDoc classes: NmSkeletonReference. Its files do not belong together (a model toolset with files copied in from another version). Choose Reduced CSDK 13 as the Community SDK in Settings, or set up the downloaded model toolset again (Settings → Advanced → Downloaded model toolset (older setups) → Set up model compiler…). Your model and its materials are not the cause."
     },
     {
       "name": "diagnostic_55",
       "operation": "diagnostic",
       "output": "NmSkeletonList class not registered\nAnimGraph2List class not registered",
-      "expected": "Native ModelDoc class registration failed: AnimGraph2List, NmSkeletonList. A loaded animationsystem.dll or modeldoc_utils.dll does not establish these node factories. Use Setup → Scan ModelDoc classes to inspect the actual binary family, then select a compatible model toolset. Required skeleton/AG2 nodes are retained; this is not a DMX or material error."
+      "expected": "The model compiler could not load these ModelDoc classes: AnimGraph2List, NmSkeletonList. Its files do not belong together (a model toolset with files copied in from another version). Choose Reduced CSDK 13 as the Community SDK in Settings, or set up the downloaded model toolset again (Settings → Advanced → Downloaded model toolset (older setups) → Set up model compiler…). Your model and its materials are not the cause."
     },
     {
       "name": "diagnostic_56",

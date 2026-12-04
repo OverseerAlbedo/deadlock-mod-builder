@@ -6,13 +6,17 @@ pub mod color_parts;
 pub mod color_ranges;
 pub mod customization;
 pub mod effect_edit;
+pub mod hero_colors;
 pub mod hero_copy;
 pub mod hero_tags;
 pub mod item_icons;
 pub mod item_names;
 pub mod made_clip;
+pub mod map_textures;
+pub mod name_area;
 pub mod name_pictures;
 pub mod presets;
+pub mod reload_door;
 pub mod taken_clip;
 
 use asset_paths::{decode, encode, is_absolute, relative_asset, relative_to, resolve, text};
@@ -82,15 +86,37 @@ pub struct Settings {
     /// (Settings → Appearance → Default fit for new models): "preserve_proportions"
     /// (also when the field is absent) or "match_target". Saved projects keep their own.
     pub default_fit_mode: String,
+    /// The arms written into a project the first time a model is checked in it
+    /// (Settings → Appearance → Arms for new models, `fit_own_arms`):
+    /// "own" (the model's own arms; also when the field is absent) or "fitted"
+    /// (arms fitted to the hero). Saved projects keep their own.
+    pub default_arms: String,
     /// Load the 3D previews by themselves when their page is shown (off by default).
     pub auto_previews: bool,
     /// The interface language (Settings → Appearance → Language): a language tag such as
     /// "en" or "zh-CN". Empty (also when the field is absent) means not chosen yet; the
     /// page then decides from the Windows display language. Only the page reads it.
     pub language: String,
+    /// Settings → Appearance → Effect: a palette theme's pattern drawn faintly behind the pages.
+    pub theme_effect: bool,
+    /// The pattern's strength: "quiet", "medium" or "clear". Only the page reads it.
+    pub theme_effect_strength: String,
+    /// Let the pattern move slowly (the page keeps it still when Windows asks for less motion).
+    pub theme_effect_motion: bool,
+    /// Settings → Appearance → Gradient behind the page.
+    pub theme_gradient: bool,
+    /// The backdrop of the 3D views: "dark", "light" or empty (also when absent) to follow the theme.
+    pub view_backdrop: String,
 }
+/// The defaults a new user gets for the layer behind the pages (the page has the same values).
+pub const DEFAULT_THEME_EFFECT: bool = true;
+pub const DEFAULT_THEME_EFFECT_STRENGTH: &str = "quiet";
+pub const DEFAULT_THEME_EFFECT_MOTION: bool = true;
+pub const DEFAULT_THEME_GRADIENT: bool = true;
 /// The fits Default fit for new models offers (`PreparationOptions.fit_mode` values).
 pub const DEFAULT_FIT_MODES: [&str; 2] = ["preserve_proportions", "match_target"];
+/// The choices of Arms for new models.
+pub const DEFAULT_ARMS: [&str; 2] = ["own", "fitted"];
 /// A custom theme: its tokens by name (as the UI's Theme Manager reads them),
 /// the three base colors it was derived from, and which built-in D is its icon.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -129,8 +155,14 @@ impl Default for Settings {
             theme: "original".into(),
             custom_themes: vec![],
             default_fit_mode: DEFAULT_FIT_MODES[0].into(),
+            default_arms: DEFAULT_ARMS[0].into(),
             auto_previews: false,
             language: String::new(),
+            theme_effect: DEFAULT_THEME_EFFECT,
+            theme_effect_strength: DEFAULT_THEME_EFFECT_STRENGTH.into(),
+            theme_effect_motion: DEFAULT_THEME_EFFECT_MOTION,
+            theme_gradient: DEFAULT_THEME_GRADIENT,
+            view_backdrop: String::new(),
         }
     }
 }
@@ -139,6 +171,11 @@ impl Settings {
     /// of `DEFAULT_FIT_MODES`, otherwise Preserve source proportions.
     pub fn default_fit(&self) -> &'static str {
         DEFAULT_FIT_MODES.into_iter().find(|mode| *mode == self.default_fit_mode).unwrap_or(DEFAULT_FIT_MODES[0])
+    }
+    /// The arms a model checked for the first time gets: the saved choice when it is one
+    /// of `DEFAULT_ARMS`, otherwise the model's own arms.
+    pub fn default_arms(&self) -> &'static str {
+        DEFAULT_ARMS.into_iter().find(|arms| *arms == self.default_arms).unwrap_or(DEFAULT_ARMS[0])
     }
     pub fn load(path: &Path) -> Result<Self> {
         if !path.exists() {
@@ -554,6 +591,7 @@ impl Project {
     /// assets against the authored project path. Never rereads the project.
     pub fn load_from_bytes(path: &Path, bytes: &[u8]) -> Result<Self> {
         let mut project: Self = serde_json::from_slice(bytes)?;
+        Self::check_is_project(bytes)?;
         let profile = resolve(path)?;
         let directory = profile.parent().unwrap_or_else(|| Path::new("."));
         project
@@ -589,8 +627,47 @@ impl Project {
         project.validate_draft()?;
         Ok(project)
     }
-    pub fn change_hero(&mut self, name: String, path: String) {
+    /// Every field has a default, so any JSON object reads as a project. A file is one
+    /// only when it holds at least one of a project's own keys (a saved project holds
+    /// all of them, a file of an earlier version some) and names no other format of
+    /// the app (an outfit preset shares a few key names with a project).
+    fn check_is_project(bytes: &[u8]) -> Result<()> {
+        use serde::de::Error as _;
+        let object: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(bytes)?;
+        if object.contains_key("format") {
+            return Err(serde_json::Error::custom("the file names another format of the app (\"format\"), not a project").into());
+        }
+        let own = serde_json::to_value(Self::default())?;
+        let own = own.as_object().expect("Project serializes an object");
+        let extra = ["mesh_pieces", "copied_report", "hero_root"];
+        if !object.keys().any(|key| own.contains_key(key) || extra.contains(&key.as_str())) {
+            return Err(serde_json::Error::custom("the file holds none of a project's keys").into());
+        }
+        Ok(())
+    }
+    /// Another hero for this project. A model prepared for the old hero is fitted to that hero's
+    /// skeleton, so its outputs are not kept: the model is the user's own file again
+    /// (`own_source`, the file the preparation staged; the staged copy when it is unknown) and is
+    /// prepared again, as after choosing a new file. A ready-made DMX the user chose stays.
+    pub fn change_hero(&mut self, name: String, path: String, own_source: Option<String>) {
         if self.original_model != path {
+            fn prepared_folder(file: &str) -> Option<&Path> { (!file.is_empty()).then(|| Path::new(file).parent()).flatten() }
+            let prepared = !self.preparation_report.is_empty() && !self.dmx.is_empty()
+                && prepared_folder(&self.dmx) == prepared_folder(&self.preparation_report);
+            if prepared {
+                // The prepared model's own texture folder goes with it; a folder the user chose stays.
+                let own_textures = prepared_folder(&self.dmx).map(|folder| folder.join("textures"));
+                if own_textures.as_deref() == Some(Path::new(&self.textures)) { self.textures.clear(); }
+                self.dmx.clear();
+                self.source_root.clear();
+                self.source_overlay.clear();
+                self.mesh_template.clear();
+                self.material_mapping.clear();
+                self.material_remap.clear();
+                self.skeleton_reference.clear();
+                self.expected_dmx_sha256.clear();
+                if let Some(source) = own_source.filter(|source| !source.is_empty()) { self.preparation_source = source; }
+            }
             self.customization.clear_targets();
             self.meshes.clear();
             self.mesh_pieces.clear();

@@ -29,7 +29,7 @@ pub struct PreparedModel {
 impl ModelPipeline<'_> {
     pub fn managed_addon(&self, p: &Project) -> Result<(PathBuf, PathBuf)> {
         if self.settings.csdk.is_empty() || !Path::new(&self.settings.csdk).is_dir() {
-            return Err(invalid("Choose the Community SDK folder (Reduced CSDK 13) in Setup."));
+            return Err(invalid("Choose the Community SDK folder (Reduced CSDK 13) in Settings."));
         }
         deadlock_vpk::check_unlinked_path(Path::new(&self.settings.csdk), false)
             .map_err(vpk_error)?;
@@ -81,7 +81,7 @@ impl ModelPipeline<'_> {
             }else{self.clock.skip_step("Validate generated mesh split",Some(parent.id()),"No generated mesh split")?;}
             let(content,game)=if offline{(root.join("prepared-content"),root.join("prepared-game"))}else{self.managed_addon(p)?};
             crate::compilation::reject_generated_inputs(p,&[content.clone(),game.clone()])?;
-            let mut paths=BTreeMap::new();
+            let mut paths=BTreeMap::new();let mut own_door_materials:Vec<String>=vec![];
             self.clock.measure("Prepare source trees and ModelDoc",Some(parent.id()),|span|{
                 crate::compilation::clear_owned(p,&[content.clone(),game.clone()],self.cancel)?;
                 self.clock.measure("Copy original source tree",Some(span.id()),|_|copy_tree_verified(&report.effective_sources,&content,self.cancel))?;
@@ -103,18 +103,35 @@ impl ModelPipeline<'_> {
                     if added>0||aligned>0||removed>0{(self.log)(&format!("Hero skeleton in the source: {added} compiled cloth bones listed, {aligned} bone transforms taken from the game's model, {removed} cloth definitions left out; the game's compiled cloth is restored after compiling."));}
                     text
                 };
+                // The user's own object in the reload door's place (`reload_door_build`).
+                let own_door=crate::reload_door_build::wanted(p);
                 let patched=if !p.mesh_template.is_empty(){
+                    // The own object first points the door's nodes at its own mesh files; the
+                    // template merge then keeps those nodes as they are.
+                    let mut own_paths=BTreeMap::new();
+                    let(original_text,merged_mappings)=match own_door{
+                        Some(door)=>{
+                            let skeleton=report.original.source_audit().runtime_motion.skeleton.clone().ok_or_else(||invalid("The hero's compiled skeleton could not be read for the reload door."))?;
+                            let(own,materials)=crate::reload_door_build::write(p,door,&root,&content,&original_text,&skeleton,self.cancel,&|line|(self.log)(line))?;
+                            own_door_materials=materials;
+                            let(door_only,rest)=crate::reload_door_build::split_mappings(p,&report.mappings);
+                            let text=model::patch(&original_text,&door_only,&own).map_err(map_error)?;own_paths=own;
+                            (text,rest)
+                        }
+                        None=>(original_text.clone(),report.mappings.clone()),
+                    };
                     let name=Path::new(&p.dmx).file_name().and_then(|n|n.to_str()).ok_or_else(||invalid("Replacement DMX filename is not Unicode."))?;
                     let source_path=safety::relative_asset(&format!("{}/dmx/{name}",p.hero_root()))?;
                     safety::atomic_write(&safety::inside(&content,&source_path)?,dmx.bytes())?;
-                    for target in model::selected_meshes(&report.mappings).map_err(map_error)?{paths.insert(target,source_path.clone());}
+                    for target in model::selected_meshes(&merged_mappings).map_err(map_error)?{paths.insert(target,source_path.clone());}
                     for(target,file)in &generated{
                         let name=file.file_name().and_then(|n|n.to_str()).ok_or_else(||invalid("Generated DMX filename is not Unicode."))?;
                         let path=safety::relative_asset(&format!("{}/dmx/generated/{name}",p.hero_root()))?;
                         copy_file_verified(file,&safety::inside(&content,&path)?,self.cancel)?;paths.insert(target.clone(),path);
                     }
                     let template=read_text(Path::new(&p.mesh_template))?;
-                    model::merge_template(&original_text,&template,&report.mappings,&SourcePaths::PerMesh(paths.clone()),p.lod_strategy,Some(&template_targets),Some(&report.original.source_audit())).map_err(map_error)?
+                    let merged=model::merge_template(&original_text,&template,&merged_mappings,&SourcePaths::PerMesh(paths.clone()),p.lod_strategy,Some(&template_targets),Some(&report.original.source_audit())).map_err(map_error)?;
+                    paths.extend(own_paths);merged
                 }else{
                     if p.lod_strategy==LodStrategy::Single{return Err(invalid("Single LOD requires a filtered source-package template. Choose a supported strategy."));}
                     for target in model::selected_meshes(&report.mappings).map_err(map_error)?{
@@ -124,7 +141,13 @@ impl ModelPipeline<'_> {
                             safety::atomic_write(&destination,&bytes)?;
                         }paths.insert(target,path);
                     }
-                    model::patch(&original_text,&report.mappings,&paths).map_err(map_error)?
+                    let mappings=crate::reload_door_build::mappings(p,&report.mappings);
+                    if let Some(door)=own_door{
+                        let skeleton=report.original.source_audit().runtime_motion.skeleton.clone().ok_or_else(||invalid("The hero's compiled skeleton could not be read for the reload door."))?;
+                        let(own,materials)=crate::reload_door_build::write(p,door,&root,&content,&original_text,&skeleton,self.cancel,&|line|(self.log)(line))?;
+                        paths.extend(own);own_door_materials=materials;
+                    }
+                    model::patch(&original_text,&mappings,&paths).map_err(map_error)?
                 };
                 // The hero's own pieces kept beside the user's meshes (a weapon built into its body mesh).
                 let kept=report.kept_meshes(p,self.cancel)?;
@@ -149,7 +172,7 @@ impl ModelPipeline<'_> {
                 }
                 safety::write_json(&root.join("source-provenance/manifest.json"),&provenance)
             })?;
-            let mut created=if p.generate_materials{self.clock.measure("Generate material sources and textures",Some(parent.id()),|_|{
+            let mut created=own_door_materials.clone();created.extend(if p.generate_materials{self.clock.measure("Generate material sources and textures",Some(parent.id()),|_|{
                 // Materials that face inward are written without the outline (`deadlock_materials::INWARD_FACING_SHARE`).
                 let inward:BTreeSet<String>=report.inward_materials.keys().cloned().collect();
                 for (material,share) in &report.inward_materials{(self.log)(&format!("Faces inward: {material} is drawn without an outline ({:.0}% of its corners have normals pointing against their faces).",share*100.));}
@@ -158,7 +181,7 @@ impl ModelPipeline<'_> {
             else{
                 for material in report.materials.keys(){if !safety::inside(&content,material)?.is_file(){return Err(invalid(format!("Missing material: {material}")));}}
                 self.clock.skip_step("Generate material sources and textures",Some(parent.id()),"Existing material sources selected")?;vec![]
-            };
+            });
             for changed in self.clock.measure("Apply material customization",Some(parent.id()),|_|{/* Color ranges for one part read the prepared model's meshes (only when there are some). */let parts=crate::hero_meshes::PreparedPartMeshes::new(&p.dmx,self.cancel);deadlock_materials::patch_materials_with(&content,&report.materials,&p.customization,Some(&parts),self.cancel).map_err(material_error)})?{if !created.contains(&changed){created.push(changed);}}
             // Face layers the source keeps transparent (blush, tears): hidden
             // unless shown in Appearance > Face details.

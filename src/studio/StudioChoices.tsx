@@ -36,19 +36,28 @@ export function StudioChipPanel({base, id, children, className = ''}: {base: str
 /** One option card: a title, an optional badge (`default`, `recommended…`, a caution) and a line
  * of help. `disabled` with `reason`: this one card cannot be chosen (the reason is shown on it); the
  * others stay as they are. */
-export interface StudioOption<T extends string> { value: T; title: string; badge?: string; badgeTone?: 'ok' | 'quiet' | 'attention' | 'accent'; help?: ReactNode; disabled?: boolean; reason?: ReactNode }
+export interface StudioOption<T extends string> { value: T; title: string; badge?: string; badgeTone?: 'ok' | 'quiet' | 'attention' | 'accent'; help?: ReactNode; disabled?: boolean; reason?: ReactNode;
+  /** Controls of the card's own (for example a choice inside it), drawn inside the card below its text, outside the card's label. */ extra?: ReactNode }
 
 /** Option cards instead of a drop-down: a radio group with the drop-down's name (`label`). With
  * no value chosen, no card is checked. */
 export function StudioOptionCards<T extends string>({label, name, options, value, onChange, disabled}: {label: string; name: string; options: StudioOption<T>[]; value: T | ''; onChange: (value: T) => void; disabled?: boolean}) {
   return <div className="studio-options" role="radiogroup" aria-label={label}>
-    {options.map(option => <label key={option.value} className={`studio-option ${option.value === value ? 'selected' : ''} ${disabled || option.disabled ? 'disabled' : ''}`}>
-      <input type="radio" name={name} value={option.value} checked={option.value === value} disabled={disabled || option.disabled} onChange={() => onChange(option.value)}/>
-      <span className="studio-option-text">
-        <span className="studio-option-title"><strong>{option.title}</strong>{option.badge && <small className={`studio-option-badge ${option.badgeTone ?? 'accent'}`}>{option.badge}</small>}</span>
-        {option.help && <span className="studio-option-help">{option.help}</span>}
-        {option.disabled && option.reason && <span className="studio-option-reason">{option.reason}</span>}
-      </span>
-    </label>)}
+    {options.map(option => {
+      const state = `${option.value === value ? 'selected' : ''} ${disabled || option.disabled ? 'disabled' : ''}`;
+      const body = <>
+        <input type="radio" name={name} value={option.value} checked={option.value === value} disabled={disabled || option.disabled} onChange={() => onChange(option.value)}/>
+        <span className="studio-option-text">
+          <span className="studio-option-title"><strong>{option.title}</strong>{option.badge && <small className={`studio-option-badge ${option.badgeTone ?? 'accent'}`}>{option.badge}</small>}</span>
+          {option.help && <span className="studio-option-help">{option.help}</span>}
+          {option.disabled && option.reason && <span className="studio-option-reason">{option.reason}</span>}
+        </span>
+      </>;
+      // Controls cannot sit inside the card's label: the card is then a box holding the label and them.
+      return option.extra ? <div key={option.value} className={`studio-option studio-option-boxed ${state}`}>
+        <label className="studio-option-main">{body}</label>
+        <div className="studio-option-extra">{option.extra}</div>
+      </div> : <label key={option.value} className={`studio-option ${state}`}>{body}</label>;
+    })}
   </div>;
 }

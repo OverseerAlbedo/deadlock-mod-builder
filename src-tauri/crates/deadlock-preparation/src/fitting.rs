@@ -5,14 +5,24 @@ use deadlock_project::PreparationOptions;
 pub const MATCH_TARGET: &str = "match_target";
 pub const PRESERVE_PROPORTIONS: &str = "preserve_proportions";
 pub const PROPORTIONS_POLICY: &str = "source-proportions-v1";
-/// Feet on the floor choices; must equal `retarget.py FLOOR_MODES`.
-pub const FLOOR_MODES: [&str; 3] = ["ankles", "legs", "lift"];
+/// Feet on the floor choices; must equal `retarget.py FLOOR_MODES` and
+/// `models.ts FLOOR_MODES`.
+pub const FLOOR_MODES: [&str; 4] = ["ankles", "legs", "lift", "shins"];
+/// The Feet on the floor choices a Leg joints choice in `LEGS_ON_HERO_JOINTS`
+/// accepts (the others would take the legs off the hero's joints again); must
+/// equal `retarget.py ON_JOINTS_FLOORS` and `models.ts ON_JOINTS_FLOORS`.
+pub const ON_JOINTS_FLOORS: [&str; 2] = ["ankles", "shins"];
+/// The Feet on the floor choice that shortens the shins only (hips and knees
+/// stay on the hero's joints) and lets the feet turn about the model's own
+/// ankles (`own_arms::add_own_ankles`). It needs a Leg joints choice in
+/// `LEGS_ON_HERO_JOINTS` (Preserve source proportions).
+pub const SHINS: &str = "shins";
 /// Leg joints choices (Preserve source proportions only); must equal
 /// `retarget.py LEG_JOINT_MODES` and `models.ts LEG_JOINT_MODES`. "pelvis" is
 /// the fit as before (the default and every older project).
 pub const LEG_JOINT_MODES: [&str; 5] = ["pelvis", "hips", "scaled", "scaled_joints", "joints"];
 /// Leg joints choices that put the legs on the hero's joints; Feet on the floor
-/// "legs" is refused with them (`retarget.py LEGS_ON_HERO_JOINTS`).
+/// accepts only `ON_JOINTS_FLOORS` with them (`retarget.py LEGS_ON_HERO_JOINTS`).
 pub const LEGS_ON_HERO_JOINTS: [&str; 2] = ["scaled_joints", "joints"];
 /// The record of Put finger joints on the hero's (`rest_alignment.finger_joint_fit`);
 /// must equal `retarget.py FINGER_JOINT_POLICY`.
@@ -30,7 +40,7 @@ pub fn arm_skinning(options: &PreparationOptions) -> Result<&str> {
         Some(value) => match value.as_str() {
             Some("source") => Ok("source"),
             Some("smooth_twist") => Ok("smooth_twist"),
-            _ => Err(invalid("Choose a supported Arm skinning option in Conversion review.")),
+            _ => Err(invalid("Choose a supported Arm skinning option in Fit & review.")),
         },
     }
 }
@@ -69,8 +79,12 @@ pub fn finger_joints_apply(options: &PreparationOptions) -> Result<bool> {
     Ok(finger_joints(options)? && arm_joints(options)? && !own_arms(options)?)
 }
 
-/// Keep the model's own arms (`fit_own_arms`, off unless turned on; see
-/// `own_arms`). Preserve source proportions on a rigged source only.
+/// The model's own arms as chosen (`fit_own_arms`; see `own_arms`): off when
+/// none was ever chosen (projects fitted before they were offered keep their
+/// arms fitted to the hero); a new project gets the choice of Settings → Arms
+/// for new models at its first check. Used with Preserve source proportions on
+/// a model with its own skeleton, where they can be made: a conversion decides
+/// with `service::own_arms_use`. The saved choice is what `check_unchanged` compares.
 pub fn own_arms(options: &PreparationOptions) -> Result<bool> {
     match options.values.get("fit_own_arms") {
         None => Ok(false),
@@ -95,8 +109,9 @@ pub fn foot_turn(options: &PreparationOptions) -> Result<bool> {
     }
 }
 
-/// Model fitting -> Feet on the floor (`retarget.py FLOOR_MODES`): "ankles"
-/// keeps the fit lining up the ankles (the default and every older project).
+/// Model fitting -> Feet on the floor (`retarget.py FLOOR_MODES`) as stored:
+/// "ankles" when none was chosen. A conversion uses `floor_in_use`, which
+/// takes Shorten the shins where it is the default.
 pub fn floor(options: &PreparationOptions) -> Result<&str> {
     match options.values.get("fit_floor") {
         None => Ok(FLOOR_MODES[0]),
@@ -119,9 +134,59 @@ pub fn leg_joints(options: &PreparationOptions) -> Result<&str> {
     }
 }
 
-pub const LEG_FLOOR_REFUSED: &str = "Model fitting: Feet on the floor \u{2192} Shorten or lengthen the legs cannot be used with a Leg joints choice that puts the legs on the hero's joints; it would take them off the joints again. Choose another Feet on the floor option.";
+/// Feet on the floor when none was ever chosen (no `fit_floor`): Shorten the
+/// shins with Preserve source proportions and the legs on the hero's joints
+/// when the model's own ankles can be added (`own_ankles`: a model with its own
+/// skeleton, no tested cloth setup), because Line up the ankles would put taller
+/// shoes through the floor there; Line up the ankles everywhere else. Must equal
+/// `retarget.py default_floor` and `models.ts floorDefault`.
+pub fn default_floor(options: &PreparationOptions, own_ankles: bool) -> &'static str {
+    let preserving = options.values.get("fit_mode").and_then(|v| v.as_str()) == Some(PRESERVE_PROPORTIONS);
+    let legs = options.values.get("fit_leg_joints").and_then(|v| v.as_str()).unwrap_or(LEG_JOINT_MODES[0]);
+    if preserving && LEGS_ON_HERO_JOINTS.contains(&legs) && own_ankles { SHINS } else { FLOOR_MODES[0] }
+}
 
+/// The Feet on the floor way a conversion uses: the stored choice, or
+/// `default_floor` when none was ever chosen.
+pub fn floor_in_use(options: &PreparationOptions, own_ankles: bool) -> Result<&str> {
+    match options.values.get("fit_floor") {
+        None => Ok(default_floor(options, own_ankles)),
+        Some(_) => floor(options),
+    }
+}
+
+pub const LEG_FLOOR_REFUSED: &str = "Model fitting: Feet on the floor \u{2192} Shorten or lengthen the legs and Move the whole character up or down cannot be used with a Leg joints choice that puts the legs on the hero's joints; they would take them off the joints again. In Fit & review \u{2192} Feet, choose Line up the ankles or Shorten the shins, then prepare the model again.";
+pub const SHINS_NEEDS_JOINTS: &str = "Model fitting: Feet on the floor \u{2192} Shorten the shins works only with Preserve source proportions and a Leg joints choice that puts the legs on the hero's joints. In Fit & review \u{2192} Legs, choose Hip joints, and legs on the hero's joints, or choose another Feet on the floor option, then prepare the model again.";
+pub const SHINS_NEEDS_RIG: &str = "Model fitting: Feet on the floor \u{2192} Shorten the shins needs a model with its own skeleton, because the feet then turn about the model's own ankles. In Fit & review \u{2192} Feet, choose another Feet on the floor option.";
+pub const SHINS_NO_FIT_FILE: &str = "Model fitting: Feet on the floor \u{2192} Shorten the shins needs the fit of the model's skeleton, which the preparation did not write. Prepare the model again.";
+pub const SHINS_NO_CORRECTION: &str = "Model fitting: a corrected scene cannot be re-exported with Feet on the floor \u{2192} Shorten the shins. Prepare the model again from its source instead.";
+/// Whether the conversion shortens the shins and adds the model's own ankles
+/// (`SHINS`, accepted by `mode`).
+pub fn shins(options: &PreparationOptions) -> Result<bool> {
+    Ok(floor(options)? == SHINS)
+}
+
+/// The Model fitting way of a new preparation (and of the check and the page):
+/// every choice valid and the combination one a preparation offers today.
 pub fn mode(options: &PreparationOptions) -> Result<&str> {
+    checked_mode(options, false)
+}
+
+/// The Model fitting way of a prepared model's choices, for the checks of its
+/// receipt before Analyze and Build (`check_unchanged`, `check_policy`): as
+/// `mode`, but it also takes Move the whole character up or down with the legs
+/// on the hero's joints, which version 0.14.6 prepared, so such a project keeps
+/// building until it is prepared again. A new preparation (and a corrected
+/// scene, which runs the review and the worker's own check) does not offer it.
+fn prepared_mode(options: &PreparationOptions) -> Result<&str> {
+    checked_mode(options, true)
+}
+
+/// The Feet on the floor choice outside `ON_JOINTS_FLOORS` that version 0.14.6
+/// prepared with the legs on the hero's joints (`prepared_mode`).
+const EARLIER_ON_JOINTS_FLOOR: &str = "lift";
+
+fn checked_mode(options: &PreparationOptions, prepared: bool) -> Result<&str> {
     arm_joints(options)?;
     finger_curl(options)?;
     finger_joints(options)?;
@@ -134,33 +199,38 @@ pub fn mode(options: &PreparationOptions) -> Result<&str> {
         Some(value) => match value.as_str() {
             Some(MATCH_TARGET) => MATCH_TARGET,
             Some(PRESERVE_PROPORTIONS) => PRESERVE_PROPORTIONS,
-            _ => return Err(invalid("Choose a supported Model fitting option in Conversion review.")),
+            _ => return Err(invalid("Choose a supported Model fitting option in Fit & review.")),
         },
     };
-    // Match hero proportions ignores Leg joints, so a leftover choice never stops it.
-    if mode == PRESERVE_PROPORTIONS && floor == "legs" && LEGS_ON_HERO_JOINTS.contains(&legs) {
+    // Match hero proportions ignores Leg joints, so a leftover choice never stops it
+    // (the shortened shins need it, though).
+    let on_joints = mode == PRESERVE_PROPORTIONS && LEGS_ON_HERO_JOINTS.contains(&legs);
+    if on_joints && !ON_JOINTS_FLOORS.contains(&floor) && !(prepared && floor == EARLIER_ON_JOINTS_FLOOR) {
         return Err(invalid(LEG_FLOOR_REFUSED));
     }
-    if own_arms(options)? && mode != PRESERVE_PROPORTIONS {
-        return Err(invalid(crate::own_arms::NEEDS_PRESERVE));
+    if floor == SHINS && !on_joints {
+        return Err(invalid(SHINS_NEEDS_JOINTS));
     }
+    // The model's own arms are a choice of Preserve source proportions: Match hero
+    // proportions keeps a saved choice and does not use it.
+    own_arms(options)?;
     Ok(mode)
 }
 
 pub fn check_policy(options: &PreparationOptions, policy: &str) -> Result<()> {
-    let valid = match mode(options)? {
+    let valid = match prepared_mode(options)? {
         PRESERVE_PROPORTIONS => policy == PROPORTIONS_POLICY,
         _ => [crate::service::REST_POLICY, crate::following::POLICY].contains(&policy),
     };
     if !valid {
-        return Err(invalid("Prepared geometry does not match the selected Model fitting option. Convert the original source again and choose Use prepared model."));
+        return Err(invalid("The prepared model does not match the Model fitting choice of this project. Open Prepare model and click Prepare model again."));
     }
     Ok(())
 }
 
 pub fn check_unchanged(previous: &PreparationOptions, current: &PreparationOptions) -> Result<()> {
-    if mode(previous)? != mode(current)? || arm_skinning(previous)? != arm_skinning(current)? || floor(previous)? != floor(current)? || (mode(current)? == PRESERVE_PROPORTIONS && (arms_on_hero_joints(previous)? != arms_on_hero_joints(current)? || own_arms(previous)? != own_arms(current)? || leg_joints(previous)? != leg_joints(current)? || finger_joints_apply(previous)? != finger_joints_apply(current)? || foot_turn(previous)? != foot_turn(current)?)) {
-        return Err(invalid("Model fitting changed. Convert the original source and choose Use prepared model before building or re-exporting corrections."));
+    if prepared_mode(previous)? != prepared_mode(current)? || arm_skinning(previous)? != arm_skinning(current)? || floor(previous)? != floor(current)? || (prepared_mode(current)? == PRESERVE_PROPORTIONS && (arms_on_hero_joints(previous)? != arms_on_hero_joints(current)? || own_arms(previous)? != own_arms(current)? || leg_joints(previous)? != leg_joints(current)? || finger_joints_apply(previous)? != finger_joints_apply(current)? || foot_turn(previous)? != foot_turn(current)?)) {
+        return Err(invalid("Model fitting changed since this model was prepared. Open Prepare model and click Prepare model again before building or exporting a corrected scene."));
     }
     Ok(())
 }

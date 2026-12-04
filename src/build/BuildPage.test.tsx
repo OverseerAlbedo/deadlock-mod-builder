@@ -56,6 +56,28 @@ describe('Native build results',()=>{
   render(<BuildPage {...base} result={{prepared:'C:\\workspace\\content',compiled:false,vpk:null,installed:null,manifest:null}}/>);
   expect(screen.getByText('Not performed')).toBeInTheDocument();expect(screen.getByText('Not packaged')).toBeInTheDocument();expect(screen.getByText('Not installed')).toBeInTheDocument();expect(screen.queryByRole('button',{name:'Validate and install this VPK'})).not.toBeInTheDocument();
  });
+ it('shows no Completed beside an output that asks for a slot',()=>{
+  const built={prepared:null,compiled:true,vpk:'C:\\Out\\pak09_dir.vpk',installed:null,manifest:null};
+  const summary=()=>document.querySelector('.output-summary')!;
+  const view=render(<BuildPage {...base} project={{...project,vpk_number:1}} result={built}/>);
+  expect(summary()).toHaveTextContent('Select a VPK slot (2–99)');
+  expect(summary()).not.toHaveTextContent('Completed');
+  view.rerender(<BuildPage {...base} result={built}/>);
+  expect(summary()).toHaveTextContent('pak18_dir.vpk');
+  expect(summary()).toHaveTextContent('Completed');
+ });
+ it('shows the measured size of the last build with the textures hint',()=>{
+  const MB=1048576;
+  const size={total:507*MB,groups:{textures:486*MB,model:21*MB,sounds:0,animations:0,other:0},textures:134,largest:[],hero:'Vindicta',hero_side:2048,hint:{count:17,bytes:403*MB,hero_side:2048,saving:302*MB}};
+  const view=render(<BuildPage {...base} result={{prepared:null,compiled:true,vpk:'C:\\Out\\pak09_dir.vpk',installed:null,manifest:null,size}}/>);
+  const last=within(document.getElementById('last-build')!);
+  expect(last.getByText('Size')).toBeVisible();
+  expect(last.getByText('507 MB',{selector:'b'})).toBeVisible();
+  expect(last.getByRole('note')).toHaveTextContent('Textures are 96% of this mod');
+  expect(last.getByRole('button',{name:'Show the large textures'})).toBeVisible();
+  view.rerender(<BuildPage {...base} result={{prepared:null,compiled:true,vpk:'C:\\Out\\pak09_dir.vpk',installed:null,manifest:null}}/>);
+  expect(within(document.getElementById('last-build')!).queryByText('Size')).toBeNull();
+ });
  it('prepares only a current reviewed model and forwards the offline workspace choice',()=>{
   const prepare=vi.fn();const props={...base,project:reviewedProject,report:inspected,fresh:true,prepare};
   const view=render(<BuildPage {...props}/>);
@@ -224,5 +246,48 @@ describe('Mesh mapping is step 4',()=>{
   expect(go).toHaveBeenCalledWith('mapping','mesh-mapping');
   fireEvent.click(screen.getByRole('button',{name:'Configure model mapping'}));
   expect(go).toHaveBeenLastCalledWith('mapping','mesh-mapping');
+ });
+});
+describe('The detail-level acknowledgement in its row',()=>{
+ const ROW_BOX='I have reviewed the detail levels';
+ it('ticks the row off where it is asked, keeps the link, and can be unticked again',()=>{
+  const go=vi.fn();
+  const Page=()=>{const [project,setProject]=useState({...unreviewed,materials:reviewedProject.materials} as unknown as Project);const [analyzed]=useState(JSON.stringify(project));
+   const fresh=analyzed===JSON.stringify(project);
+   return <BuildPage {...base} expert={false} go={go} project={project} update={setProject} report={{...toReview,materials:reviewedProject.materials}} fresh={fresh} previous={fresh?null:{analyzed:JSON.parse(analyzed) as Project}}/>;};
+  render(<Page/>);
+  expect(screen.getByRole('heading',{name:'1 issue blocking build'})).toBeInTheDocument();
+  const row=item(/detail-level strategy/);
+  // The page's own box is elsewhere: the row's has its own words and no id of the page's box.
+  expect(within(row).queryByLabelText('I have reviewed the LOD appearance and performance tradeoffs')).toBeNull();
+  expect(document.getElementById('lod-review')).toBeNull();
+  fireEvent.click(within(row).getByRole('button',{name:'Configure detail levels'}));
+  expect(go).toHaveBeenCalledWith('mapping','lod-review');
+  within(row).getByLabelText(ROW_BOX).focus();
+  fireEvent.click(within(row).getByLabelText(ROW_BOX));
+  // As the box on Mesh mapping does: the row is Done and Build may run.
+  expect(screen.getByRole('heading',{name:'Everything on the list from the last analysis is handled'})).toBeInTheDocument();
+  expect(item(/detail-level strategy/)).toHaveClass('review-item-done');
+  expect(within(item(/detail-level strategy/)).getByLabelText(ROW_BOX)).toBeChecked();
+  // The list is drawn again as the list of the last analysis: the keyboard stays on the tick.
+  expect(within(item(/detail-level strategy/)).getByLabelText(ROW_BOX)).toHaveFocus();
+  expect(screen.getByRole('button',{name:'Build mod'})).toBeEnabled();
+  fireEvent.click(within(item(/detail-level strategy/)).getByLabelText(ROW_BOX));
+  expect(screen.getByRole('heading',{name:'1 issue blocking build'})).toBeInTheDocument();
+  expect(within(item(/detail-level strategy/)).getByLabelText(ROW_BOX)).not.toBeChecked();
+  expect(within(item(/detail-level strategy/)).getByLabelText(ROW_BOX)).toHaveFocus();
+ });
+ it('is off while busy, and absent while a strategy is still to be chosen (only the link)',()=>{
+  const update=vi.fn();
+  const view=render(<BuildPage {...base} busy update={update} project={{...unreviewed,materials:reviewedProject.materials} as unknown as Project} report={{...toReview,materials:reviewedProject.materials}} fresh/>);
+  expect(within(item(/detail-level strategy/)).getByLabelText(ROW_BOX)).toBeDisabled();
+  view.unmount();
+  const go=vi.fn();
+  render(<BuildPage {...base} go={go} update={update} project={{...unreviewed,lod_strategy:'choose',materials:reviewedProject.materials} as unknown as Project} report={{...toReview,materials:reviewedProject.materials}} fresh/>);
+  const row=item(/detail-level strategy/);
+  expect(within(row).queryByRole('checkbox')).toBeNull();
+  fireEvent.click(within(row).getByRole('button',{name:'Configure detail levels'}));
+  expect(go).toHaveBeenCalledWith('mapping','build-settings');
+  expect(update).not.toHaveBeenCalled();
  });
 });

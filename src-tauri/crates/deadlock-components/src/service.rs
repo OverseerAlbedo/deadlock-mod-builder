@@ -58,6 +58,10 @@ pub struct ComponentReceipt {
     /// user's SVG. Absent from the JSON when there is none.
     #[serde(default, skip_serializing_if = "crate::name_pictures::NameReceipt::is_empty")]
     pub name_pictures: crate::name_pictures::NameReceipt,
+    /// Item changes left out of the mod for the app's items file (switch
+    /// `items_file::on`). Absent from the JSON when there are none.
+    #[serde(default, skip_serializing_if = "crate::items_file::LeftOut::is_empty")]
+    pub items_file: crate::items_file::LeftOut,
     pub files: Hashes,
     pub original_resources: Hashes,
     pub prepared_content: PathBuf,
@@ -109,6 +113,25 @@ pub struct AnimationDiscovery {
     pub details: motion::ClipDetails,
     pub path: String,
     pub supported: bool,
+    /// Other heroes whose own animation graphs play this clip (`motion::clip_users`); absent when none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also_used_by: Vec<String>,
+}
+impl AnimationDiscovery {
+    /// The Motion rows of `clips`, each with the other heroes the game data names for it.
+    pub fn listed(archive: &Vpk, model: &str, clips: Vec<motion::CatalogClip>, cancel: &crate::CancellationToken) -> Vec<Self> {
+        let mut users = motion::clip_users(archive, model, &clips, cancel);
+        clips
+            .into_iter()
+            .map(|clip| AnimationDiscovery {
+                path: clip.row.target.clone(),
+                also_used_by: users.remove(&casefold(&clip.row.target)).unwrap_or_default(),
+                row: clip.row,
+                details: clip.details,
+                supported: true,
+            })
+            .collect()
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComponentCatalog {
@@ -156,25 +179,45 @@ struct Selection {
     audio: Vec<ResourceReplacement>,
     materials: Vec<HeroMaterial>,
     effect_edits: Vec<deadlock_project::effect_edit::EffectEditRow>,
+    /// The hidden outline of a reload prop the mapping switches off
+    /// (`reload_doors::hide_rows`), built after `effect_edits` when the game
+    /// has the effect; a row of the user's on the same effect takes the hidden
+    /// parts instead.
+    door_rows: Vec<deadlock_project::effect_edit::EffectEditRow>,
     ability_objects: Vec<deadlock_project::ability_objects::AbilityObjectRow>,
     item_names: Vec<deadlock_project::item_names::ItemNameRow>,
     hero_tags: Vec<deadlock_project::hero_tags::HeroTagRow>,
+    /// The colours of the hero's tags and ability icons (absent when none is set).
+    hero_colors: Option<deadlock_project::hero_colors::HeroColors>,
+    /// The hero's name area (absent when none is set).
+    name_area: Option<deadlock_project::name_area::NameArea>,
     name_pictures: Vec<deadlock_project::name_pictures::NamePictureRow>,
+    /// Item changes the items file applies instead of the mod (switch on).
+    items_out: crate::items_file::LeftOut,
     clothing: Option<ClothingReadiness>,
 }
 impl Selection {
     fn any(&self) -> bool {
-        !self.icons.is_empty()
+        !self.items_out.is_empty()
+            || !self.icons.is_empty()
             || !self.item_icons.is_empty()
             || !self.animations.is_empty()
             || !self.effects.is_empty()
             || !self.audio.is_empty()
             || !self.materials.is_empty()
             || !self.effect_edits.is_empty()
+            || !self.door_rows.is_empty()
             || !self.ability_objects.is_empty()
             || !self.item_names.is_empty()
             || !self.hero_tags.is_empty()
+            || self.hero_colors.is_some()
+            || self.name_area.is_some()
             || !self.name_pictures.is_empty()
+    }
+    /// The effect rows a build stages: the user's, then the reload prop's rows
+    /// whose effect `present` finds (a game without the effect builds without it).
+    fn built_effect_rows(&self, present: impl Fn(&str) -> bool) -> Vec<deadlock_project::effect_edit::EffectEditRow> {
+        self.effect_edits.iter().cloned().chain(self.door_rows.iter().filter(|r| present(&r.target)).cloned()).collect()
     }
     /// The casefolded targets of the user's own effect files (they win over an edit).
     fn effect_files(&self) -> BTreeSet<String> {
@@ -272,8 +315,12 @@ fn chosen(project: &Project) -> Result<Selection> {
         chosen.ability_objects.extend(value.ability_objects.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned());
         chosen.item_names.extend(value.item_names.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned());
         chosen.hero_tags.extend(value.hero_tags.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned());
+        chosen.hero_colors = value.hero_colors.clone().filter(|c| !c.is_empty());
+        chosen.name_area = value.name_area.filter(|a| !a.is_empty());
         chosen.name_pictures.extend(value.name_pictures.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned());
     }
+    // With extras paused too: the hidden outline belongs to the replacement model.
+    chosen.door_rows = crate::reload_doors::merge(&mut chosen.effect_edits, crate::reload_doors::hide_rows(project, crate::reload_doors::on(), crate::reload_doors::swap_on()));
     for row in &chosen.ability_objects {
         if row.source.trim().is_empty() {
             return Err(fail(crate::ability_objects::EMPTY_ROW));
@@ -386,6 +433,12 @@ fn chosen(project: &Project) -> Result<Selection> {
             }
         }
     }
+    // With the items file on, item changes never go into the mod: the app's items file applies them.
+    if crate::items_file::on() {
+        chosen.items_out.pictures = std::mem::take(&mut chosen.item_icons).into_iter().filter_map(|r| r.target).collect();
+        chosen.items_out.names = std::mem::take(&mut chosen.item_names);
+    }
+    crate::face_clips::check_made_for(project, &chosen.animations)?;
     Ok(chosen)
 }
 pub fn input_paths(project: &Project) -> Result<Vec<PathBuf>> {
@@ -530,10 +583,10 @@ fn packaged(receipt: &ComponentReceipt) -> Result<Vec<String>> {
         }
         files.push(file);
     }
-    // Hero tags: whole language files of the game's heroes text, loose files as above.
+    // Hero tags: an older build's heroes text files, or the marker of a build of only tag words.
     for file in receipt.hero_tags.packaged() {
         let key = casefold(&safety::relative_asset(&file)?);
-        if !crate::hero_tags::is_text_file(&key) || !seen.insert(key) {
+        if !crate::hero_tags::is_packaged_file(&key) || !seen.insert(key) {
             return Err(fail("A hero text file is outside its folder or duplicated."));
         }
         files.push(file);
@@ -588,6 +641,10 @@ fn original_hashes(receipt: &ComponentReceipt) -> Result<Hashes> {
 }
 
 fn verify_audio_choices(project: &Project, receipt: &ComponentReceipt) -> Result<()> {
+    // With the items file on, a build that still carries item pictures or names is built again.
+    if crate::items_file::on() && (!receipt.item_icons.entries.is_empty() || !receipt.item_names.is_empty()) {
+        return Err(fail(crate::items_file::OLD_BUILD));
+    }
     let selected = selection(project)?;
     if selected.audio.len() != receipt.audio.entries.len() {
         return Err(fail("Sound replacements changed. Rebuild before installing."));
@@ -617,7 +674,7 @@ fn verify_audio_choices(project: &Project, receipt: &ComponentReceipt) -> Result
     if !materials::same_choices(&selected.materials, &receipt.materials) {
         return Err(fail("Hero colors changed. Rebuild before installing."));
     }
-    if !receipt.effect_edits.same_rows(&selected.effect_edits) {
+    if !receipt.effect_edits.same_rows(&selected.built_effect_rows(|target| receipt.effect_edits.trees.iter().any(|t| casefold(&t.target) == casefold(target)))) {
         return Err(fail("Effect edits changed. Rebuild before installing."));
     }
     if !receipt.ability_objects.same_rows(&selected.ability_objects) {
@@ -629,14 +686,23 @@ fn verify_audio_choices(project: &Project, receipt: &ComponentReceipt) -> Result
     if !receipt.hero_tags.same_rows(&selected.hero_tags) {
         return Err(fail(crate::hero_tags::HERO_TAGS_CHANGED));
     }
+    if !receipt.hero_tags.same_colors(selected.hero_colors.as_ref()) {
+        return Err(fail(crate::hero_tags::HERO_COLORS_CHANGED));
+    }
+    if !receipt.hero_tags.same_area(selected.name_area.as_ref()) {
+        return Err(fail(crate::hero_tags::AREA_CHANGED));
+    }
     if !receipt.name_pictures.same_rows(&selected.name_pictures) {
         return Err(fail(crate::name_pictures::NAME_CHANGED));
     }
-    if !crate::made_clips::same_rows(&selected.animations, &receipt.animations.replacements) {
+    if !crate::made_clips::same_rows(&selected.animations, &receipt.animations.replacements, crate::made_clips::project_blink(&crate::face_clips::played_options(project)), crate::made_clips::project_jaw_at_rest(project)) {
         return Err(fail(crate::made_clips::CHANGED_SINCE_BUILD));
     }
     if !crate::hero_clips::same_rows(&selected.animations, &receipt.animations.replacements) {
         return Err(fail(crate::hero_clips::CHANGED_SINCE_BUILD));
+    }
+    if !crate::face_clips::same_choice(crate::face_clips::chosen(project)?.as_ref(), &receipt.animations.replacements) {
+        return Err(fail(crate::face_clips::CHANGED_SINCE_BUILD));
     }
     Ok(())
 }
@@ -674,7 +740,7 @@ fn closure(archive: &Vpk, targets: &[String], cancel: &CancellationToken) -> Res
     }
     Ok(hashes)
 }
-fn inventory(root: &Path, cancel: &CancellationToken) -> Result<Hashes> {
+pub(crate) fn inventory(root: &Path, cancel: &CancellationToken) -> Result<Hashes> {
     fn walk(root: &Path, path: &Path, cancel: &CancellationToken, out: &mut Hashes) -> Result<()> {
         deadlock_vpk::check_unlinked_path(path, false).map_err(fail)?;
         for entry in fs::read_dir(path).map_err(fail)? {
@@ -734,7 +800,7 @@ fn verify_outputs(
             )));
         }
         // A names or heroes text file is text, not a compiled resource: it names nothing.
-        if crate::item_names::is_names_file(target) || crate::hero_tags::is_text_file(target) {
+        if crate::item_names::is_names_file(target) || crate::hero_tags::is_packaged_file(target) {
             continue;
         }
         for dependency in resource_references(&raw).map_err(fail)? {
@@ -861,7 +927,7 @@ pub fn verify_snapshot(
     verify_outputs(archive, &mut fresh, directory, cancel, Some(&receipt.files))?;
     Ok(())
 }
-struct OwnedMounts<'a> {
+pub(crate) struct OwnedMounts<'a> {
     paths: Vec<PathBuf>,
     executor: Option<&'a dyn ToolExecutor>,
 }
@@ -925,15 +991,7 @@ impl<'a> ComponentService<'a> {
                     },
                 )? {
                     Ok(rows) => {
-                        catalog.animations = rows
-                            .into_iter()
-                            .map(|clip| AnimationDiscovery {
-                                path: clip.row.target.clone(),
-                                row: clip.row,
-                                details: clip.details,
-                                supported: true,
-                            })
-                            .collect()
+                        catalog.animations = AnimationDiscovery::listed(&archive, &project.original_model, rows, self.cancel)
                     }
                     Err(error) => {
                         self.cancel.check()?;
@@ -996,7 +1054,7 @@ impl<'a> ComponentService<'a> {
         let path = Path::new(&self.settings.pak);
         if self.settings.pak.is_empty() || !path.is_file() {
             return Err(fail(
-                "Choose the current Deadlock pak01_dir.vpk in Setup to find and verify character extras.",
+                "Choose the current Deadlock pak01_dir.vpk in Settings to find and verify character extras.",
             ));
         }
         let archive = Vpk::open(path).map_err(fail)?;
@@ -1082,7 +1140,7 @@ impl<'a> ComponentService<'a> {
                 } else {
                     None
                 };
-                let animations =
+                let mut animations =
                     self.clock
                         .measure("Stage character animations", Some(span.id()), |_| {
                             motion::stage_with(
@@ -1096,6 +1154,16 @@ impl<'a> ComponentService<'a> {
                                 made.as_ref(),
                             )
                         })?;
+                // Face in the game (Beta): the face movement in the hero's own clips
+                // (only when chosen; a clip another row replaces is left to that row).
+                if let Some(moves) = crate::face_clips::chosen(project)? {
+                    let skip: BTreeSet<String> = animations.replacements.iter().map(|e| casefold(&e.target)).collect();
+                    let face = self.clock.measure("Add face movement to the hero's animations", Some(span.id()), |_| {
+                        crate::face_clips::stage(archive, &project.original_model, &moves, &skip, game, self.cancel, false)
+                    })?;
+                    animations.files.extend(face.iter().map(|e| e.target.clone()));
+                    animations.replacements.extend(face);
+                }
                 let effects =
                     self.clock
                         .measure("Stage character effects", Some(span.id()), |_| {
@@ -1141,11 +1209,12 @@ impl<'a> ComponentService<'a> {
                     })?
                 };
                 // The effect trees are read only for projects with effect edits.
-                let effect_edits = if selected.effect_edits.is_empty() {
+                let effect_rows = selected.built_effect_rows(|target| archive.entries.contains_key(&casefold(target)));
+                let effect_edits = if effect_rows.is_empty() {
                     crate::effect_build::EffectEditReceipt::empty(&project.original_model)
                 } else {
                     self.clock.measure("Edit effects", Some(span.id()), |_| {
-                        crate::effect_build::stage(archive, &project.original_model, &selected.effect_edits, &selected.effect_files(), game, self.cancel)
+                        crate::effect_build::stage(archive, &project.original_model, &effect_rows, &selected.effect_files(), game, self.cancel)
                     })?
                 };
                 Ok(ComponentReceipt {
@@ -1163,6 +1232,7 @@ impl<'a> ComponentService<'a> {
                     item_names: Default::default(),
                     hero_tags: Default::default(),
                     name_pictures: Default::default(),
+                    items_file: selected.items_out.clone(),
                     files: Hashes::new(),
                     original_resources: Hashes::new(),
                     prepared_content: content.into(),
@@ -1180,12 +1250,12 @@ impl<'a> ComponentService<'a> {
         self.clock.measure("Analyze character components",None,|span|{let selected=selection(project)?;let mut result=ComponentInspection{model_enabled:project.customization.model_enabled(),icons:vec![],item_icons:vec![],animations:vec![],effects:vec![],audio:vec![],materials:vec![],effect_edits:vec![],ability_objects:vec![],item_names:Default::default(),hero_tags:Default::default(),name_pictures:Default::default(),clothing:selected.clothing.clone(),native_compile_required:false,warnings:vec![],native_validated:false,in_game_validated:false};if selected.any(){let archive=self.archive(project)?;let(content,game)=self.folders(project,"customization-analysis")?;let receipt=self.stage(project,&archive,&selected,&content,&game,Some(span.id()),meshes)?;
  /* Ability objects: offered for the hero and prepared (no Blender, no compiler). */ if !selected.ability_objects.is_empty(){self.clock.measure("Check ability objects",Some(span.id()),|_|crate::ability_objects::check_rows(&archive,&project.original_model,&selected.ability_objects,&self.root(project)?,self.cancel))?;result.ability_objects=selected.ability_objects.iter().map(|r|r.target.clone()).collect();}
  /* Renamed items: read from the game's names files beside the archive, unknown items listed (a build refuses them). */ if !selected.item_names.is_empty(){result.item_names=self.clock.measure("Check item names",Some(span.id()),|_|crate::item_names::inspect(&archive.path,&selected.item_names))?;result.warnings.extend(result.item_names.notes());}
- /* Hero tags: keys from the game's definitions, read from the heroes text files beside the archive (a build refuses what cannot be written). */ if !selected.hero_tags.is_empty(){result.hero_tags=self.clock.measure("Check hero tags",Some(span.id()),|_|crate::hero_tags::inspect(&archive,&project.original_model,&selected.hero_tags))?;result.warnings.extend(result.hero_tags.notes());}
- /* The name picture: written from the user's SVG into the analysis folder, so a build's refusal shows here first. */ if !selected.name_pictures.is_empty(){result.name_pictures=self.clock.measure("Check the name picture",Some(span.id()),|_|crate::name_pictures::stage(&archive,&project.original_model,&selected.name_pictures,&game,self.cancel))?;}
+ /* Hero tags: keys from the game's definitions, read from the heroes text files beside the archive (a build refuses what cannot be written). */ if !selected.hero_tags.is_empty(){result.hero_tags=self.clock.measure("Check hero tags",Some(span.id()),|_|crate::hero_tags::inspect(&archive,&project.original_model,&selected.hero_tags))?;result.warnings.extend(result.hero_tags.notes());} /* Tag and icon colours (only with the switch on). */ if let Some(colors)=selected.hero_colors.as_ref().filter(|_|crate::hero_styles::switches().colors){crate::hero_tags::inspect_colors(&archive,&project.original_model,colors,&mut result.hero_tags);if let Some(reason)=result.hero_tags.unknown.clone().filter(|r|!result.warnings.contains(r)){result.warnings.push(reason);}} /* The name area (only with its switch on). */ if let Some(area)=selected.name_area.as_ref().filter(|_|crate::name_area::switches().area){crate::hero_tags::inspect_area(&archive,&project.original_model,area,&mut result.hero_tags);if let Some(reason)=result.hero_tags.unknown.clone().filter(|r|!result.warnings.contains(r)){result.warnings.push(reason);}}
+ /* The name picture: written from the user's SVG into the analysis folder, so a build's refusal shows here first. */ if !selected.name_pictures.is_empty(){result.name_pictures=self.clock.measure("Check the name picture",Some(span.id()),|_|crate::name_pictures::stage_for(&archive,&project.original_model,&selected.name_pictures,selected.name_area.as_ref().filter(|_|crate::name_area::switches().area),&game,self.cancel))?;}
 result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.animations.compile_sources.is_empty()||receipt.icons.entries.iter().chain(&receipt.item_icons.entries).any(|e|e.method=="native_vtex");result.icons=receipt.icons.entries;result.item_icons=receipt.item_icons.entries;result.animations=receipt.animations.replacements;result.effects=receipt.effects.entries;result.audio=receipt.audio.entries;result.materials=receipt.materials.entries;result.warnings.extend(receipt.effect_edits.notes());result.effect_edits=receipt.effect_edits.trees;if result.materials.iter().any(|m|!m.used_by.is_empty()){result.warnings.push("A recolored hero material is also used by other game models; they change color too.".into());}if !result.animations.is_empty(){result.warnings.push("Animation replacement changes bone poses only. Original timing, events, root motion and skeleton remain required; test movement in game.".into());}if result.native_compile_required{result.warnings.push("Selected image or animation sources need the configured native compiler. Output contracts are checked before packaging.".into());}}
  safety::write_json(&self.root(project)?.join("customization-analysis.json"),&result)?;Ok(result)})
     }
-    fn mount(
+    pub(crate) fn mount(
         &self,
         root: &Path,
         target: &str,
@@ -1235,7 +1305,7 @@ result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.an
                 let target_game = deadlock_tools::toolchain::sdk_game(self.settings)?;
                 if self.settings.csdk.is_empty() || !root.is_dir() {
                     return Err(fail(
-                        "Choose the Community SDK folder (Reduced CSDK 13) in Setup to compile these image formats.",
+                        "Choose the Community SDK folder (Reduced CSDK 13) in Settings to compile these image formats.",
                     ));
                 }
                 if !self.settings.deadlock.is_empty()
@@ -1348,7 +1418,9 @@ result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.an
         meshes: Option<&dyn HeroMeshes>,
     ) -> Result<Option<ComponentReceipt>> {
         let selected = selection(project)?;
-        if !selected.any() {
+        // Face in the game (Beta) adds clips of its own, with or without other rows.
+        let face = crate::face_clips::chosen(project)?.is_some();
+        if !selected.any() && !face {
             self.clock.skip_step(
                 "Build optional character components",
                 None,
@@ -1381,17 +1453,38 @@ result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.an
                         crate::item_names::stage(&archive.path, &selected.item_names, &game)
                     })?;
                 }
-                // Hero tags: whole heroes text files written from the game's (only with rows).
+                // Hero tags: the rows checked against the game's text; the app writes the text at install (only with rows).
                 if !selected.hero_tags.is_empty() {
-                    receipt.hero_tags = self.clock.measure("Write hero tags", Some(span.id()), |_| {
-                        crate::hero_tags::stage(&archive, &project.original_model, &selected.hero_tags, &game)
+                    receipt.hero_tags = self.clock.measure("Check hero tags", Some(span.id()), |_| {
+                        crate::hero_tags::stage(&archive, &project.original_model, &selected.hero_tags)
                     })?;
+                }
+                // Tag and icon colours: the hero's classes read and the game's stylesheets checked; the app writes them at install.
+                if let Some(colors) = &selected.hero_colors {
+                    if !crate::hero_styles::switches().colors {
+                        return Err(fail(crate::hero_styles::SWITCHED_OFF));
+                    }
+                    self.clock.measure("Check hero colors", Some(span.id()), |_| crate::hero_tags::stage_colors(&archive, &project.original_model, colors, &mut receipt.hero_tags))?;
+                }
+                // The name area: the hero's classes read and the game's stylesheets checked; the app writes it at install.
+                if let Some(area) = &selected.name_area {
+                    if !crate::name_area::switches().area {
+                        return Err(fail(crate::name_area::SWITCHED_OFF));
+                    }
+                    self.clock.measure("Check the name area", Some(span.id()), |_| crate::hero_tags::stage_area(&archive, &project.original_model, area, &mut receipt.hero_tags))?;
                 }
                 // The name picture: the game's two name pictures with the user's SVG (only with a row).
                 if !selected.name_pictures.is_empty() {
                     receipt.name_pictures = self.clock.measure("Write the name picture", Some(span.id()), |_| {
-                        crate::name_pictures::stage(&archive, &project.original_model, &selected.name_pictures, &game, self.cancel)
+                        crate::name_pictures::stage_for(&archive, &project.original_model, &selected.name_pictures, selected.name_area.as_ref().filter(|_| crate::name_area::switches().area), &game, self.cancel)
                     })?;
+                }
+                // Only tag words or colours: the package would be empty, so it gets the project's small marker file.
+                if (!receipt.hero_tags.rows.is_empty() || receipt.hero_tags.colors.is_some() || receipt.hero_tags.name_area.is_some()) && !project.customization.model_enabled() && packaged(&receipt)?.is_empty() {
+                    crate::hero_tags::mark(&mut receipt.hero_tags, &project.id, &game)?;
+                } else if !receipt.items_file.is_empty() && !project.customization.model_enabled() && packaged(&receipt)?.is_empty() {
+                    // Only item changes (the items file applies them): the same small marker, with its own words.
+                    crate::hero_tags::mark_with(&mut receipt.hero_tags, &project.id, &game, crate::items_file::MARKER_TEXT)?;
                 }
                 receipt.original_resources = self.clock.measure(
                     "Hash character asset dependencies",

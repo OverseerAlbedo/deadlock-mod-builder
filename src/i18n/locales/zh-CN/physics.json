@@ -66,6 +66,7 @@
   "Fine-tune {kind}": "微调{kind}",
   "Moving parts · click a label to fine-tune that type": "活动部件 · 点击标签可微调该类型",
   "Moving part types": "活动部件类型",
+  "Moving part labels": "活动部件标签",
   "Preserve original physics": "保留原版物理",
   "Replacement cloth setup": "替换布料配置",
   "Automatic motion": "自动摆动",
@@ -91,7 +92,6 @@
   "Moving parts applies to Automatic secondary motion only. Physics mode is Preserve original physics now.": "“活动部件”仅适用于“自动物理摆动”。当前物理模式为“保留原版物理”。",
   "Use Automatic secondary motion": "使用自动物理摆动",
   "No moving parts to build yet": "还没有可构建的活动部件",
-  "Keep hair, cloth and tail bones in Prepare model, then use the prepared model.": "请在“准备模型”中保留头发、布料和尾巴骨骼，然后使用准备好的模型。",
   "The last Analyze checked these moving parts": "上次分析已检查这些活动部件",
   "Slider changes show in the Movement view right away and are used by the next build. No proxy export or manual file copying is needed.": "滑块的更改会立即显示在“动态”视图中，并用于下次构建。无需导出代理或手动复制文件。",
   "Analyze to check the moving parts": "分析以检查活动部件",
@@ -251,15 +251,11 @@
   "Automatic bounce": "自动弹动",
   "More movement": "更多摆动",
   "Stiffer": "更硬",
-  "The prepared model has no breast bones that can move yet. In Model preparation, inspect again (breast bones are added where the chest has breasts) and convert, then click Use prepared model.": "准备好的模型中还没有可以摆动的胸部骨骼。请在“准备模型”中重新检查（会在胸部有乳房的位置添加胸部骨骼）并转换，然后点击“使用准备好的模型”。",
-  "Turn on to give the breasts a soft bounce. Model preparation then keeps or adds breast bones when you convert.": "开启后胸部会有柔和的弹动。之后转换时，“准备模型”会保留或添加胸部骨骼。",
-  "Open Model preparation": "打开“准备模型”",
   "Butt motion": "臀部摆动",
   "On for {roots}: a small bounce, stiffer than breasts. Applies at the next Analyze and Build.": "已为 {roots} 开启：轻微弹动，比胸部更硬。在下次分析和构建时生效。",
   "Off: {roots} follow the hips without bouncing.": "关闭：{roots} 跟随髋部，不会弹动。",
   "Butt movement": "臀部摆动方式",
   "Automatic small bounce": "自动轻微弹动",
-  "The prepared model has no butt bones that can move yet. In Model preparation, turn on Keep butt bones, convert again, then click Use prepared model.": "准备好的模型中还没有可以摆动的臀部骨骼。请在“准备模型”中开启“保留臀部骨骼”，重新转换，然后点击“使用准备好的模型”。",
   "Gun charm motion": "枪械挂饰摆动",
   "On for {roots}: a light swing that settles quickly and does not sag into the gun. Applies at the next Analyze and Build.": "已为 {roots} 开启：轻微摆动，很快静止，不会垂进枪里。在下次分析和构建时生效。",
   "Off: {roots} stay still on the gun.": "关闭：{roots} 静止地留在枪上。",
@@ -283,7 +279,6 @@
   "Uses the exact R2 setup: accepted hair and tail, stiffer top ears, more movement in the back strips. Analyze fits the preset to compatible TangTang conversions.": "使用完全相同的 R2 配置：已认可的头发和尾巴、更硬的上耳、背部条带摆动更多。分析会将该预设适配到兼容的 TangTang 转换。",
   "Build creates and compiles motion for the physics groups kept during model preparation. Body joints are excluded. Hair, streamers, tails, ears, long skirts, cloth and optional breast motion receive separate defaults. Halos, hats and hairpins stay rigid. Hair, tail and streamer chains receive automatic twist protection.": "构建会为准备模型时保留的物理组创建并编译摆动。身体关节不包括在内。头发、飘带、尾巴、耳朵、长裙、布料以及可选的胸部摆动各有单独的默认值。光环、帽子和发夹保持刚性。头发、尾巴和飘带的骨骼链会自动获得扭转保护。",
   "No moving parts were found in your model’s rig. Automatic secondary motion moves the hair, cloth and tail bones a model already has; clothes weighted only to body bones cannot move.": "在你模型的骨架中没有找到活动部件。“自动物理摆动”会让模型已有的头发、布料和尾巴骨骼摆动；只绑定到身体骨骼的衣服无法摆动。",
-  "No prepared physics groups are saved. Use Model preparation → Keep existing physics bones, convert, then use the prepared model.": "没有保存准备好的物理组。请使用“准备模型 → 保留现有的物理骨骼”，转换后使用准备好的模型。",
   "#|{count} groups": {
     "other": "{count} 个组"
   },
@@ -365,7 +360,7 @@
     "other": "{count} 根骨骼 · 挂在 {anchor} 上"
   },
   "Part type for {root}": "{root} 的部件类型",
-  "Automatic — {kind}": "自动——{kind}",
+  "Automatic — {kind}": "自动·{kind}",
   "Twist protection planned.": "已计划扭转保护。",
   "Review this part.": "请检查此部件。",
   "Movement for {root}": "{root} 的摆动方式",
@@ -414,5 +409,53 @@
   "Body collision for the new moving parts is not added.": "不会为新的活动部件添加身体碰撞。",
   "Body colliders on the legs, arms, hips, neck and head (those your rig allows, measured by Analyze) keep the new moving parts out of the body.": "腿部、手臂、髋部、颈部和头部的身体碰撞体（在你的骨架允许的范围内，由分析测量）会让新的活动部件不穿入身体。",
   "moving parts|Movement": "摆动方式",
-  "Could not select the included cloth setup": "无法选择内置的布料配置"
+  "Could not select the included cloth setup": "无法选择内置的布料配置",
+  "Mesh mapping needs a choice": "网格映射需要你做选择",
+  "Your choices changed since the last analysis": "自上次分析以来，你的选择已更改",
+  "Mesh mapping changed since the last analysis": "自上次分析以来，网格映射已更改",
+  "Some parts of the hero still need a choice on step 4, Mesh mapping. Choose there, then Analyze to see your moving parts.": "英雄的一些部分仍需在第 4 步“网格映射”中选择。请在那里选择，然后分析以查看你的活动部件。",
+  "What swings here is from the last Analyze. Analyze again to see your moving parts with your current choices.": "这里摆动的内容来自上次分析。请重新分析，以按你当前的选择查看活动部件。",
+  "What swings here is from the last Analyze. Analyze again to see your moving parts with the new mapping.": "这里摆动的内容来自上次分析。请重新分析，以按新的映射查看活动部件。",
+  "Go to Mesh mapping": "前往“网格映射”",
+  "Keep hair, cloth and tail bones in Prepare model, then click Prepare model again.": "请在“准备模型”中保留头发、布料和尾巴骨骼，然后再次点击“准备模型”。",
+  "Sheets": "布片",
+  "The last Analyze stopped before the moving parts, because mesh mappings needed a choice on step 4, Mesh mapping. The parts swing here after those are set and Analyze has run again.": "上次分析在活动部件之前停止了，因为第 4 步“网格映射”中的网格映射需要你做选择。设置好这些并重新分析后，部件就会在这里摆动。",
+  "part kind|sheet": "布片",
+  "The prepared model has no breast bones that can move yet. On Prepare model, inspect again (breast bones are added where the chest has breasts), then click Prepare model again.": "准备好的模型还没有可以摆动的胸部骨骼。请在“准备模型”中重新检查（会在胸部有乳房的位置添加胸部骨骼），然后再次点击“准备模型”。",
+  "Turn on to give the breasts a soft bounce. Prepare model then keeps or adds breast bones the next time you click Prepare model.": "开启后胸部会柔和弹动。下次点击“准备模型”时，会保留或添加胸部骨骼。",
+  "Open Prepare model": "打开“准备模型”",
+  "The prepared model has no butt bones that can move yet. On the Moving parts tab of Prepare model, turn on Keep butt bones (for butt motion), then click Prepare model again.": "准备好的模型还没有可以摆动的臀部骨骼。请在“准备模型”的“活动部件”选项卡中开启“保留臀部骨骼（用于臀部摆动）”，然后再次点击“准备模型”。",
+  "Cloth made of many bones side by side. Neighbouring bones are linked, so each sheet hangs from where it is fixed and swings as one piece.": "由许多并排骨骼组成的布料。相邻的骨骼相互连接，因此每片布都从固定处垂下，并作为一个整体摆动。",
+  "#|, {count} parts in your model": {
+    "other": "，你的模型中有 {count} 个部件"
+  },
+  "Your model had no {kind} at the last Analyze. These values are kept for any model that has them.": "上次分析时你的模型没有 {kind}。这些数值会为拥有它们的任何模型保留。",
+  "Most joints of {kind} are held by their travel limit, which keeps them off the body, more than by their pull: Stiffness changes little here. Swing range widens that limit.": "{kind} 的大多数关节主要受移动限制约束（它让关节不贴近身体），而不是受拉力约束：在这里“硬度”影响不大。“摆动范围”可以放宽这个限制。",
+  "Most joints of {kind} are held by a fixed travel limit more than by their pull: Stiffness changes little here, and no slider on this page widens that limit.": "{kind} 的大多数关节主要受固定的移动限制约束，而不是受拉力约束：在这里“硬度”影响不大，此页面上也没有滑块能放宽这个限制。",
+  "add {meshes} to the main body node on step 4, Mesh mapping, then Analyze again": "在第 4 步“网格映射”中将 {meshes} 添加到身体主节点，然后重新分析",
+  "No prepared physics groups are saved. On the Moving parts tab of Prepare model, turn on Keep existing physics bones (rig only), then click Prepare model again.": "没有保存任何准备好的物理组。请在“准备模型”的“活动部件”选项卡中开启“保留现有的物理骨骼（仅骨架）”，然后再次点击“准备模型”。",
+  "Mesh mapping needs a choice: some parts of the hero have none yet. Choose them on step 4, then Analyze.": "网格映射需要你做选择：英雄的一些部分还没有选择。请在第 4 步中选择，然后分析。",
+  "Mesh mapping changed since the last analysis. The sliders work on what that analysis found; Analyze now to include the new mapping.": "自上次分析以来，网格映射已更改。滑块作用于那次分析找到的内容；请立即分析以纳入新的映射。",
+  "Your choices changed since the last analysis. The sliders work on what that analysis found; Analyze now to include them.": "自上次分析以来，你的选择已更改。滑块作用于那次分析找到的内容；请立即分析以纳入这些选择。",
+  "The number is how many parts of that type your model had at the last Analyze. Types without a number are not in it; their values are kept for any model that has them.": "数字表示上次分析时你的模型中该类型的部件数量。没有数字的类型不在模型中；它们的数值会为拥有它们的任何模型保留。",
+  "Every part type is listed. After the next Analyze, each type your model has shows how many parts it has.": "这里列出了所有部件类型。下次分析后，你的模型拥有的每种类型都会显示其部件数量。",
+  "Sheet (cloth of many bones)": "布片（多骨骼布料）",
+  "Bones": "骨骼",
+  "#|{out} of {count} bones left out": {
+    "other": "已排除 {out} / {count} 根骨骼"
+  },
+  "Bones of {root}": "{root} 的骨骼",
+  "Untick a bone to leave it out: it then moves with the bone above it, and the bones below it keep moving. Applies at the next Analyze and Build; no need to prepare the model again.": "取消勾选骨骼即可将其排除：它会随上一级骨骼移动，下面的骨骼仍会摆动。在下次分析和构建时生效；无需重新准备模型。",
+  "first bone: untick the whole part above instead": "第一根骨骼：请改为在上方取消勾选整个部件",
+  "left out: moves with {bone}": "已排除：随 {bone} 移动",
+  "The bones of this part could not be read from the prepared model. Prepare the model again to list them.": "无法从准备好的模型中读取此部件的骨骼。请重新准备模型以列出它们。",
+  "#|{count} parts are not simulated: they are typed Rigid, so they follow their bones without moving. Change a part type in its row to make that part move.": {
+    "other": "{count} 个部件不参与模拟：它们的类型为“刚性”，因此只跟随骨骼而不摆动。在部件所在行更改部件类型，即可让它摆动。"
+  },
+  "#|Not simulated {count}": {
+    "other": "不模拟 {count}"
+  },
+  "Not simulated": "不模拟",
+  "Every part is simulated.": "每个部件都参与模拟。",
+  "Nothing recorded for this version of the project yet: Analyze checks the moving parts (Analyze and continue on step 4, Mesh mapping).": "此版本的项目还没有记录：分析会检查活动部件（第 4 步“网格映射”中的“分析并继续”）。"
 }

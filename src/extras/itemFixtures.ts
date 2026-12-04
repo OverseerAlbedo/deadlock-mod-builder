@@ -1,5 +1,15 @@
 // A small item catalog shaped like Rust `item_icons::ItemCatalog`, for tests.
 import type { ItemCatalog, ItemCategory, ItemIcon } from "./itemCatalog";
+import { acceptNotice } from "../components/reachNotices";
+
+type Mock = { mockResolvedValue: (value: never) => unknown };
+/** The items file in line with nothing applied, and the Items notice accepted on this PC:
+ *  the Items page as it opens after its first accept. */
+export function itemsFileAnswers(native: { projectItemsState: Mock; checkItemsFile: Mock }) {
+  native.projectItemsState.mockResolvedValue({ applied: [], taken_back: [], not_applied: 0 } as never);
+  native.checkItemsFile.mockResolvedValue({ state: "in_line", reasons: [], file: "pak99_dir.vpk", holders: [], doubt: null, room: true, rows: [], counts: { pictures: 0, names: 0, projects: 0 } } as never);
+  acceptNotice("every-hero");
+}
 
 let n = 0;
 export function itemEntry(

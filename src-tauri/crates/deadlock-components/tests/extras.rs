@@ -38,7 +38,7 @@ fn automatic_audio_conversion_preserves_timeline_and_never_trims_without_consent
     let short=wav(8000,1,&[1000,-1000,2000,-2000]);
     let output=audio::prepare_audio(&original,&short,"wav",100,"pad",&cancel).unwrap();
     assert_eq!(values(&output.resource),vec![1000,-1000,2000,-2000,0,0,0,0]);assert_eq!(output.report.padded_frames,4);
-    let long=wav(8000,1,&[1000;12]);assert!(audio::prepare_audio(&original,&long,"wav",100,"pad",&cancel).unwrap_err().to_string().contains("Trim longer audio"));
+    let long=wav(8000,1,&[1000;12]);assert!(audio::prepare_audio(&original,&long,"wav",100,"pad",&cancel).unwrap_err().to_string().contains("Choose the part that plays"));
     let output=audio::prepare_audio(&original,&long,"wav",100,"trim",&cancel).unwrap();assert_eq!(output.report.trimmed_frames,4);assert_eq!(values(&output.resource),vec![1000;8]);
     let stereo=wav(16000,2,&[1000,-1000].repeat(16));let output=audio::prepare_audio(&original,&stereo,"wav",150,"pad",&cancel).unwrap();
     assert_eq!(values(&output.resource),vec![0;8]);assert!(output.report.resampled&&output.report.channels_converted);

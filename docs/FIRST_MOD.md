@@ -6,8 +6,9 @@ yours. Deadlock Mod Builder, an open-source Windows app, leads you through six
 steps. Blender runs in the background to prepare the
 model; no separate Python installation is needed.
 
-This page is the quick path. The [model preparation guide](MODEL_PREPARATION.md)
-explains every step in detail.
+This page is the quick path. The [handbook](handbook/README.md) has a short,
+plain page for every page, tab and choice of the app, and the
+[model preparation guide](MODEL_PREPARATION.md) explains every step in detail.
 
 ## What you need
 
@@ -44,12 +45,17 @@ folder, so only open source files and projects you trust.
    [Releases](https://github.com/OverseerAlbedo/deadlock-mod-builder/releases)
    page. Each release lists the installer's SHA-256.
 2. Run the installer and start **Deadlock Mod Builder**.
-3. On first start the new-user guide opens. Point the app at the four tools
+3. On first start the new-user guide opens. Choose your language on its first
+   card (you can change it later in **Settings → General**). Then point the
+   app at the four tools
    (**Detect tools** finds most of them), click **Save and check tools**, then
    **Test my setup**.
 
 The switch in the top bar chooses Simple or Expert. Simple is the default and
 shows only what a first mod needs. Choices you must make are never hidden.
+**Settings → Appearance** changes the app's colors: three built-in themes and
+twenty new ones, seven of them light. Every 3D view has a **Light backdrop**
+button for a lighter background.
 
 ## Step 1: Character & model
 
@@ -76,18 +82,36 @@ Your own file is never written.
 
 Preparation usually finishes on its own. If it stops, it names what to decide,
 such as a joint match or a shape-key choice, with a button to each spot. When
-your model has shape keys, **Shape key handling** is a required choice (Fit &
-review → Shape keys).
+your model has shape keys, **Shape key handling** is a required choice (the
+**Shape keys** tab): keep the saved shape, use the base shape, or choose an
+expression with a slider for each shape key.
 
 After the check, the bar at the top of the page names your file and holds its
 menus: **Model file & orientation** (to choose another file or check it again),
 the preparation mode, **Scene objects** and **Notes**. The 3D view stays on the
 left while you go through the tabs **Body roles**, **Moving parts**, **Joint
-matches**, **Gun** and **Fit & review**; each tab shows a short status. Load
+matches**, **Gun**, **Shape keys** (when your model has shape keys) and **Fit &
+review**; each tab shows a short status. Load
 *Joint check* to see labels on the character: click a joint's label on
 **Body roles** to select it, and the part of your model that its bone moves
 lights up. On **Gun**, the gun's fit preview and its adjust buttons take the
 place of the 3D view.
+
+On **Fit & review**, the defaults suit most models. With **Preserve source
+proportions** (the default), your model keeps its own arms: its shoulders and
+arm lengths stay, and its hands follow the hero's hands so guns sit in its
+palms (**Arms → Arms fitted to the hero** puts them on the hero's joints
+instead). If the knees stretch in
+deep bends, try **Leg joints → Hip joints, and legs on the hero's joints (no
+resizing)**. If the shoes reach below the floor, **Feet on the floor → Shorten
+the shins** shortens only the shins so the soles stand on the floor; it is the
+default wherever it is offered. The handbook's
+[Which choice](handbook/choose-feet-on-the-floor.md) pages explain each choice.
+
+When you open a project prepared by an earlier version, Prepare model may show
+the card "Your model was prepared with an earlier version of the app." Your
+model still builds as it is; **Prepare again** uses what the app does better
+now.
 
 ## Step 3: Appearance & weapons
 
@@ -142,6 +166,10 @@ With Automatic secondary motion it simulates the game's own cloth model, so the
 moving parts move much closer to what you see in game; still check them in a
 match.
 
+A cloak or cape that hangs from the chest is moved as a long skirt, so its back
+swings out when running and settles when standing; it shows under **Long skirts**
+on **Fine-tune**.
+
 ![Physics & preview step](images/physics-and-preview.png)
 *Physics & preview: look at your prepared character in 3D and choose how its moving parts move.*
 
@@ -157,7 +185,16 @@ a broken or unchanged mod. Analyze also reports a VPK slot another mod uses.
 ![Build & install step](images/build-and-install.png)
 *Build & install: the project checklist before building.*
 
+After a build, **Last completed build** shows the mod's size and what takes the
+space; a note says when your textures are much larger than the hero's own.
+
 Projects are saved as `.dmb.json` files.
+
+**Installed mods**, at the bottom of the page, lists every VPK in the game's
+`addons` folder. The first row is the app's shared hero tags file: it holds the
+tag words of all your mods, so the tags of several mods show together. When it
+no longer matches (after a game update, for example), click **Rebuild the tags
+file**. See [Installed mods and the hero tags file](handbook/installed-mods.md).
 
 ## Check it in the game
 
@@ -174,7 +211,7 @@ character in a match. Look at:
 
 ## If something goes wrong
 
-- **A path is red in Settings:** use the **Use …** fix it offers, or **Fix all
+- **A path is red in Settings:** use the **Use …** fix it offers, or **Fix all …
   marked paths**, then **Test my setup**.
   See [Setup](TROUBLESHOOTING.md#setup).
 - **Preparation stops:** the Prepare model step names the object or joint and
@@ -207,15 +244,18 @@ character in a match. Look at:
 - The other Extras: [sounds](MODEL_PREPARATION.md#hero-sounds),
   [effects](MODEL_PREPARATION.md#hero-effects),
   [item icons](MODEL_PREPARATION.md#item-icons),
-  [item names](MODEL_PREPARATION.md#item-names) and
-  [ability objects](MODEL_PREPARATION.md#ability-objects).
+  [item names](MODEL_PREPARATION.md#item-names),
+  [ability objects](MODEL_PREPARATION.md#ability-objects) and
+  [map textures](handbook/map-textures.md).
 - [Motion](MOTION.md): play the hero's animations on your character and
-  replace a clip, also with your own animation or with another hero's
-  animation from the game.
-- [Select screen](MOTION.md#select-screen): the hero's menu poses, the roster
-  picture, the hero's three tags and the name picture on the hero select
-  screen.
+  replace a clip, also with your own animation or with a game animation:
+  another hero's, or one of the hero's own.
+- [Select screen](handbook/select-screen.md): its own page in the sidebar for
+  the hero select screen: the menu animations, the roster picture, the name
+  picture (an SVG or a PNG), the hero's three tags and the ability pictures.
 - [Projects and installed mods](PROJECTS.md): Undo and Redo, a copy of your
   project for another hero, and the list of installed mods.
+- [The handbook](handbook/README.md): a short page for every page and choice,
+  a glossary and answers to common questions.
 - [Troubleshooting](TROUBLESHOOTING.md): compatibility limits and fixes for
   common failures.

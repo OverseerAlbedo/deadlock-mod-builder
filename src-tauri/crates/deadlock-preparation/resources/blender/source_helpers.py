@@ -264,3 +264,41 @@ def remove_workspace_helpers(bpy, helpers):
     # All references were collected before replacing the source armature.
     for obj in helpers:
         bpy.data.objects.remove(obj, do_unlink=True)
+
+
+# MMD Tools' morph panels (VertexMorph.category): SYSTEM (hidden), EYEBROW, EYE, MOUTH, OTHER.
+_PANELS = {0: 'other', 1: 'brows', 2: 'eyes', 3: 'mouth', 4: 'other',
+           'SYSTEM': 'other', 'EYEBROW': 'brows', 'EYE': 'eyes', 'MOUTH': 'mouth', 'OTHER': 'other'}
+
+
+def panels_of(morphs):
+    """Morph name -> panel ('brows', 'eyes', 'mouth' or 'other') of a saved vertex morph list.
+
+    A morph saved without a category has MMD Tools' default, Other. A name listed twice
+    keeps its first panel; an unknown category or a nameless entry is skipped.
+    """
+    panels = {}
+    for morph in morphs or ():
+        if not hasattr(morph, 'get'):
+            continue
+        name = morph.get('name')
+        panel = _PANELS.get(morph.get('category', 4))
+        if isinstance(name, str) and name and panel and name not in panels:
+            panels[name] = panel
+    return panels
+
+
+def morph_panels(objects):
+    """Per mesh object with shape keys, its shape keys' panels from the MMD morph list saved on
+    the model's root (the mesh's nearest ancestor that has one). Reads saved data only: MMD
+    Tools is never loaded and nothing changes. Meshes outside an MMD model are left out."""
+    found = {}
+    for obj in objects:
+        if obj.type != 'MESH' or not obj.data.shape_keys:
+            continue
+        root = obj.parent
+        while root is not None and not _record(root, 'mmd_root').get('vertex_morphs'):
+            root = root.parent
+        if root is not None:
+            found[obj] = panels_of(_record(root, 'mmd_root').get('vertex_morphs'))
+    return found

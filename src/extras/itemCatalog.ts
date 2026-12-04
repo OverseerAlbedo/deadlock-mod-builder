@@ -5,7 +5,7 @@
 import type { ResourceReplacement } from "../models";
 import type { CatalogEntry } from "../components/AssetCatalog";
 import { m, t } from "../i18n";
-import { shownItem } from "../i18n/gameNames";
+import { itemSearchWords, shownItem } from "../i18n/gameNames";
 import { assetItems, type AssetItem } from "./models";
 
 export type ItemCategory = "weapon" | "vitality" | "spirit" | "legendary" | "misc";
@@ -133,9 +133,9 @@ export function matches(item: AssetItem, query: string, also: string[] = []) {
   const q = query.trim().toLowerCase();
   if (!q) return true;
   const entry = itemOf(item);
-  // Names, the game's names in the interface language, and the game's internal item names;
-  // not the file path, whose folder (items/spirit/…) would match every item of a category.
-  const shown = (entry?.items ?? []).map((token) => shownItem(token, "")).filter(Boolean);
+  // Names, the game's names and search words in the interface language, and the game's internal
+  // item names; not the file path, whose folder (items/spirit/…) would match every item of a category.
+  const shown = (entry?.items ?? []).flatMap((token) => [shownItem(token, ""), itemSearchWords(token)]).filter(Boolean);
   const text = [item.entry.label, ...also, ...(entry?.names ?? []), ...(entry?.items ?? []), ...(entry ? [] : [item.entry.target]), ...shown]
     .join(" ")
     .toLowerCase();

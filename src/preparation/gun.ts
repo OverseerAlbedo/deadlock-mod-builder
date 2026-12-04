@@ -3,7 +3,8 @@ import { t, tp } from '../i18n';
 import type { Hand, PreparationAnalysis, Shape, Vec3, WeaponCandidate, WeaponChoice, WeaponHand, WeaponReference } from './models';
 
 /** How the hero carries its gun, as the Gun tab explains it. */
-export type HeroGun = 'dual'|'single'|'separate'|'unreadable'|'weapon_model'|'unknown';
+/** in_body: the hero's weapon is part of its body mesh (kept beside your model; nothing to fit to). */
+export type HeroGun = 'dual'|'single'|'separate'|'in_body'|'unreadable'|'weapon_model'|'unknown';
 
 export function heroGun(reference:WeaponReference|null|undefined,weaponModel:boolean):HeroGun{
   if(weaponModel)return 'weapon_model';
@@ -12,6 +13,7 @@ export function heroGun(reference:WeaponReference|null|undefined,weaponModel:boo
   if(sides.some(s=>s.side==='right')&&sides.some(s=>s.side==='left'))return 'dual';
   if(reference.meshes.length>0)return 'single';
   if(reference.unreadable?.length)return 'unreadable';
+  if(reference.gun_in_body)return 'in_body';
   return reference.separate_model?'weapon_model':'separate';
 }
 

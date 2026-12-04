@@ -7,13 +7,19 @@ import { useState } from "react";
 import { m, t, useT } from "../i18n";
 import { ExtraIcon } from "./Icons";
 import { cleanName, MAX_NAME_CHARS, type ItemNameRow } from "./itemNames";
+import { ReachBadge } from "../components/ReachBadge";
+import { kindBadge } from "../components/reach";
+import { itemsFileOn } from "../build/itemsFileSwitch";
 
-/** Said under the name field. */
-export const ITEM_NAME_NOTES = [
-  m("Shown for every hero while the mod is installed."),
-  m("The shop sorts items by name, so a renamed item moves."),
-  m("After a game update that adds items, build the mod again: until then the new items show without a name."),
-];
+/** The reach badge of an item name ("Every hero", from the reach table). */
+const ITEM_NAMES_BADGE = kindBadge("item_names");
+
+/** Said under the name field (that the name shows on every hero is the badge beside the game's name). */
+const SORT_NOTE = m("The shop sorts items by name, so a renamed item moves.");
+/** After a game update: with the items file on, its names come from Apply item changes; off, from the mod's build. */
+const UPDATE_APPLY_NOTE = m("After a game update that adds items, apply the item changes again: until then the new items show without a name.");
+const UPDATE_BUILD_NOTE = m("After a game update that adds items, build the mod again: until then the new items show without a name.");
+export const itemNameNotes = () => [SORT_NOTE, itemsFileOn() ? UPDATE_APPLY_NOTE : UPDATE_BUILD_NOTE];
 export const USE_GAME_NAME = m("Use the game's name");
 /** An icon's state word (`replacementStatus` or the heading's own, English) as shown; a word
  * from elsewhere is shown as it comes. */
@@ -149,6 +155,7 @@ export function ItemHeading({ gameName, shownName = gameName, row, renamable, st
         )}
         <div className="items-name-under">
           <span className="items-subtitle">{t("{name} in the game", { name: shownName })}</span>
+          {ITEM_NAMES_BADGE && <ReachBadge kind={ITEM_NAMES_BADGE} items={itemsFileOn()} />}
           <span className="items-name-buttons">
             <button type="button" className="extra-secondary" disabled={!canCancel} onClick={cancel}>
               {t("Cancel")}
@@ -173,7 +180,7 @@ export function ItemHeading({ gameName, shownName = gameName, row, renamable, st
           </button>
         )}
         <ul className="items-name-notes">
-          {ITEM_NAME_NOTES.map((note) => (
+          {itemNameNotes().map((note) => (
             <li key={note} className="items-note">
               {t(note)}
             </li>

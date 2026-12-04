@@ -100,7 +100,7 @@ fn the_preview_is_the_build_s_own_render_and_takes_no_lease() {
     let plain = ResourceReplacement { start_seconds: None, volume_db: None, fade_in_seconds: None, fade_out_seconds: None, ..row.clone() };
     let (head, wave) = unpack(app.sound_edit_preview(request(plain.clone())).unwrap());
     assert!(wave.is_empty());
-    assert!(head["details"]["refusal"].as_str().unwrap().contains("Trim longer audio"), "{}", head["details"]["refusal"]);
+    assert!(head["details"]["refusal"].as_str().unwrap().contains("Choose the part that plays"), "{}", head["details"]["refusal"]);
     assert_eq!(head["details"]["edited"], false);
     assert_eq!(head["details"]["source"]["peaks"].as_array().unwrap().len(), 64);
     // "trim" plays the first part; the preview is the old encoder's output.

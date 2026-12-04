@@ -118,8 +118,13 @@ def main():
         warnings.append('Simulation modifiers are shown at the saved frame only; this viewer does not replay Blender cloth or fluids.')
     if any(getattr(obj, 'animation_data', None) and obj.animation_data.drivers for obj in bpy.data.objects):
         warnings.append('Automatic Python execution is disabled; scripted drivers may not match the Blender source.')
+    # Shape keys without their own normals: Blender recomputes the normals of
+    # every vertex for every key, which takes most of the export on a large
+    # model and gives near-zero changes on vertices the key does not move. The
+    # saved shape is unchanged; a key set above 0 is shaded with the base normals.
     export_glb(bpy.ops.export_scene.gltf, output, use_selection=bool(helpers),
                               export_animations=True, export_skins=True, export_morph=True,
+                              export_morph_normal=False,
                               export_all_influences=True, export_rest_position_armature=True,
                               export_yup=True, export_apply=False)
     if sha(source) != before or any(sha(path) != value for path, value in dependencies.items()):

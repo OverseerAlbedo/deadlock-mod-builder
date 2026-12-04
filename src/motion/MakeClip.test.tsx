@@ -10,7 +10,7 @@ import { MotionPage } from './MotionPage';
 import { forgetClipPackets } from './ClipPlayer';
 import { AUTHORED_UNTRIED } from './ClipCard';
 import { LIST_FAILED, MAKE_AGAIN, MAKE_FAILED, forgetMadeState } from './MakeClip';
-import { ADDITIVE, MADE_SUPERSEDED, NEEDS_PREPARED, NOT_MADE, SKELETON_ADVICE, SKELETON_DIFFERS, type ActionList, type MadeReport } from './makeTypes';
+import { ADDITIVE, MADE_SUPERSEDED, NEEDS_PREPARED, NOT_MADE, SKELETON_ADVICE, SKELETON_DIFFERS, SOURCE_MISSING, type ActionList, type MadeReport } from './makeTypes';
 import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 
 const native = vi.hoisted(() => ({
@@ -147,6 +147,10 @@ describe('Make it from my animation', () => {
     await within(card()).findByText(/The same skeleton as your prepared character \(40 bones\)/);
     expect(dialog.open).toHaveBeenCalledWith(expect.objectContaining({ filters: [{ name: 'Blender, FBX or glTF file', extensions: ['blend', 'fbx', 'glb', 'gltf'] }] }));
     expect(native.madeClipActions).toHaveBeenCalledWith(expect.anything(), FILE);
+    // Its name breaks only after a separator, the end stays with the extension.
+    const name = card().querySelector('.made-file-name')!;
+    expect(name).toHaveTextContent('my_character_moves.blend');
+    expect(name.querySelector('.file-name-end')).toHaveTextContent('ves.blend');
     expect(events).toEqual([`operate:${LIST_FAILED}`]);
     expect(saved().customization.animations).toEqual([]);
     const select = within(card()).getByRole('combobox', { name: 'Animation' });
@@ -212,6 +216,100 @@ describe('Make it from my animation', () => {
     await waitFor(() => expect(native.makeClip).toHaveBeenCalledTimes(1));
     expect(events).toEqual(['write', 'write', 'write', 'write', `operate:${MAKE_FAILED}`]);
   });
+  it('offers no way to play on a menu screen while the app offers none, as today', async () => {
+    await open(<Page initial={withRows([madeRow()])}/>);
+    await within(card()).findByRole('list', { name: 'What the app makes' });
+    expect(within(card()).queryByRole('group', { name: 'How it plays' })).toBeNull();
+    expect(within(card()).getByRole('group', { name: 'Part that plays' })).toBeInTheDocument();
+    expect(within(card()).queryByRole('group', { name: 'Height of your pose' })).toBeNull();
+  });
+  it('sets the height of a held menu pose where the app offers it: the head or the feet, then higher or lower', async () => {
+    native.madeClipCheck.mockImplementation(async (_p: Project, t: string) => ({ target: t, refusal: null, fit_error: null, pose_height: true }));
+    await open(<Page initial={withRows([madeRow()])}/>);
+    await within(card()).findByRole('list', { name: 'What the app makes' });
+    const height = within(card()).getByRole('group', { name: 'Height of your pose' });
+    expect(within(height).getAllByRole('button').map(b => b.textContent)).toEqual(['Head where Sample’s is', 'Feet where Sample’s are']);
+    expect(within(height).getByRole('button', { name: 'Head where Sample’s is' })).toHaveAttribute('aria-pressed', 'true');
+    events.length = 0;
+    fireEvent.click(within(height).getByRole('button', { name: 'Feet where Sample’s are' }));
+    expect(events).toEqual(['write']);
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'keyed', pose_height: 'feet' });
+    const offset = within(card()).getByRole('slider', { name: 'Higher or lower (inches)' });
+    expect(offset).toHaveAttribute('min', '-48');
+    expect(offset).toHaveAttribute('max', '48');
+    fireEvent.change(offset, { target: { value: '2.5' } });
+    expect(saved().customization.animations?.[0].made).not.toHaveProperty('height_offset_inches');
+    fireEvent.pointerUp(offset);
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'keyed', pose_height: 'feet', height_offset_inches: 2.5 });
+    expect(card()).toHaveTextContent('2.5 in');
+    expect(card()).toHaveTextContent('If your pose floats or sinks');
+    expect(native.makeClip).not.toHaveBeenCalled();
+  });
+  it('greys the height with one line why when only the bones the animation moves follow it and it does not move the hips', async () => {
+    native.madeClipCheck.mockImplementation(async (_p: Project, t: string) => ({ target: t, refusal: null, fit_error: null, pose_height: true }));
+    native.madeClipReport.mockResolvedValue({ ...REPORT, follow: ['spine_1', 'neck_0', 'head', 'arm_upper_L'] });
+    const view = await open(<Page initial={withRows([madeRow()])}/>);
+    await within(card()).findByRole('list', { name: 'What the app makes' });
+    const height = within(card()).getByRole('group', { name: 'Height of your pose' });
+    for (const button of within(height).getAllByRole('button')) expect(button).toBeDisabled();
+    expect(within(card()).getByRole('slider', { name: 'Higher or lower (inches)' })).toBeDisabled();
+    expect(card()).toHaveTextContent('Only the bones your animation moves follow it, and it does not move the hips: the body stays where Sample’s is, so the height changes nothing.');
+    expect(card()).not.toHaveTextContent('If your pose floats or sinks');
+    view.unmount(); forgetMadeState();
+    // Every bone follows: the height works as before.
+    await open(<Page initial={withRows([madeRow({ bones: 'all' })])}/>);
+    await within(card()).findByRole('list', { name: 'What the app makes' });
+    for (const button of within(within(card()).getByRole('group', { name: 'Height of your pose' })).getAllByRole('button')) expect(button).toBeEnabled();
+    expect(card()).toHaveTextContent('If your pose floats or sinks');
+  });
+  it('greys a saved height too where it changes nothing, keeps it, and gives it back live with Every matched bone', async () => {
+    native.madeClipCheck.mockImplementation(async (_p: Project, t: string) => ({ target: t, refusal: null, fit_error: null, pose_height: true }));
+    native.madeClipReport.mockResolvedValue({ ...REPORT, follow: ['spine_1', 'neck_0', 'head', 'arm_upper_L'] });
+    await open(<Page initial={withRows([madeRow({ pose_height: 'feet', height_offset_inches: 11 })])}/>);
+    await within(card()).findByRole('list', { name: 'What the app makes' });
+    const height = () => within(card()).getByRole('group', { name: 'Height of your pose' });
+    for (const button of within(height()).getAllByRole('button')) expect(button).toBeDisabled();
+    expect(within(height()).getByRole('button', { name: 'Feet where Sample’s are' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(card()).getByRole('slider', { name: 'Higher or lower (inches)' })).toBeDisabled();
+    fireEvent.click(within(height()).getByRole('button', { name: 'Head where Sample’s is' }));
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'keyed', pose_height: 'feet', height_offset_inches: 11 });
+    fireEvent.click(within(card()).getByRole('radio', { name: /Every matched bone/ }));
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'all', pose_height: 'feet', height_offset_inches: 11 });
+    await waitFor(() => expect(within(height()).getByRole('button', { name: 'Head where Sample’s is' })).toBeEnabled());
+    expect(within(card()).getByRole('slider', { name: 'Higher or lower (inches)' })).toBeEnabled();
+  });
+  it('a saved height the app does not offer can always be taken back', async () => {
+    await open(<Page initial={withRows([madeRow({ pose_height: 'feet', height_offset_inches: 3 })])}/>);
+    await within(card()).findByRole('list', { name: 'What the app makes' });
+    fireEvent.click(within(within(card()).getByRole('group', { name: 'Height of your pose' })).getByRole('button', { name: 'Head where Sample’s is' }));
+    const offset = within(card()).getByRole('slider', { name: 'Higher or lower (inches)' });
+    fireEvent.change(offset, { target: { value: '0' } });
+    fireEvent.pointerUp(offset);
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'keyed' });
+    expect(within(card()).queryByRole('group', { name: 'Height of your pose' })).toBeNull();
+  });
+  it('offers the ways of the clip’s places: the strip of the whole animation, the held moment, and no part or blend that does not fit', async () => {
+    native.madeClipCheck.mockImplementation(async (_p: Project, t: string) => ({ target: t, refusal: null, fit_error: null, places: ['hover'], ways: ['once', 'hold'] }));
+    await open(<Page initial={withRows([madeRow()])}/>);
+    await within(card()).findByRole('list', { name: 'What the app makes' });
+    const ways = within(card()).getByRole('group', { name: 'How it plays' });
+    expect(within(ways).getAllByRole('button').map(b => b.textContent)).toEqual(['As the game plays it', 'Play once, then stop at the end', 'Hold one moment']);
+    fireEvent.click(within(ways).getByRole('button', { name: 'Play once, then stop at the end' }));
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'keyed', way: 'once' });
+    expect(within(card()).queryByRole('group', { name: 'Part that plays' })).toBeNull();
+    expect(within(card()).queryByRole('switch', { name: 'Loop' })).toBeNull();
+    expect(within(card()).getByRole('slider', { name: 'Where in the animation (seconds)' })).toBeInTheDocument();
+    expect(card()).toHaveTextContent('While the hero is hovered the game plays it once and keeps the last pose: it never loops there.');
+    fireEvent.click(within(card()).getByRole('button', { name: 'Hold one moment' }));
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'keyed', way: 'hold', hold_seconds: 0 });
+    const moment = within(card()).getByRole('slider', { name: 'The moment held (seconds)' });
+    fireEvent.change(moment, { target: { value: '0.5' } });
+    fireEvent.pointerUp(moment);
+    expect(saved().customization.animations?.[0].made).toMatchObject({ way: 'hold', hold_seconds: 0.5 });
+    fireEvent.click(within(card()).getByRole('button', { name: 'As the game plays it' }));
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'keyed' });
+    expect(native.makeClip).not.toHaveBeenCalled();
+  });
   it('a drag of the part’s start is one undo step', async () => {
     const now = vi.spyOn(Date, 'now');
     let clock = 1_000_000; now.mockImplementation(() => (clock += 5000));
@@ -266,6 +364,16 @@ describe('Make it from my animation', () => {
     // Made again: the report is asked again for the same row and the line goes.
     await waitFor(() => expect(within(card()).queryByText(MAKE_AGAIN)).not.toBeInTheDocument());
     expect(native.madeClipReport).toHaveBeenCalledTimes(2);
+  });
+  it('a missing animation file is called that on the card, with the file; put back, Make it again makes it', async () => {
+    native.madeClipReport.mockRejectedValueOnce({ message: SOURCE_MISSING, details: FILE });
+    const initial = withRows([madeRow()]);
+    await open(<Page initial={initial}/>);
+    expect(await within(card()).findByText(`Your animation file was not found: ${FILE}`)).toBeInTheDocument();
+    expect(within(card()).queryByText(MAKE_AGAIN)).not.toBeInTheDocument();
+    fireEvent.click(within(card()).getByRole('button', { name: 'Make it again' }));
+    await waitFor(() => expect(native.makeClip).toHaveBeenCalledWith(expect.anything(), target('stand_idle'), initial.customization.animations![0]));
+    await waitFor(() => expect(within(card()).queryByText(`Your animation file was not found: ${FILE}`)).not.toBeInTheDocument());
   });
   it('a compiled file chosen for a made clip takes its place', async () => {
     native.validateAssetPath.mockImplementation(async (path: string) => path);

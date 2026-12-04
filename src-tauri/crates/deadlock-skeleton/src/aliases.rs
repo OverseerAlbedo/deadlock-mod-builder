@@ -313,9 +313,15 @@ pub fn compiled_name_collision<'a>(names: impl IntoIterator<Item = &'a String>) 
     None
 }
 /// The error for a `compiled_name_collision`.
+/// The bones are named as the user's model names them: without the prefix kept
+/// bones carry in the prepared model (`KEPT_PREFIX`).
 pub fn compiled_name_error(first: &str, second: &str) -> String {
-    format!("Bones {first} and {second} would get the same name in the compiled model ({}): the model compiler writes every character other than A–Z, 0–9 and _ as _. Prepare the model again (Model preparation → Convert, then Use prepared model) so the app gives them distinct names, or rename one of them in Blender.", compiler_spelling(second))
+    let shown = |name: &str| name.strip_prefix(KEPT_PREFIX).unwrap_or(name).to_owned();
+    format!("Bones {} and {} would get the same name in the compiled model: the model compiler writes every character other than A–Z, 0–9 and _ as _, so both become {}. Open Prepare model and click Prepare model again so the app gives them distinct names, or rename one of them in Blender.", shown(first), shown(second), compiler_spelling(&shown(second)))
 }
+/// The prefix of a bone kept from the user's model (`secondary_bones::PREFIX` of
+/// deadlock-preparation is this constant).
+pub const KEPT_PREFIX: &str = "dmb_secondary_";
 /// Valve's compiler replaces each unsupported UTF-8 byte with an underscore.
 /// This spelling alone never grants authority: the complete source palette must
 /// be collision-free, and canonical parents/locals/scales are checked below.
@@ -338,6 +344,28 @@ pub fn repair_aliases_with_source(
     source_binding: Option<&extensions::SourceBinding>,
 ) -> Result<(Vec<u8>, Option<AliasRepair>)> {
     repair_aliases_with_constraints(original, compiled, allow_extensions, source_binding, &BTreeSet::new())
+}
+/// The original's cloth bones (`$name`, with the cloth motion flags) that the
+/// model compiler wrote as `_name`: compiled spelling to original name. Only
+/// for a model whose original has a cloth solver; a spelling that is itself an
+/// original bone, or a `$name` still present, is never an alias.
+pub fn original_cloth_aliases(reference: &Skeleton, compiled: &Skeleton) -> BTreeMap<String, String> {
+    let present: BTreeSet<_> = compiled.names.iter().map(String::as_str).collect();
+    let originals: BTreeSet<_> = reference.names.iter().map(String::as_str).collect();
+    let mut aliases = BTreeMap::new();
+    for (name, &flags) in reference.names.iter().zip(&reference.flags) {
+        if let Some(suffix) = name.strip_prefix('$') {
+            let exported = format!("_{suffix}");
+            if flags & 0x400008 == 0x400008
+                && !present.contains(name.as_str())
+                && present.contains(exported.as_str())
+                && !originals.contains(exported.as_str())
+            {
+                aliases.insert(exported, name.clone());
+            }
+        }
+    }
+    aliases
 }
 /// `repair_aliases_with_source` for a model whose own arms add bones that bone
 /// constraints move (`extensions::permitted_flags`).
@@ -395,20 +423,7 @@ pub fn repair_aliases_with_constraints(
         return Ok((compiled.to_vec(), None));
     }
     check_transfer(&reference, &reference)?;
-    let mut aliases = BTreeMap::new();
-    for (name, &flags) in reference.names.iter().zip(&reference.flags) {
-        if let Some(suffix) = name.strip_prefix('$') {
-            let exported = format!("_{suffix}");
-            if count > 0
-                && flags & 0x400008 == 0x400008
-                && !present.contains(name.as_str())
-                && present.contains(exported.as_str())
-                && !originals.contains(exported.as_str())
-            {
-                aliases.insert(exported, name.clone());
-            }
-        }
-    }
+    let mut aliases = if count > 0 { original_cloth_aliases(&reference, &actual) } else { BTreeMap::new() };
     if let Some(source) = source_binding {
         let source_names: BTreeSet<_> = source.skeleton.names.iter().map(String::as_str).collect();
         let mut spellings: BTreeMap<String, Vec<&str>> = BTreeMap::new();
@@ -636,4 +651,30 @@ pub fn repair_aliases_with_constraints(
             source_binding: source_proof,
         }),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn skeleton(names: &[&str], flags: &[u32]) -> Skeleton {
+        let n = names.len();
+        Skeleton {
+            names: names.iter().map(|s| s.to_string()).collect(),
+            parents: (0..n as i32).map(|i| i - 1).collect(),
+            positions: vec![[0., 0., 1.]; n],
+            rotations: vec![[0., 0., 0., 1.]; n],
+            scales: vec![1.; n],
+            flags: flags.to_vec(),
+        }
+    }
+    #[test]
+    fn only_respelled_cloth_bones_of_the_original_are_aliases() {
+        const CLOTH: u32 = 0x400008;
+        let original = skeleton(&["root", "$cloth_a", "$cloth_b", "$plain", "$kept", "_taken", "$taken"], &[0, CLOTH, CLOTH, 0, CLOTH, 0, CLOTH]);
+        // `$cloth_a` written as `_cloth_a`; `$cloth_b` lost; `$plain` has no cloth
+        // flags; `$kept` keeps its name; `_taken` is itself an original bone.
+        let compiled = skeleton(&["root", "_cloth_a", "_plain", "$kept", "_kept", "_taken", "dmb_secondary_hair_0"], &[0; 7]);
+        let aliases = original_cloth_aliases(&original, &compiled);
+        assert_eq!(aliases, BTreeMap::from([("_cloth_a".to_string(), "$cloth_a".to_string())]));
+    }
 }

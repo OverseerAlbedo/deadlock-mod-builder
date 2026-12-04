@@ -108,7 +108,7 @@ pub struct KnownProject {
     pub open: Option<Project>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 pub struct ClearRequest {
     /// One project, or every project when absent.
     #[serde(default)]
@@ -118,6 +118,11 @@ pub struct ClearRequest {
     /// Remove the whole workspace and compiler folders of `project`.
     #[serde(default)]
     pub remove_project: bool,
+    /// Remove these projects whole, one after another, each exactly as
+    /// `remove_project` removes one. A project that cannot be removed is
+    /// skipped and the others go on; a cancel stops between projects.
+    #[serde(default)]
+    pub projects: Vec<String>,
     /// Remove shared original hero sources that no project uses.
     #[serde(default)]
     pub unused_shared: bool,
@@ -128,6 +133,16 @@ pub struct ClearResult {
     pub removed_bytes: u64,
     pub removed: Vec<String>,
     pub skipped: Vec<String>,
+    /// Of `ClearRequest::projects`: removed whole.
+    #[serde(default)]
+    pub projects_removed: Vec<String>,
+    /// Of `ClearRequest::projects`: refused, or removed only in part.
+    #[serde(default)]
+    pub projects_kept: Vec<String>,
+    /// A cancel stopped the removal of `projects`; what was removed before it
+    /// stays removed and is counted above.
+    #[serde(default)]
+    pub cancelled: bool,
 }
 
 const TEMPORARY_PREFIXES: &[&str] = &[
@@ -693,6 +708,75 @@ fn removable_compiler(id: &str, folders: &[PathBuf]) -> Vec<PathBuf> {
         .collect()
 }
 
+/// All stored data of one project: its compiler folders, then its workspace.
+/// Refused for an unknown or open project and for a workspace with a build lock.
+fn remove_project(
+    scan: &Scan,
+    known: &BTreeMap<String, KnownProject>,
+    id: &str,
+    result: &mut ClearResult,
+    cancel: &CancellationToken,
+) -> Result<()> {
+    if !is_project_id(id) || !scan.ids.contains(id) {
+        return Err(crate::invalid("This project has no stored data."));
+    }
+    if known.get(id).is_some_and(|k| k.open.is_some()) {
+        return Err(crate::invalid(
+            "This project is open. Open another project before removing its stored data.",
+        ));
+    }
+    let root = scan.workspace.join(id);
+    if root.join("build.lock").exists() {
+        return Err(crate::invalid(
+            "A build lock is present in this workspace. Close any running build first.",
+        ));
+    }
+    let compiler = scan.compiler.get(id).cloned().unwrap_or_default();
+    remove_all(&removable_compiler(id, &compiler), result, cancel)?;
+    if root.is_dir() {
+        remove_all(&[root], result, cancel)?;
+    }
+    Ok(())
+}
+
+/// Several projects, one after another. A refusal or an error of one project
+/// is noted in `skipped` and the next goes on; a cancel stops before the next
+/// project (or inside one, which then counts as kept when part of it went).
+/// Never fails, so what was removed is always reported.
+fn remove_projects(
+    ids: &[String],
+    result: &mut ClearResult,
+    cancel: &CancellationToken,
+    mut one: impl FnMut(&str, &mut ClearResult) -> Result<()>,
+) {
+    let mut seen = BTreeSet::new();
+    for id in ids {
+        if !seen.insert(id.as_str()) {
+            continue;
+        }
+        if cancel.is_cancelled() {
+            result.cancelled = true;
+            return;
+        }
+        let (removed, skipped) = (result.removed.len(), result.skipped.len());
+        match one(id, result) {
+            Ok(()) if result.skipped.len() == skipped => result.projects_removed.push(id.clone()),
+            Ok(()) => result.projects_kept.push(id.clone()),
+            Err(CoreError::Cancelled) => {
+                result.cancelled = true;
+                if result.removed.len() > removed {
+                    result.projects_kept.push(id.clone());
+                }
+                return;
+            }
+            Err(error) => {
+                result.skipped.push(format!("{id}: {error}"));
+                result.projects_kept.push(id.clone());
+            }
+        }
+    }
+}
+
 pub fn clear(
     settings: &Settings,
     known: &BTreeMap<String, KnownProject>,
@@ -706,25 +790,12 @@ pub fn clear(
             .project
             .as_deref()
             .ok_or_else(|| crate::invalid("Choose the project to remove."))?;
-        if !is_project_id(id) || !scan.ids.contains(id) {
-            return Err(crate::invalid("This project has no stored data."));
-        }
-        if known.get(id).is_some_and(|k| k.open.is_some()) {
-            return Err(crate::invalid(
-                "This project is open. Open another project before removing its stored data.",
-            ));
-        }
-        let root = scan.workspace.join(id);
-        if root.join("build.lock").exists() {
-            return Err(crate::invalid(
-                "A build lock is present in this workspace. Close any running build first.",
-            ));
-        }
-        let compiler = scan.compiler.get(id).cloned().unwrap_or_default();
-        remove_all(&removable_compiler(id, &compiler), &mut result, cancel)?;
-        if root.is_dir() {
-            remove_all(&[root], &mut result, cancel)?;
-        }
+        remove_project(&scan, known, id, &mut result, cancel)?;
+    }
+    if !request.projects.is_empty() {
+        remove_projects(&request.projects, &mut result, cancel, |id, result| {
+            remove_project(&scan, known, id, result, cancel)
+        });
     }
     if !request.kinds.is_empty() {
         let ids: Vec<&String> = match request.project.as_deref() {
@@ -853,6 +924,7 @@ pub fn clear_after_build(
             project: Some(project.id.clone()),
             kinds: vec![Kind::BuildData, Kind::Temporary, Kind::Compiler],
             remove_project: false,
+            projects: vec![],
             unused_shared: false,
         },
         cancel,
@@ -1012,6 +1084,7 @@ mod tests {
             project: None,
             kinds: vec![Kind::BuildData, Kind::Temporary, Kind::Preparation],
             remove_project: false,
+            projects: vec![],
             unused_shared: false,
         };
         let result = clear(&settings, &known, &request, &cancel).unwrap();
@@ -1025,6 +1098,7 @@ mod tests {
             project: Some(id.into()),
             kinds: vec![],
             remove_project: true,
+            projects: vec![],
             unused_shared: false,
         };
         assert!(clear(&settings, &known, &remove, &cancel).is_err());
@@ -1050,6 +1124,7 @@ mod tests {
             project: Some(id.into()),
             kinds: vec![Kind::BuildData],
             remove_project: false,
+            projects: vec![],
             unused_shared: false,
         };
         let cancel = CancellationToken::new();
@@ -1099,11 +1174,120 @@ mod tests {
             project: None,
             kinds: vec![Kind::Compiler],
             remove_project: false,
+            projects: vec![],
             unused_shared: false,
         };
         clear(&settings, &BTreeMap::new(), &request, &CancellationToken::new()).unwrap();
         assert!(!mine.exists() && !empty.exists() && !theirs.exists());
         assert!(unowned.join("file").is_file());
+    }
+
+    /// Several projects in one request: each is removed exactly as a single
+    /// "Remove…" removes it, and a refusal leaves the others going.
+    #[test]
+    fn several_projects_are_removed_one_after_another_past_a_refusal() {
+        let temp = tempfile::tempdir().unwrap();
+        let csdk = temp.path().join("csdk");
+        let workspace = temp.path().join("ws");
+        let first = "11111111111111111111111111111111";
+        let locked = "22222222222222222222222222222222";
+        let open = "33333333333333333333333333333333";
+        let last = "44444444444444444444444444444444";
+        for id in [first, locked, open, last] {
+            touch(&workspace.join(id).join("split-dmx/a.dmx"), 10);
+        }
+        touch(&workspace.join(locked).join("build.lock"), 1);
+        let compiler = csdk.join("content/citadel_addons/dmb_1111111111111111");
+        touch(&compiler.join("models/x.dmx"), 5);
+        fs::write(compiler.join(".deadlock-builder.json"), format!("{{\"project\":\"{first}\"}}")).unwrap();
+        let settings = Settings {
+            workspace: workspace.to_string_lossy().into_owned(),
+            csdk: csdk.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let mut project = Project::default();
+        project.id = open.into();
+        let known = BTreeMap::from([(open.to_owned(), KnownProject { files: vec![], open: Some(project) })]);
+        let request = ClearRequest {
+            projects: vec![first.into(), locked.into(), open.into(), last.into(), first.into()],
+            ..Default::default()
+        };
+        let result = clear(&settings, &known, &request, &CancellationToken::new()).unwrap();
+        assert_eq!(result.projects_removed, vec![first.to_owned(), last.to_owned()]);
+        assert_eq!(result.projects_kept, vec![locked.to_owned(), open.to_owned()]);
+        assert!(!result.cancelled);
+        assert_eq!(result.removed_bytes, 10 + 5 + 10 + "{\"project\":\"11111111111111111111111111111111\"}".len() as u64);
+        assert_eq!(result.skipped.len(), 2);
+        assert!(!workspace.join(first).exists() && !workspace.join(last).exists() && !compiler.exists());
+        assert!(workspace.join(locked).join("split-dmx/a.dmx").is_file());
+        assert!(workspace.join(open).join("split-dmx/a.dmx").is_file());
+    }
+
+    /// A batch of one removes the same as the single removal.
+    #[test]
+    fn a_batch_of_one_removes_what_the_single_removal_removes() {
+        let id = "55555555555555555555555555555555";
+        let run = |request: &dyn Fn() -> ClearRequest| {
+            let temp = tempfile::tempdir().unwrap();
+            let workspace = temp.path().join("ws");
+            touch(&workspace.join(id).join("split-dmx/a.dmx"), 10);
+            touch(&workspace.join(id).join("output/pak18_dir.vpk"), 70);
+            let result = clear(&settings(&workspace), &BTreeMap::new(), &request(), &CancellationToken::new()).unwrap();
+            assert!(!workspace.join(id).exists());
+            (result.removed_bytes, result.removed.len(), result.skipped)
+        };
+        let single = run(&|| ClearRequest { project: Some(id.into()), remove_project: true, ..Default::default() });
+        let batch = run(&|| ClearRequest { projects: vec![id.into()], ..Default::default() });
+        assert_eq!(single, batch);
+    }
+
+    /// A cancel between projects stops the removal; what was removed stays
+    /// removed and is reported.
+    #[test]
+    fn a_cancel_between_projects_keeps_the_count_of_what_was_removed() {
+        let cancel = CancellationToken::new();
+        let mut result = ClearResult::default();
+        let ids: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        remove_projects(&ids, &mut result, &cancel, |id, result| {
+            result.removed_bytes += 7;
+            result.removed.push(id.to_owned());
+            cancel.cancel();
+            Ok(())
+        });
+        assert!(result.cancelled);
+        assert_eq!(result.projects_removed, vec!["a".to_owned()]);
+        assert!(result.projects_kept.is_empty());
+        assert_eq!(result.removed_bytes, 7);
+
+        // A cancel inside a project that had removed part of it: that project
+        // counts as not removed; its bytes stay counted.
+        let cancel = CancellationToken::new();
+        let mut result = ClearResult::default();
+        remove_projects(&ids, &mut result, &cancel, |id, result| {
+            if id == "b" {
+                result.removed.push("b/compiler".into());
+                result.removed_bytes += 3;
+                cancel.cancel();
+                return cancel.check();
+            }
+            result.removed.push(id.to_owned());
+            Ok(())
+        });
+        assert!(result.cancelled);
+        assert_eq!(result.projects_removed, vec!["a".to_owned()]);
+        assert_eq!(result.projects_kept, vec!["b".to_owned()]);
+        assert_eq!(result.removed_bytes, 3);
+
+        // Cancelled before the first: nothing removed, no error.
+        let temp = tempfile::tempdir().unwrap();
+        let id = "66666666666666666666666666666666";
+        touch(&temp.path().join(id).join("split-dmx/a.dmx"), 10);
+        let cancelled = CancellationToken::new();
+        cancelled.cancel();
+        let request = ClearRequest { projects: vec![id.into()], ..Default::default() };
+        let result = clear(&settings(temp.path()), &BTreeMap::new(), &request, &cancelled).unwrap();
+        assert!(result.cancelled && result.projects_removed.is_empty() && result.removed.is_empty());
+        assert!(temp.path().join(id).join("split-dmx/a.dmx").is_file());
     }
 
     /// Reduced CSDK 13 compiles the model too: `dmb_<id16>_model` then sits
@@ -1148,6 +1332,7 @@ mod tests {
             project: Some(id.into()),
             kinds: vec![Kind::Compiler],
             remove_project: false,
+            projects: vec![],
             unused_shared: false,
         };
         clear(&settings, &BTreeMap::new(), &request, &CancellationToken::new()).unwrap();

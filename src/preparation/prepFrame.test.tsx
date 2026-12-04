@@ -94,11 +94,11 @@ describe('Prepare model frame',()=>{
     labels.forEach((label,index)=>expect(tabs[index]!.startsWith(`${label} `)).toBe(true));
     expect(tabs[0]).toBe('Body roles ✓');expect(tabs[2]).toBe('Joint matches ✓');expect(tabs[4]).toBe('Fit & review ✓');
   });
-  it('marks the Shape keys chip and the tab when a shape key choice is needed, and opens that group',async()=>{
+  it('marks the Shape keys tab when a shape key choice is needed, and Simple mode opens it',async()=>{
     native.preparationInspect.mockResolvedValue({...analysis,analysis:{...analysis.analysis,morphs:[{name:'body/Smile',mesh:'body',shape:'Smile'}]}});
-    render(<Harness/>);await check();
-    expect(screen.getByRole('tab',{name:/Fit & review/})).toHaveTextContent('Needs your choice');
-    fireEvent.click(screen.getByRole('tab',{name:/Fit & review/}));
+    render(<Harness expert={false}/>);await check();
+    expect(screen.getByRole('tab',{name:/^Shape keys/})).toHaveTextContent('Needs your choice');
+    expect(screen.getByRole('tab',{name:/Fit & review/})).not.toHaveTextContent('Needs your choice');
     expect(screen.getByRole('tab',{name:/^Shape keys/})).toHaveAttribute('aria-selected','true');
     expect(screen.getByRole('radiogroup',{name:'Shape key handling'})).toBeVisible();
     expect(within(screen.getByRole('radiogroup',{name:'Shape key handling'})).getAllByRole('radio').some(radio=>(radio as HTMLInputElement).checked)).toBe(false);

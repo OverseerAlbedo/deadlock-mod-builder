@@ -8,8 +8,9 @@
  * plus any token the user set by hand. */
 // i18n-area: settings
 import type { CSSProperties } from 'react';
-import { mc } from '../i18n';
-import { contrast, hexToHsl, isHex, mix, shiftLightness, withLightness, withSaturation } from './colors';
+import { m, mc } from '../i18n';
+import { PALETTE_THEMES } from './paletteThemes';
+import { contrast, hexToHsl, hslToHex, isHex, mix, shiftLightness, withLightness, withSaturation } from './colors';
 
 export interface ThemeTokens {
   /** The hue every tinted neutral and shade in the stylesheets is relative to (153 = the original green-teal). */
@@ -27,7 +28,13 @@ export interface ThemeTokens {
 }
 /** Which window icon a theme uses (the built-in Ds). */
 export type ThemeIcon = 'original' | 'violet' | 'mint';
-export interface Theme { id: string; name: string; description: string; icon: ThemeIcon; custom?: boolean; base?: BaseColors; tokens: ThemeTokens }
+export interface Theme {
+  id: string; name: string; description: string; icon: ThemeIcon; custom?: boolean; base?: BaseColors; tokens: ThemeTokens;
+  /** A light theme (dark text on light surfaces); absent means dark. */ light?: boolean;
+  /** A palette theme's five gradient colours, 0 % to 100 %; the others draw theirs from their tokens (`themeStops`). */ stops?: string[];
+  /** A palette theme's number on its card. */ number?: number;
+  /** The pattern the theme is meant to draw and its setting: kept for a later version, not drawn. */ effect?: {name: string; parameter: string; value: string};
+}
 /** The three colors a custom theme starts from; everything else is derived. */
 export interface BaseColors { accent: string; background: string; text: string }
 /** A custom theme as saved in settings.json. */
@@ -73,11 +80,19 @@ const MINT: ThemeTokens = {
   studioBorder: '#2f4448', studioCard: '#141e20',
 };
 
-export const THEMES: Theme[] = [
-  {id: 'original', name: mc('theme name', 'Original'), description: 'The app as released: grey chrome, green-teal accents.', icon: 'original', tokens: ORIGINAL},
-  {id: 'violet', name: mc('theme name', 'Violet D'), description: 'After the violet D icon: blue-black surfaces, violet accents.', icon: 'violet', tokens: VIOLET},
-  {id: 'mint', name: mc('theme name', 'Mint D'), description: 'After the mint D icon: teal-black surfaces, mint accents, sky focus.', icon: 'mint', tokens: MINT},
+/** The three themes the app has had from the start; their icons are the editor's window-icon choices. */
+export const BUILT_IN_THEMES: Theme[] = [
+  {id: 'original', name: mc('theme name', 'Original'), description: m('The app as released: grey chrome, green-teal accents.'), icon: 'original', tokens: ORIGINAL},
+  {id: 'violet', name: mc('theme name', 'Violet D'), description: m('After the violet D icon: blue-black surfaces, violet accents.'), icon: 'violet', tokens: VIOLET},
+  {id: 'mint', name: mc('theme name', 'Mint D'), description: m('After the mint D icon: teal-black surfaces, mint accents, sky focus.'), icon: 'mint', tokens: MINT},
 ];
+export const THEMES: Theme[] = [...BUILT_IN_THEMES, ...PALETTE_THEMES];
+
+/** A theme's five gradient colours: its own stops, or for a theme without them background → card → dim accent → accent → strong accent. */
+export function themeStops(theme: Theme): string[] {
+  const {background, studioCard, accentDim, accent, accentStrong} = theme.tokens;
+  return theme.stops ?? [background, studioCard, accentDim, accent, accentStrong];
+}
 
 /** Token name → CSS variable the stylesheets read. */
 export const VARIABLES: Record<keyof ThemeTokens, string> = {
@@ -102,6 +117,7 @@ export function deriveTokens(base: BaseColors): ThemeTokens {
   const accent = isHex(base.accent) ? base.accent : ORIGINAL.accent;
   const background = isHex(base.background) ? base.background : ORIGINAL.background;
   const text = isHex(base.text) ? base.text : ORIGINAL.text;
+  if (contrast(background, '#000000') > contrast(background, '#ffffff')) return deriveLightTokens(accent, background, text);
   const bg = (delta: number) => shiftLightness(background, delta);
   const tint = (s: number, l: number) => withLightness(withSaturation(accent, s), l);
   const dark = tint(.35, .12);
@@ -121,6 +137,47 @@ export function deriveTokens(base: BaseColors): ThemeTokens {
   };
 }
 
+/** Moves a colour's lightness one way (+1 lighter, −1 darker) until it reaches `ratio` against every colour in `against`. */
+function untilContrast(hex: string, against: string[], ratio: number, direction: 1 | -1): string {
+  let out = hex;
+  for (let step = 0; step < 100 && against.some(other => contrast(out, other) < ratio); step++) out = shiftLightness(out, direction * .01);
+  return out;
+}
+
+/** The light side of `deriveTokens` (a background lighter than mid-grey), as the light palette
+ * themes are made: surfaces step DOWN in lightness from the paper, the text is dark, and the
+ * accent is moved darker until it reads as text on the surfaces and on its own soft fills. */
+function deriveLightTokens(accentBase: string, background: string, textBase: string): ThemeTokens {
+  const bg = (delta: number) => shiftLightness(background, delta);
+  const [accentHue, accentSaturation, accentLightness] = hexToHsl(accentBase);
+  const tint = (s: number, l: number) => hslToHex(accentHue, s, l);
+  const surfaces = {surface: bg(.025), surfaceSecondary: bg(-.02), elevated: bg(-.035), selected: bg(-.065), hover: bg(-.05), sidebarBg: bg(-.025), topbarBg: bg(-.012), studioCard: bg(.045)};
+  const accentSoft = tint(Math.min(accentSaturation, .5), .90), accentSelected = tint(.42, .86);
+  const all = [background, ...Object.values(surfaces), accentSoft];
+  const text = untilContrast(textBase, all, 7, -1);
+  let k = .74, secondary = mix(text, background, k);
+  while (all.some(surface => contrast(secondary, surface) < 6) && k < 1) { k += .01; secondary = mix(text, background, k); }
+  k = .58; let muted = mix(text, background, k);
+  while (all.some(surface => contrast(muted, surface) < 4.75) && k < 1) { k += .01; muted = mix(text, background, k); }
+  let accent = untilContrast(hslToHex(accentHue, Math.max(accentSaturation, .45), Math.min(accentLightness, .42)), [surfaces.surface, surfaces.studioCard, surfaces.elevated, surfaces.selected], 4.8, -1);
+  accent = untilContrast(accent, [accentSoft, accentSelected], 4.5, -1);
+  const accentStrong = shiftLightness(accent, -.07), dark = tint(.35, .1);
+  const accentText = contrast(accent, '#ffffff') >= contrast(accent, dark) ? '#ffffff' : dark;
+  return {
+    hue: Math.round(accentHue),
+    background, ...surfaces,
+    border: bg(-.22), borderSubtle: bg(-.12),
+    text, secondary, muted, focus: accent,
+    brandMarkBorder: bg(-.4),
+    primaryBg: accent, primaryText: accentText, primaryHover: accentStrong,
+    accent, accentStrong, accentText, accentDim: tint(.3, .62),
+    accentSoft, accentSoftBorder: tint(.4, .66), accentPanel: tint(.35, .93), accentPanelBorder: tint(.32, .80),
+    accentSelected, accentSelectedBorder: tint(.4, .55), accentSelectedText: tint(.6, .2),
+    accentOutline: accent, accentOutlineFaint: `${accent}22`, accentFaint: `${accent}30`,
+    studioBorder: bg(-.16),
+  };
+}
+
 const ICONS: ThemeIcon[] = ['original', 'violet', 'mint'];
 export const iconOf = (value: string | undefined): ThemeIcon => (ICONS as string[]).includes(value ?? '') ? value as ThemeIcon : 'original';
 
@@ -135,7 +192,7 @@ export function presetToTheme(preset: ThemePreset): Theme {
   }
   const base = preset.base && isHex(preset.base.accent ?? '') && isHex(preset.base.background ?? '') && isHex(preset.base.text ?? '')
     ? {accent: preset.base.accent, background: preset.base.background, text: preset.base.text} : undefined;
-  return {id: preset.id, name: preset.name, description: 'Your theme.', icon: iconOf(preset.icon), custom: true, base, tokens};
+  return {id: preset.id, name: preset.name, description: m('Your theme.'), icon: iconOf(preset.icon), custom: true, base, tokens, light: tokensAreLight(tokens)};
 }
 export function tokensToMap(tokens: ThemeTokens): Record<string, string> {
   return Object.fromEntries(TOKEN_KEYS.map(key => [key, String(tokens[key])]));
@@ -148,20 +205,45 @@ export function allThemes(customs: ThemePreset[] = []): Theme[] {
 export function themeById(id: string | undefined, customs: ThemePreset[] = []): Theme {
   return allThemes(customs).find(theme => theme.id === id) ?? THEMES[0];
 }
-/** The tokens as inline CSS variables, for a preview that must not change the app. */
-export function tokensStyle(tokens: ThemeTokens): CSSProperties {
-  const style: Record<string, string> = {};
+/** Light or dark, from the tokens alone (a saved custom theme has no other mark): dark text reads better on the background. */
+export const tokensAreLight = (tokens: ThemeTokens) => isHex(tokens.background) && contrast(tokens.background, '#000000') > contrast(tokens.background, '#ffffff');
+export const isLightTheme = (theme: Theme) => theme.light ?? tokensAreLight(theme.tokens);
+
+/** The variables that tell the stylesheets which side a theme is on. The stylesheets are
+ * written dark: a tinted shade's lightness is `calc(var(--shade-flip) + var(--shade-sign) * L%)`
+ * and a fixed colour's `hsl(from #… h s calc(var(--shade-flip-n) + var(--shade-sign) * l))`, so on
+ * the dark side (the values in styles.css :root) every colour is exactly as written, and on the
+ * light side its lightness is turned over (L → 100 − L). The status texts get their own light values. */
+export const MODE_VARIABLES: Record<'dark' | 'light', Record<string, string>> = {
+  dark: {'--shade-flip': '0%', '--shade-flip-n': '0', '--shade-sign': '1',
+    '--good-text': '#9fd4b0', '--good-soft': 'rgba(76, 160, 104, .08)', '--good-border': 'rgba(76, 160, 104, .22)',
+    '--warn-text': '#ecd28f', '--warn-rgb': '214, 170, 64', '--problem-text': '#f2b8bc', '--problem-rgb': '214, 84, 96', '--ok-text': '#7fe0b0'},
+  light: {'--shade-flip': '100%', '--shade-flip-n': '100', '--shade-sign': '-1',
+    '--good-text': '#1c6a43', '--good-soft': 'rgba(40, 140, 80, .10)', '--good-border': 'rgba(40, 140, 80, .32)',
+    '--warn-text': '#6e5208', '--warn-rgb': '190, 140, 20', '--problem-text': '#a01d2c', '--problem-rgb': '200, 50, 64', '--ok-text': '#1c6a43'},
+};
+const sideOf = (tokens: ThemeTokens, light?: boolean) => (light ?? tokensAreLight(tokens)) ? 'light' : 'dark';
+
+/** The tokens as inline CSS variables, for a preview that must not change the app (the side's variables included). */
+export function tokensStyle(tokens: ThemeTokens, light?: boolean): CSSProperties {
+  const side = sideOf(tokens, light);
+  const style: Record<string, string> = {...MODE_VARIABLES[side], colorScheme: side};
   for (const key of TOKEN_KEYS) style[VARIABLES[key]] = String(tokens[key]);
   return style as CSSProperties;
 }
 
-/** Apply a theme: its tokens become the CSS variables of `root` (the document
- * element) and `data-theme` names it (absent for the original). */
+/** Apply a theme: its tokens and its side's variables become the CSS variables of `root`
+ * (the document element), `color-scheme` follows the side, `data-side` names the side and
+ * `data-theme` the theme (absent for the original). */
 export function applyTheme(id: string | undefined, customs: ThemePreset[] = [], root: HTMLElement = document.documentElement): Theme {
   const theme = themeById(id, customs);
+  const side = sideOf(theme.tokens, theme.light);
   for (const key of TOKEN_KEYS) root.style.setProperty(VARIABLES[key], String(theme.tokens[key]));
+  for (const [variable, value] of Object.entries(MODE_VARIABLES[side])) root.style.setProperty(variable, value);
+  root.style.setProperty('color-scheme', side);
   root.style.setProperty('color', theme.tokens.text);
   root.style.setProperty('background', theme.tokens.background);
+  root.dataset.side = side;
   if (theme.id === 'original') delete root.dataset.theme; else root.dataset.theme = theme.id;
   return theme;
 }

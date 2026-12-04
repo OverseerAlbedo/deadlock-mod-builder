@@ -126,8 +126,9 @@ fn unedited_digest() -> String {
 fn a_replacement_without_an_edit_builds_byte_for_byte_as_before() {
     let digest = unedited_digest();
     // Taken from the encoder before sound edits existed
-    // (180 `prepare_audio` cases, 100 of them refusals, and six staged rows).
-    assert_eq!(digest, "7be4e43663bec68f5460a7ee7596d01850ed9a3b6ce4b7304cf07dd4bf91127d", "unedited replacement output changed");
+    // (180 `prepare_audio` cases, 100 of them refusals, and six staged rows); the
+    // refusals' words are part of it, so the reworded refusal of a longer file moved it.
+    assert_eq!(digest, "b8035435a4f1282a6053137001725d214cef02369ce54ff93165683c71aae07e", "unedited replacement output changed");
 }
 
 use deadlock_project::customization::SoundEdit;

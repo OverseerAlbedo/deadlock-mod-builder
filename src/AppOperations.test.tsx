@@ -102,6 +102,35 @@ describe('A failure', () => {
     // Errors accumulate.
     expect(rows().filter(row => row === 'Error: Build failed')).toHaveLength(2);
   });
+  it('names the step that stopped in front of the message at the top, as its notification does', async () => {
+    const top = () => screen.getByRole('alert').querySelector('strong')!.textContent;
+    await analyzed();
+    mocks.buildProject.mockRejectedValueOnce(failure);
+    await buildMod();
+    await screen.findByRole('alert');
+    expect(top()).toBe('Build failed: Compiler stopped');
+    fireEvent.click(screen.getByRole('button',{name:'Show details'}));
+    expect(top()).toBe('Build failed: Compiler stopped');
+    // The notification's own copy keeps the message alone under its title.
+    expect(inList().getByText('Compiler stopped')).toHaveClass('notice-clamp');
+    // A message that already names the step is not given it twice.
+    mocks.buildProject.mockRejectedValueOnce({...failure,message:'Build failed: the compiler crashed'});
+    await buildMod();
+    await waitFor(()=>expect(top()).toBe('Build failed: the compiler crashed'));
+    // The busy guard is no failure of a step.
+    mocks.buildProject.mockRejectedValueOnce({kind:'busy',message:'Another operation is running',details:'Cancel it or wait for it to finish.'});
+    await buildMod();
+    await waitFor(()=>expect(top()).toBe('Another operation is running'));
+    // Another step, and its error opened again from its notification.
+    mocks.inspectProject.mockRejectedValueOnce({kind:'validation',message:'Source input changed',details:'Fresh native validation failed.'});
+    await reanalyze();
+    await waitFor(()=>expect(top()).toBe('Analysis failed: Source input changed'));
+    fireEvent.click(screen.getByRole('button',{name:'Close'}));
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Newest first.
+    fireEvent.click(inList().getAllByRole('button',{name:'Show full details'})[0]);
+    expect(top()).toBe('Analysis failed: Source input changed');
+  });
   it('logs nothing for the busy guard, a cancellation or a declined confirmation', async () => {
     await analyzed();
     const before = rows();
@@ -252,6 +281,54 @@ describe('Operation results', () => {
     expect(mocks.buildProject).toHaveBeenCalledWith(expect.objectContaining({review_lods:true}),true,false,null);
     expect(screen.queryByText('Current analysis')).toBeNull();
   });
+  it('the detail-level box is both in its row on Build & install and on Mesh mapping, one choice with Undo and the unsaved mark', async () => {
+    const unacknowledged = {...structuredClone(reviewedProject), review_lods:false};
+    mocks.inspectProject.mockResolvedValueOnce({project:unacknowledged,report:{...inspected,needs_review:true}});
+    mocks.buildProject.mockImplementation(async project => ({project,path:'C:\\P\\mod.dmb.json',result:built}));
+    const row = () => screen.getByText(/detail-level strategy/).closest('li')!;
+    const rowBox = () => within(row()).getByLabelText('I have reviewed the detail levels');
+    const pageBox = () => screen.getByLabelText('I have reviewed the LOD appearance and performance tradeoffs');
+    await start(); nav('Build & install');
+    fireEvent.click(screen.getByRole('button',{name:'Analyze project'}));
+    await screen.findByRole('heading',{name:'1 issue blocking build'});
+    // Ticked in the row: Done there, ticked on Mesh mapping, unsaved, and one Undo takes it back.
+    fireEvent.click(rowBox());
+    expect(screen.getByRole('heading',{name:'Everything on the list from the last analysis is handled'})).toBeInTheDocument();
+    expect(row()).toHaveClass('review-item-done');
+    expect(screen.getByLabelText('Unsaved project changes')).toBeInTheDocument();
+    nav('Mesh mapping');
+    expect(pageBox()).toBeChecked();
+    fireEvent.click(within(document.querySelector<HTMLElement>('header.topbar')!).getByRole('button',{name:'Undo'}));
+    expect(pageBox()).not.toBeChecked();
+    nav('Build & install');
+    expect(rowBox()).not.toBeChecked();
+    // Ticked on Mesh mapping: ticked in the row too.
+    nav('Mesh mapping');
+    fireEvent.click(pageBox());
+    nav('Build & install');
+    expect(rowBox()).toBeChecked();
+    expect(row()).toHaveClass('review-item-done');
+    await buildMod();
+    expect(mocks.buildProject).toHaveBeenCalledWith(expect.objectContaining({review_lods:true}),true,false,null);
+  });
+  it('Configure detail levels on the list brings the review box into view and puts the keyboard on it', async () => {
+    const unacknowledged = {...structuredClone(reviewedProject), review_lods:false};
+    mocks.inspectProject.mockResolvedValueOnce({project:unacknowledged,report:{...inspected,needs_review:true}});
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
+    try {
+      await start(); nav('Build & install');
+      fireEvent.click(screen.getByRole('button',{name:'Analyze project'}));
+      await screen.findByRole('heading',{name:'1 issue blocking build'});
+      fireEvent.click(screen.getByRole('button',{name:'Configure detail levels'}));
+      const box = await screen.findByLabelText('I have reviewed the LOD appearance and performance tradeoffs');
+      await waitFor(() => expect(document.activeElement).toBe(box));
+      // The box itself is scrolled to, not the top of its section.
+      expect(scrolled.at(-1)?.contains(box)).toBe(true);
+      expect(scrolled.at(-1)?.querySelector('select')).toBeNull();
+    } finally { Element.prototype.scrollIntoView = original; }
+  });
   it('Build refused by its own check from the kept list: Build waits for Analyze; other failures change nothing', async () => {
     const unacknowledged = {...structuredClone(reviewedProject), review_lods:false};
     mocks.inspectProject.mockResolvedValueOnce({project:unacknowledged,report:{...inspected,needs_review:true}});
@@ -285,10 +362,13 @@ describe('Operation results', () => {
   it('Install: installed and failed', async () => {
     await start(); nav('Build & install');
     mocks.open.mockResolvedValue('C:\\Out\\pak09_dir.vpk');
-    mocks.installProject.mockResolvedValueOnce('C:\\Deadlock\\game\\citadel\\addons\\pak09_dir.vpk');
+    mocks.installProject.mockResolvedValueOnce({path:'C:\\Deadlock\\game\\citadel\\addons\\pak09_dir.vpk',tags:'Hero tags: the app\'s shared package pak02_dir.vpk now holds the tag words of the installed mods.'});
     fireEvent.click(screen.getByRole('button',{name:'Choose VPK to validate and install…'}));
     await waitFor(()=>expect(rows()).toEqual(['Success: Mod installed']));
     expect(await screen.findByText('VPK validated and installed.')).toBeInTheDocument();
+    // The install's one line about the hero tags is in the row.
+    fireEvent.click(inList().getByRole('button',{name:/Mod installed/}));
+    expect(inList().getByText('Hero tags: the app\'s shared package pak02_dir.vpk now holds the tag words of the installed mods.')).toBeInTheDocument();
     mocks.installProject.mockRejectedValueOnce({kind:'validation',message:'The VPK does not match the game',details:'hash mismatch'});
     await waitFor(()=>expect(screen.getByRole('button',{name:'Choose VPK to validate and install…'})).toBeEnabled());
     fireEvent.click(screen.getByRole('button',{name:'Choose VPK to validate and install…'}));
@@ -309,15 +389,15 @@ describe('Operation results', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Blender stopped');
   });
   it('Test my setup: passed, and failed naming the failed step', async () => {
-    await start(); nav('Settings');
+    await start(); nav('Settings'); fireEvent.click(within(screen.getByRole('navigation',{name:'Settings sections'})).getByRole('button',{name:'Folders and tools'}));
     mocks.testSetup.mockResolvedValueOnce({passed:true,steps:[{name:'Paths in Settings',passed:true,detail:'All good.'}]});
     fireEvent.click(screen.getByRole('button',{name:'Test my setup'}));
     await waitFor(()=>expect(rows()).toEqual(['Success: Setup test passed']));
-    mocks.testSetup.mockResolvedValueOnce({passed:false,steps:[{name:'Paths in Settings',passed:true,detail:'All good.'},{name:'Compile a test material',passed:false,detail:'The compiler did not start.'}]});
+    mocks.testSetup.mockResolvedValueOnce({passed:false,steps:[{name:'Paths in Settings',passed:true,detail:'All good.'},{name:'Compile a test material',passed:false,detail:'The compiler did not start.'},{name:'Compile a test model',passed:false,detail:'The compiler did not start.'}]});
     fireEvent.click(await screen.findByRole('button',{name:'Test again'}));
     await waitFor(()=>expect(rows()).toEqual(['Error: Setup test failed','Success: Setup test passed']));
     await waitFor(()=>expect(inList().getByRole('button',{name:/Setup test failed/})).toHaveAttribute('aria-expanded','true'));
-    expect(inList().getByText('Failed: Compile a test material.')).toBeInTheDocument();
+    expect(inList().getByText('Failed: Compile a test material, Compile a test model.')).toBeInTheDocument();
     mocks.testSetup.mockRejectedValueOnce({kind:'tool',message:'The test could not run',details:'no compiler'});
     fireEvent.click(await screen.findByRole('button',{name:'Test again'}));
     await waitFor(()=>expect(rows()).toEqual(['Error: Setup test failed','Error: Setup test failed','Success: Setup test passed']));

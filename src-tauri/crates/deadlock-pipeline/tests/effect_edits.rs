@@ -158,7 +158,7 @@ fn effect_edits_build_install_and_follow_their_collision_rules() {
     project.customization.effect_edits = Some(vec![edit(SHOT, 91.), edit(BLAST, 180.)]);
     let error = service.install(&mut project, &output, true).unwrap_err().to_string();
     // The saved project in the package no longer matches (the edit check behind it says "Effect edits changed").
-    assert!(error.contains("differs from the current project") || error.contains("Effect edits changed"), "{error}");
+    assert!(error.contains("The project changed since this mod was built") || error.contains("Effect edits changed"), "{error}");
     // Paused rows and Extras off leave the edits out.
     project.customization.effect_edits = Some(vec![EffectEditRow { enabled: false, ..edit(SHOT, 90.) }]);
     project.customization.effects = None;

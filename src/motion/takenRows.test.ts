@@ -15,6 +15,11 @@ describe('taken rows', () => {
     expect(Object.keys(row.taken!)).toEqual(['hero', 'clip', 'timing', 'arms']);
     expect(takenOf(row)).toEqual(row.taken);
     expect(takenOf({ target: 'x' })).toBeNull();
+    // The hero is saved as its model (.vmdl), also when it comes as the project's compiled model
+    // (.vmdl_c, what a project's own hero holds): Rust refuses a compiled model there.
+    expect(takenRow(target('x'), `${HERO}_c`, clip('x')).taken!.hero).toBe(HERO);
+    expect(takenRow(target('x'), 'Models/Heroes/Other/Other.VMDL_C', clip('x')).taken!.hero).toBe('Models/Heroes/Other/Other.VMDL');
+    expect(withTaken({ enabled: true, target: target('x'), allow_shared: false, taken: { hero: `${HERO}_c`, clip: clip('x'), timing: 'stretched', arms: 'source' } }, { timing: 'own_speed' }).taken!.hero).toBe(HERO);
     // Own speed with a start: the start sits between timing and arms; unknown keys are dropped.
     const own = cleanTaken({ hero: HERO, clip: clip('x'), timing: 'own_speed', start_seconds: 0.123456, arms: 'own', speed: 2 } as never);
     expect(own).toEqual({ hero: HERO, clip: clip('x'), timing: 'own_speed', start_seconds: 0.123, arms: 'own' });
@@ -23,6 +28,43 @@ describe('taken rows', () => {
     expect(cleanTaken({ hero: HERO, clip: clip('x'), start_seconds: 1 })).toEqual({ hero: HERO, clip: clip('x'), timing: 'stretched', arms: 'source' });
     expect(cleanTaken({ hero: HERO, clip: clip('x'), timing: 'own_speed', start_seconds: 9999 }).start_seconds).toBe(3600);
     expect(cleanTaken({ hero: HERO, clip: clip('x'), timing: 'own_speed', start_seconds: -1 }).start_seconds).toBe(0);
+  });
+
+  it('keeps the way a taken animation plays on a menu screen, as Rust saves it', () => {
+    // A way comes after the arms, the held moment last; a way plays the whole animation, so it
+    // has no own speed and no start.
+    const held = cleanTaken({ hero: HERO, clip: clip('x'), timing: 'own_speed', start_seconds: 1, arms: 'own', way: 'hold', hold_seconds: 1.23456 });
+    expect(held).toEqual({ hero: HERO, clip: clip('x'), timing: 'stretched', arms: 'own', way: 'hold', hold_seconds: 1.235 });
+    expect(Object.keys(held)).toEqual(['hero', 'clip', 'timing', 'arms', 'way', 'hold_seconds']);
+    expect(cleanTaken({ hero: HERO, clip: clip('x'), way: 'hold' }).hold_seconds).toBe(0);
+    expect(cleanTaken({ hero: HERO, clip: clip('x'), way: 'hold', hold_seconds: 9999 }).hold_seconds).toBe(3600);
+    // A held moment without 'hold', or an unknown way, is not kept.
+    expect(cleanTaken({ hero: HERO, clip: clip('x'), way: 'once', hold_seconds: 2 })).toEqual({ hero: HERO, clip: clip('x'), timing: 'stretched', arms: 'source', way: 'once' });
+    expect(cleanTaken({ hero: HERO, clip: clip('x'), way: 'bounce', hold_seconds: 2 } as never)).toEqual({ hero: HERO, clip: clip('x'), timing: 'stretched', arms: 'source' });
+  });
+
+  it('keeps the turn towards the camera only beside once or hold, last, as Rust saves it', () => {
+    const turned = cleanTaken({ hero: HERO, clip: clip('x'), way: 'hold', hold_seconds: 0.5, turn: 'camera' });
+    expect(Object.keys(turned)).toEqual(['hero', 'clip', 'timing', 'arms', 'way', 'hold_seconds', 'turn']);
+    expect(cleanTaken({ hero: HERO, clip: clip('x'), way: 'once', turn: 'camera' }).turn).toBe('camera');
+    expect(cleanTaken({ hero: HERO, clip: clip('x'), way: 'loop', turn: 'camera' }).turn).toBeUndefined();
+    expect(cleanTaken({ hero: HERO, clip: clip('x'), turn: 'camera' }).turn).toBeUndefined();
+    expect(cleanTaken({ hero: HERO, clip: clip('x'), way: 'once', turn: 'chest' } as never).turn).toBeUndefined();
+  });
+
+  it('a way replaces the timing; going back to the game’s way drops the way, the moment and the turn', () => {
+    const part = withTaken(takenRow(target('run'), HERO, clip('run')), { timing: 'own_speed', start_seconds: 0.25 });
+    const held = withTaken(part, { way: 'hold' });
+    expect(held.taken).toEqual({ hero: HERO, clip: clip('run'), timing: 'stretched', arms: 'source', way: 'hold', hold_seconds: 0 });
+    const turned = withTaken(withTaken(held, { hold_seconds: 0.75 }), { turn: 'camera' });
+    expect(turned.taken).toEqual({ ...held.taken, hold_seconds: 0.75, turn: 'camera' });
+    expect(withTaken(turned, { way: 'once' }).taken).toEqual({ hero: HERO, clip: clip('run'), timing: 'stretched', arms: 'source', way: 'once', turn: 'camera' });
+    expect(withTaken(turned, { way: 'loop' }).taken).toEqual({ hero: HERO, clip: clip('run'), timing: 'stretched', arms: 'source', way: 'loop' });
+    expect(withTaken(turned, { turn: null }).taken).toEqual({ ...held.taken, hold_seconds: 0.75 });
+    expect(withTaken(turned, { way: null }).taken).toEqual({ hero: HERO, clip: clip('run'), timing: 'stretched', arms: 'source' });
+    // Another animation keeps the way and the turn; a held moment starts again at 0.
+    const next = takenRow(target('run'), HERO, clip('walk'), turned);
+    expect(next.taken).toEqual({ hero: HERO, clip: clip('walk'), timing: 'stretched', arms: 'source', way: 'hold', hold_seconds: 0, turn: 'camera' });
   });
 
   it('changes one option and keeps the rest of the row', () => {

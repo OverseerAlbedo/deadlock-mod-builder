@@ -6,7 +6,7 @@ import type { ComponentCatalog, HeroMaterialEntry } from "../components/AssetCat
 import { MIRROR_KEY, setLanguage } from "../i18n";
 import { clearExtraMediaCache } from "./media";
 import { forgetItemCatalog, Items } from "./Items";
-import { itemCatalogFixture } from "./itemFixtures";
+import { itemCatalogFixture, itemsFileAnswers } from "./itemFixtures";
 import { NAME_REFUSED_CHAR, type ItemNameRow, type ItemNamesState } from "./itemNames";
 import { forgetObjects, Objects } from "./Objects";
 import { daggerPacket, fitAnswer, hazeObjects, wandPacket } from "./objectFixtures";
@@ -16,7 +16,7 @@ import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/re
 // The Colors, Items and Objects tabs driven in Chinese: their flows work by their Chinese
 // names, and what they save stays as numbers, targets, paths and the names the user typed.
 const native = vi.hoisted(() => ({
-  validateAssetPath: vi.fn(), previewExtra: vi.fn(), previewImage: vi.fn(), preview: vi.fn(), itemCatalog: vi.fn(), itemNamesState: vi.fn(),
+  validateAssetPath: vi.fn(), previewExtra: vi.fn(), previewImage: vi.fn(), preview: vi.fn(), itemCatalog: vi.fn(), itemNamesState: vi.fn(), projectItemsState: vi.fn(), checkItemsFile: vi.fn(),
   abilityObjectCatalog: vi.fn(), prepareAbilityObject: vi.fn(), abilityObjectFit: vi.fn(), abilityObjectMotion: vi.fn(),
 }));
 vi.mock("../api", async (original) => ({ ...(await original<typeof import("../api")>()), api: native }));
@@ -77,6 +77,7 @@ beforeEach(async () => {
   items = itemCatalogFixture();
   native.itemCatalog.mockImplementation(async () => structuredClone(items));
   native.itemNamesState.mockImplementation(async (rows: ItemNameRow[]) => namesState(rows));
+  itemsFileAnswers(native);
   native.abilityObjectCatalog.mockImplementation(async () => hazeObjects());
   native.prepareAbilityObject.mockImplementation(async (_p, target, source) => ({ target, source, root: "models/dmb_objects/x", prepared: { counts: { meshes: 1, vertices: 24, triangles: 12, materials: 1 }, warnings: [] } }));
   native.abilityObjectFit.mockImplementation(async (_p, target, source) => fitAnswer(target, [daggerPacket()], source ? wandPacket() : null));
@@ -124,13 +125,20 @@ describe("Extras in Chinese", () => {
     expect(saved().customization.item_names).toEqual([{ item: items.items[0].items[0], enabled: true, name: "近战 Close" }]);
     expect(await screen.findByText("已重命名")).toBeInTheDocument();
     expect(screen.getByText("游戏中为 Close Quarters")).toBeInTheDocument();
+    // The picture and the name each carry the "Every hero" badge, with its sentence in Chinese.
+    const badges = document.querySelectorAll('[data-reach="every-hero"]');
+    expect(badges.length).toBeGreaterThanOrEqual(2);
+    for (const badge of badges) {
+      expect(badge.textContent).toMatch(/^所有英雄/);
+      expect(badge).toHaveAttribute("title", "物品图片和名称对所有英雄都相同：本应用通过自己的物品文件在这台电脑上应用它们，因此只要已应用，所有英雄都会显示这些更改。");
+    }
   });
 
   it("Items says in Chinese when the game's items cannot be read, with the reason as it comes", async () => {
-    native.itemCatalog.mockRejectedValue({ kind: "tool", message: "Choose the original game VPK in Setup." });
+    native.itemCatalog.mockRejectedValue({ kind: "tool", message: "Choose the original game VPK in Settings." });
     render(<Page tab="items" />);
     expect(await screen.findByRole("heading", { name: "无法读取游戏的物品" })).toBeInTheDocument();
-    expect(screen.getByText(/Choose the original game VPK in Setup\./)).toBeInTheDocument();
+    expect(screen.getByText(/Choose the original game VPK in Settings\./)).toBeInTheDocument();
     native.itemCatalog.mockImplementation(async () => structuredClone(items));
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     expect(await screen.findByRole("button", { name: "Close Quarters" })).toBeInTheDocument();

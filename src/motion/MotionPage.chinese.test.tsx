@@ -16,7 +16,7 @@ import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/re
 
 // The Motion page driven in Chinese: the three ways, the options and the lists work by their
 // Chinese names, while the rows written, the operation labels and failure titles stay English
-// and what the engine says (refusals, reasons, names) is shown as it comes.
+/// the engine's refusals and reasons are shown in Chinese and the names it makes as they come.
 const native = vi.hoisted(() => ({
   motionCatalog: vi.fn(), clipFit: vi.fn(), clipPreview: vi.fn(), validateAssetPath: vi.fn(),
   madeClipCheck: vi.fn(), madeClipActions: vi.fn(), makeClip: vi.fn(), madeClipReport: vi.fn(), madeClipPreview: vi.fn(),
@@ -54,6 +54,7 @@ const HEROES: SourceHero[] = [{ hero: 'models/heroes_wip/blocky/blocky.vmdl', na
 const SOURCES: TakenSources = { target: target('dash_ground'), hero: OTHER, clips: [
   { clip: theirs('dash_ground'), label: 'dash_ground', name: 'Dash ground', group: 'movement', seconds: 1.5333, frames: 47, rank: 0, usable: true },
   { clip: theirs('stand_idle'), label: 'stand_idle', name: 'Stand idle', group: 'movement', seconds: 2, frames: 61, rank: 2, usable: true },
+  { clip: theirs('ui_hero_select'), label: 'ui_hero_select', name: 'Menu screen: hero select', group: 'other', seconds: 3, frames: 91, rank: 2, usable: true },
 ] };
 const TAKEN: TakenReport = { made: { ...MADE, clip_seconds: 1.0333, action_seconds: 1.5333, stretch: 1.484 }, source_name: 'Other', driven: ['pelvis', 'head'], own: [], not_matched: [], speed_percent: 48.4, size: 1 };
 function packet(name: string) {
@@ -127,7 +128,7 @@ describe('The Motion page in Chinese', () => {
     const makes = await within(card('Stand idle')).findByRole('list', { name: '本应用制作的内容' });
     // Bone names stay as the engine gives them; the sentence and its count are Chinese.
     expect(makes).toHaveTextContent('5 根骨骼跟随你的动画（pelvis、spine 1、neck 0、head、…）');
-    expect(makes).toHaveTextContent('74 根骨骼保留游戏的动作（fingers、other）');
+    expect(makes).toHaveTextContent('74 根骨骼保留游戏的动作（手指、其他）');
     expect(card('Stand idle')).toHaveTextContent('游戏将此动画片段的长度固定为 1.83 秒。你的 2.83 秒动画会以 1.5 倍速播放以契合。');
     expect(card('Stand idle')).toHaveTextContent('已移除 72.0 英寸的位移。');
     // Each option writes its identifier.
@@ -138,25 +139,31 @@ describe('The Motion page in Chinese', () => {
     expect(within(list()).getByRole('button', { name: /Stand idle/ })).toHaveTextContent('已替换');
   });
 
-  it('Another hero’s animation is driven by its Chinese names; the row keeps the hero and clip paths, and the engine’s reason stays as it comes', async () => {
+  it('A game animation is driven by its Chinese names; the row keeps the hero and clip paths, and the engine’s reason is shown in Chinese with its details as they come', async () => {
     await open(<Page initial={withRows([])}/>);
     fireEvent.click(within(list()).getByRole('button', { name: /Dash ground/ }));
-    fireEvent.click(within(card('Dash ground')).getByRole('button', { name: '其他英雄的动画' }));
-    expect(card('Dash ground')).toHaveTextContent('采用游戏中已有英雄的动作。Sample 的长度、事件和位移保持游戏原样，因此始终匹配。');
+    fireEvent.click(within(card('Dash ground')).getByRole('button', { name: '游戏中的动画' }));
+    expect(card('Dash ground')).toHaveTextContent('从游戏中已有的动画取用动作：Sample 自己的，或其他英雄的。Sample 的长度、事件和位移保持游戏原样，因此总能匹配。');
     fireEvent.click(await within(card('Dash ground')).findByRole('button', { name: '英雄' }));
     const heroes = await within(card('Dash ground')).findByRole('listbox', { name: '英雄' });
-    expect(heroes).toHaveTextContent(`${TAKEN_BODY_NOT_CARRIED} (its body bones are named differently).`);
+    expect(heroes).toHaveTextContent('这两个英雄没有共用承载动画片段的身体（its body bones are named differently）。');
+    expect(heroes).not.toHaveTextContent(TAKEN_BODY_NOT_CARRIED);
     fireEvent.click(within(heroes).getByRole('option', { name: 'Other' }));
     await waitFor(() => expect(within(card('Dash ground')).getByRole('button', { name: '动画' })).not.toBeDisabled());
     expect(events).toEqual([]);
     fireEvent.click(within(card('Dash ground')).getByRole('button', { name: '动画' }));
     const clips = await within(card('Dash ground')).findByRole('listbox', { name: 'Other 的动画' });
     expect(within(clips).getAllByRole('group').map(group => group.getAttribute('aria-label'))).toEqual(['相同动作', '同一分组']);
+    // The game's clip names the app has Chinese for (the menu screens) read in Chinese, as on the card.
+    expect(within(clips).getByRole('option', { name: '菜单界面：英雄选择' })).toBeInTheDocument();
     fireEvent.click(within(clips).getByRole('option', { name: 'Dash ground' }));
     expect(events).toEqual(['write']);
     expect(saved().customization.animations).toEqual([{ enabled: true, target: target('dash_ground'), allow_shared: false, taken: { hero: OTHER, clip: theirs('dash_ground'), timing: 'stretched', arms: 'source' } }]);
     const gets = await within(card('Dash ground')).findByRole('list', { name: '得到的结果' });
     expect(gets).toHaveTextContent('身体的动作来自 Other：2 根骨骼（pelvis、head）');
+    // The player's switch names the taken clip whole.
+    expect(screen.getByRole('button', { name: '你的动画片段' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '你的' })).toBeNull();
     expect(gets).toHaveTextContent('加快 1.5 倍以契合：Other 的 1.53 秒放入 Sample 的 1.03 秒');
     fireEvent.click(within(card('Dash ground')).getByRole('button', { name: '保留 Sample 自己的' }));
     expect(saved().customization.animations?.[0].taken).toEqual({ hero: OTHER, clip: theirs('dash_ground'), timing: 'stretched', arms: 'own' });
@@ -164,12 +171,15 @@ describe('The Motion page in Chinese', () => {
     expect(saved().customization.animations?.[0].taken).toEqual({ hero: OTHER, clip: theirs('dash_ground'), timing: 'own_speed', arms: 'own' });
   });
 
-  it('a refusal from the engine is shown as it comes, and a failure keeps its English title', async () => {
+  it('a refusal from the engine is shown in Chinese with its first sentence in bold, and a failure keeps its English title', async () => {
     native.madeClipCheck.mockImplementation(async (_p: Project, path: string) => ({ target: path, refusal: ADDITIVE, fit_error: null }));
     await open(<Page initial={withRows([])}/>);
     fireEvent.click(within(list()).getByRole('button', { name: /Lean forward/ }));
     fireEvent.click(within(card('Lean forward')).getByRole('button', { name: '用我的动画制作' }));
-    expect(await within(card('Lean forward')).findByRole('note')).toHaveTextContent(ADDITIVE);
+    const note = await within(card('Lean forward')).findByRole('note');
+    expect(note).toHaveTextContent('此动画片段不能由动画制作。游戏会把它叠加在其他动画片段上');
+    expect(note.querySelector('strong')).toHaveTextContent(/^此动画片段不能由动画制作。$/);
+    expect(note).not.toHaveTextContent(ADDITIVE);
     fireEvent.click(within(card('Lean forward')).getByRole('button', { name: '改用编译好的动画片段文件' }));
     expect(within(card('Lean forward')).getByRole('button', { name: '编译好的动画片段文件' })).toHaveAttribute('aria-pressed', 'true');
     // A project already holding 128 rows: the page's failure keeps its English title and text.
@@ -195,7 +205,7 @@ describe('The Motion page in Chinese', () => {
     expect(within(screen.getByRole('region', { name: 'Animations' })).getByRole('heading', { name: 'Weapon · 1' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'How the replacement is made' })).toBeInTheDocument();
     await act(() => setLanguage('zh-CN'));
-    expect(screen.getByRole('group', { name: '替换内容的制作方式' })).toHaveTextContent('编译好的动画片段文件用我的动画制作其他英雄的动画');
+    expect(screen.getByRole('group', { name: '替换内容的制作方式' })).toHaveTextContent('编译好的动画片段文件用我的动画制作游戏中的动画');
     expect(screen.getByText('原版动作')).toBeInTheDocument();
     expect(events).toEqual([]);
   });

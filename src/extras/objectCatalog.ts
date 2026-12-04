@@ -3,6 +3,8 @@
  * applied in Rust and the answer is already in the game object's frame. */
 // i18n-area: objects
 import { t, tp } from "../i18n";
+import { shownAbility } from "../i18n/gameNames";
+import { showObjectKind } from "./objectKindTexts";
 import {
   OBJECT_FIT_MIME,
   OBJECTS_NO_BLENDER,
@@ -27,9 +29,9 @@ export interface ObjectItem {
 export interface ObjectGroup { key: string; title: string; items: ObjectItem[] }
 
 /** The ability's heading, in the Effects page's group order, in the language shown (the
- * ability's name as it comes). */
+ * ability's name as the game's text has it in that language, by its record; else as it comes). */
 export function groupTitle(row: Pick<ObjectRow, "group" | "ability_name" | "ability">, hero: string): string {
-  const name = row.ability_name || readable(row.ability);
+  const name = shownAbility(row.ability, row.ability_name || readable(row.ability));
   if (row.group >= 101 && row.group <= 104) return `${row.group - 100} · ${name}`;
   if (row.group === 200) return t("Gun");
   if (row.group === 201) return t("Gun · alternate fire");
@@ -41,10 +43,10 @@ export function groupTitle(row: Pick<ObjectRow, "group" | "ability_name" | "abil
 const readable = (id: string) => id.replace(/^(citadel_)?(ability_)?/, "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 /** What kind of object it is, in one line: the engine's own words for an object beyond the first
- * kind (`kind.label`, as it comes); otherwise from its structure, in the order the backend checks
- * what cannot be replaced yet (in the language shown). */
+ * kind (`kind.label`, through `showObjectKind`); otherwise from its structure, in the order the backend
+ * checks what cannot be replaced yet. In the language shown either way. */
 export function kindText(row: ObjectRow): string {
-  if (row.offered && row.kind) return row.kind.label;
+  if (row.offered && row.kind) return showObjectKind(row.kind.label);
   const s = row.structure;
   if (row.offered) return t("Simple object");
   if (!s) return t("Object");

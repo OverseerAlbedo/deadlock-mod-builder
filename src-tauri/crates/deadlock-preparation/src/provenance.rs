@@ -93,21 +93,22 @@ fn original_path(source: &Path, relative: &str) -> PathBuf {
         source.parent().unwrap_or(Path::new(".")).join(relative)
     }
 }
+/// What to do when a file the model was prepared from is not the one checked.
+pub const CHECK_AGAIN: &str = "On Prepare model, click Load and check only (under Model file & orientation), then click Prepare model.";
+/// The model file (or a file chosen with it) is no longer chosen, or is now another kind of file.
+pub const SOURCE_REPLACED: &str = "A file the model was prepared from is no longer chosen, or is now another kind of file. On Prepare model, click Load and check only (under Model file & orientation), then click Prepare model.";
+/// The first words when a file the model was prepared from changed or is missing (its path follows).
+pub const SOURCE_FILE_CHANGED: &str = "A file the model was prepared from changed or is missing since the model was checked";
 pub fn verify_files(source: &str, old_source: &str, files: &[SourceProof]) -> Result<()> {
     if source.is_empty()
         || source::suffix(Path::new(source)) != source::suffix(Path::new(old_source))
     {
-        return Err(invalid(
-            "Source content or format changed; import and prepare again.",
-        ));
+        return Err(invalid(SOURCE_REPLACED));
     }
     for entry in files {
         let path = original_path(Path::new(source), &entry.relative);
         if digest(&path).ok().as_deref() != Some(entry.sha256.as_str()) {
-            return Err(invalid(format!(
-                "Changed or missing source input: {}",
-                path.display()
-            )));
+            return Err(invalid(format!("{SOURCE_FILE_CHANGED}: {}. {CHECK_AGAIN}", path.display())));
         }
     }
     Ok(())
@@ -156,7 +157,7 @@ pub fn weapon_file_selection(options: &PreparationOptions) -> Result<Option<Weap
 /// A changed, moved-and-edited or removed gun file invalidates the preparation
 /// like a changed character source: inspect again.
 pub fn check_weapon_file_selection(options: &PreparationOptions, record: Option<&WeaponFileSelection>) -> Result<()> {
-    let changed = || invalid("The gun file changed since the source was inspected. Inspect the source again in Model preparation.");
+    let changed = || invalid("The gun file changed since the model was checked. On Prepare model, click Load and check only (under Model file & orientation), then prepare the model again.");
     match (weapon_file_selection(options)?, record) {
         (None, None) => Ok(()),
         (Some(now), Some(old)) if !old.source_files.is_empty() => {
@@ -232,22 +233,41 @@ pub struct GeometryRecord {
     pub props: Vec<PropRecord>,
     pub face: Option<Face>,
 }
+/// At conversion: the attached props are part of the checked geometry, so a change needs a new check.
+pub const PROPS_CHANGED: &str = "The attached props changed since the model was checked. On Prepare model, click Load and check only (under Model file & orientation), then click Prepare model.";
+/// Before Analyze and Build: the prepared model was made with other attached props or another expression.
+pub const PROPS_OR_EXPRESSION_CHANGED: &str = "The attached props or the expression changed since the model was prepared. Open Prepare model; if you changed the attached props, click Load and check only (under Model file & orientation) first; then click Prepare model.";
+/// An attached prop recorded by an older version, without the proof of its files.
+pub const PROPS_UNPROVED: &str = "The attached props were checked by an older version of the app, which kept no record of their files. On Prepare model, click Load and check only (under Model file & orientation), then click Prepare model.";
+/// The attached props against the record of the inspection (the expression is a choice of the
+/// conversion and is not compared here).
+pub fn check_prop_selection(project: &Project, record: &GeometryRecord) -> Result<()> {
+    let current = customization_selection(project)?;
+    if current.props.len() != record.props.len() {
+        return Err(invalid(PROPS_CHANGED));
+    }
+    check_props(&current, record, PROPS_CHANGED)
+}
+/// The attached props and the expression against a preparation receipt.
 pub fn check_customization_selection(project: &Project, record: &GeometryRecord) -> Result<()> {
     let current = customization_selection(project)?;
     if current.face != record.face || current.props.len() != record.props.len() {
-        return Err(invalid(
-            "Attached props or static facial shapes changed. Import and prepare again.",
-        ));
+        return Err(invalid(PROPS_OR_EXPRESSION_CHANGED));
     }
+    check_props(&current, record, PROPS_OR_EXPRESSION_CHANGED)
+}
+/// `changed`: the refusal for a prop whose choices are no longer the recorded ones.
+fn check_props(current: &GeometrySelection, record: &GeometryRecord, changed: &str) -> Result<()> {
     for (now, entry) in current.props.iter().zip(&record.props) {
         let mut observed = now.clone();
         observed.source = None;
         let mut expected = entry.selection.choice.clone();
         expected.source = None;
-        if observed != expected || entry.selection.source_files.is_empty() {
-            return Err(invalid(
-                "Attached prop selection changed or its old receipt has no source proof. Import and prepare again.",
-            ));
+        if observed != expected {
+            return Err(invalid(changed));
+        }
+        if entry.selection.source_files.is_empty() {
+            return Err(invalid(PROPS_UNPROVED));
         }
         verify_files(
             now.source.as_deref().unwrap_or_default(),

@@ -388,6 +388,7 @@ pub fn review_issues_for(
 ) -> Vec<ReviewIssue> {
     let mut result = Vec::new();
     let mut stale_following: Vec<String> = vec![];
+    let mut arm_twins_off: Vec<(String, String)> = vec![];
     let mut add = |tab: &str,
                    message: String,
                    scope: Option<&str>,
@@ -517,6 +518,11 @@ pub fn review_issues_for(
                 add("mapping", format!("{name} is a parallel leg joint of {primary}; re-detect body mapping so both skin chains use the same leg joint."), None, vec![], vec![name]);
             }
         }
+        // Twins of the arm bones that a saved match keeps on another joint: one issue.
+        arm_twins_off = crate::leg_chains::arm_twins_off(source, weighted, &body_options);
+        if !arm_twins_off.is_empty() {
+            add("mapping", crate::leg_chains::arm_twins_message(&arm_twins_off), None, vec![], arm_twins_off.iter().map(|(n, _)| n.clone()).collect());
+        }
         for (role, value) in options
             .values
             .get("source_roles")
@@ -574,11 +580,14 @@ pub fn review_issues_for(
     // Problems the page fixes in one click carry their kind.
     let groups = crate::secondary_bones::stale_groups_message();
     let following = (!stale_following.is_empty()).then(|| crate::following::stale_message(&stale_following));
+    let twins = (!arm_twins_off.is_empty()).then(|| crate::leg_chains::arm_twins_message(&arm_twins_off));
     for issue in &mut result {
         if issue.tab == "physics bones" && issue.message == groups {
             issue.kind = Some(crate::secondary_bones::STALE_GROUPS_KIND.into());
         } else if issue.tab == "mapping" && following.as_ref() == Some(&issue.message) {
             issue.kind = Some(crate::following::STALE_KIND.into());
+        } else if issue.tab == "mapping" && twins.as_ref() == Some(&issue.message) {
+            issue.kind = Some(crate::leg_chains::ARM_TWINS_KIND.into());
         }
     }
     result

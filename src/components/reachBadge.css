@@ -1,0 +1,11 @@
+/* The reach badges (ReachBadge.tsx): theme tokens only, one line, never squeezed. */
+.reach-badge { display: inline-flex; flex: none; align-items: center; gap: 4px; padding: 1px 8px 1px 6px; border: 1px solid; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.5; white-space: nowrap; vertical-align: 1px; cursor: default; }
+.reach-badge > i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; box-sizing: border-box; }
+.reach-all-mods { color: var(--accent); border-color: var(--accent-soft-border); background: var(--accent-soft); }
+.reach-all-mods > i { background: var(--accent); }
+.reach-every-hero, .reach-every-match { color: var(--warn-text); border-color: rgba(var(--warn-rgb), .45); background: rgba(var(--warn-rgb), .1); }
+.reach-every-hero > i { border: 1.5px solid var(--warn-text); }
+/* Every match: the tone of "Every hero" (both reach past this hero), a square dot to tell it apart. */
+.reach-every-match > i { border: 1.5px solid var(--warn-text); border-radius: 2px; }
+.reach-also-used { color: var(--secondary); border-color: var(--border); background: var(--surface-secondary); }
+.reach-also-used > i { background: var(--muted); }

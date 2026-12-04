@@ -16,7 +16,7 @@ const current=()=>JSON.parse(screen.getByTestId('project').textContent!) as Proj
 const openPanel=(name:string)=>fireEvent.click(screen.getByRole('tab',{name:new RegExp(name)}));
 /** Opens a top-bar menu (Model file & orientation, Preparation mode, Scene objects, Notes). */
 const openMenu=(name:RegExp)=>fireEvent.click(screen.getByRole('button',{name}));
-/** Opens a Fit & review group by its chip (Proportions, Feet, Legs, Arms & hands, Shape keys). */
+/** Opens a Fit & review group by its chip (Proportions, Feet, Legs, Arms & hands, Face in the game). */
 const openGroup=(name:string)=>fireEvent.click(screen.getByRole('tab',{name:new RegExp(`^${name}`)}));
 /** The option cards of a radio group (what were drop-downs): their values and the checked one. */
 const radios=(group:string)=>within(screen.getByRole('radiogroup',{name:group})).getAllByRole('radio') as HTMLInputElement[];
@@ -151,24 +151,99 @@ describe('Native preparation review boundary',()=>{
     render(<Harness start={{...initial,preparation_options:{fit_mode:'preserve_proportions'}}}/>);await check();openPanel('Fit & review');
     const floorChoices=()=>{openGroup('Feet');return radios('Feet on the floor').map(radio=>radio.value);};
     expect(floorChoices()).toEqual(['ankles','legs','lift']);
+    expect(screen.getByText(/Shorten the shins is offered when Leg joints puts the legs on the hero’s joints/)).toBeVisible();
     choose('Feet on the floor','legs');
     openGroup('Legs');choose('Leg joints','scaled_joints');
-    expect(current().preparation_options).toMatchObject({fit_leg_joints:'scaled_joints',fit_floor:'ankles'});
-    expect(screen.getByText(/Feet on the floor was set back to Line up the ankles/)).toBeVisible();
-    expect(floorChoices()).toEqual(['ankles','lift']);
-    expect(chosen('Feet on the floor')).toBe('ankles');
-    expect(screen.getByText(/Shorten or lengthen the legs is not offered while Leg joints puts the legs on the hero’s joints/)).toBeVisible();
-    // Choices that keep the model's leg lengths offer it again.
+    // Set back to no choice of its own: the default, Shorten the shins with the legs on the hero's joints.
+    expect(current().preparation_options).toMatchObject({fit_leg_joints:'scaled_joints'});
+    expect(current().preparation_options.fit_floor).toBeUndefined();
+    expect(screen.getByText(/Feet on the floor was set back to Shorten the shins: the way chosen before would take the legs off the hero’s joints again/)).toBeVisible();
+    expect(floorChoices()).toEqual(['ankles','shins']);
+    expect(chosen('Feet on the floor')).toBe('shins');
+    expect(screen.getByText(/Shorten or lengthen the legs and Move the whole character up or down are not offered while Leg joints puts the legs on the hero’s joints/)).toBeVisible();
+    // A lift is set back the same way.
     openGroup('Legs');choose('Leg joints','scaled');
+    openGroup('Feet');choose('Feet on the floor','lift');
+    openGroup('Legs');choose('Leg joints','joints');
+    expect(current().preparation_options).toMatchObject({fit_leg_joints:'joints'});
+    expect(current().preparation_options.fit_floor).toBeUndefined();
+    // The shortened shins chosen (the default card already is), and back to choices that keep the model's leg
+    // lengths: taken out, so Line up the ankles is used there.
+    openGroup('Feet');expect(chosen('Feet on the floor')).toBe('shins');
+    choose('Feet on the floor','ankles');choose('Feet on the floor','shins');
+    expect(screen.getByText(/the feet turn about your model’s own ankles/)).toBeVisible();
+    expect(current().preparation_options).toMatchObject({fit_floor:'shins'});
+    openGroup('Legs');choose('Leg joints','scaled');
+    expect(current().preparation_options).toMatchObject({fit_leg_joints:'scaled'});
+    expect(current().preparation_options.fit_floor).toBeUndefined();
+    expect(screen.getByText(/Feet on the floor was set back to Line up the ankles: Shorten the shins needs a Leg joints choice that puts the legs on the hero’s joints/)).toBeVisible();
     expect(floorChoices()).toEqual(['ankles','legs','lift']);
+    openGroup('Legs');choose('Leg joints','joints');
     expect(screen.queryByText(/Feet on the floor was set back/)).toBeNull();
+  });
+  it('sends the shortened shins with legs on the hero’s joints, and sets them back for Match hero proportions',async()=>{
+    render(<Harness start={{...initial,preparation_options:{fit_mode:'preserve_proportions'}}}/>);await check();openPanel('Fit & review');
+    openGroup('Legs');choose('Leg joints','joints');
+    openGroup('Feet');choose('Feet on the floor','ankles');choose('Feet on the floor','shins');
+    fireEvent.click(screen.getByRole('button',{name:'Prepare model'}));await screen.findByText('Prepared output');
+    expect(native.preparationConvert.mock.calls.at(-1)![2]).toMatchObject({fit_floor:'shins',fit_leg_joints:'joints'});
+    openGroup('Proportions');choose('Model fitting','match_target');
+    expect(current().preparation_options).toMatchObject({fit_mode:'match_target'});
+    expect(current().preparation_options.fit_floor).toBeUndefined();
+    expect(screen.getByText(/Feet on the floor was set back to Line up the ankles: Shorten the shins needs/)).toBeVisible();
+  });
+  it('makes Shorten the shins the default with legs on the hero’s joints, and back again',async()=>{
+    render(<Harness start={{...initial,preparation_options:{fit_mode:'preserve_proportions'}}}/>);await check();openPanel('Fit & review');
+    const card=(value:string)=>radios('Feet on the floor').find(radio=>radio.value===value)!.closest('label')!;
+    openGroup('Feet');expect(chosen('Feet on the floor')).toBe('ankles');
+    expect(card('ankles')).toHaveTextContent('default');
+    openGroup('Legs');choose('Leg joints','joints');
+    openGroup('Feet');expect(chosen('Feet on the floor')).toBe('shins');
+    expect(card('shins')).toHaveTextContent('default');expect(card('ankles')).not.toHaveTextContent('default');
+    expect(current().preparation_options.fit_floor).toBeUndefined();
+    expect(screen.queryByText(/Shorten the shins is recommended/)).toBeNull();
+    openGroup('Legs');choose('Leg joints','scaled');
+    openGroup('Feet');expect(chosen('Feet on the floor')).toBe('ankles');
+    openGroup('Legs');choose('Leg joints','scaled_joints');
+    openGroup('Feet');expect(chosen('Feet on the floor')).toBe('shins');
+    expect(screen.queryByText(/Feet on the floor was set back/)).toBeNull();
+    // The conversion gets no choice of its own: the app uses the default (Rust fitting::floor_in_use).
+    fireEvent.click(screen.getByRole('button',{name:'Prepare model'}));await screen.findByText('Prepared output');
+    expect(native.preparationConvert.mock.calls.at(-1)![2].fit_floor).toBeUndefined();
+    // A way the user chose stays, and Line up the ankles there gets one line recommending the shins.
+    choose('Feet on the floor','ankles');
+    expect(current().preparation_options.fit_floor).toBe('ankles');
+    expect(screen.getByText('Shorten the shins is recommended while Leg joints puts the legs on the hero’s joints: with Line up the ankles, shoes taller than the hero’s feet reach below the floor.')).toBeVisible();
+    openGroup('Legs');choose('Leg joints','scaled');
+    openGroup('Feet');expect(chosen('Feet on the floor')).toBe('ankles');
+    expect(screen.queryByText(/Shorten the shins is recommended/)).toBeNull();
+  });
+  it('keeps Line up the ankles as the default without the model’s own ankles',async()=>{
+    for(const start of [{...initial,model_input_mode:'unrigged_humanoid'},{...initial,customization:{...initial.customization,enabled:true,physics:{enabled:true,hero_path:initial.original_model}}}] as Project[]){
+      native.preparationInspect.mockResolvedValue({...analysis,analysis:{...analysis.analysis,suggested_mode:start.model_input_mode}});
+      const {unmount}=render(<Harness start={{...start,preparation_options:{mapping:analysis.suggestions.mapping,source_roles:analysis.suggestions.source!.roles,target_roles:analysis.suggestions.target.roles,fit_mode:'preserve_proportions',fit_leg_joints:'joints'}}}/>);await check();
+      expect(current().model_input_mode).toBe(start.model_input_mode);openPanel('Fit & review');
+      openGroup('Feet');expect(chosen('Feet on the floor')).toBe('ankles');
+      expect(screen.queryByText(/Shorten the shins is recommended/)).toBeNull();
+      unmount();
+    }
   });
   it('explains a saved combination of shortened legs and legs on the hero’s joints',async()=>{
     const saved={mapping:analysis.suggestions.mapping,source_roles:analysis.suggestions.source!.roles,target_roles:analysis.suggestions.target.roles,fit_mode:'preserve_proportions',fit_floor:'legs',fit_leg_joints:'joints'};
     render(<Harness start={{...initial,preparation_options:saved}}/>);await check();openPanel('Fit & review');
-    expect(screen.getByText(/Shorten or lengthen the legs cannot be used with this Leg joints choice/)).toHaveAttribute('role','alert');
+    expect(screen.getByText(/Feet on the floor → Shorten or lengthen the legs cannot be used with this Leg joints choice/)).toHaveAttribute('role','alert');
     openGroup('Legs');expect(chosen('Leg joints')).toBe('joints');
     openGroup('Feet');expect(chosen('Feet on the floor')).toBe('legs');
+  });
+  it('explains a saved lift with legs on the hero’s joints, and saved shortened shins without them',async()=>{
+    const saved={mapping:analysis.suggestions.mapping,source_roles:analysis.suggestions.source!.roles,target_roles:analysis.suggestions.target.roles,fit_mode:'preserve_proportions',fit_floor:'lift',fit_leg_joints:'joints'};
+    const {unmount}=render(<Harness start={{...initial,preparation_options:saved}}/>);await check();openPanel('Fit & review');
+    expect(screen.getByText(/Feet on the floor → Move the whole character up or down cannot be used with this Leg joints choice/)).toHaveAttribute('role','alert');
+    openGroup('Feet');expect(chosen('Feet on the floor')).toBe('lift');
+    unmount();
+    render(<Harness start={{...initial,preparation_options:{...saved,fit_floor:'shins',fit_leg_joints:'pelvis'}}}/>);await check();openPanel('Fit & review');
+    expect(screen.getByText(/Feet on the floor → Shorten the shins needs a Leg joints choice that puts the legs on the hero’s joints/)).toHaveAttribute('role','alert');
+    openGroup('Feet');expect(chosen('Feet on the floor')).toBe('shins');
   });
   it('follows all pelvis suggestions across pages and filters, then follows the other suggested joints',async()=>{
     const hips=analysis.suggestions.source!.roles.pelvis!,pelvis=analysis.suggestions.target.roles.pelvis!;
@@ -194,8 +269,7 @@ describe('Native preparation review boundary',()=>{
   it('stops at a missing shape key choice and prepares once it is made',async()=>{
     native.preparationInspect.mockResolvedValue({...analysis,analysis:{...analysis.analysis,morphs:[{name:'body/Smile',mesh:'body',shape:'Smile'}]},geometry_customization:{props:[],face:null}});
     native.preparationReview.mockImplementation(async(_project,_analysis,options)=>options.shape_key_mode?[]:[{tab:'shape keys',message:'Choose Shape key handling before conversion.'}]);
-    render(<Harness/>);await check();openPanel('Fit & review');
-    // The group that needs a choice is the one open.
+    render(<Harness/>);await check();openPanel('^Shape keys');
     expect(chosen('Shape key handling')).toBe('');
     fireEvent.click(screen.getByRole('button',{name:'Prepare model'}));await screen.findByText(/Choose Shape key handling before conversion/);
     expect(native.preparationConvert).not.toHaveBeenCalled();
@@ -207,15 +281,14 @@ describe('Native preparation review boundary',()=>{
   it('takes a shape key choice back to not chosen, so Prepare model asks again',async()=>{
     native.preparationInspect.mockResolvedValue({...analysis,analysis:{...analysis.analysis,morphs:[{name:'body/Smile',mesh:'body',shape:'Smile'}]},geometry_customization:{props:[],face:null}});
     native.preparationReview.mockImplementation(async(_project,_analysis,options)=>options.shape_key_mode?[]:[{tab:'shape keys',message:'Choose Shape key handling before conversion.'}]);
-    render(<Harness/>);await check();openPanel('Fit & review');
+    render(<Harness/>);await check();openPanel('^Shape keys');
     // Nothing chosen: nothing to clear.
     expect(screen.queryByRole('button',{name:'Clear this choice'})).toBeNull();
     choose('Shape key handling','basis_static');
     expect(current().preparation_options.shape_key_mode).toBe('basis_static');
     expect(screen.getByRole('tab',{name:/^Shape keys/})).toHaveTextContent('Base shape');
-    openGroup('Shape keys');
     fireEvent.click(screen.getByRole('button',{name:'Clear this choice'}));
-    // The key is gone (not an empty string), no card is chosen and the chip asks again.
+    // The key is gone (not an empty string), no card is chosen and the tab asks again.
     expect('shape_key_mode' in current().preparation_options).toBe(false);
     expect(chosen('Shape key handling')).toBe('');
     expect(screen.getByRole('tab',{name:/^Shape keys/})).toHaveTextContent('Needs your choice');
@@ -370,3 +443,10 @@ describe('Simple view',()=>{
   });
 });
 
+describe('Prepare model heading',()=>{
+  it('names no hero when the project has none',()=>{
+    render(<Harness start={{...initial,hero_name:'',original_model:''} as Project}/>);
+    expect(screen.getByText("Your model is fitted to the hero's skeleton so it moves with the hero's animations. Most models are ready in one click.")).toBeVisible();
+    expect(screen.queryByText(/fitted to 's skeleton/)).toBeNull();
+  });
+});

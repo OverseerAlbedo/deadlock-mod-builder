@@ -129,7 +129,7 @@ impl SourceService<'_> {
             let compiled = (!project.original_compiled.is_empty()).then(||Path::new(&project.original_compiled));
             let source = (!project.imported_source.is_empty()).then(||Path::new(&project.imported_source));
             if source.is_some_and(|p|!p.is_dir()) {return Err(invalid(format!("Imported source folder does not exist: {}", project.imported_source)));}
-            if source.is_none() && pak.is_none() && !compiled.is_some_and(|p|p.is_file()) {return Err(invalid("Select Deadlock's pak01_dir.vpk in Setup, or import a decompiled source folder."));}
+            if source.is_none() && pak.is_none() && !compiled.is_some_and(|p|p.is_file()) {return Err(invalid("Select Deadlock's pak01_dir.vpk in Settings, or import a decompiled source folder."));}
             let fingerprint = self.clock.measure("Fingerprint original source inputs", Some(span.id()), |_| {
                 let mut signature = BaseFingerprint {model:project.original_model.clone(), cli:self.settings.source2viewer.clone(), ..Default::default()};
                 if let Some(pak) = pak {signature.pak_index_sha256=Some(safety::digest_with_cancel(pak,self.cancel)?);}

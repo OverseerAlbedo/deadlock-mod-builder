@@ -38,7 +38,7 @@ export function WeaponModels({project,variants,change,disabled,fail}:{project:Pr
   }
   const busy=disabled||working;
   return <details className="technical prep-weapon-models"><summary>{tp(rows.length,{other:'Weapon model ({count})'})}</summary>
-    <p className="hint">{t('Some heroes carry their gun as a separate model. To replace it with your gun, create a weapon project for that model: it uses your character file or a separate gun file, keeps only the gun and fits it to the original gun\'s grip, barrel and size. It is built into this mod together with the character. Open the new project afterwards and run Model preparation once.')}</p>
+    <p className="hint">{t('Some heroes carry their gun as a separate model. To replace it with your gun, create a weapon project for that model: it uses your character file or a separate gun file, keeps only the gun and fits it to the original gun\'s grip, barrel and size. It is built into this mod together with the character. Open the new project afterwards and prepare its model once on Prepare model.')}</p>
     <fieldset className="prep-weapon-actions" disabled={busy}><legend>{t('Take the gun from')}</legend>
       <label className="checkbox checkbox-line"><input type="radio" name="weapon-gun-source" checked={gunSource==='character'} onChange={()=>setGunSource('character')}/>{project.preparation_source?t('The character file ({file})',{file:basename(project.preparation_source)}):t('The character file')}</label>
       <label className="checkbox checkbox-line"><input type="radio" name="weapon-gun-source" checked={gunSource==='file'} onChange={()=>setGunSource('file')}/>{t('A separate gun file (Blender, FBX, glTF or MMD)')}</label>

@@ -155,12 +155,20 @@ fn feet_on_the_floor_choices_match_the_retarget() {
     let script = include_str!("../resources/blender/retarget.py");
     let modes = fitting::FLOOR_MODES.iter().map(|m| format!("'{m}'")).collect::<Vec<_>>().join(", ");
     assert!(script.contains(&format!("\nFLOOR_MODES = ({modes})")), "retarget.py FLOOR_MODES is not ({modes})");
+    let on_joints = fitting::ON_JOINTS_FLOORS.iter().map(|m| format!("'{m}'")).collect::<Vec<_>>().join(", ");
+    assert!(script.contains(&format!("\nON_JOINTS_FLOORS = ({on_joints})")), "retarget.py ON_JOINTS_FLOORS is not ({on_joints})");
+    let page = include_str!("../../../../src/preparation/models.ts");
+    let quoted = |list: &[&str]| list.iter().map(|m| format!("'{m}'")).collect::<Vec<_>>().join(",");
+    assert!(page.contains(&format!("export const FLOOR_MODES = [{}] as const;", quoted(&fitting::FLOOR_MODES))), "models.ts FLOOR_MODES differs");
+    assert!(page.contains(&format!("export const ON_JOINTS_FLOORS: readonly FloorFit[] = [{}];", quoted(&fitting::ON_JOINTS_FLOORS))), "models.ts ON_JOINTS_FLOORS differs");
+    assert!(fitting::FLOOR_MODES.contains(&fitting::SHINS) && fitting::ON_JOINTS_FLOORS.contains(&fitting::SHINS));
     let mut options = deadlock_project::PreparationOptions::default();
     assert_eq!(fitting::floor(&options).unwrap(), "ankles");
     for mode in fitting::FLOOR_MODES {
         options.values.insert("fit_floor".into(), mode.into());
         assert_eq!(fitting::floor(&options).unwrap(), mode);
-        assert!(fitting::mode(&options).is_ok());
+        // Shorten the shins needs the legs on the hero's joints (Preserve source proportions).
+        assert_eq!(fitting::mode(&options).is_ok(), mode != fitting::SHINS, "{mode}");
     }
     let mut previous = deadlock_project::PreparationOptions::default();
     options.values.insert("fit_floor".into(), "ankles".into());
@@ -173,6 +181,47 @@ fn feet_on_the_floor_choices_match_the_retarget() {
         options.values.insert("fit_floor".into(), wrong);
         assert!(fitting::mode(&options).unwrap_err().to_string().contains("Feet on the floor"));
     }
+}
+
+/// Feet on the floor never chosen: Shorten the shins where it is allowed (the legs
+/// on the hero's joints with Preserve source proportions, and a model whose own
+/// ankles can be added), Line up the ankles everywhere else. A stored way stays.
+#[test]
+fn feet_on_the_floor_default_follows_the_legs_on_the_hero_joints() {
+    use deadlock_preparation::fitting;
+    use serde_json::json;
+    let mut options = deadlock_project::PreparationOptions::default();
+    assert_eq!(fitting::default_floor(&options, true), "ankles");
+    options.values.insert("fit_mode".into(), json!("preserve_proportions"));
+    for legs in fitting::LEG_JOINT_MODES {
+        options.values.insert("fit_leg_joints".into(), json!(legs));
+        let on_joints = fitting::LEGS_ON_HERO_JOINTS.contains(&legs);
+        assert_eq!(fitting::default_floor(&options, true), if on_joints { "shins" } else { "ankles" }, "{legs}");
+        assert_eq!(fitting::default_floor(&options, false), "ankles", "{legs} without own ankles");
+        assert_eq!(fitting::floor_in_use(&options, true).unwrap(), fitting::default_floor(&options, true));
+        // The default is never a refused combination.
+        let mut used = options.clone();
+        used.values.insert("fit_floor".into(), json!(fitting::default_floor(&options, true)));
+        fitting::mode(&used).unwrap();
+        // A stored way is kept, Line up the ankles too.
+        for floor in fitting::FLOOR_MODES {
+            used.values.insert("fit_floor".into(), json!(floor));
+            assert_eq!(fitting::floor_in_use(&used, true).unwrap(), floor);
+        }
+    }
+    options.values.insert("fit_mode".into(), json!("match_target"));
+    options.values.insert("fit_leg_joints".into(), json!("joints"));
+    assert_eq!(fitting::default_floor(&options, true), "ankles");
+    options.values.insert("fit_floor".into(), json!("feet"));
+    assert!(fitting::floor_in_use(&options, true).is_err());
+    // The same rule in Blender's script and on the page.
+    let script = include_str!("../resources/blender/retarget.py");
+    assert!(script.contains("\ndef default_floor(fit_mode, leg_joints, own_ankles):\n"), "retarget.py default_floor");
+    assert!(script.contains("    return 'shins' if fit_mode == 'preserve_proportions' and leg_joints in LEGS_ON_HERO_JOINTS and own_ankles else 'ankles'\n"), "retarget.py default_floor rule");
+    let worker = include_str!("../resources/blender/worker.py");
+    assert!(worker.contains("fit_floor=options['fit_floor'] if 'fit_floor' in options else default_floor(fit_mode,fit_leg_joints,mode=='rigged_humanoid')"), "worker.py default");
+    let page = include_str!("../../../../src/preparation/models.ts");
+    assert!(page.contains("export const floorDefault=(onJoints:boolean,ownAnkles:boolean):FloorFit=>onJoints&&ownAnkles?'shins':'ankles';"), "models.ts floorDefault");
 }
 
 #[test]
@@ -200,21 +249,40 @@ fn leg_joint_choices_match_the_retarget_and_the_page() {
         assert_eq!(fitting::mode(&options).unwrap(), fitting::PRESERVE_PROPORTIONS);
         for floor in fitting::FLOOR_MODES {
             options.values.insert("fit_floor".into(), floor.into());
-            let refused = floor == "legs" && fitting::LEGS_ON_HERO_JOINTS.contains(&mode);
+            // Legs on the hero's joints take only the floor ways that keep them there
+            // (shortened or lengthened legs and a lift would take them off again);
+            // the shortened shins need the legs on the hero's joints.
+            let on_joints = fitting::LEGS_ON_HERO_JOINTS.contains(&mode);
+            let refused = if on_joints { !fitting::ON_JOINTS_FLOORS.contains(&floor) } else { floor == fitting::SHINS };
             assert_eq!(fitting::mode(&options).is_err(), refused, "{mode} with {floor}");
             if refused {
                 let message = fitting::mode(&options).unwrap_err().to_string();
                 assert!(message.contains("Leg joints") && message.contains("Feet on the floor"), "{message}");
+                assert_eq!(message, if on_joints { fitting::LEG_FLOOR_REFUSED } else { fitting::SHINS_NEEDS_JOINTS }, "{mode} with {floor}");
             }
         }
         options.values.remove("fit_floor");
     }
-    // Match hero proportions ignores the choice, even next to shortened legs.
+    for floor in ["legs", "lift"] {
+        options.values.insert("fit_leg_joints".into(), json!("joints"));
+        options.values.insert("fit_floor".into(), json!(floor));
+        assert_eq!(fitting::mode(&options).unwrap_err().to_string(), fitting::LEG_FLOOR_REFUSED, "joints with {floor}");
+    }
+    options.values.insert("fit_floor".into(), json!("shins"));
+    assert_eq!(fitting::mode(&options).unwrap(), fitting::PRESERVE_PROPORTIONS);
+    options.values.remove("fit_floor");
+    // Match hero proportions ignores the choice, even next to shortened legs or a lift,
+    // but the shortened shins need the legs on the hero's joints.
     let mut matched = options.clone();
     matched.values.insert("fit_mode".into(), json!("match_target"));
-    matched.values.insert("fit_floor".into(), json!("legs"));
     matched.values.insert("fit_leg_joints".into(), json!("joints"));
-    assert_eq!(fitting::mode(&matched).unwrap(), fitting::MATCH_TARGET);
+    for floor in ["legs", "lift"] {
+        matched.values.insert("fit_floor".into(), json!(floor));
+        assert_eq!(fitting::mode(&matched).unwrap(), fitting::MATCH_TARGET);
+    }
+    matched.values.insert("fit_floor".into(), json!("shins"));
+    assert_eq!(fitting::mode(&matched).unwrap_err().to_string(), fitting::SHINS_NEEDS_JOINTS);
+    matched.values.insert("fit_floor".into(), json!("legs"));
     for wrong in [json!("knees"), json!("Pelvis"), json!(true), json!(null), json!(1)] {
         options.values.insert("fit_leg_joints".into(), wrong);
         assert!(fitting::mode(&options).unwrap_err().to_string().contains("Leg joints"));
@@ -249,7 +317,7 @@ fn finger_joint_choice_matches_the_worker_the_retarget_and_the_page() {
     use serde_json::json;
     let script = include_str!("../resources/blender/retarget.py");
     assert!(script.contains(&format!("\nFINGER_JOINT_POLICY = '{}'", fitting::FINGER_JOINT_POLICY)), "retarget.py FINGER_JOINT_POLICY is not {}", fitting::FINGER_JOINT_POLICY);
-    assert!(script.contains("fit_leg_joints='pelvis', fit_finger_joints=True):"), "rest_maps must default fit_finger_joints to on");
+    assert!(script.contains("fit_leg_joints='pelvis', fit_finger_joints=True, own_arms=False, face_bones=None):"), "rest_maps must default fit_finger_joints to on");
     assert!(script.contains("audit['finger_joint_fit'] = finger_joint_fit("), "the choice must be recorded as finger_joint_fit");
     // The choice takes effect only with the arms on the hero's joints, in the
     // snap, the bend's pivot, the record and the note alike.
@@ -265,7 +333,8 @@ fn finger_joint_choice_matches_the_worker_the_retarget_and_the_page() {
     assert!(models.contains("fit_finger_joints?:boolean;"), "models.ts PreparationOptions lacks fit_finger_joints");
     let panel = include_str!("../../../../src/preparation/panels/FitPanel.tsx");
     assert!(panel.contains("value={options.fit_finger_joints??true}"), "the page must show the choice on when unset");
-    assert!(panel.contains("disabled={busy||ownArms||!(options.fit_arm_joints??true)}"), "the page must disable the choice while the arms are not aligned or the own arms are chosen");
+    assert!(panel.contains("disabled={busy||!(options.fit_arm_joints??true)}"), "the page must disable the choice while the arms are not aligned");
+    assert!(panel.contains("{preserve&&!ownArms&&<><Check label={t('Put finger joints on the hero’s (recommended)')}"), "the page must not offer the choice while the own arms are in use");
 
     let mut options = PreparationOptions::default();
     assert!(fitting::finger_joints(&options).unwrap());
@@ -328,7 +397,7 @@ fn foot_turn_choice_matches_the_worker_the_retarget_and_the_page() {
     assert!(script.contains(&format!("\nFOOT_TURN_POLICY = '{}'", fitting::FOOT_TURN_POLICY)), "retarget.py FOOT_TURN_POLICY is not {}", fitting::FOOT_TURN_POLICY);
     assert!(script.contains("\nFOOT_TURN_SHARE = 2 / 3\n"), "retarget.py FOOT_TURN_SHARE must be two thirds");
     assert!((fitting::FOOT_TURN_SHARE - 2.0 / 3.0).abs() < 1e-15);
-    assert!(script.contains("fit_finger_curl=True,\n              foot_turn=None, fit_leg_joints='pelvis', fit_finger_joints=True):"), "rest_maps must leave the feet as fitted without a record");
+    assert!(script.contains("fit_finger_curl=True,\n              foot_turn=None, fit_leg_joints='pelvis', fit_finger_joints=True, own_arms=False, face_bones=None):"), "rest_maps must leave the feet as fitted without a record");
     assert!(script.contains("    return bool(fit_foot_turn) and fit_mode == 'preserve_proportions' and bool(rigged)"), "the turn needs the choice, Preserve source proportions and a rigged source");
     assert!(script.contains("turn = round((hero - model) * FOOT_TURN_SHARE, 3)"), "the turn is the share of the hero's toe-out minus the model's");
     assert!(script.contains("    turn_feet(role_maps, sp, source_roles, foot_turn)\n    floor = min("), "the feet turn before the floor step");
@@ -339,7 +408,7 @@ fn foot_turn_choice_matches_the_worker_the_retarget_and_the_page() {
     let worker = include_str!("../resources/blender/worker.py");
     assert!(worker.contains("fit_foot_turn=options.get('fit_foot_turn',True)"), "worker.py must read the choice with the default on");
     assert!(worker.contains("if foot_turn_applies(fit_foot_turn,fit_mode,mode=='rigged_humanoid') and not job.get('correction',False) else None)"), "the measurement must follow foot_turn_applies");
-    assert_eq!(worker.matches("foot_turn=feet)").count(), 3, "every rest_maps call in worker.py gets the turn");
+    assert_eq!(worker.matches("foot_turn=feet, own_arms=fit_own_arms)").count(), 3, "every rest_maps call in worker.py gets the turn");
     let models = include_str!("../../../../src/preparation/models.ts");
     assert!(models.contains("fit_foot_turn?:boolean;"), "models.ts PreparationOptions lacks fit_foot_turn");
     let panel = include_str!("../../../../src/preparation/panels/FitPanel.tsx");
@@ -418,12 +487,13 @@ fn own_arms_choice_matches_the_worker_and_the_page() {
         options.values.insert("fit_own_arms".into(), wrong);
         assert!(fitting::mode(&options).unwrap_err().to_string().contains("own-arms choice must be on or off"));
     }
-    // Refused with Match hero proportions (and with the fit mode unset, which is Match).
+    // Kept but not used with Match hero proportions (and with the fit mode unset,
+    // which is Match): the choice stays for a return to Preserve source proportions.
     for mode in [Some("match_target"), None] {
         let mut matched = PreparationOptions::default();
         if let Some(mode) = mode { matched.values.insert("fit_mode".into(), json!(mode)); }
         matched.values.insert("fit_own_arms".into(), json!(true));
-        assert_eq!(fitting::mode(&matched).unwrap_err().to_string(), own_arms::NEEDS_PRESERVE);
+        assert_eq!(fitting::mode(&matched).unwrap(), fitting::MATCH_TARGET);
         matched.values.insert("fit_own_arms".into(), json!(false));
         fitting::mode(&matched).unwrap();
     }
@@ -455,4 +525,22 @@ fn own_arms_choice_matches_the_worker_and_the_page() {
         changed.values.insert(key.into(), value);
         fitting::check_unchanged(&previous, &changed).unwrap();
     }
+}
+/// A finger that follows the finger beside it on a hero hand with one finger
+/// chain (`automap::finger_sibling`) is accepted by the worker without the review
+/// of body-following motion, and takes that finger's whole fitted rest map (its
+/// rest curl and its joint move as well), in both fit modes.
+#[test]
+fn a_finger_beside_the_heros_one_finger_chain_shares_its_fit() {
+    assert!(automap::finger_sibling("人指２.L", "中指２.L"));
+    assert!(automap::finger_sibling("mixamorig:LeftHandRing1", "mixamorig:LeftHandMiddle1"));
+    assert!(!automap::finger_sibling("人指２.L", "中指１.L"), "another joint");
+    assert!(!automap::finger_sibling("人指２.L", "中指２.R"), "another hand");
+    assert!(!automap::finger_sibling("親指１.L", "中指１.L"), "the thumb");
+    let script = include_str!("../resources/blender/retarget.py");
+    assert!(script.contains("\ndef finger_siblings(follow_anchors, source_parents, mapping):\n"));
+    assert!(script.contains("        if name in siblings:\n            continue  # A finger beside its anchor (finger_siblings)."));
+    assert_eq!(script.matches(" share_finger_maps(result, siblings, audit)\n").count(), 2, "both fit modes, after the finger fits");
+    let worker = include_str!("../resources/blender/worker.py");
+    assert!(worker.contains("    reviewed = {n: a for n, a in following.items() if n not in finger_siblings(following, parents, mapping)}\n    if reviewed and options.get('follow_motion_reviewed') is not True:"));
 }

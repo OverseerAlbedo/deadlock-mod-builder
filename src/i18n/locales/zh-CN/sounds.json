@@ -128,9 +128,7 @@
   "Load your character’s assets": "加载英雄资源",
   "Connect your game to get started": "连接游戏以开始使用",
   "Browse the original sounds before choosing what to replace. Your saved replacements stay in Replaced only.": "先浏览原版声音，再决定替换哪些。你保存的替换会保留在“仅显示已替换”中。",
-  "Choose the original game VPK in Setup, then return here to load this character’s icons, sounds and effects.": "请在“设置”中选择原版游戏 VPK，然后回到这里加载此英雄的图标、声音和特效。",
   "Load character assets": "加载英雄资源",
-  "Open Setup": "打开设置",
   "No matching sounds": "没有匹配的声音",
   "No replacements yet": "暂无替换",
   "No sounds with these tags": "没有带这些标签的声音",
@@ -228,5 +226,7 @@
   "page|Previous": "上一页",
   "page|Next": "下一页",
   "{value} s": "{value} 秒",
-  "{low}–{high} s": "{low}–{high} 秒"
+  "{low}–{high} s": "{low}–{high} 秒",
+  "Choose the original game VPK in Settings, then return here to load this character’s icons, sounds and effects.": "请在“设置”中选择 Deadlock 游戏资源包，然后回到这里加载此英雄的图标、声音和特效。",
+  "Open Settings": "打开“设置”"
 }

@@ -13,6 +13,7 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, EdgesGeometry, LineDashedMaterial, LineSegments, PerspectiveCamera, Vector3, type Group } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { decodePreview, floatBuffer, indexBuffer, type PreviewScene } from "../preview/packet";
+import { useViewColors, useViewStage } from "../theme/ViewBackdrop";
 import type { FitAnswer } from "./objectCatalog";
 import type { ObjectBounds, ObjectCollisionShape } from "./objectTypes";
 
@@ -198,6 +199,9 @@ function Controls({ bounds, reset, frameKey, mode }: { bounds: ObjectBounds; res
 
 function Objects({ answer, mode, collision, motion, frame }: { answer: FitAnswer; mode: ObjectViewMode; collision: boolean; motion?: ObjectMotion | null; frame: number }) {
   const { invalidate } = useThree();
+  const view = useViewColors();
+  // A theme colour as it reads on the 3D view's backdrop (themeColor gives rgb(), ink takes hex).
+  const inked = (css: string) => new Color(view.ink(`#${new Color(css).getHexString()}`));
   const shapes = useMemo(() => {
     const points = collisionLines(answer.view.collision ?? []);
     if (!points.length) return null;
@@ -229,9 +233,9 @@ function Objects({ answer, mode, collision, motion, frame }: { answer: FitAnswer
     invalidate();
   }, [game, yours, motion, frame, invalidate]);
   const colors = useMemo(() => ({
-    accent: new Color(themeColor("--accent", "#9d8bff")),
-    reference: new Color(themeColor("--secondary", "#9aa3bd")),
-  }), [answer]);
+    accent: inked(themeColor("--accent", "#9d8bff")),
+    reference: inked(themeColor("--secondary", "#9aa3bd")),
+  }), [answer, view]); // eslint-disable-line react-hooks/exhaustive-deps -- a new answer reads the theme again
   const span = useMemo(() => {
     const { min, max } = answer.view.game_bounds;
     return Math.max(new Vector3(...max).distanceTo(new Vector3(...min)), 0.01);
@@ -239,7 +243,7 @@ function Objects({ answer, mode, collision, motion, frame }: { answer: FitAnswer
   const dash = useMemo(() => new LineDashedMaterial({ color: colors.reference, dashSize: span / 60, gapSize: span / 90, transparent: true, opacity: 0.95 }), [colors, span]);
   useEffect(() => () => dash.dispose(), [dash]);
   // The collision in the warning colour, dashed more coarsely than the game's outline.
-  const warn = useMemo(() => new LineDashedMaterial({ color: new Color(themeColor("rgb(var(--warn-rgb))", "#d6aa40")), dashSize: span / 30, gapSize: span / 60, depthTest: false, transparent: true, opacity: 0.95 }), [span, answer]);
+  const warn = useMemo(() => new LineDashedMaterial({ color: inked(themeColor("rgb(var(--warn-rgb))", "#d6aa40")), dashSize: span / 30, gapSize: span / 60, depthTest: false, transparent: true, opacity: 0.95 }), [span, answer, view]); // eslint-disable-line react-hooks/exhaustive-deps -- inked follows view
   useEffect(() => () => warn.dispose(), [warn]);
   const gameGroup = useRef<Group>(null);
   const yoursGroup = useRef<Group>(null);
@@ -252,7 +256,7 @@ function Objects({ answer, mode, collision, motion, frame }: { answer: FitAnswer
   const { min, max } = viewBounds(answer);
   const center = new Vector3(...min).add(new Vector3(...max)).multiplyScalar(0.5);
   const size = Math.max(span, new Vector3(...max).distanceTo(new Vector3(...min)));
-  const grid = useMemo(() => [themeColor("--border", "#30363d"), themeColor("--border-subtle", "#24292f")], []);
+  const grid = view.grid;
   return (
     <>
       <ambientLight intensity={0.8} />
@@ -285,8 +289,9 @@ class SceneBoundary extends Component<{ children: ReactNode; fallback: (message:
   render() { return this.state.message ? this.props.fallback(this.state.message) : this.props.children; }
 }
 export default function ObjectScene(props: ObjectSceneProps) {
+  const stage = useViewStage();
   return (
-    <SceneBoundary fallback={(message) => <p className="objects-view-line" role="status"><T text="The 3D view could not draw this object: {message}" values={{ message }} /></p>}>
+    <div className="view-stage" {...stage}><SceneBoundary fallback={(message) => <p className="objects-view-line" role="status"><T text="The 3D view could not draw this object: {message}" values={{ message }} /></p>}>
       <Canvas
         frameloop="demand"
         dpr={[1, 1.5]}
@@ -297,6 +302,6 @@ export default function ObjectScene(props: ObjectSceneProps) {
         <Objects answer={props.answer} mode={props.mode} collision={props.collision ?? false} motion={props.motion} frame={props.frame ?? 0} />
         <Controls bounds={frameBounds(props.answer, props.mode, props.collision ?? false)} reset={props.reset} frameKey={props.frameKey} mode={props.mode} />
       </Canvas>
-    </SceneBoundary>
+    </SceneBoundary></div>
   );
 }

@@ -27,6 +27,11 @@ def esc(text: str) -> str:
     return html.escape(text, quote=True)
 
 
+def display_width(text: str) -> int:
+    """Width in Latin letters: East Asian wide characters count 2."""
+    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in text)
+
+
 @dataclass(frozen=True)
 class Page:
     path: str  # URL path below the site root: "" for home, "guide/" ...
@@ -67,6 +72,127 @@ class Language:
 
 
 # ---------------------------------------------------------------- English
+
+# The handbook: a hub page (docs/handbook/README.md) and many short pages, one per
+# page, step or choice of the app. Simplified Chinese has every page too
+# (docs/zh-CN/handbook/, CHINESE_HANDBOOK_PAGES below); site/build.py fails when an
+# English page has no Chinese twin or the twin lacks one of its headings, pictures
+# or Handbook links (check_handbook_pairs).
+# (file name without .md, name in the page title, description)
+HANDBOOK_PAGES = [
+    ("what-you-need", "What you need and the first start",
+     "What you need before your first Deadlock mod, how to install Deadlock Mod Builder and what the New-user setup asks on the first start."),
+    ("folders-and-tools", "Settings: Folders and tools",
+     "How to tell Deadlock Mod Builder where Deadlock, Blender, Source 2 Viewer CLI and Reduced CSDK 13 are, and how Test my setup checks them."),
+    ("the-app-window", "The app window",
+     "The sidebar, the six numbered steps, the top bar, Simple and Expert, Notifications, Logs and Step timings of Deadlock Mod Builder."),
+    ("projects", "Projects",
+     "New, Open, Save and Save as for Deadlock Mod Builder projects, Undo and Redo, customization presets and a copy of a project for another hero."),
+    ("character-and-model", "Step 1: Character & model",
+     "Step 1 of a Deadlock mod: choose the hero your mod replaces and your model file, and name the project."),
+    ("prepare-model", "Step 2: Prepare model",
+     "Step 2 of a Deadlock mod: the app fits your model to the hero's skeleton. What Prepare automatically does and what to do when it stops."),
+    ("body-roles-and-joint-matches", "Prepare model: Body roles and Joint matches",
+     "The Body roles and Joint matches tabs of Prepare model: which bone of your model is each joint, and where its other bones go."),
+    ("prepare-moving-parts", "Prepare model: Moving parts",
+     "The Moving parts tab of Prepare model: keep the hair, cloth and tail bones of your rig, and add breast or butt bones for bounce."),
+    ("prepare-gun", "Prepare model: Gun",
+     "The Gun tab of Prepare model: use your gun instead of the hero's, keep the hero's gun, or hold both; fit it with the adjust buttons."),
+    ("prepare-shape-keys", "Prepare model: Shape keys",
+     "The Shape keys tab of Prepare model: keep the saved shape, use the base shape, or set an expression with a slider per key while your model follows."),
+    ("fit-and-review", "Prepare model: Fit & review",
+     "The Fit & review tab of Prepare model: proportions and arms, feet, legs, hands, Face in the game (Beta) and the buttons."),
+    ("appearance-and-weapons", "Step 3: Appearance & weapons",
+     "Step 3 of a Deadlock mod: check the materials and their images, the face layers, the gun and the accessories of your prepared model."),
+    ("mesh-mapping", "Step 4: Mesh mapping",
+     "Step 4 of a Deadlock mod: choose which of your meshes each part of the hero shows in game, keep the hero's own pieces, then Analyze."),
+    ("physics-and-preview", "Step 5: Physics & preview",
+     "Step 5 of a Deadlock mod: choose how hair and cloth move and watch your character stand, run and jump in the movement preview."),
+    ("fine-tune", "Physics & preview: Fine-tune",
+     "The Fine-tune tab of Physics & preview: Stiffness, Damping, Gravity and Swing range for each part type, and the breast, butt and charm switches."),
+    ("physics-moving-parts", "Physics & preview: Moving parts",
+     "The Moving parts tab of Physics & preview: which parts of your model move, their part type and movement, and the Tested cloth setup tab."),
+    ("build-and-install", "Step 6: Build & install",
+     "Step 6 of a Deadlock mod: the project checklist, Analyze, the VPK slot, Build mod, the mod's size, installing, and what to check in game."),
+    ("installed-mods", "Installed mods and the hero tags file",
+     "The Installed mods list of Build & install: every VPK in the addons folder, labels, Update, and the shared hero tags file with Rebuild."),
+    ("extras", "Extras",
+     "The Extras page of Deadlock Mod Builder: replace the hero's icons, sounds and effects, recolor it, rename items and replace ability objects."),
+    ("icons", "Extras: Icons",
+     "The Icons tab of Extras: replace a picture of the hero with your own PNG or JPG, choose how it fits, pause it or remove it."),
+    ("sounds", "Extras: Sounds",
+     "The Sounds tab of Extras: replace or silence the hero's voice lines, ability and weapon sounds, and choose the part of your file that plays."),
+    ("effects", "Extras: Effects",
+     "The Effects tab of Extras: give the hero's ability and weapon effects new colors in Simple or Advanced, or replace an effect file."),
+    ("colors", "Extras: Colors",
+     "The Colors tab of Extras: recolor the hero's own materials or your model's by clicking a color on the character, then tune or tint it."),
+    ("items", "Extras: Items",
+     "The Items tab of Extras: give the shop's items new icons and new names, which every hero sees while your mod is installed."),
+    ("objects", "Extras: Objects",
+     "The Objects tab of Extras: put your own model on an object of the hero's abilities, fit it and choose how it moves."),
+    ("map-textures", "Extras: Map textures",
+     "The Map textures tab of Extras: replace the pictures in the hideout and the posters, ads and banners of the match map, applied on this PC in the app's own file."),
+    ("select-screen", "Select screen",
+     "The Select screen page: what your mod changes on the hero select screen, from the menu animations and the roster picture to the ability pictures."),
+    ("name-picture", "Select screen: Name picture",
+     "The Name picture card of the Select screen page: use your own SVG or PNG for the hero's name and choose how it sits in the name area."),
+    ("hero-tags", "Select screen: Hero tags",
+     "The Hero tags card of the Select screen page: the three short words under the hero's name, their limits and the shared hero tags file."),
+    ("ability-pictures", "Select screen: Roster and ability pictures",
+     "The Roster picture and Ability pictures cards of the Select screen page: replace the hero's card in the hero grid and its ability pictures."),
+    ("menu-animations", "Select screen: Menu animations",
+     "The Menu animations card of the Select screen page: what the hero does on the menu screens, and how to replace it with another animation."),
+    ("motion", "Motion",
+     "The Motion page: play the hero's animations on your character and replace a clip with a clip file, your own animation or a game animation."),
+    ("settings", "Settings",
+     "The Settings page of Deadlock Mod Builder: General, Appearance and its themes, Folders and tools, Storage, Advanced, Shortcuts and about."),
+    ("choose-model-fitting", "Which choice: Model fitting",
+     "Match hero proportions or Preserve source proportions: which Model fitting to choose for your character, and what each one changes."),
+    ("choose-leg-joints", "Which choice: Leg joints",
+     "The five Leg joints choices of Prepare model explained: when the default is right and what to try when knees stretch in deep bends."),
+    ("choose-feet-on-the-floor", "Which choice: Feet on the floor",
+     "Line up the ankles, Shorten the shins, Shorten or lengthen the legs, or Move the whole character: which Feet on the floor way to take."),
+    ("choose-own-arms", "Which choice: Own arms",
+     "Your model's own arms, the default, or arms fitted to the hero: what own arms keeps, when the app falls back, and when to take fitted arms."),
+    ("choose-moving-parts", "Which choice: Moving parts and cloth",
+     "The three physics modes, the part types, Rigid and the movement choices: how to choose how hair, cloth, tails and capes move."),
+    ("glossary", "Glossary",
+     "Every word Deadlock Mod Builder uses, explained in plain words: from addons folder and Analyze to VPK slot and Swing range."),
+    ("faq", "Questions and answers",
+     "Short answers to the questions newcomers ask most about Deadlock Mod Builder: models, heroes, guns, moving parts, installing and updates."),
+    ("whats-new", "What is new in this version",
+     "What is new in this version of Deadlock Mod Builder: new themes, the Select screen page, Shorten the shins, the shared hero tags file and more."),
+]
+
+
+def handbook_docs() -> dict:
+    docs = {
+        "docs/handbook/README.md": Page(
+            path="handbook/",
+            title="Handbook – Deadlock Mod Builder",
+            description=(
+                "The Deadlock Mod Builder handbook: short, plain pages on every page, step and choice of the app, "
+                "in the order a newcomer meets them."
+            ),
+            nav="handbook",
+            label="the handbook",
+            key="handbook",
+        ),
+    }
+    for name, title, description in HANDBOOK_PAGES:
+        # The app's name when the title has room for it (60 characters), else "Handbook".
+        full = f"{title} – Deadlock Mod Builder"
+        docs[f"docs/handbook/{name}.md"] = Page(
+            path=f"handbook/{name}/",
+            title=full if len(full) <= 60 else f"{title} – Handbook",
+            description=description,
+            nav="handbook",
+            label=title,
+            toc=True,
+            key=f"handbook:{name}",
+        )
+    return docs
+
 
 def english_faq(c: dict) -> list:
     repo, issues = c["repo"], c["issues"]
@@ -116,6 +242,9 @@ def english_doc_links(c: dict) -> list:
     return [
         (c["tutorial"], "Step-by-step tutorial",
          "How to make your first Deadlock character mod, from installing the tools to checking it in game."),
+        (c["handbook"], "Handbook",
+         "Short, plain pages for newcomers: every page, tab and choice of the app, which choice to take, "
+         "a glossary and answers to common questions."),
         (c["guide"], "Model preparation guide",
          "The six steps, joint matches, textures, moving parts, the movement preview, gun customization "
          "and the Extras (sounds, effects, items, ability objects, colors)."),
@@ -179,6 +308,7 @@ ENGLISH = Language(
             toc=True,
             key="troubleshooting",
         ),
+        **handbook_docs(),
         "CHANGELOG.md": Page(
             path="changelog/",
             title="Changelog – Deadlock Mod Builder",
@@ -207,6 +337,7 @@ ENGLISH = Language(
         "skip": "Skip to content",
         "nav_label": "Main",
         "nav_tutorial": "Tutorial",
+        "nav_handbook": "Handbook",
         "nav_guide": "Guide",
         "nav_troubleshooting": "Troubleshooting",
         "nav_changelog": "Changelog",
@@ -239,6 +370,124 @@ ENGLISH = Language(
 
 
 # ---------------------------------------------------------------- Simplified Chinese
+
+# The handbook in Chinese: the same file names as HANDBOOK_PAGES, below docs/zh-CN/handbook/.
+# (file name without .md, name in the page title, description)
+CHINESE_HANDBOOK_PAGES = [
+    ("what-you-need", "所需环境与首次启动",
+     "制作第一个 Deadlock 模组之前需要准备什么，如何安装 Deadlock Mod Builder，以及首次启动时新手引导会询问哪些内容。"),
+    ("folders-and-tools", "设置：文件夹与工具",
+     "如何告诉 Deadlock Mod Builder 去哪里找 Deadlock、Blender、Source 2 Viewer CLI 和 Reduced CSDK 13，以及“测试我的设置”如何检查它们。"),
+    ("the-app-window", "应用窗口",
+     "Deadlock Mod Builder 的侧边栏、六个带编号的步骤、顶栏、简单与专家模式、通知、日志和步骤耗时。"),
+    ("projects", "项目",
+     "Deadlock Mod Builder 项目的新建、打开、保存和另存为，撤销和重做，自定义预设，以及为另一位英雄制作项目副本。"),
+    ("character-and-model", "第 1 步：角色与模型",
+     "制作 Deadlock 模组的第 1 步：选择你的模组要替换的英雄和你的模型文件，并为项目命名。"),
+    ("prepare-model", "第 2 步：准备模型",
+     "制作 Deadlock 模组的第 2 步：应用把你的模型适配到英雄的骨架上。介绍“自动准备”做了什么，以及它停下时该怎么办。"),
+    ("body-roles-and-joint-matches", "准备模型：身体部位和关节匹配",
+     "“准备模型”的“身体部位”和“关节匹配”选项卡：你的模型的哪根骨骼是哪个关节，其他骨骼放到哪里。"),
+    ("prepare-moving-parts", "准备模型：活动部件",
+     "“准备模型”的“活动部件”选项卡：保留你的骨架中头发、布料和尾巴的骨骼，并为弹动添加胸部或臀部骨骼。"),
+    ("prepare-gun", "准备模型：枪械",
+     "“准备模型”的“枪械”选项卡：用你的枪械代替英雄的枪械、保留英雄的枪械或两把都拿，并用调整按钮适配它。"),
+    ("prepare-shape-keys", "准备模型：形态键",
+     "“准备模型”的“形态键”选项卡：保留保存时的形状、使用基础形状，或用每个形态键一个滑块设置表情，你的模型会跟随变化。"),
+    ("fit-and-review", "准备模型：适配与检查",
+     "“准备模型”的“适配与检查”选项卡：比例和手臂、双脚、腿部、双手、游戏中的面部（测试版）以及各个按钮。"),
+    ("appearance-and-weapons", "第 3 步：外观与武器",
+     "制作 Deadlock 模组的第 3 步：检查准备好的模型的材质及其图片、面部图层、枪械和配饰。"),
+    ("mesh-mapping", "第 4 步：网格映射",
+     "制作 Deadlock 模组的第 4 步：选择英雄的每个部分在游戏中显示你的哪些网格，保留英雄自己的部件，然后进行分析。"),
+    ("physics-and-preview", "第 5 步：物理与预览",
+     "制作 Deadlock 模组的第 5 步：选择头发和布料如何摆动，并在动态预览中观看你的角色站立、奔跑和跳跃。"),
+    ("fine-tune", "物理与预览：微调",
+     "“物理与预览”的“微调”选项卡：每种部件类型的硬度、阻尼、重力和摆动范围，以及胸部、臀部和挂饰的开关。"),
+    ("physics-moving-parts", "物理与预览：活动部件",
+     "“物理与预览”的“活动部件”选项卡：你的模型的哪些部件会摆动、它们的部件类型和摆动方式，以及“已验证的布料配置”选项卡。"),
+    ("build-and-install", "第 6 步：构建与安装",
+     "制作 Deadlock 模组的第 6 步：项目检查清单、分析、VPK 槽位、构建模组、模组的大小、安装，以及需要在游戏中检查的内容。"),
+    ("installed-mods", "已安装的模组和英雄标签文件",
+     "“构建与安装”中的“已安装的模组”列表：addons 文件夹中的每个 VPK、标签、更新，以及共享的英雄标签文件和重新生成。"),
+    ("extras", "附加内容",
+     "Deadlock Mod Builder 的“附加内容”页面：替换英雄的图标、声音和特效，为它重新着色，重命名物品，替换技能物体。"),
+    ("icons", "附加内容：图标",
+     "“附加内容”的“图标”选项卡：用你自己的 PNG 或 JPG 替换英雄的图片，选择它的摆放方式，暂停或移除它。"),
+    ("sounds", "附加内容：声音",
+     "“附加内容”的“声音”选项卡：替换英雄的语音、技能和武器声音或将其静音，并选择你的文件中要播放的那一段。"),
+    ("effects", "附加内容：特效",
+     "“附加内容”的“特效”选项卡：在简单或高级模式中为英雄的技能和武器特效换上新颜色，或替换特效文件。"),
+    ("colors", "附加内容：颜色",
+     "“附加内容”的“颜色”选项卡：点击角色上的颜色，为英雄自己的材质或你的模型的材质重新着色，再调整或染色。"),
+    ("items", "附加内容：物品",
+     "“附加内容”的“物品”选项卡：为商店中的物品换上新的图标和名称，安装你的模组后每位英雄都能看到。"),
+    ("objects", "附加内容：技能物体",
+     "“附加内容”的“技能物体”选项卡：把你自己的模型放到英雄技能的物体上，适配它，并选择它如何运动。"),
+    ("map-textures", "附加内容：地图纹理",
+     "“附加内容”的“地图纹理”选项卡：替换藏身处的图片以及对局地图上的海报、广告和横幅，通过本应用自己的一个文件在这台电脑上应用。"),
+    ("select-screen", "选择界面",
+     "“选择界面”页面：你的模组会改变英雄选择界面上的哪些内容，从菜单动画、选人卡片图片到技能图片。"),
+    ("name-picture", "选择界面：名称图片",
+     "“选择界面”页面的“名称图片”卡片：用你自己的 SVG 或 PNG 作为英雄的名称，并选择它在名称区域中的位置。"),
+    ("hero-tags", "选择界面：英雄标签",
+     "“选择界面”页面的“英雄标签”卡片：英雄名称下方的三个短词、它们的限制，以及共享的英雄标签文件。"),
+    ("ability-pictures", "选择界面：选人卡片图片和技能图片",
+     "“选择界面”页面的“选人卡片图片”和“技能图片”卡片：替换英雄网格中英雄的卡片及其技能图片。"),
+    ("menu-animations", "选择界面：菜单动画",
+     "“选择界面”页面的“菜单动画”卡片：英雄在菜单界面上做什么，以及如何用另一段动画替换它。"),
+    ("motion", "动作",
+     "“动作”页面：在你的角色上播放英雄的动画，并用动画片段文件、你自己的动画或游戏中的动画替换某个动画片段。"),
+    ("settings", "设置",
+     "Deadlock Mod Builder 的“设置”页面：常规、外观及其主题、文件夹与工具、存储、高级、快捷键和关于此版本。"),
+    ("choose-model-fitting", "该选哪一项：模型适配",
+     "匹配英雄比例还是保留原模型比例：你的角色该选哪种模型适配，以及每一种会改变什么。"),
+    ("choose-leg-joints", "该选哪一项：腿部关节",
+     "“准备模型”中五种腿部关节选择的说明：什么时候默认选项合适，以及膝盖在深度弯曲时被拉伸该试什么。"),
+    ("choose-feet-on-the-floor", "该选哪一项：双脚贴地",
+     "对齐脚踝、缩短小腿、缩短或拉长腿部，还是整体移动角色：鞋子伸到地面以下或悬空时，双脚贴地该选哪种方式。"),
+    ("choose-own-arms", "该选哪一项：自带的手臂",
+     "你的模型自带的手臂（默认）还是适配到英雄的手臂：自带的手臂保留什么，应用何时改用适配，何时该选适配的手臂。"),
+    ("choose-moving-parts", "该选哪一项：活动部件和布料",
+     "三种物理模式、部件类型、刚性和摆动方式：如何选择头发、布料、尾巴和披风的摆动方式。"),
+    ("glossary", "术语表",
+     "用简单的话解释 Deadlock Mod Builder 使用的每个词：从 addons 文件夹和分析到 VPK 槽位和摆动范围。"),
+    ("faq", "问答",
+     "新手最常问的 Deadlock Mod Builder 问题的简短回答：模型、英雄、枪械、活动部件、安装和更新。"),
+    ("whats-new", "本版本的新内容",
+     "Deadlock Mod Builder 本版本的新内容：新主题、“选择界面”页面、缩短小腿、共享的英雄标签文件等。"),
+]
+
+
+def chinese_handbook_docs() -> dict:
+    docs = {
+        "docs/zh-CN/handbook/README.md": Page(
+            path="zh-cn/handbook/",
+            title="手册 – Deadlock Mod Builder",
+            description=(
+                "Deadlock Mod Builder 手册：用简短易懂的页面介绍应用的每个页面、步骤和选择，"
+                "按新手遇到它们的顺序排列。"
+            ),
+            nav="handbook",
+            label="手册",
+            key="handbook",
+            lang="zh-Hans",
+        ),
+    }
+    for name, title, description in CHINESE_HANDBOOK_PAGES:
+        full = f"{title} – Deadlock Mod Builder"
+        docs[f"docs/zh-CN/handbook/{name}.md"] = Page(
+            path=f"zh-cn/handbook/{name}/",
+            title=full if display_width(full) <= 60 else f"{title} – 手册",
+            description=description,
+            nav="handbook",
+            label=title,
+            toc=True,
+            key=f"handbook:{name}",
+            lang="zh-Hans",
+        )
+    return docs
+
 
 def chinese_faq(c: dict) -> list:
     repo, issues, note = c["repo"], c["issues"], c["note"]
@@ -286,8 +535,11 @@ def chinese_doc_links(c: dict) -> list:
     return [
         (c["tutorial"], "分步教程",
          "如何制作你的第一个 Deadlock 角色模组：从安装工具到在游戏中检查。"),
+        (c["handbook"], "手册",
+         "写给新手的简短易懂的页面：应用的每个页面、选项卡和选择，该选哪一项，"
+         "还有术语表和常见问题的解答。"),
         (c["guide"], "模型准备指南" + note,
-         "五个步骤、关节匹配、贴图、活动部件、动态预览、枪械自定义，以及附加内容"
+         "六个步骤、关节匹配、贴图、活动部件、动态预览、枪械自定义，以及附加内容"
          "（声音、特效、物品、技能物体、颜色）。"),
         (c["troubleshooting"], "故障排除" + note, "兼容性限制和常见故障的解决方法。"),
         (c["changelog"], "更新日志" + note, "每个版本的更改内容。"),
@@ -327,6 +579,7 @@ CHINESE = Language(
             key="tutorial",
             lang="zh-Hans",
         ),
+        **chinese_handbook_docs(),
     },
     sections={
         "Features": "功能",
@@ -349,7 +602,7 @@ CHINESE = Language(
     # that is followed by a letter.
     step=r"\*\*(?P<name>.+?)\*\*(?P<orig>（[^（）]*）)?：\s*(?P<text>.+)",
     formats=r"（([^（）]*DMX[^（）]*)）",
-    quick_steps=5,
+    quick_steps=6,
     title_width=60,
     # Search results show roughly 80 Chinese characters of a description, each
     # about twice as wide as a Latin letter: 40 to 80 Chinese characters, that
@@ -360,6 +613,8 @@ CHINESE = Language(
         "skip": "跳到正文",
         "nav_label": "主导航",
         "nav_tutorial": "教程",
+        # The guide, troubleshooting and changelog are English only: the Chinese name with the foreign note.
+        "nav_handbook": "手册",
         "nav_guide": '指南<span class="nav-note">（英文）</span>',
         "nav_troubleshooting": '故障排除<span class="nav-note">（英文）</span>',
         "nav_changelog": '更新日志<span class="nav-note">（英文）</span>',
@@ -378,7 +633,7 @@ CHINESE = Language(
         "download_windows": "下载 Windows 版",
         "view_github": "在 GitHub 上查看",
         "release_meta": "版本 {version} &middot; Windows x64 安装程序 &middot; 免费开源（AGPL-3.0-or-later）",
-        "steps_title": "五步完成 Deadlock 模型替换",
+        "steps_title": "分步完成 Deadlock 模型替换",
         "tutorial_button": "分步教程",
         "features_title": "功能",
         "requirements_title": "所需环境",
@@ -391,8 +646,3 @@ CHINESE = Language(
 )
 
 LANGUAGES = [ENGLISH, CHINESE]
-
-
-def display_width(text: str) -> int:
-    """Width in Latin letters: East Asian wide characters count 2."""
-    return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in text)

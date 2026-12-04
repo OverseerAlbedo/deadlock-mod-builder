@@ -8,6 +8,7 @@ mod native_paths;
 mod overlay;
 mod planner;
 mod source_zip;
+mod texture_floor;
 mod texture_size;
 
 pub use appearance::{apply_materials, patch_materials, patch_materials_with, patch_text, validate_appearance};
@@ -22,6 +23,7 @@ pub use overlay::{effective_sources, texture_references, validate_materials, Mat
 pub use native_paths::{check_native_paths, NATIVE_PATH_LIMIT};
 pub use planner::{generate, generate_with, material_text, plan, plan_with_bindings, texture_candidates, CHANNELS, INWARD_FACING_SHARE, PRESETS};
 pub use source_zip::{import_zip, SourcePackageSelection};
+pub use texture_floor::{compiled_texture_floor, least_compiled_bytes, PictureFloor, TextureFloor};
 pub use texture_size::{normalize_staged_textures, TextureResize, TextureSizeReceipt, TEXTURE_SIZE_POLICY};
 pub type Plans = std::collections::BTreeMap<String, MaterialChoices>;
 pub type Hashes = std::collections::BTreeMap<String, String>;

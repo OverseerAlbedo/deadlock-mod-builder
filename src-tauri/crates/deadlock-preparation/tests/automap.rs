@@ -139,3 +139,55 @@ fn biped_and_mixamo_fingers_require_matching_complete_chains() {
         assert!(!result.mapping.contains_key(names[0]));
     }
 }
+
+/// A model with five fingers per hand and a hero with all of them, from the
+/// public arm fixture.
+fn five_fingers() -> (Vec<Bone>, Vec<String>, Vec<Bone>) {
+    let v: Value = serde_json::from_str(include_str!("fixtures/arm-deformation.json")).unwrap();
+    (serde_json::from_value(v["source"].clone()).unwrap(), serde_json::from_value(v["weighted"].clone()).unwrap(), serde_json::from_value(v["target"].clone()).unwrap())
+}
+/// A hero whose hands have one finger chain (the middle finger's) besides a
+/// thumb root and the index knuckle: its own skin puts every finger on the
+/// middle chain. The model's other fingers follow the model's middle finger,
+/// joint by joint, on the hero's middle chain; the thumb is left as before.
+/// A hero with every chain keeps its own matches.
+#[test]
+fn fingers_the_hero_has_no_bones_for_follow_its_one_finger_chain() {
+    let (source, weighted, full) = five_fingers();
+    let result = automap::suggest(&source, &weighted, &full, &PreparationOptions::default()).unwrap();
+    for (model, hero) in [("人指１.L", "finger_index_0_L"), ("薬指３.R", "finger_ring_2_R"), ("小指２.L", "finger_pinky_1_L"), ("中指１.L", "finger_middle_0_L")] {
+        assert_eq!(result.mapping[model], hero);
+    }
+    let fingers = |names: &BTreeMap<String, String>| names.keys().filter(|n| n.contains('指')).cloned().collect::<Vec<_>>();
+    assert!(fingers(&result.assistance.as_ref().unwrap().anchors).is_empty(), "every finger has its own chain");
+    let thumb_before = result.mapping.get("親指１.L").cloned();
+    // The hero without index, ring and pinky chains and with only a thumb root.
+    let kept = |name: &str| !["finger_index_0", "finger_index_1", "finger_index_2", "finger_index_end", "finger_ring", "finger_pinky", "finger_thumb_1", "finger_thumb_2", "finger_thumb_end"].iter().any(|p| name.starts_with(p));
+    let few: Vec<Bone> = full.iter().filter(|b| kept(&b.name)).cloned().collect();
+    assert!(few.iter().any(|b| b.name == "finger_index_meta_L") && few.iter().any(|b| b.name == "finger_thumb_0_R"));
+    let result = automap::suggest(&source, &weighted, &few, &PreparationOptions::default()).unwrap();
+    let anchors = &result.assistance.as_ref().unwrap().anchors;
+    for side in ["L", "R"] {
+        for (level, digit) in ["１", "２", "３"].iter().enumerate() {
+            let middle = format!("中指{digit}.{side}");
+            assert_eq!(result.mapping[&middle], format!("finger_middle_{level}_{side}"));
+            for finger in ["人指", "薬指", "小指"] {
+                let name = format!("{finger}{digit}.{side}");
+                assert_eq!(result.mapping[&name], format!("finger_middle_{level}_{side}"), "{name}");
+                assert_eq!(anchors[&name], middle, "{name} keeps its place beside the middle finger");
+            }
+        }
+    }
+    assert_eq!(thumb_before.as_deref(), Some("finger_thumb_1_L"));
+    assert!(["親指０", "親指１", "親指２"].iter().all(|t| !result.mapping.get(&format!("{t}.L")).is_some_and(|m| m.starts_with("finger_middle"))), "the thumb is not put on the middle finger");
+    // These matches need no review of body-following motion: the hero's finger moves them.
+    let options: PreparationOptions = serde_json::from_value(json!({"mapping": result.mapping, "mapping_anchors": anchors, "source_roles": result.source.as_ref().unwrap().roles})).unwrap();
+    assert!(deadlock_preparation::following::stale(&source, &options).is_empty());
+    let errors = deadlock_preparation::following::errors(&source, &options);
+    let other = anchors.keys().filter(|n| !n.contains('指')).count();
+    assert_eq!(errors.len(), usize::from(other > 0), "{errors:?}");
+    // Saved and inspected again, the same matches come back.
+    let again = automap::suggest(&source, &weighted, &few, &options).unwrap();
+    assert_eq!(again.mapping, result.mapping);
+    assert_eq!(&again.assistance.unwrap().anchors, anchors);
+}

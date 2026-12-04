@@ -154,6 +154,14 @@ fn compiler_commands_preserve_flags_and_path_arguments() {
             "-nop4"
         ]
     );
+    // A material compile forces only the material; its textures are compiled
+    // when they are missing or out of date, so one shared by several materials
+    // is made once per build.
+    let material = compiler::compile_command_forcing(&compiler, Path::new("a.vmat"), Some(Path::new("game/citadel")), compiler::Force::TopLevel).unwrap();
+    assert_eq!(
+        material.args.iter().map(|s| s.to_string_lossy()).collect::<Vec<_>>(),
+        ["-fshallow", "-i", "a.vmat", "-game", "game/citadel", "-nop4"]
+    );
 }
 struct Fake {
     directory: PathBuf,
@@ -780,7 +788,9 @@ fn local_detection_preserves_explicit_compiler_and_finds_optional_steam_tools() 
     settings.csdk = root.path().join("no-sdk").display().to_string();
     let found =
         deadlock_tools::detection::detect(&settings, &[], &CancellationToken::new()).unwrap();
-    assert_eq!(found.optional_cs2, full.display().to_string());
+    // On Windows a found path reads with one kind of separator.
+    let shown = full.display().to_string();
+    assert_eq!(found.optional_cs2, if cfg!(windows) { shown.replace('/', "\\") } else { shown });
     // Detect fills a found toolset but never pins the backend to it.
     assert_eq!(found.model_backend, "auto");
     settings.cswin_resourcecompiler = "explicit-choice.exe".into();
@@ -923,6 +933,12 @@ fn sdk_game_names_the_csdk_13_compiler() {
     s.csdk = dir.path().display().to_string();
     let error = toolchain::sdk_game(&s).unwrap_err().to_string();
     assert!(error.replace('\\', "/").contains("game/bin/win64/resourcecompiler.exe"), "{error}");
+    // An empty field says so, and the suggested compiler reads as a plain path.
+    assert!(error.contains("Settings → Resource compiler is empty."), "{error}");
+    assert!(!error.contains(r"\\?\"), "{error}");
+    s.resourcecompiler = dir.path().join("game/bin/win64/missing.exe").display().to_string();
+    let error = toolchain::sdk_game(&s).unwrap_err().to_string();
+    assert!(error.contains("Select the material compiler in Settings → Resource compiler:") && !error.contains(r"\\?\"), "{error}");
     s.resourcecompiler = dir.path().join("game/bin/win64/resourcecompiler.exe").display().to_string();
     assert_eq!(toolchain::sdk_game(&s).unwrap(), safety::resolve_path(&dir.path().join("game/citadel")).unwrap());
 }

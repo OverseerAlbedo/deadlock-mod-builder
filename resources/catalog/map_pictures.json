@@ -1,0 +1,4716 @@
+{
+ "version": 1,
+ "sheets": [
+  {
+   "texture": "models/hideout/materials/hideout_portrait_large_color_psd_bc05d6c1.vtex_c",
+   "material": "models/hideout/materials/hideout_portrait_large.vmat",
+   "group": "hideout",
+   "width": 512,
+   "height": 1024,
+   "crc32": "d11a346e",
+   "companions": [
+    {
+     "input": "g_tSelfIllumMask",
+     "texture": "models/hideout/materials/hideout_portrait_large_selfillum_psd_e2306db2.vtex_c",
+     "note_en": "This portrait has glowing eyes built in: the spots where the original's eyes were will glow in whatever colour your picture has there.",
+     "note_zh": "这幅肖像自带发光的眼睛：原画眼睛所在的位置会以你的图片在那里的颜色发光。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "hideout_portrait_large/1",
+     "label_en": "Large portrait: man in a dark suit and red gloves",
+     "label_zh": "大幅肖像：戴红手套的黑衣男子",
+     "rect": [
+      0,
+      0,
+      512,
+      1024
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the fireplace",
+       "where_zh": "藏身处大厅：壁炉附近",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "tiles"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "models/hideout/materials/hideout_portraits_color_psd_52e10adb.vtex_c",
+   "material": "models/hideout/materials/hideout_portraits.vmat",
+   "group": "hideout",
+   "width": 1024,
+   "height": 1024,
+   "crc32": "d47853bd",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "hideout_portraits/1",
+     "label_en": "Man with long hair and a moustache",
+     "label_zh": "长发留胡子的男人",
+     "rect": [
+      5,
+      0,
+      144,
+      137
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the piano",
+       "where_zh": "藏身处大厅：钢琴附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/2",
+     "label_en": "Men in suits, one with a glowing head",
+     "label_zh": "穿西装的男人们，其中一人头部发光",
+     "rect": [
+      140,
+      0,
+      280,
+      136
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Learn\" spot",
+       "where_zh": "藏身处大厅：“学习”处附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/3",
+     "label_en": "Dark house on a red hill",
+     "label_zh": "红色山丘上的黑屋",
+     "rect": [
+      280,
+      1,
+      419,
+      138
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Learn\" spot",
+       "where_zh": "藏身处大厅：“学习”处附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/4",
+     "label_en": "Masked hooded figure holding a snake",
+     "label_zh": "持蛇的蒙面兜帽人",
+     "rect": [
+      424,
+      0,
+      556,
+      136
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the toy box",
+       "where_zh": "藏身处大厅：玩具箱附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/5",
+     "label_en": "Green-faced woman with yellow eyes",
+     "label_zh": "黄眼睛的绿脸女人",
+     "rect": [
+      556,
+      0,
+      688,
+      136
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the toy box",
+       "where_zh": "藏身处大厅：玩具箱附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/6",
+     "label_en": "Two girls in dresses",
+     "label_zh": "两个穿裙子的女孩",
+     "rect": [
+      706,
+      1,
+      845,
+      139
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the fireplace",
+       "where_zh": "藏身处大厅：壁炉附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/7",
+     "label_en": "Old group photo of men",
+     "label_zh": "男人们的老合影",
+     "rect": [
+      848,
+      0,
+      1020,
+      248
+     ],
+     "turn": 90,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the piano",
+       "where_zh": "藏身处大厅：钢琴附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/8",
+     "label_en": "Folk-art saint 1",
+     "label_zh": "民间画风的圣徒 1",
+     "rect": [
+      2,
+      142,
+      141,
+      279
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the reel-to-reel recorder",
+       "where_zh": "藏身处大厅：盘式录音机附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/9",
+     "label_en": "Folk-art saint 2",
+     "label_zh": "民间画风的圣徒 2",
+     "rect": [
+      140,
+      136,
+      280,
+      272
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the fireplace",
+       "where_zh": "藏身处大厅：壁炉附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/10",
+     "label_en": "Man with a necklace",
+     "label_zh": "戴项链的男人",
+     "rect": [
+      280,
+      139,
+      414,
+      271
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/11",
+     "label_en": "Woman in a white veil, side view",
+     "label_zh": "披白纱的女人（侧面）",
+     "rect": [
+      416,
+      136,
+      556,
+      276
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/12",
+     "label_en": "Horned figure among black dogs",
+     "label_zh": "黑犬环绕的长角人影",
+     "rect": [
+      556,
+      136,
+      696,
+      276
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/13",
+     "label_en": "Ghostly rider on a white horse",
+     "label_zh": "骑白马的幽灵骑手",
+     "rect": [
+      703,
+      137,
+      840,
+      272
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/14",
+     "label_en": "Woman with a burning head",
+     "label_zh": "头部燃烧的女人",
+     "rect": [
+      5,
+      298,
+      140,
+      687
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the piano",
+       "where_zh": "藏身处大厅：钢琴附近",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Greenwich: Central Park",
+       "where_zh": "对局地图：格林威治：中央公园",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    },
+    {
+     "id": "hideout_portraits/15",
+     "label_en": "Goat-headed figure in a red cloak",
+     "label_zh": "披红斗篷的羊头人",
+     "rect": [
+      144,
+      293,
+      279,
+      691
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the reel-to-reel recorder",
+       "where_zh": "藏身处大厅：盘式录音机附近",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Greenwich: Central Park",
+       "where_zh": "对局地图：格林威治：中央公园",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    },
+    {
+     "id": "hideout_portraits/16",
+     "label_en": "Man in profile with a wolf shadow",
+     "label_zh": "侧影男子与狼影",
+     "rect": [
+      420,
+      276,
+      728,
+      480
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the piano",
+       "where_zh": "藏身处大厅：钢琴附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/17",
+     "label_en": "Man in a black coat with claw hands",
+     "label_zh": "黑大衣利爪男子",
+     "rect": [
+      733,
+      282,
+      826,
+      508
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Greenwich: Central Park",
+       "where_zh": "对局地图：格林威治：中央公园",
+       "count": 1
+      },
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/18",
+     "label_en": "Skull-faced woman in a pale dress",
+     "label_zh": "穿浅色裙子的骷髅脸女人",
+     "rect": [
+      835,
+      278,
+      931,
+      505
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Greenwich: Central Park",
+       "where_zh": "对局地图：格林威治：中央公园",
+       "count": 1
+      },
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    },
+    {
+     "id": "hideout_portraits/19",
+     "label_en": "Small grey figure",
+     "label_zh": "灰色小人影",
+     "rect": [
+      933,
+      259,
+      1018,
+      395
+     ],
+     "turn": 90,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/20",
+     "label_en": "Armoured figure under a crescent moon",
+     "label_zh": "新月下的披甲人影",
+     "rect": [
+      289,
+      348,
+      419,
+      695
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the toy box",
+       "where_zh": "藏身处大厅：玩具箱附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/21",
+     "label_en": "Red-hooded figure before stained glass",
+     "label_zh": "彩色玻璃窗前的红兜帽人",
+     "rect": [
+      415,
+      479,
+      732,
+      692
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Greenwich: Campus",
+       "where_zh": "对局地图：格林威治：校园",
+       "count": 1
+      },
+      {
+       "where_en": "Hideout, main hall: near the \"Learn\" spot",
+       "where_zh": "藏身处大厅：“学习”处附近",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    },
+    {
+     "id": "hideout_portraits/22",
+     "label_en": "Green lizard manuscript",
+     "label_zh": "绿色蜥蜴手稿",
+     "rect": [
+      748,
+      512,
+      905,
+      618
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Archmother base",
+       "where_zh": "对局地图：源祖：基地",
+       "count": 4
+      },
+      {
+       "where_en": "Match map: Broadway: Uptown",
+       "where_zh": "对局地图：百老汇：上城区",
+       "count": 2
+      },
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_portraits/23",
+     "label_en": "Tall grey picture: figure and city",
+     "label_zh": "灰色长条画：人影与城市",
+     "rect": [
+      917,
+      564,
+      1021,
+      840
+     ],
+     "turn": 90,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the piano",
+       "where_zh": "藏身处大厅：钢琴附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/24",
+     "label_en": "Dead tree at sunset",
+     "label_zh": "夕阳下的枯树",
+     "rect": [
+      754,
+      625,
+      914,
+      740
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the piano",
+       "where_zh": "藏身处大厅：钢琴附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/25",
+     "label_en": "Woman with a symbol pendant",
+     "label_zh": "戴符号吊坠的女人",
+     "rect": [
+      3,
+      697,
+      94,
+      844
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Greenwich: Campus",
+       "where_zh": "对局地图：格林威治：校园",
+       "count": 1
+      },
+      {
+       "where_en": "Hideout, main hall: near the \"Learn\" spot",
+       "where_zh": "藏身处大厅：“学习”处附近",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Greenwich: Brownstones",
+       "where_zh": "对局地图：格林威治：褐石建筑",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    },
+    {
+     "id": "hideout_portraits/26",
+     "label_en": "Woman with an eye sign on her robe",
+     "label_zh": "长袍上有眼睛符号的女人",
+     "rect": [
+      95,
+      698,
+      187,
+      841
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Greenwich: Campus",
+       "where_zh": "对局地图：格林威治：校园",
+       "count": 1
+      },
+      {
+       "where_en": "Hideout, main hall: near the reel-to-reel recorder",
+       "where_zh": "藏身处大厅：盘式录音机附近",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Greenwich: Brownstones",
+       "where_zh": "对局地图：格林威治：褐石建筑",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/27",
+     "label_en": "Red hand with a moth",
+     "label_zh": "红手与飞蛾",
+     "rect": [
+      188,
+      696,
+      280,
+      844
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the fireplace",
+       "where_zh": "藏身处大厅：壁炉附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/28",
+     "label_en": "Shadow man in a bow tie",
+     "label_zh": "打领结的影子人",
+     "rect": [
+      376,
+      702,
+      471,
+      842
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/29",
+     "label_en": "Seated figure in a robe",
+     "label_zh": "穿长袍的坐着的人",
+     "rect": [
+      472,
+      696,
+      568,
+      844
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Greenwich: Brownstones",
+       "where_zh": "对局地图：格林威治：褐石建筑",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/30",
+     "label_en": "Old woman with dark glasses",
+     "label_zh": "戴墨镜的老妇人",
+     "rect": [
+      570,
+      701,
+      655,
+      844
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Greenwich: Brownstones",
+       "where_zh": "对局地图：格林威治：褐石建筑",
+       "count": 1
+      },
+      {
+       "where_en": "Hideout, main hall: near the piano",
+       "where_zh": "藏身处大厅：钢琴附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/31",
+     "label_en": "Soldier in uniform",
+     "label_zh": "穿制服的士兵",
+     "rect": [
+      286,
+      706,
+      376,
+      840
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the fireplace",
+       "where_zh": "藏身处大厅：壁炉附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/32",
+     "label_en": "Man with a signature",
+     "label_zh": "带签名的男人",
+     "rect": [
+      657,
+      707,
+      748,
+      842
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/33",
+     "label_en": "Creature diagram",
+     "label_zh": "怪物图解",
+     "rect": [
+      4,
+      844,
+      316,
+      948
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the toy box",
+       "where_zh": "藏身处大厅：玩具箱附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/34",
+     "label_en": "Occult diagram of a human figure",
+     "label_zh": "人体神秘图解",
+     "rect": [
+      321,
+      847,
+      593,
+      949
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/35",
+     "label_en": "Green ghostly woman",
+     "label_zh": "绿色幽灵女子",
+     "rect": [
+      656,
+      848,
+      832,
+      932
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the fireplace",
+       "where_zh": "藏身处大厅：壁炉附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/36",
+     "label_en": "Man in a suit with a black hood",
+     "label_zh": "戴黑头罩的西装男子",
+     "rect": [
+      908,
+      854,
+      1020,
+      1020
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits/37",
+     "label_en": "Bald bearded man in an oval",
+     "label_zh": "椭圆框里的秃头胡子男",
+     "rect": [
+      708,
+      932,
+      836,
+      1020
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Learn\" spot",
+       "where_zh": "藏身处大厅：“学习”处附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "models/hideout/materials/hideout_portraits_02_color_psd_e147c504.vtex_c",
+   "material": "models/hideout/materials/hideout_portraits02.vmat",
+   "group": "hideout",
+   "width": 1024,
+   "height": 1024,
+   "crc32": "32eb71e0",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "hideout_portraits02/1",
+     "label_en": "City from the air with a winged figure",
+     "label_zh": "城市鸟瞰与飞翔的有翼人",
+     "rect": [
+      0,
+      0,
+      672,
+      280
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: York: Stock Exchange",
+       "where_zh": "对局地图：约克：证券交易所",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Greenwich: Central Park",
+       "where_zh": "对局地图：格林威治：中央公园",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Greenwich: Campus",
+       "where_zh": "对局地图：格林威治：校园",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits02/2",
+     "label_en": "Old map of New York",
+     "label_zh": "纽约老地图",
+     "rect": [
+      679,
+      0,
+      1020,
+      452
+     ],
+     "turn": 90,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the rank blackboard",
+       "where_zh": "藏身处大厅：段位黑板附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits02/3",
+     "label_en": "Boat on a misty river with ghosts",
+     "label_zh": "雾中河上的船与幽灵",
+     "rect": [
+      0,
+      284,
+      672,
+      560
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the vote stickers",
+       "where_zh": "藏身处大厅：投票贴纸附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "hideout_portraits02/4",
+     "label_en": "Winged couple on church steps with a crowd",
+     "label_zh": "教堂台阶上的有翼新人与人群",
+     "rect": [
+      0,
+      568,
+      672,
+      840
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the \"Watch\" projector",
+       "where_zh": "藏身处大厅：“观看”放映机附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "models/hideout/materials/remposter_color_psd_e20b3f4c.vtex_c",
+   "material": "models/hideout/materials/rem_poster.vmat",
+   "group": "hideout",
+   "width": 512,
+   "height": 512,
+   "crc32": "d444d153",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "models/hideout/materials/rem_poster_vmat_g_tnormalroughness_8293ac16.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "rem_poster/1",
+     "label_en": "Poster \"Vote for me\"",
+     "label_zh": "海报“Vote for me”",
+     "rect": [
+      77,
+      0,
+      436,
+      512
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, Rem's room",
+       "where_zh": "藏身处，雷姆的房间",
+       "count": 3
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "models/hideout/materials/hideout_winter_jack_title_psd_39bf95d1.vtex_c",
+   "material": "models/hideout/materials/winter_jackfrost_title.vmat",
+   "group": "hideout",
+   "width": 512,
+   "height": 512,
+   "crc32": "c2d73443",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "models/hideout/materials/winter_jackfrost_title_vmat_g_tnormalroughness_2984f4a9.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "winter_jackfrost_title/1",
+     "label_en": "Winter card \"Midtown Merry Mayhem\"",
+     "label_zh": "冬季卡片“Midtown Merry Mayhem”",
+     "rect": [
+      0,
+      0,
+      512,
+      512
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the toy box",
+       "where_zh": "藏身处大厅：玩具箱附近",
+       "count": 3
+      }
+     ],
+     "notes": [
+      "crop_varies",
+      "tiles"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "models/hideout/materials/1_26_voted_sticker_color_psd_2b5d11f6.vtex_c",
+   "material": "models/hideout/materials/1_26_voted_sticker.vmat",
+   "group": "hideout",
+   "width": 1024,
+   "height": 1024,
+   "crc32": "fc3e6423",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "models/hideout/materials/1_26_voted_sticker_vmat_g_tnormalroughness_ca284c65.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "1_26_voted_sticker/1",
+     "label_en": "Vote sticker: red horned woman",
+     "label_zh": "投票贴纸：红皮肤长角女子",
+     "rect": [
+      0,
+      0,
+      344,
+      339
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the vote stickers",
+       "where_zh": "藏身处大厅：投票贴纸附近",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "vote_face"
+     ]
+    },
+    {
+     "id": "1_26_voted_sticker/2",
+     "label_en": "Vote sticker: pale woman with white hair buns",
+     "label_zh": "投票贴纸：白发团子头的苍白女子",
+     "rect": [
+      341,
+      0,
+      685,
+      339
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the vote stickers",
+       "where_zh": "藏身处大厅：投票贴纸附近",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "vote_face"
+     ]
+    },
+    {
+     "id": "1_26_voted_sticker/3",
+     "label_en": "Vote sticker: unicorn woman",
+     "label_zh": "投票贴纸：独角兽女子",
+     "rect": [
+      682,
+      0,
+      1024,
+      339
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the vote stickers",
+       "where_zh": "藏身处大厅：投票贴纸附近",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "vote_face"
+     ]
+    },
+    {
+     "id": "1_26_voted_sticker/4",
+     "label_en": "Vote sticker: bearded man with a cigar",
+     "label_zh": "投票贴纸：叼雪茄的大胡子男人",
+     "rect": [
+      0,
+      341,
+      344,
+      680
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the vote stickers",
+       "where_zh": "藏身处大厅：投票贴纸附近",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "vote_face"
+     ]
+    },
+    {
+     "id": "1_26_voted_sticker/5",
+     "label_en": "Vote sticker: black creature in a nightcap",
+     "label_zh": "投票贴纸：戴睡帽的黑色小怪",
+     "rect": [
+      341,
+      341,
+      685,
+      680
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the vote stickers",
+       "where_zh": "藏身处大厅：投票贴纸附近",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "vote_face"
+     ]
+    },
+    {
+     "id": "1_26_voted_sticker/6",
+     "label_en": "Vote sticker: blond woman with a moon collar",
+     "label_zh": "投票贴纸：戴月亮项圈的金发女子",
+     "rect": [
+      682,
+      341,
+      1024,
+      680
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the vote stickers",
+       "where_zh": "藏身处大厅：投票贴纸附近",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "vote_face"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "models/hideout/materials/1_26_voted_permanent_color_psd_4e06b0c6.vtex_c",
+   "material": "models/hideout/materials/1_26_voted_permanent_sticker.vmat",
+   "group": "hideout",
+   "width": 512,
+   "height": 512,
+   "crc32": "dd4ec1ff",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "models/hideout/materials/1_26_voted_permanent_sticker_vmat_g_tnormalroughness_ca284c65.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "1_26_voted_permanent_sticker/1",
+     "label_en": "\"Voted\" badge, orange and blue",
+     "label_zh": "“Voted”徽章（橙蓝）",
+     "rect": [
+      0,
+      0,
+      492,
+      491
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the vote stickers",
+       "where_zh": "藏身处大厅：投票贴纸附近",
+       "count": 1
+      }
+     ],
+     "notes": ["unverified"]
+    }
+   ]
+  },
+  {
+   "texture": "models/hideout/materials/26_10_voted_permanent_color_psd_34a2fb85.vtex_c",
+   "material": "models/hideout/materials/9_26_voted_permanent_sticker.vmat",
+   "group": "hideout",
+   "width": 512,
+   "height": 512,
+   "crc32": "8c3d03e1",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "models/hideout/materials/9_26_voted_permanent_sticker_vmat_g_tnormalroughness_ca284c65.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "9_26_voted_permanent_sticker/1",
+     "label_en": "\"Voted\" badge: giant holding a globe",
+     "label_zh": "“Voted”徽章：托举地球的巨人",
+     "rect": [
+      0,
+      0,
+      492,
+      491
+     ],
+     "turn": 270,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the vote stickers",
+       "where_zh": "藏身处大厅：投票贴纸附近",
+       "count": 1
+      }
+     ],
+     "notes": ["unverified"]
+    }
+   ]
+  },
+  {
+   "texture": "models/hideout/materials/voted_sticker_color_psd_5b275897.vtex_c",
+   "material": "models/hideout/materials/voted_sticker.vmat",
+   "group": "hideout",
+   "width": 1024,
+   "height": 1024,
+   "crc32": "c8bd1c18",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "models/hideout/materials/voted_sticker_vmat_g_tnormalroughness_ca284c65.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "voted_sticker/1",
+     "label_en": "\"Voted\" sticker, green",
+     "label_zh": "“Voted”贴纸（绿色）",
+     "rect": [
+      0,
+      511,
+      512,
+      1024
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the vote stickers",
+       "where_zh": "藏身处大厅：投票贴纸附近",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "models/hideout/materials/hideout_cozy_helper_book_color_psd_b4ba9169.vtex_c",
+   "material": "models/hideout/materials/hideout_cozy_helper_book.vmat",
+   "group": "hideout",
+   "width": 512,
+   "height": 256,
+   "crc32": "f773b8b1",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "models/hideout/materials/hideout_cozy_helper_book_vmat_g_tnormalroughness_f0c5e471.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "hideout_cozy_helper_book/1",
+     "label_en": "Picture book \"E is for Elephant\"",
+     "label_zh": "图画书“E is for Elephant”",
+     "rect": [
+      0,
+      3,
+      503,
+      250
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, Rem's room",
+       "where_zh": "藏身处，雷姆的房间",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "lies_flat",
+      "crop_varies"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "models/hideout/materials/newspaper_photos_stack01_color_psd_acb4c857.vtex_c",
+   "material": "models/hideout/materials/hideout_newspaper_photos_stack01.vmat",
+   "group": "hideout",
+   "width": 1024,
+   "height": 1024,
+   "crc32": "4e1b9708",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "models/hideout/materials/hideout_newspaper_photos_stack01_vmat_g_tnormalroughness_f0c5e471.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "hideout_newspaper_photos_stack01/1",
+     "label_en": "News photo: men seated at a table",
+     "label_zh": "报纸照片：围坐桌边的男人们",
+     "rect": [
+      258,
+      0,
+      442,
+      152
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/2",
+     "label_en": "News photo: two smiling faces",
+     "label_zh": "报纸照片：两张笑脸",
+     "rect": [
+      515,
+      0,
+      687,
+      106
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/3",
+     "label_en": "News photo: pale man in a suit",
+     "label_zh": "报纸照片：穿西装的苍白男子",
+     "rect": [
+      681,
+      6,
+      775,
+      168
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/4",
+     "label_en": "News photo: man at a desk",
+     "label_zh": "报纸照片：伏案的男人",
+     "rect": [
+      764,
+      0,
+      938,
+      159
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/5",
+     "label_en": "News photo: man in a shirt",
+     "label_zh": "报纸照片：穿衬衫的男人",
+     "rect": [
+      931,
+      7,
+      1024,
+      310
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/6",
+     "label_en": "News photo: dark-haired woman",
+     "label_zh": "报纸照片：黑发女子",
+     "rect": [
+      518,
+      102,
+      681,
+      336
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/7",
+     "label_en": "News photo: small crowd",
+     "label_zh": "报纸照片：一小群人",
+     "rect": [
+      680,
+      162,
+      772,
+      309
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/8",
+     "label_en": "News photo: men in hats at a counter",
+     "label_zh": "报纸照片：柜台前戴帽的男人们",
+     "rect": [
+      764,
+      158,
+      940,
+      314
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/9",
+     "label_en": "News photo: crowd before a columned building",
+     "label_zh": "报纸照片：柱廊建筑前的人群",
+     "rect": [
+      681,
+      306,
+      934,
+      494
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/10",
+     "label_en": "News photo: crowd by a wall",
+     "label_zh": "报纸照片：墙边的人群",
+     "rect": [
+      428,
+      328,
+      691,
+      548
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/11",
+     "label_en": "News photo: man in a suit and tie",
+     "label_zh": "报纸照片：系领带的西装男子",
+     "rect": [
+      687,
+      492,
+      772,
+      631
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/12",
+     "label_en": "News photo: men in a dark room",
+     "label_zh": "报纸照片：昏暗房间里的男人们",
+     "rect": [
+      771,
+      493,
+      933,
+      598
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/13",
+     "label_en": "News photo: tall tower",
+     "label_zh": "报纸照片：高塔",
+     "rect": [
+      438,
+      540,
+      524,
+      672
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/14",
+     "label_en": "News photo: hairy creature in the snow",
+     "label_zh": "报纸照片：雪地里的毛怪",
+     "rect": [
+      538,
+      537,
+      669,
+      643
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/15",
+     "label_en": "News photo: face in shadow",
+     "label_zh": "报纸照片：阴影中的脸",
+     "rect": [
+      770,
+      596,
+      856,
+      706
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/16",
+     "label_en": "News photo: figure by a doorway",
+     "label_zh": "报纸照片：门边的人影",
+     "rect": [
+      852,
+      597,
+      927,
+      736
+     ],
+     "turn": 0,
+     "mirror": true,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/17",
+     "label_en": "News photo: old car, in colour",
+     "label_zh": "报纸照片：老汽车（彩色）",
+     "rect": [
+      2,
+      647,
+      90,
+      768
+     ],
+     "turn": 270,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation",
+      "crop_varies"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/18",
+     "label_en": "News photo: woman, in colour",
+     "label_zh": "报纸照片：女子（彩色）",
+     "rect": [
+      93,
+      647,
+      184,
+      766
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation",
+      "crop_varies"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/20",
+     "label_en": "News photo: street with people",
+     "label_zh": "报纸照片：有行人的街道",
+     "rect": [
+      532,
+      651,
+      642,
+      765
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/24",
+     "label_en": "News photo: tram in a street",
+     "label_zh": "报纸照片：街上的电车",
+     "rect": [
+      433,
+      758,
+      688,
+      908
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/25",
+     "label_en": "News photo: crowd with flags around a speaker",
+     "label_zh": "报纸照片：举旗人群与演讲者",
+     "rect": [
+      679,
+      739,
+      936,
+      908
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/26",
+     "label_en": "News poster: man in white, in colour",
+     "label_zh": "报纸海报：白衣男子（彩色）",
+     "rect": [
+      0,
+      768,
+      189,
+      1024
+     ],
+     "turn": 90,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/27",
+     "label_en": "News poster: woman in green, in colour",
+     "label_zh": "报纸海报：绿衣女子（彩色）",
+     "rect": [
+      190,
+      768,
+      380,
+      1024
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/28",
+     "label_en": "News photo: woman in a blouse",
+     "label_zh": "报纸照片：穿衬衫的女人",
+     "rect": [
+      928,
+      844,
+      1015,
+      1020
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/29",
+     "label_en": "News photo: ships, small",
+     "label_zh": "报纸照片：船只（小）",
+     "rect": [
+      429,
+      898,
+      521,
+      983
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/31",
+     "label_en": "News photo: harbour with ships",
+     "label_zh": "报纸照片：停着船的港口",
+     "rect": [
+      531,
+      902,
+      684,
+      996
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/32",
+     "label_en": "News photo: men in hats",
+     "label_zh": "报纸照片：戴帽子的男人们",
+     "rect": [
+      683,
+      903,
+      822,
+      1021
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_photos_stack01/33",
+     "label_en": "News photo: men in caps",
+     "label_zh": "报纸照片：戴便帽的男人们",
+     "rect": [
+      820,
+      902,
+      936,
+      1021
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "models/hideout/materials/newspaper_stack01_color_psd_6bb69f8c.vtex_c",
+   "material": "models/hideout/materials/hideout_newspaper_stack01.vmat",
+   "group": "hideout",
+   "width": 1024,
+   "height": 2048,
+   "crc32": "2576b1c2",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "models/hideout/materials/hideout_newspaper_stack01_vmat_g_tnormalroughness_f0c5e471.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "hideout_newspaper_stack01/1",
+     "label_en": "Newspaper page: text columns",
+     "label_zh": "报纸版面：文字栏",
+     "rect": [
+      3,
+      0,
+      688,
+      2048
+     ],
+     "turn": 0,
+     "mirror": true,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 40
+      }
+     ],
+     "notes": [
+      "mixed_orientation",
+      "crop_varies",
+      "tiles"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_stack01/2",
+     "label_en": "Newspaper title \"The New York Oracle\"",
+     "label_zh": "报头“The New York Oracle”",
+     "rect": [
+      689,
+      121,
+      819,
+      940
+     ],
+     "turn": 90,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 4
+      }
+     ],
+     "notes": [
+      "mixed_orientation",
+      "crop_varies"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_stack01/3",
+     "label_en": "Newspaper item: steak restaurant with a photo",
+     "label_zh": "报纸条目：牛排馆与照片",
+     "rect": [
+      859,
+      0,
+      1024,
+      339
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_stack01/4",
+     "label_en": "Newspaper item: quote in italics",
+     "label_zh": "报纸条目：斜体引语",
+     "rect": [
+      861,
+      309,
+      1023,
+      590
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_stack01/8",
+     "label_en": "Newspaper corner, small",
+     "label_zh": "报纸小角",
+     "rect": [
+      686,
+      960,
+      777,
+      1039
+     ],
+     "turn": 90,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_stack01/11",
+     "label_en": "Headline about a dimensional entity",
+     "label_zh": "标题：异次元实体",
+     "rect": [
+      678,
+      1026,
+      777,
+      1369
+     ],
+     "turn": 90,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_stack01/13",
+     "label_en": "Newspaper item \"Looks are bad for business!\"",
+     "label_zh": "报纸条目“Looks are bad for business!”",
+     "rect": [
+      772,
+      1183,
+      855,
+      1411
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "lies_flat"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_stack01/14",
+     "label_en": "Headline: city council hails warlocks",
+     "label_zh": "标题：市议会欢迎术士",
+     "rect": [
+      677,
+      1364,
+      779,
+      2042
+     ],
+     "turn": 90,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    },
+    {
+     "id": "hideout_newspaper_stack01/15",
+     "label_en": "Headline: some wary of warlocks",
+     "label_zh": "标题：有人提防术士",
+     "rect": [
+      784,
+      1546,
+      873,
+      2046
+     ],
+     "turn": 90,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Hideout, main hall: near the news computer",
+       "where_zh": "藏身处大厅：新闻电脑附近",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "materials/signage/signage_billboards_03_color_psd_86599d86.vtex_c",
+   "material": "materials/signage/signage_billboards_03.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "a014741c",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "signage_billboards_03/1",
+     "label_en": "Billboard \"Improved Cooldown\" (pocket watch)",
+     "label_zh": "广告牌“Improved Cooldown”（怀表）",
+     "rect": [
+      1023,
+      639,
+      1408,
+      1280
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Greenwich: Campus",
+       "where_zh": "对局地图：格林威治：校园",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/theater_posters_01_color_png_b63142e9.vtex_c",
+   "material": "materials/overlays/theater_posters_01.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "060c4a3e",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "theater_posters_01/1",
+     "label_en": "Theatre poster \"Ghostplane\"",
+     "label_zh": "剧院海报“Ghostplane”",
+     "rect": [
+      17,
+      15,
+      594,
+      840
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 3
+      },
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: Greenwich: Central Park",
+       "where_zh": "对局地图：格林威治：中央公园",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    },
+    {
+     "id": "theater_posters_01/2",
+     "label_en": "Opera poster with a golden halo",
+     "label_zh": "歌剧海报（金色光环）",
+     "rect": [
+      608,
+      7,
+      1096,
+      840
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 6
+      },
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: Greenwich: Central Park",
+       "where_zh": "对局地图：格林威治：中央公园",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "theater_posters_01/3",
+     "label_en": "Poster \"Burgundy Cape\", tall",
+     "label_zh": "海报“Burgundy Cape”（竖版）",
+     "rect": [
+      1108,
+      20,
+      1501,
+      1394
+     ],
+     "turn": 270,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "theater_posters_01/4",
+     "label_en": "Opera poster, tall",
+     "label_zh": "歌剧海报（竖版）",
+     "rect": [
+      1557,
+      34,
+      2006,
+      1359
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 2
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "theater_posters_01/5",
+     "label_en": "Cabaret poster with dancers",
+     "label_zh": "歌舞表演海报（舞者）",
+     "rect": [
+      7,
+      855,
+      696,
+      1379
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "theater_posters_01/6",
+     "label_en": "Poster with a figure in green smoke",
+     "label_zh": "绿烟人物海报",
+     "rect": [
+      696,
+      852,
+      1099,
+      1396
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 3
+      },
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: Greenwich: Central Park",
+       "where_zh": "对局地图：格林威治：中央公园",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    },
+    {
+     "id": "theater_posters_01/7",
+     "label_en": "Poster \"Burgundy Cape\", wide",
+     "label_zh": "海报“Burgundy Cape”（横版）",
+     "rect": [
+      10,
+      1403,
+      1149,
+      1728
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "theater_posters_01/8",
+     "label_en": "Poster \"Deadlock!\"",
+     "label_zh": "海报“Deadlock!”",
+     "rect": [
+      1537,
+      1405,
+      2040,
+      2036
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 5
+      },
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/signage/signage_portrait_01_color_tga_f7be0697.vtex_c",
+   "material": "materials/signage/signage_portrait_01.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "51866fb6",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "signage_portrait_01/1",
+     "label_en": "Drawing: woman with a pearl necklace",
+     "label_zh": "画像：戴珍珠项链的女人",
+     "rect": [
+      0,
+      0,
+      512,
+      640
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 2
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_portrait_01/2",
+     "label_en": "Drawing: man with a moustache and red signs",
+     "label_zh": "画像：留胡子的男人与红色符号",
+     "rect": [
+      511,
+      0,
+      1024,
+      615
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 2
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_portrait_01/3",
+     "label_en": "Drawing: man with a snake in his glass",
+     "label_zh": "画像：酒杯里有蛇的男人",
+     "rect": [
+      1023,
+      5,
+      1536,
+      640
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_portrait_01/4",
+     "label_en": "Drawing: two masked men by an old car",
+     "label_zh": "画像：老汽车旁的两个蒙面人",
+     "rect": [
+      1535,
+      0,
+      2048,
+      640
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 4
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_portrait_01/5",
+     "label_en": "Drawing: woman holding a flame",
+     "label_zh": "画像：举火焰的女人",
+     "rect": [
+      0,
+      633,
+      512,
+      1275
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_portrait_01/6",
+     "label_en": "Drawing: dancing devil couple",
+     "label_zh": "画像：跳舞的恶魔情侣",
+     "rect": [
+      511,
+      646,
+      1024,
+      1279
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_portrait_01/7",
+     "label_en": "Drawing: rooster head",
+     "label_zh": "画像：公鸡头",
+     "rect": [
+      1023,
+      644,
+      1536,
+      1404
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_portrait_01/8",
+     "label_en": "Drawing: many smiling faces",
+     "label_zh": "画像：许多笑脸",
+     "rect": [
+      1535,
+      644,
+      2048,
+      1404
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_portrait_01/9",
+     "label_en": "Drawing: grinning man among chickens",
+     "label_zh": "画像：鸡群中咧嘴笑的男人",
+     "rect": [
+      0,
+      1282,
+      512,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 2
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_portrait_01/10",
+     "label_en": "Drawing: birds bursting from a barn",
+     "label_zh": "画像：从谷仓飞出的鸟",
+     "rect": [
+      511,
+      1282,
+      1024,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 3
+      },
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_portrait_01/11",
+     "label_en": "Drawing: horned worker with a pole",
+     "label_zh": "画像：扛长杆的长角工人",
+     "rect": [
+      1023,
+      1412,
+      1536,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 3
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_portrait_01/12",
+     "label_en": "Drawing: three men around a chalice",
+     "label_zh": "画像：圣杯旁的三个男人",
+     "rect": [
+      1535,
+      1412,
+      2048,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/signage/signs_broadway_01_psd_e9c4ad49.vtex_c",
+   "material": "materials/signage/signs_broadway_01.vmat",
+   "group": "match_map",
+   "width": 4096,
+   "height": 4096,
+   "crc32": "adb16dbe",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "signs_broadway_01/1",
+     "label_en": "Poster \"Hex Jazz Records\", orange",
+     "label_zh": "海报“Hex Jazz Records”（橙色）",
+     "rect": [
+      80,
+      48,
+      624,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Plaza",
+       "where_zh": "对局地图：广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signs_broadway_01/2",
+     "label_en": "Poster \"Eclipse Blades\", golden dagger",
+     "label_zh": "海报“Eclipse Blades”（金色匕首）",
+     "rect": [
+      672,
+      32,
+      1376,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 2
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signs_broadway_01/3",
+     "label_en": "Poster \"Eclipse Blades\", blue",
+     "label_zh": "海报“Eclipse Blades”（蓝色）",
+     "rect": [
+      1408,
+      32,
+      1952,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Downtown",
+       "where_zh": "对局地图：百老汇：下城区",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signs_broadway_01/4",
+     "label_en": "Poster \"Hex Jazz Records\", blue",
+     "label_zh": "海报“Hex Jazz Records”（蓝色）",
+     "rect": [
+      1983,
+      32,
+      2528,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Downtown",
+       "where_zh": "对局地图：百老汇：下城区",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signs_broadway_01/5",
+     "label_en": "Poster \"Zap Soda\"",
+     "label_zh": "海报“Zap Soda”",
+     "rect": [
+      2544,
+      32,
+      3280,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Plaza",
+       "where_zh": "对局地图：广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signs_broadway_01/6",
+     "label_en": "Poster \"Kelsey Evans\" with a dress",
+     "label_zh": "海报“Kelsey Evans”（连衣裙）",
+     "rect": [
+      3280,
+      32,
+      3648,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Plaza",
+       "where_zh": "对局地图：广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signs_broadway_01/7",
+     "label_en": "Poster \"Midnight Cadence\" with a dragonfly",
+     "label_zh": "海报“Midnight Cadence”（蜻蜓）",
+     "rect": [
+      48,
+      2096,
+      849,
+      3216
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signs_broadway_01/8",
+     "label_en": "Poster \"Dimensional Chess\" tournament",
+     "label_zh": "海报“Dimensional Chess”锦标赛",
+     "rect": [
+      880,
+      2096,
+      1952,
+      3024
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signs_broadway_01/9",
+     "label_en": "Poster \"Cacao Fairy\"",
+     "label_zh": "海报“Cacao Fairy”",
+     "rect": [
+      1984,
+      2096,
+      2816,
+      3328
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signs_broadway_01/10",
+     "label_en": "Poster \"Cassandra\" totem",
+     "label_zh": "海报“Cassandra”图腾",
+     "rect": [
+      2848,
+      2096,
+      3488,
+      3248
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signs_broadway_01/11",
+     "label_en": "Poster \"Vyrm\" claw shoe",
+     "label_zh": "海报“Vyrm”爪形鞋",
+     "rect": [
+      48,
+      3216,
+      832,
+      4080
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Downtown",
+       "where_zh": "对局地图：百老汇：下城区",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signs_broadway_01/12",
+     "label_en": "Label \"Red Bee\" crystal drops",
+     "label_zh": "标签“Red Bee”水晶糖",
+     "rect": [
+      1552,
+      3600,
+      2416,
+      4080
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/signage/signage_diner_01_color_tga_9999bb11.vtex_c",
+   "material": "materials/signage/signage_diner_01.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "d3674017",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "signage_diner_01/1",
+     "label_en": "Diner ad \"Imperial Set\" burger",
+     "label_zh": "餐馆广告“Imperial Set”汉堡",
+     "rect": [
+      0,
+      0,
+      512,
+      1024
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_diner_01/2",
+     "label_en": "Diner ad \"Peak Taste\" ice cream",
+     "label_zh": "餐馆广告“Peak Taste”冰淇淋",
+     "rect": [
+      511,
+      0,
+      1024,
+      1024
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 2
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_diner_01/3",
+     "label_en": "Diner breakfast menu",
+     "label_zh": "餐馆早餐菜单",
+     "rect": [
+      1028,
+      0,
+      1531,
+      1024
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_diner_01/4",
+     "label_en": "Diner lunch menu",
+     "label_zh": "餐馆午餐菜单",
+     "rect": [
+      1539,
+      0,
+      2042,
+      1024
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_diner_01/5",
+     "label_en": "Diner ad \"Family Breakfast Special\"",
+     "label_zh": "餐馆广告“Family Breakfast Special”",
+     "rect": [
+      10,
+      1032,
+      1014,
+      1528
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_diner_01/6",
+     "label_en": "Diner ad \"Best Coffee in Town\"",
+     "label_zh": "餐馆广告“Best Coffee in Town”",
+     "rect": [
+      1033,
+      1036,
+      2038,
+      1531
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 2
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_diner_01/7",
+     "label_en": "Banner \"Crowley's Diner\"",
+     "label_zh": "横幅“Crowley's Diner”",
+     "rect": [
+      4,
+      1543,
+      2043,
+      2038
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/signage_mystic_01_color_psd_97a25ff1.vtex_c",
+   "material": "materials/overlays/signage_mystic_01.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "fd87ba56",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "signage_mystic_01/1",
+     "label_en": "Poster \"Grebb\" with frogs",
+     "label_zh": "海报“Grebb”（青蛙）",
+     "rect": [
+      0,
+      0,
+      721,
+      1472
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Chinatown",
+       "where_zh": "对局地图：唐人街",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_mystic_01/2",
+     "label_en": "Poster \"Sanguine Laceration\"",
+     "label_zh": "海报“Sanguine Laceration”",
+     "rect": [
+      1344,
+      0,
+      2048,
+      1360
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Canal: York side",
+       "where_zh": "对局地图：运河：约克",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Greenwich: Campus",
+       "where_zh": "对局地图：格林威治：校园",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    },
+    {
+     "id": "signage_mystic_01/3",
+     "label_en": "Poster \"Perfect Shine\" horn wax",
+     "label_zh": "海报“Perfect Shine”角蜡",
+     "rect": [
+      950,
+      894,
+      1312,
+      1376
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Canal: York side",
+       "where_zh": "对局地图：运河：约克",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: Sunken Plaza",
+       "where_zh": "对局地图：沉没广场",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Chinatown",
+       "where_zh": "对局地图：唐人街",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_mystic_01/4",
+     "label_en": "Poster \"Mosquito Prince\"",
+     "label_zh": "海报“Mosquito Prince”",
+     "rect": [
+      1093,
+      1417,
+      2045,
+      2048
+     ],
+     "turn": 90,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Chinatown",
+       "where_zh": "对局地图：唐人街",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Plaza",
+       "where_zh": "对局地图：广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/signage_mystic_02_color_psd_d9012dfb.vtex_c",
+   "material": "materials/overlays/signage_mystic_02.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "bd8c76d4",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "signage_mystic_02/1",
+     "label_en": "Poster \"Happy Panda Coffee\"",
+     "label_zh": "海报“Happy Panda Coffee”",
+     "rect": [
+      0,
+      0,
+      1024,
+      1484
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Plaza",
+       "where_zh": "对局地图：广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_mystic_02/2",
+     "label_en": "Poster \"Hex Jazz Records\", narrow",
+     "label_zh": "海报“Hex Jazz Records”（窄版）",
+     "rect": [
+      1664,
+      0,
+      2048,
+      1488
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Canal: York side",
+       "where_zh": "对局地图：运河：约克",
+       "count": 2
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_mystic_02/3",
+     "label_en": "Poster \"Yes!\" with a bottle",
+     "label_zh": "海报“Yes!”（酒瓶）",
+     "rect": [
+      1663,
+      1662,
+      2047,
+      2040
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Canal: York side",
+       "where_zh": "对局地图：运河：约克",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/signage_mystic_02_color_psd_da2eaeaa.vtex_c",
+   "material": "materials/overlays/signage_mystic_02_surface.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "08d605c7",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "signage_mystic_02_surface/1",
+     "label_en": "Wall poster \"Happy Panda Coffee\"",
+     "label_zh": "墙面海报“Happy Panda Coffee”",
+     "rect": [
+      0,
+      0,
+      1024,
+      1490
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Plaza",
+       "where_zh": "对局地图：广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_mystic_02_surface/2",
+     "label_en": "Wall poster \"Rescue Beam\"",
+     "label_zh": "墙面海报“Rescue Beam”",
+     "rect": [
+      1093,
+      0,
+      1598,
+      1154
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 4
+      },
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_mystic_02_surface/3",
+     "label_en": "Wall poster \"White Crow\"",
+     "label_zh": "墙面海报“White Crow”",
+     "rect": [
+      1153,
+      1509,
+      1535,
+      2047
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 4
+      },
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_mystic_02_surface/4",
+     "label_en": "Wall poster \"Crab Eyes\"",
+     "label_zh": "墙面海报“Crab Eyes”",
+     "rect": [
+      0,
+      1723,
+      577,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Broadway: Times Square",
+       "where_zh": "对局地图：百老汇：时代广场",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/signage_mystic_04_color_psd_dfd63075.vtex_c",
+   "material": "materials/overlays/signage_mystic_04.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "ac33fd18",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "signage_mystic_04/1",
+     "label_en": "Poster \"Ethereal Strings\"",
+     "label_zh": "海报“Ethereal Strings”",
+     "rect": [
+      0,
+      0,
+      897,
+      896
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 2
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_mystic_04/2",
+     "label_en": "Poster \"Da'Veralie\" perfume",
+     "label_zh": "海报“Da'Veralie”香水",
+     "rect": [
+      1376,
+      0,
+      2048,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Downtown",
+       "where_zh": "对局地图：百老汇：下城区",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_mystic_04/3",
+     "label_en": "Poster \"Black Unicorn Coffee\"",
+     "label_zh": "海报“Black Unicorn Coffee”",
+     "rect": [
+      0,
+      1352,
+      1352,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Chinatown",
+       "where_zh": "对局地图：唐人街",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/signage_mystic_06_color_psd_954b8b71.vtex_c",
+   "material": "materials/overlays/signage_mystic_06.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "7253a64e",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "signage_mystic_06/1",
+     "label_en": "Poster \"Obscura Labrium\"",
+     "label_zh": "海报“Obscura Labrium”",
+     "rect": [
+      2,
+      0,
+      712,
+      1272
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Haunted Lot",
+       "where_zh": "对局地图：魂灵之地",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/signage_mystic_08_color_psd_3ed2ce98.vtex_c",
+   "material": "materials/overlays/signage_mystic_08.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "efe9a557",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "signage_mystic_08/1",
+     "label_en": "Poster \"Blackwell & Weston\" detectives",
+     "label_zh": "海报“Blackwell & Weston”侦探社",
+     "rect": [
+      1408,
+      0,
+      2048,
+      1192
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Canal: York side",
+       "where_zh": "对局地图：运河：约克",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: York: Docks",
+       "where_zh": "对局地图：约克：码头",
+       "count": 2
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/signage_industry_02_color_psd_fc6f5adb.vtex_c",
+   "material": "materials/overlays/signage_industry_02.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "13e7681b",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "signage_industry_02/1",
+     "label_en": "Poster \"Hold Tight, Build Right\"",
+     "label_zh": "海报“Hold Tight, Build Right”",
+     "rect": [
+      0,
+      0,
+      668,
+      1040
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: York: Factory",
+       "where_zh": "对局地图：约克：工厂",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/signage_occult_01_color_psd_58b683ce.vtex_c",
+   "material": "materials/overlays/signage_occult_01.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "b4143224",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "signage_occult_01/1",
+     "label_en": "Shop sign: hand with an eye",
+     "label_zh": "店招：带眼睛的手",
+     "rect": [
+      259,
+      2,
+      510,
+      255
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: York: Factory",
+       "where_zh": "对局地图：约克：工厂",
+       "count": 4
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/signage_occult_02_color_psd_bb8afeda.vtex_c",
+   "material": "materials/overlays/signage_occult_02.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "15b281b2",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "signage_occult_02/1",
+     "label_en": "Shop sign \"Cursed\" with two skulls",
+     "label_zh": "店招“Cursed”（双骷髅）",
+     "rect": [
+      0,
+      704,
+      704,
+      1344
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Greenwich: Central Park",
+       "where_zh": "对局地图：格林威治：中央公园",
+       "count": 2
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_occult_02/2",
+     "label_en": "Shop sign \"Mausoleum\"",
+     "label_zh": "店招“Mausoleum”",
+     "rect": [
+      1600,
+      704,
+      2048,
+      1982
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Canal: York side",
+       "where_zh": "对局地图：运河：约克",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_occult_02/3",
+     "label_en": "Shop sign \"Cursed\", wide",
+     "label_zh": "店招“Cursed”（横版）",
+     "rect": [
+      0,
+      1472,
+      1088,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: York: Docks",
+       "where_zh": "对局地图：约克：码头",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "signage_occult_02/4",
+     "label_en": "Shop sign: frog with an eye",
+     "label_zh": "店招：带眼睛的青蛙",
+     "rect": [
+      1088,
+      1408,
+      1536,
+      1984
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: York: Docks",
+       "where_zh": "对局地图：约克：码头",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/overlay_ghostsign_01_color_tga_21bba583.vtex_c",
+   "material": "materials/overlays/overlay_ghostsign_01.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 1024,
+   "crc32": "97b3a0e2",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "materials/overlays/overlay_ghostsign_01_rough_tga_8eca825e.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "overlay_ghostsign_01/1",
+     "label_en": "Faded wall ad \"Dr. Rockwell's\"",
+     "label_zh": "褪色墙面广告“Dr. Rockwell's”",
+     "rect": [
+      0,
+      0,
+      2048,
+      1024
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Chinatown",
+       "where_zh": "对局地图：唐人街",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/overlay_ghostsign_03_color_tga_1c5875b1.vtex_c",
+   "material": "materials/overlays/overlay_ghostsign_03.vmat",
+   "group": "match_map",
+   "width": 1024,
+   "height": 2048,
+   "crc32": "9bdd7dff",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "materials/overlays/overlay_ghostsign_03_rough_tga_ac739fa7.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "overlay_ghostsign_03/1",
+     "label_en": "Faded wall ad \"Mosquito Prince\"",
+     "label_zh": "褪色墙面广告“Mosquito Prince”",
+     "rect": [
+      0,
+      0,
+      1024,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Chinatown",
+       "where_zh": "对局地图：唐人街",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/overlay_ghostsign_04_color_tga_bff7d25c.vtex_c",
+   "material": "materials/overlays/overlay_ghostsign_04.vmat",
+   "group": "match_map",
+   "width": 1024,
+   "height": 2048,
+   "crc32": "580c3b1b",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "materials/overlays/overlay_ghostsign_04_rough_tga_986dc027.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "overlay_ghostsign_04/1",
+     "label_en": "Faded wall ad \"Grebb\"",
+     "label_zh": "褪色墙面广告“Grebb”",
+     "rect": [
+      0,
+      0,
+      1024,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Greenwich: Brownstones",
+       "where_zh": "对局地图：格林威治：褐石建筑",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Chinatown",
+       "where_zh": "对局地图：唐人街",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/overlay_ghostsign_05_color_tga_3684273a.vtex_c",
+   "material": "materials/overlays/overlay_ghostsign_05.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "44b0178b",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "materials/overlays/overlay_ghostsign_05_rough_tga_67591d9f.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "overlay_ghostsign_05/1",
+     "label_en": "Faded wall ad \"Dimensional Chess\"",
+     "label_zh": "褪色墙面广告“Dimensional Chess”",
+     "rect": [
+      0,
+      0,
+      2048,
+      1941
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Downtown",
+       "where_zh": "对局地图：百老汇：下城区",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/overlay_ghostsign_06_color_tga_7518aaed.vtex_c",
+   "material": "materials/overlays/overlay_ghostsign_06.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "54102d00",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "materials/overlays/overlay_ghostsign_06_rough_tga_ba2b4553.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "overlay_ghostsign_06/1",
+     "label_en": "Faded wall ad \"Longston Hats\"",
+     "label_zh": "褪色墙面广告“Longston Hats”",
+     "rect": [
+      0,
+      0,
+      2048,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: York: Stock Exchange",
+       "where_zh": "对局地图：约克：证券交易所",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/overlay_ghostsign_type_01_color_tga_d62a0a1a.vtex_c",
+   "material": "materials/overlays/overlay_ghostsign_type_01.vmat",
+   "group": "match_map",
+   "width": 1024,
+   "height": 2048,
+   "crc32": "1111a926",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "materials/overlays/overlay_ghostsign_type_01_rough_tga_78ac21e3.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "overlay_ghostsign_type_01/1",
+     "label_en": "Faded wall ad \"Specter's Biscuit\"",
+     "label_zh": "褪色墙面广告“Specter's Biscuit”",
+     "rect": [
+      0,
+      0,
+      1017,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Canal: York side",
+       "where_zh": "对局地图：运河：约克",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/overlay_ghostsign_type_03_color_tga_65a4617d.vtex_c",
+   "material": "materials/overlays/overlay_ghostsign_type_03.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "8d16c9d4",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "materials/overlays/overlay_ghostsign_type_03_rough_tga_71bfd7ce.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "overlay_ghostsign_type_03/1",
+     "label_en": "Faded wall ad \"Eclipse Safety Candles\"",
+     "label_zh": "褪色墙面广告“Eclipse Safety Candles”",
+     "rect": [
+      62,
+      0,
+      1983,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Greenwich: Brownstones",
+       "where_zh": "对局地图：格林威治：褐石建筑",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/overlay_ghostsign_type_05_color_tga_fd6d191d.vtex_c",
+   "material": "materials/overlays/overlay_ghostsign_type_05.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 1024,
+   "crc32": "4e940266",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "materials/overlays/overlay_ghostsign_type_05_rough_tga_35ffbee6.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "overlay_ghostsign_type_05/1",
+     "label_en": "Faded wall ad \"Monkey Paws\"",
+     "label_zh": "褪色墙面广告“Monkey Paws”",
+     "rect": [
+      0,
+      0,
+      2048,
+      1024
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Greenwich: Brownstones",
+       "where_zh": "对局地图：格林威治：褐石建筑",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Greenwich: Central Park",
+       "where_zh": "对局地图：格林威治：中央公园",
+       "count": 1
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/signs_bodega01a_color_png_d5c7e675.vtex_c",
+   "material": "materials/overlays/overlay_bodega01a_ghostsign.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "15d342f0",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "materials/overlays/signs_bodega01a_rough_png_bc79e4e9.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "overlay_bodega01a_ghostsign/1",
+     "label_en": "Faded shop ad \"Twin Omen Cigar\"",
+     "label_zh": "褪色店铺广告“Twin Omen Cigar”",
+     "rect": [
+      0,
+      0,
+      1389,
+      1663
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: York: Stock Exchange",
+       "where_zh": "对局地图：约克：证券交易所",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "overlay_bodega01a_ghostsign/2",
+     "label_en": "Faded shop sign \"W.E. Kurtz & Sons\"",
+     "label_zh": "褪色店招“W.E. Kurtz & Sons”",
+     "rect": [
+      0,
+      1664,
+      1504,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/overlay_bodega02a_ghostsign_color_psd_e2e34976.vtex_c",
+   "material": "materials/overlays/overlay_bodega02a_ghostsign.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "83034ac2",
+   "companions": [
+    {
+     "input": "g_tNormalRoughness",
+     "texture": "materials/overlays/overlay_bodega02a_ghostsign_rough_png_f47268d4.vtex_c",
+     "note_en": "This picture has a relief of its own (creases, paper grain or the wall under it); it stays the game's and shows through your picture.",
+     "note_zh": "这幅图自带表面凹凸（折痕、纸纹或下面的墙面），保持游戏原样，会透过你的图片显现。"
+    }
+   ],
+   "pictures": [
+    {
+     "id": "overlay_bodega02a_ghostsign/1",
+     "label_en": "Faded wall ad \"Omega Brand Motor Oil\"",
+     "label_zh": "褪色墙面广告“Omega Brand Motor Oil”",
+     "rect": [
+      0,
+      0,
+      2048,
+      1024
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: York: Factory",
+       "where_zh": "对局地图：约克：工厂",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "overlay_bodega02a_ghostsign/2",
+     "label_en": "Faded wall sign \"Burns & Ashe Cremations\"",
+     "label_zh": "褪色墙面招牌“Burns & Ashe Cremations”",
+     "rect": [
+      0,
+      1024,
+      2048,
+      1384
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: York: Stock Exchange",
+       "where_zh": "对局地图：约克：证券交易所",
+       "count": 1
+      }
+     ],
+     "notes": []
+    },
+    {
+     "id": "overlay_bodega02a_ghostsign/4",
+     "label_en": "Faded wall sign \"H. West\"",
+     "label_zh": "褪色墙面招牌“H. West”",
+     "rect": [
+      0,
+      1375,
+      1144,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Haunted Lot",
+       "where_zh": "对局地图：魂灵之地",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/posters_bodega_comp1_psd_214d167e.vtex_c",
+   "material": "materials/overlays/posters_bodega_comp1.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "6f7bed67",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "posters_bodega_comp1/1",
+     "label_en": "Shop window posters, top half (eggs, bread, ATM)",
+     "label_zh": "橱窗海报上半部（鸡蛋、面包、ATM）",
+     "rect": [
+      0,
+      0,
+      2048,
+      1025
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Canal: York side",
+       "where_zh": "对局地图：运河：约克",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "tiles",
+      "crop_varies"
+     ]
+    },
+    {
+     "id": "posters_bodega_comp1/4",
+     "label_en": "Shop window posters, bottom half (strongman, coffee)",
+     "label_zh": "橱窗海报下半部（大力士、咖啡）",
+     "rect": [
+      0,
+      1024,
+      2014,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Canal: York side",
+       "where_zh": "对局地图：运河：约克",
+       "count": 3
+      }
+     ],
+     "notes": [
+      "crop_varies",
+      "tiles"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/posters_bodega_comp2_psd_158640af.vtex_c",
+   "material": "materials/overlays/posters_bodega_comp2.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "584adcfc",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "posters_bodega_comp2/1",
+     "label_en": "Newspaper pages pasted on a wall",
+     "label_zh": "贴在墙上的报纸",
+     "rect": [
+      16,
+      0,
+      2048,
+      1024
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Canal: York side",
+       "where_zh": "对局地图：运河：约克",
+       "count": 3
+      }
+     ],
+     "notes": [
+      "crop_varies"
+     ]
+    },
+    {
+     "id": "posters_bodega_comp2/2",
+     "label_en": "Sign \"The New York Oracle\"",
+     "label_zh": "招牌“The New York Oracle”",
+     "rect": [
+      0,
+      1528,
+      1024,
+      2048
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Canal: York side",
+       "where_zh": "对局地图：运河：约克",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/overlays/poster_test_color_psd_2cdc25a7.vtex_c",
+   "material": "materials/overlays/poster_test.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 2048,
+   "crc32": "4617c290",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "poster_test/1",
+     "label_en": "Tall sign \"Drugs\"",
+     "label_zh": "竖招牌“Drugs”",
+     "rect": [
+      1024,
+      0,
+      1280,
+      863
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Sunken Plaza",
+       "where_zh": "对局地图：沉没广场",
+       "count": 2
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/signage/campus_banner_01_color_tga_87f94079.vtex_c",
+   "material": "materials/signage/campus_banner_01.vmat",
+   "group": "match_map",
+   "width": 1024,
+   "height": 4096,
+   "crc32": "fa0b83c9",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "campus_banner_01/1",
+     "label_en": "Banner \"Scientia\"",
+     "label_zh": "旗帜“Scientia”",
+     "rect": [
+      0,
+      34,
+      1024,
+      4068
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Greenwich: Campus",
+       "where_zh": "对局地图：格林威治：校园",
+       "count": 12
+      }
+     ],
+     "notes": [
+      "mixed_orientation",
+      "crop_varies",
+      "tiles"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "materials/signage/campus_banner_01b_color_tga_b8db6279.vtex_c",
+   "material": "materials/signage/campus_banner_01b.vmat",
+   "group": "match_map",
+   "width": 1024,
+   "height": 4096,
+   "crc32": "07f79e04",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "campus_banner_01b/1",
+     "label_en": "Banner \"Occultus\"",
+     "label_zh": "旗帜“Occultus”",
+     "rect": [
+      0,
+      34,
+      1024,
+      4068
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Greenwich: Campus",
+       "where_zh": "对局地图：格林威治：校园",
+       "count": 12
+      }
+     ],
+     "notes": [
+      "mixed_orientation",
+      "crop_varies",
+      "tiles"
+     ]
+    }
+   ]
+  },
+  {
+   "texture": "materials/signage/campus_banner_02_color_tga_95f1a99c.vtex_c",
+   "material": "materials/signage/campus_banner_02.vmat",
+   "group": "match_map",
+   "width": 2048,
+   "height": 512,
+   "crc32": "8d6cee9b",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "campus_banner_02/1",
+     "label_en": "Banner \"Umbria University\"",
+     "label_zh": "横幅“Umbria University”",
+     "rect": [
+      0,
+      0,
+      2048,
+      512
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Theater",
+       "where_zh": "对局地图：剧院",
+       "count": 1
+      },
+      {
+       "where_en": "Match map: Greenwich: Campus",
+       "where_zh": "对局地图：格林威治：校园",
+       "count": 1
+      }
+     ],
+     "notes": []
+    }
+   ]
+  },
+  {
+   "texture": "materials/signage/museum_banner_01_color_tga_84d5f59.vtex_c",
+   "material": "materials/signage/museum_banner_01.vmat",
+   "group": "match_map",
+   "width": 1024,
+   "height": 4096,
+   "crc32": "93527a8a",
+   "companions": [],
+   "pictures": [
+    {
+     "id": "museum_banner_01/1",
+     "label_en": "Blue museum banner: crowned woman",
+     "label_zh": "蓝色博物馆旗帜：戴冠女子",
+     "rect": [
+      74,
+      34,
+      950,
+      4068
+     ],
+     "turn": 0,
+     "mirror": false,
+     "places": [
+      {
+       "where_en": "Match map: Broadway: Uptown",
+       "where_zh": "对局地图：百老汇：上城区",
+       "count": 8
+      },
+      {
+       "where_en": "Match map: between the named districts",
+       "where_zh": "对局地图：区域之间的街道",
+       "count": 3
+      },
+      {
+       "where_en": "Match map: Greenwich: Campus",
+       "where_zh": "对局地图：格林威治：校园",
+       "count": 2
+      },
+      {
+       "where_en": "Match map: Mid: Pit",
+       "where_zh": "对局地图：中区：深坑",
+       "count": 2
+      }
+     ],
+     "notes": [
+      "mixed_orientation",
+      "crop_varies"
+     ]
+    }
+   ]
+  }
+ ]
+}

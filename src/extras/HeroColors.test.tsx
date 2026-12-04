@@ -99,12 +99,17 @@ describe("Hero colors", () => {
   it("marks shared materials, offers only their settings and keeps unsupported ones view-only", () => {
     render(<Harness />);
     openColors();
-    expect(within(list()).getByRole("option", { name: /haze_v2_gun/ })).toHaveTextContent("Shared");
+    // A material other models use carries the "Also used" badge (no "Shared" pill).
+    const shared = within(list()).getByRole("option", { name: /haze_v2_gun/ });
+    expect(shared.querySelector('[data-reach="also-used"]')).not.toBeNull();
+    expect(shared).not.toHaveTextContent(/Shared/);
     expect(within(list()).getByRole("option", { name: /decal/ })).toHaveTextContent("View only");
     // Groups by the folder the material sits in.
     expect(within(list()).getByRole("group", { name: "haze_v2" })).toHaveTextContent("haze_v2_gun");
     choose(/haze_v2_gun/);
-    expect(screen.getByText(/Also used by haze_ult/)).toBeInTheDocument();
+    expect(screen.getByText(/^Also used by: haze_ult/)).toBeInTheDocument();
+    expect(screen.queryByText("Shared material")).not.toBeInTheDocument();
+    expect(screen.getByText(/^Also used by: haze_ult/).closest(".extra-shared")?.querySelector('[data-reach="also-used"]')).not.toBeNull();
     openStep(/^2\. Whole material/);
     expect(screen.getByText("This material has no saturation or brightness setting.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Brightness")).not.toBeInTheDocument();
@@ -201,6 +206,14 @@ describe("Colors with a replacement model", () => {
     // Remove color takes the colors away and keeps the roughness.
     fireEvent.click(screen.getByRole("button", { name: "Remove color" }));
     expect(saved().customization.appearance?.materials).toEqual([{ enabled: true, target: cloth, roughness: 0.4 }]);
+  });
+  it("names the page, tab and section of the same changes as the screen shows them", () => {
+    render(<Harness project={replacement} />);
+    openColors();
+    expect(screen.getByText("The same changes as Appearance & weapons → Materials → Changes on top")).toBeInTheDocument();
+    // A row's other values are named where they are edited.
+    choose(/cloth/);
+    expect(screen.getByText(/also holds .* from Appearance & weapons → Materials → Changes on top; they stay as they are/)).toBeInTheDocument();
   });
   it("says why a plain base color cannot take color ranges and adds a row only for a real change", () => {
     render(<Harness project={replacement} />);

@@ -1,10 +1,10 @@
 // i18n-area: shell
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { BuildResult } from '../build/models';
-import type { ErrorHelp, FieldCheck, Settings } from '../models';
+import type { ErrorHelp, ErrorTranslation, ErrorTranslations, FieldCheck, Settings } from '../models';
 import { api, basename } from '../api';
 import { ToolLink } from '../setup/ToolDownloads';
-import { m, t, tc, tpc, useT, type Values } from '../i18n';
+import { getLanguage, m, t, tc, tpc, useT, type Values } from '../i18n';
 import { T } from '../i18n/T';
 import { countList } from '../build/words';
 
@@ -23,7 +23,7 @@ export function englishMessage(message: Message): string {
 /** The sidebar's Notifications: states that hold while something is true (shown
  * first) and events of this session (newest first). Every row can be dismissed;
  * a state can also be ignored for good. */
-export type NotificationKind = 'success' | 'warning' | 'error';
+export type NotificationKind = 'success' | 'warning' | 'error' | 'info';
 export interface NotificationItem {
   id: string; kind: NotificationKind; title: string;
   /** Short time (HH:MM) for events. */ time?: string;
@@ -32,7 +32,7 @@ export interface NotificationItem {
 }
 
 /** State notifications by kind (the names saved when one is ignored). */
-export type StateNotification = 'csdk12';
+export type StateNotification = 'csdk12' | 'hero-tags' | 'hero-tags-one-file' | 'items-file' | 'map-textures-file';
 /** Ignored state notifications, kept on this PC (a JSON list of kinds). */
 export const IGNORED_NOTIFICATIONS = 'dmb.ignoredNotifications';
 export function readIgnored(): StateNotification[] {
@@ -51,10 +51,33 @@ export const MAX_EVENTS = 20;
 export interface ErrorRecord { title: string; details: string; help: ErrorHelp | null;
   /** The app's own words for the title or the details (when the backend gave none): drawn
    * translated. `title` and `details` keep the English (Copy for support). */
-  own?: { title?: Message; details?: Message } }
-/** The record's title and details as they are drawn: the app's own words translated, the backend's as they came. */
-export function shownTitle(record: ErrorRecord): string { return record.own?.title ? shownMessage(record.own.title) : record.title; }
+  own?: { title?: Message; details?: Message };
+  /** The backend's title and help in the other interface languages (troubleshooting.rs), drawn
+   * in place of `title` and `help` in that language; those keep the English. */
+  translations?: ErrorTranslations }
+/** The backend's translation for the interface language, if it sent one. */
+function translation(translations: ErrorTranslations | undefined): ErrorTranslation | undefined {
+  const language = getLanguage();
+  return language === 'en' ? undefined : translations?.[language];
+}
+/** The record's title and details as they are drawn: the app's own words translated, the backend's
+ * in the interface language when it sent that language, otherwise as they came. */
+export function shownTitle(record: ErrorRecord): string { return record.own?.title ? shownMessage(record.own.title) : shownBackendMessage(record.title, record.translations); }
+/** A backend error's message as it is drawn: in the interface language when the backend sent it. */
+export function shownBackendMessage(message: string, translations: ErrorTranslations | undefined): string { return translation(translations)?.message ?? message; }
+/** The help as it is drawn: in the interface language when the backend sent it (`help` keeps the English). */
+export function shownHelp(help: ErrorHelp | null, translations: ErrorTranslations | undefined): ErrorHelp | null {
+  return help && (translation(translations)?.help ?? help);
+}
 export function shownDetails(record: ErrorRecord): string { return record.own?.details ? shownMessage(record.own.details) : record.details; }
+/** The title at the top of the page: the step that stopped (the title of its notification, English)
+ * in front of the backend's message, unless the message already begins with it. Without a message
+ * the title is the operation's own label, which names the step already. */
+export function topTitle(record: ErrorRecord, step?: string): string {
+  const shown = shownTitle(record);
+  if (!step || record.own?.title || record.title.toLowerCase().startsWith(step.toLowerCase())) return shown;
+  return t('{step}: {message}', { step: t(step), message: shown });
+}
 /** Something that happened in this session: an operation's result or a failure. */
 export interface AppEvent {
   id: string; at: number; kind: NotificationKind;
@@ -67,6 +90,7 @@ export interface AppEvent {
   paths?: { label: string; path: string }[];
   /** A page to go to from the row. */ open?: { label: string; page: string };
   /** Failures keep their own copy of the message, the details and the help. */ error?: ErrorRecord;
+  /** A failure of one of the main steps: its title (English), named at the top too (`topTitle`). */ step?: string;
 }
 /** An event before it has an id and a time. */
 export type NewEvent = Omit<AppEvent, 'id' | 'at'>;
@@ -86,16 +110,17 @@ export function usesCsdk12(checks: FieldCheck[] | null | undefined): boolean {
   return checks?.find(check => check.field === 'csdk')?.layout === 'older';
 }
 
-const LABELS: Record<NotificationKind, string> = { success: m('Success'), warning: m('Warning'), error: m('Error') };
+const LABELS: Record<NotificationKind, string> = { success: m('Success'), warning: m('Warning'), error: m('Error'), info: m('Information') };
 /** "2 errors" and the like, for the summary badge (read out, not shown). */
 const COUNTED: Record<NotificationKind, (count: number) => string> = {
   error: count => tpc('notifications', count, { one: '{count} error', other: '{count} errors' }),
   warning: count => tpc('notifications', count, { one: '{count} warning', other: '{count} warnings' }),
   success: count => tpc('notifications', count, { one: '{count} success', other: '{count} successes' }),
+  info: count => tpc('notifications', count, { one: '{count} note', other: '{count} notes' }),
 };
-const SEVERITY: NotificationKind[] = ['error', 'warning', 'success'];
+const SEVERITY: NotificationKind[] = ['error', 'warning', 'success', 'info'];
 /** The marks of the Settings field checks (FieldStatus). */
-const MARKS: Record<NotificationKind, string> = { success: '✓', warning: '!', error: '✕' };
+const MARKS: Record<NotificationKind, string> = { success: '✓', warning: '!', error: '✕', info: 'i' };
 /** A round badge with the kind's mark; the mark is decorative, the label is read out. */
 export function Badge({ kind, label, className = '' }: { kind: NotificationKind; label?: string; className?: string }) {
   useT();
@@ -122,7 +147,7 @@ export function eventItems(events: AppEvent[], { go, dismiss, showDetails }: { g
     if (error) return { ...common, body: <>
       <p className="notice-message notice-clamp" title={shownTitle(error)}>{shownTitle(error)}</p>
       <div className="notice-actions">
-        {error.help?.action && <button className="primary" onClick={() => go(error.help!.action!.page)}>{error.help.action.label}</button>}
+        {error.help?.action && <button className="primary" onClick={() => go(error.help!.action!.page)}>{shownHelp(error.help, error.translations)?.action?.label ?? error.help.action.label}</button>}
         <button onClick={() => showDetails(event)}>{t('Show full details')}</button>
       </div>
     </> };

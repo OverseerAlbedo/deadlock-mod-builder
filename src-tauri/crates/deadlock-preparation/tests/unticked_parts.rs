@@ -47,3 +47,37 @@ fn kept_roots_and_missing_lists_stay_as_they_are() {
     keep_motion_roots(&mut gone, &kept);
     assert_eq!(gone.roots, None);
 }
+
+/// Bones left out on the Physics page leave with their part.
+#[test]
+fn left_out_bones_leave_with_their_part() {
+    let kept = names("hair", 2);
+    let mut choice = SecondaryMotion {
+        left_out_bones: Some(BTreeMap::from([("hair_01".into(), vec!["hair_01_b".into()]), ("chest_L".into(), vec!["chest_L_b".into()])])),
+        ..Default::default()
+    };
+    keep_motion_roots(&mut choice, &kept);
+    assert_eq!(choice.left_out_bones, Some(BTreeMap::from([("hair_01".into(), vec!["hair_01_b".into()])])));
+    let mut gone = SecondaryMotion { left_out_bones: Some(BTreeMap::from([("chest_L".into(), vec!["chest_L_b".into()])])), ..Default::default() };
+    keep_motion_roots(&mut gone, &kept);
+    assert_eq!(gone.left_out_bones, None);
+}
+
+/// Prepared again, a part keeps only the left-out bones it still has; a part
+/// with none left loses its entry, and the choice its map when no entry is left.
+#[test]
+fn left_out_bones_the_part_no_longer_has_leave_when_the_model_is_prepared_again() {
+    use deadlock_preparation::{secondary_bones::PhysicsGroup, service::keep_part_bones};
+    let group = |root: &str, bones: &[&str]| PhysicsGroup { root: root.into(), source_anchor: "head".into(), target_anchor: "head".into(),
+        source_bones: bones.iter().map(|b| b.to_string()).collect(), weighted_bones: vec![] };
+    let groups = [group("hair", &["hair", "hair_1", "hair_2"]), group("tail", &["tail", "tail_1"])];
+    let mut choice = SecondaryMotion {
+        left_out_bones: Some(BTreeMap::from([("hair".into(), vec!["hair_2".into(), "gone".into()]), ("tail".into(), vec!["gone".into()])])),
+        ..Default::default()
+    };
+    keep_part_bones(&mut choice, &groups);
+    assert_eq!(choice.left_out_bones, Some(BTreeMap::from([("hair".into(), vec!["hair_2".into()])])));
+    let mut gone = SecondaryMotion { left_out_bones: Some(BTreeMap::from([("tail".into(), vec!["gone".into()])])), ..Default::default() };
+    keep_part_bones(&mut gone, &groups);
+    assert_eq!(gone.left_out_bones, None);
+}

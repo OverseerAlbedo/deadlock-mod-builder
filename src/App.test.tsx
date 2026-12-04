@@ -4,9 +4,9 @@ import reference from '../src-tauri/crates/deadlock-project/tests/fixtures/refer
 import type { AnalysisResult, Project, Settings, TimingReport } from './models';
 
 const mocks = vi.hoisted(() => ({
-  sessionRecovery:vi.fn(),dismissRecovery:vi.fn(),restoreAutosave:vi.fn(),autosaveProject:vi.fn(),clearAutosaves:vi.fn(),testSetup:vi.fn(),prebuildWarnings:vi.fn(),checkSettingFields:vi.fn(),heroProportions:vi.fn(),operationDurations:vi.fn(),buildProject:vi.fn(),  inspectProject:vi.fn(),analyzeMaterials:vi.fn(),importSourcePackage:vi.fn(),detectSettings:vi.fn(),setupStatus:vi.fn(),settings:vi.fn(),saveSettings:vi.fn(),newProject:vi.fn(),openProject:vi.fn(),saveProject:vi.fn(),analyze:vi.fn(),cancel:vi.fn(),latestTimings:vi.fn(),timings:vi.fn(),logs:vi.fn(),logText:vi.fn(),saveLog:vi.fn(),
-  invoke:vi.fn(),open:vi.fn(),save:vi.fn(),ask:vi.fn(),drop:vi.fn(),close:vi.fn(),desktop:true,
-  discoverExtras:vi.fn(),preview:vi.fn(),previewExtra:vi.fn(),validateAssetPath:vi.fn(),scanInstalledMods:vi.fn(),
+  sessionRecovery:vi.fn(),dismissRecovery:vi.fn(),restoreAutosave:vi.fn(),autosaveProject:vi.fn(),clearAutosaves:vi.fn(),testSetup:vi.fn(),prebuildWarnings:vi.fn(),checkSettingFields:vi.fn(),heroProportions:vi.fn(),operationDurations:vi.fn(),buildProject:vi.fn(),  inspectProject:vi.fn(),analyzeMaterials:vi.fn(),importSourcePackage:vi.fn(),detectSettings:vi.fn(),setupStatus:vi.fn(),settings:vi.fn(),saveSettings:vi.fn(),newProject:vi.fn(),openProject:vi.fn(),preparationEarlierLegWay:vi.fn(),saveProject:vi.fn(),analyze:vi.fn(),cancel:vi.fn(),latestTimings:vi.fn(),timings:vi.fn(),logs:vi.fn(),logText:vi.fn(),saveLog:vi.fn(),
+  invoke:vi.fn(),setTheme:vi.fn(),open:vi.fn(),save:vi.fn(),ask:vi.fn(),drop:vi.fn(),close:vi.fn(),desktop:true,
+  discoverExtras:vi.fn(),preview:vi.fn(),previewExtra:vi.fn(),validateAssetPath:vi.fn(),scanInstalledMods:vi.fn(),checkHeroTags:vi.fn(),rebuildHeroTags:vi.fn(),
 }));
 vi.mock('./api', async original => ({...await original<typeof import('./api')>(),isDesktop:() => mocks.desktop,api:mocks}));
 vi.mock('@tauri-apps/plugin-dialog', () => ({open:mocks.open,save:mocks.save,ask:mocks.ask}));
@@ -19,13 +19,14 @@ vi.mock('@tauri-apps/api/window', () => ({getCurrentWindow:() => ({onDragDropEve
 import { App, AUTOSAVE_MS } from './App';
 import { inspected, reviewedProject } from './build/testFixtures';
 import { version as APP_VERSION } from '../package.json';
+import { resetHeroTags } from './build/heroTagsCheck';
 
 const draft = reference.cases[0].expected as unknown as Project;
 const settings: Settings = {steam:'',deadlock:'',pak:'',csdk:'',resourcecompiler:'',cswin:'',cswin_resourcecompiler:'',model_backend:'auto',model_game:'',model_format:'auto',optional_cs2:'',source2viewer:'',vpk_tool:'',vpk_backend:'builtin',ag2_adapter:'',workspace:'',last_project:'',blender:''};
 const timings: TimingReport = {schema_version:1,operation:'DMX analysis',run_id:'test',started_utc:'2026-10-06T00:00:00Z',finished_utc:'2026-10-06T00:00:01Z',status:'succeeded',total_ns:1e9,steps:[],events:[]};
 const analyzed: AnalysisResult = {summary:{path:'C:\\Models\\模型.dmx',encoding:'binary 9',format:'model',format_version:22,meshes:[{name:'body',element:1,vertices:100,indexed_vertices:300,weight_values:400,joint_index_values:400,has_skin_weights:true,vertex_attributes:[]}],materials:['body'],material_identities:[],bones:['root'],elements:10},timings};
 beforeEach(() => {
-  vi.clearAllMocks(); mocks.desktop = true;
+  vi.clearAllMocks(); mocks.desktop = true; resetHeroTags(); mocks.checkHeroTags.mockReset();
   mocks.invoke.mockReset();
   mocks.newProject.mockResolvedValue({path:null,project:structuredClone(draft)});
   mocks.settings.mockResolvedValue(settings); mocks.logs.mockResolvedValue([]); mocks.latestTimings.mockResolvedValue(null);
@@ -34,6 +35,8 @@ beforeEach(() => {
   mocks.saveSettings.mockResolvedValue(undefined);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+/** Shows a section of Settings (layout A: one section at a time). */
+const settingsSection = (name: string) => fireEvent.click(within(screen.getByRole('navigation',{name:'Settings sections'})).getByRole('button',{name}));
 describe('Connected desktop workspace', () => {
   it('keeps New and Save as available with discard protection and a separate save destination', async () => {
     const stored = {...structuredClone(draft),name:'Existing Project',customization:{future:{preserved:true}}};
@@ -95,6 +98,17 @@ describe('Connected desktop workspace', () => {
     expect(screen.getByRole('button',{name:'Appearance & weapons'})).toHaveAttribute('aria-current','page');
     fireEvent.click(screen.getByRole('button',{name:'Step timings'}));
     expect(screen.getByTestId('total-duration')).toHaveTextContent('1.000 s');
+  });
+  it('puts a dot on the Prepare model step for a model prepared with an earlier version of the app', async () => {
+    const project = {...structuredClone(reference.cases[1].expected), dmx:'C:\work\model.dmx', preparation_report:'C:\work\report.json'} as unknown as Project;
+    mocks.newProject.mockResolvedValue({path:null,project});
+    mocks.preparationEarlierLegWay.mockResolvedValue({prepared:'ankles',now:'shins'});
+    render(<App/>);await screen.findByLabelText('Project name');
+    const step = screen.getByRole('button',{name:/Prepare model/});
+    expect(await within(step).findByTitle('Prepared with an earlier version of the app')).toBeInTheDocument();
+    fireEvent.click(step);
+    fireEvent.click(screen.getByRole('button',{name:'Keep it as it is'}));
+    await waitFor(()=>expect(within(step).queryByTitle('Prepared with an earlier version of the app')).toBeNull());
   });
   it('opens Prepare model from Extras → Colors when the replacement model is not prepared yet', async () => {
     const project = {...structuredClone(reference.cases[1].expected), dmx:'', customization:{enabled:true}} as unknown as Project;
@@ -211,7 +225,7 @@ describe('Connected desktop workspace', () => {
   it('detects real tool paths, shows presence checks, and saves only on request', async () => {
     const detected={...settings,deadlock:'C:\\Deadlock',pak:'C:\\Deadlock\\pak01_dir.vpk'};
     mocks.detectSettings.mockResolvedValue(detected);mocks.setupStatus.mockResolvedValue({files_found:{Deadlock:true,'Resource compiler':false},model_status:'model setup needed'});
-    render(<App/>);await screen.findByLabelText('Project name');fireEvent.click(screen.getByRole('button',{name:'Settings'}));fireEvent.click(screen.getByRole('button',{name:'Detect tools'}));
+    render(<App/>);await screen.findByLabelText('Project name');fireEvent.click(screen.getByRole('button',{name:'Settings'}));settingsSection('Folders and tools');fireEvent.click(screen.getByRole('button',{name:'Detect tools'}));
     await screen.findByText('Detection complete. Review and save settings.');expect(mocks.detectSettings).toHaveBeenCalledWith(settings,[]);expect(screen.getByDisplayValue('C:\\Deadlock')).toBeInTheDocument();
     expect(screen.getByText('Not found')).toBeInTheDocument();expect(mocks.saveSettings).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Save settings'}));await waitFor(()=>expect(mocks.saveSettings).toHaveBeenCalledWith(detected));
   });
@@ -221,10 +235,11 @@ describe('Connected desktop workspace', () => {
     mocks.invoke.mockResolvedValue({path,version:'5.2.2',launch_verified:true,conversion_certified:false});
     render(<App/>);await screen.findByLabelText('Project name');
     fireEvent.click(screen.getByRole('button',{name:'Settings'}));
-    fireEvent.click(screen.getByText('Advanced configuration',{selector:'summary'}));
+    settingsSection('Folders and tools');
     fireEvent.click(screen.getByRole('button',{name:'Browse Blender executable'}));
     await waitFor(()=>expect(screen.getByLabelText('Blender executable')).toHaveValue(path));
     expect(screen.getByText('Settings unsaved')).toBeVisible();
+    settingsSection('Advanced');
     fireEvent.click(screen.getByText('Tool diagnostics',{selector:'summary span'}));
     fireEvent.click(screen.getByRole('button',{name:'Validate Blender'}));
     await screen.findByText(/Blender 5.2.2 launched successfully and its path is saved/);
@@ -237,7 +252,6 @@ describe('Connected desktop workspace', () => {
     fireEvent.click(screen.getByRole('button',{name:'Prepare model'}));
     expect(screen.queryByText('Tool settings have unsaved changes')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:'Settings'}));
-    fireEvent.click(screen.getByText('Advanced configuration',{selector:'summary'}));
     fireEvent.click(screen.getByText('Tool diagnostics',{selector:'summary span'}));
     fireEvent.click(screen.getByRole('button',{name:'Validate Blender'}));
     await screen.findByText(/Blender 5.2.2 launched successfully and its path is saved/);
@@ -253,8 +267,8 @@ describe('Connected desktop workspace', () => {
     fireEvent.change(screen.getByLabelText('Project name'),{target:{value:'Keep mapping and cloth project'}});
     fireEvent.click(screen.getByRole('button',{name:'Settings'}));
     fireEvent.change(screen.getByLabelText('Workspace folder'),{target:{value:'C:\\Pending workspace'}});
-    fireEvent.click(screen.getByText('Advanced configuration',{selector:'summary'}));
     fireEvent.change(screen.getByLabelText('Blender executable'),{target:{value:path}});
+    settingsSection('Advanced');
     fireEvent.click(screen.getByText('Tool diagnostics',{selector:'summary span'}));
     fireEvent.click(screen.getByRole('button',{name:'Validate Blender'}));
     await screen.findByText(/Blender 5.2.2 launched successfully and its path is saved/);
@@ -312,6 +326,15 @@ describe('Connected desktop workspace', () => {
     expect(about).toHaveTextContent('Third-party notices are in the licenses folder beside the app.');
     expect(about).not.toHaveTextContent(/reported working|qualification/);
   });
+  it('saves a new palette theme with the plain D as its window icon', async () => {
+    mocks.setTheme.mockResolvedValue(undefined);
+    render(<App/>);await screen.findByLabelText('Project name');
+    fireEvent.click(screen.getByRole('button',{name:'Settings'}));settingsSection('Appearance');
+    fireEvent.click(screen.getByRole('button',{name:'Kelp forest theme'}));
+    await waitFor(()=>expect(mocks.setTheme).toHaveBeenCalledWith('kelp-forest','original'));
+    await waitFor(()=>expect(document.documentElement.dataset.theme).toBe('kelp-forest'));
+    expect(screen.getByRole('button',{name:'Kelp forest theme'})).toHaveAttribute('aria-pressed','true');
+  });
   it('opens About this build from the sidebar in Simple mode too', async () => {
     localStorage.setItem('dmb.uiMode','simple');
     render(<App/>);await screen.findByLabelText('Project name');
@@ -319,6 +342,10 @@ describe('Connected desktop workspace', () => {
     await waitFor(()=>expect(document.getElementById('app-about')).toBeInstanceOf(HTMLDetailsElement));
     const about=document.getElementById('app-about') as HTMLDetailsElement;
     await waitFor(()=>expect(about.open).toBe(true));
+    // The link selects the section that holds About this build.
+    expect(within(screen.getByRole('navigation',{name:'Settings sections'})).getByRole('button',{name:'Shortcuts and about'})).toHaveAttribute('aria-current','true');
+    expect(about).toBeVisible();
+    expect(screen.getByLabelText('Workspace folder')).not.toBeVisible();
     expect(about).toHaveTextContent(`Deadlock Mod Builder ${APP_VERSION}`);
     expect(about).toHaveTextContent('GNU Affero General Public License v3.0 or later');
   });
@@ -327,8 +354,8 @@ describe('Connected desktop workspace', () => {
     mocks.invoke.mockRejectedValue({kind:'io',message:'Settings could not be saved',details:'The settings folder could not be written.'});
     render(<App/>);await screen.findByLabelText('Project name');
     fireEvent.click(screen.getByRole('button',{name:'Settings'}));
-    fireEvent.click(screen.getByText('Advanced configuration',{selector:'summary'}));
     fireEvent.change(screen.getByLabelText('Blender executable'),{target:{value:path}});
+    settingsSection('Advanced');
     fireEvent.click(screen.getByText('Tool diagnostics',{selector:'summary span'}));
     fireEvent.click(screen.getByRole('button',{name:'Validate Blender'}));
     expect(await screen.findByRole('alert')).toHaveTextContent('Settings could not be saved');
@@ -440,6 +467,30 @@ describe('Connected desktop workspace', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Fresh native validation failed');
     expect(screen.queryByText('Ready to build',{exact:true})).not.toBeInTheDocument();
     expect(screen.getByText('Analyze to check compatibility')).toBeInTheDocument();
+  });
+  it('keeps the analysis when saved settings name the same tools, and drops it when a tool changes', async () => {
+    mocks.settings.mockResolvedValue({...settings,source2viewer:'C:/Tools/Viewer/Source2Viewer-CLI.exe'});
+    mocks.newProject.mockResolvedValue({path:null,project:structuredClone(reviewedProject)});
+    mocks.inspectProject.mockResolvedValue({project:structuredClone(reviewedProject),report:inspected});
+    render(<App/>);await screen.findByLabelText('Project name');
+    const navigate=(name:string)=>fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name}));
+    navigate('Build & install');fireEvent.click(screen.getByRole('button',{name:'Analyze project'}));
+    await screen.findByText('Ready to build',{exact:true});
+    const save=async(value:string)=>{
+      fireEvent.click(screen.getByRole('button',{name:'Settings'}));settingsSection('Folders and tools');
+      fireEvent.change(screen.getByLabelText('Source 2 Viewer CLI'),{target:{value}});
+      await waitFor(()=>expect(screen.getByRole('button',{name:'Save settings'})).toBeEnabled());
+      fireEvent.click(screen.getByRole('button',{name:'Save settings'}));
+      await waitFor(()=>expect(mocks.saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({source2viewer:value})));
+      await waitFor(()=>expect(screen.getByRole('button',{name:'Save settings'})).toBeDisabled());
+      navigate('Build & install');
+    };
+    // The same file written with the other slashes: nothing the analysis read has changed.
+    await save('C:\\Tools\\Viewer\\Source2Viewer-CLI.exe');
+    expect(screen.getByText('Ready to build',{exact:true})).toBeInTheDocument();
+    // Another tool: the analysis is out of date.
+    await save('C:\\Other\\Source2Viewer-CLI.exe');
+    expect(screen.queryByText('Ready to build',{exact:true})).not.toBeInTheDocument();
   });
   it('opens the project an installed mod was built from as Open… does, asking about unsaved changes first', async () => {
     const stored = {...structuredClone(draft),name:'Built project'};
@@ -643,6 +694,76 @@ describe('Sidebar notifications', () => {
     render(<App/>);await screen.findByLabelText('Project name');
     expect(inList().getByText('No notifications')).toBeInTheDocument();
   });
+  it('lists the hero tags file when the app starts and finds it out of date, and rebuilds it from the row', async () => {
+    const out = {state:'out_of_line',reasons:[{kind:'mod_removed',mods:[{source:'Sample mod B',heroes:['Lady Geist']}]}],file:'pak02_dir.vpk',holds:[],hidden:[],doubt:null};
+    mocks.checkHeroTags.mockResolvedValueOnce(out).mockResolvedValue({...out,state:'in_line',reasons:[]});
+    mocks.rebuildHeroTags.mockResolvedValue("Hero tags: the app's shared package pak02_dir.vpk now holds the tag words of the installed mods.");
+    render(<App/>);await screen.findByLabelText('Project name');
+    const row = await waitFor(()=>inList().getByRole('button',{name:/Rebuild hero tags/}));
+    expect(row.textContent).toContain('Warning');
+    fireEvent.click(row);
+    expect(inList().getByText('Sample mod B (Lady Geist) was removed or switched off, but its tag words are still in the file, so they still show in the game until you rebuild it.')).toBeInTheDocument();
+    expect(inList().getByRole('button',{name:'Open Installed mods'})).toBeInTheDocument();
+    fireEvent.click(inList().getByRole('button',{name:'Rebuild the tags file'}));
+    await waitFor(()=>expect(inList().queryByRole('button',{name:/Rebuild hero tags/})).toBeNull());
+    expect(mocks.rebuildHeroTags).toHaveBeenCalledTimes(1);
+  });
+  it('says once, at the first start that finds mods of an earlier version with hero tags, that the tags are in one file now', async () => {
+    localStorage.removeItem('dmb.heroTagsOneFile');
+    const older = (file: string, source: string, heroes: string[], shows: boolean) => ({source, heroes, file, shows});
+    const check = {state:'none',reasons:[],file:null,holds:[],hidden:[],doubt:null,room:true,build_again:null,
+      older:[older('pak22_dir.vpk','Sample mod A',['Haze'],true),older('pak41_dir.vpk','Sample mod B',['Vindicta'],false)]};
+    mocks.checkHeroTags.mockReset();mocks.checkHeroTags.mockResolvedValue(check);
+    mocks.rebuildHeroTags.mockResolvedValue("Hero tags: the app's shared package pak02_dir.vpk now holds the tag words of the installed mods.");
+    const first = render(<App/>);await screen.findByLabelText('Project name');
+    const row = await waitFor(()=>inList().getByRole('button',{name:/Hero tags: one file now/}));
+    fireEvent.click(row);
+    expect(inList().getByText('This version keeps the hero tags of all your mods in one file, so the tag words of every mod show at once.')).toBeInTheDocument();
+    expect(inList().getByText('2 mods from an earlier version carry their own copy: pak22 (Haze), pak41 (Vindicta).')).toBeInTheDocument();
+    expect(inList().getByText('The tag words of pak41 (Vindicta) do not show today, because the game reads only one copy. Their tag words go into the new file when it is written.')).toBeInTheDocument();
+    expect(inList().getByText('Nothing in the addons folder changes until you click, or until your next install.')).toBeInTheDocument();
+    expect(inList().getByRole('button',{name:'Open Installed mods'})).toBeInTheDocument();
+    fireEvent.click(inList().getByRole('button',{name:'Rebuild the tags file'}));
+    await waitFor(()=>expect(mocks.rebuildHeroTags).toHaveBeenCalledTimes(1));
+    // The notice stays and shows what Rebuild did (also when it could not apply the tags).
+    expect(await waitFor(()=>inList().getByText("Hero tags: the app's shared package pak02_dir.vpk now holds the tag words of the installed mods."))).toBeInTheDocument();
+    expect(inList().getByRole('button',{name:/Hero tags: one file now/})).toBeInTheDocument();
+    first.unmount();
+    // The next start: not again.
+    const calls = mocks.checkHeroTags.mock.calls.length;
+    render(<App/>);await screen.findByLabelText('Project name');
+    await waitFor(()=>expect(mocks.checkHeroTags.mock.calls.length).toBeGreaterThan(calls));
+    expect(inList().queryByRole('button',{name:/Hero tags: one file now/})).toBeNull();
+  });
+  it('says what keeps showing, without a Rebuild button, when no number is free in front of the earlier mod', async () => {
+    localStorage.removeItem('dmb.heroTagsOneFile');
+    mocks.checkHeroTags.mockReset();mocks.checkHeroTags.mockResolvedValue({state:'none',reasons:[],file:null,holds:[],hidden:[],doubt:null,room:false,build_again:null,
+      older:[{source:'Sample mod A',heroes:['Haze'],file:'pak02_dir.vpk',shows:true}]});
+    render(<App/>);await screen.findByLabelText('Project name');
+    fireEvent.click(await waitFor(()=>inList().getByRole('button',{name:/Hero tags: one file now/})));
+    expect(inList().getByText('pak02 (Haze) is from an earlier version and carries its own copy.')).toBeInTheDocument();
+    expect(inList().getByText('Its own copy keeps showing its tag words, and nothing changes. To show the tag words of another hero as well, build Sample mod A again first.')).toBeInTheDocument();
+    expect(inList().queryByRole('button',{name:'Rebuild the tags file'})).toBeNull();
+    expect(inList().getByRole('button',{name:'Open Installed mods'})).toBeInTheDocument();
+  });
+  it('does not claim the earlier mod shows its words when another file with the hero text comes first', async () => {
+    localStorage.removeItem('dmb.heroTagsOneFile');
+    mocks.checkHeroTags.mockReset();mocks.checkHeroTags.mockResolvedValue({state:'none',reasons:[],file:null,holds:[],hidden:[],doubt:null,room:false,build_again:null,
+      older:[{source:'Sample mod A',heroes:['Haze'],file:'pak05_dir.vpk',shows:false}]});
+    render(<App/>);await screen.findByLabelText('Project name');
+    fireEvent.click(await waitFor(()=>inList().getByRole('button',{name:/Hero tags: one file now/})));
+    expect(inList().getByText('Another mod with the hero text has a lower number, so the new file cannot go before it and these tag words do not show.')).toBeInTheDocument();
+    expect(inList().queryByText(/keeps showing/)).toBeNull();
+  });
+  it('names the earlier mod to build again when it stands in the way of the new file', async () => {
+    localStorage.removeItem('dmb.heroTagsOneFile');
+    const front = {source:'Sample mod A',heroes:['Haze'],file:'pak02_dir.vpk',shows:true};
+    mocks.checkHeroTags.mockReset();mocks.checkHeroTags.mockResolvedValue({state:'none',reasons:[],file:null,holds:[],hidden:[],doubt:null,room:false,build_again:front,older:[front]});
+    render(<App/>);await screen.findByLabelText('Project name');
+    fireEvent.click(await waitFor(()=>inList().getByRole('button',{name:/Hero tags: one file now/})));
+    expect(inList().getByText('No number is free in front of pak02, so the new file cannot go before it. Build Sample mod A again and install it over pak02; then the tag words of every mod show.')).toBeInTheDocument();
+    expect(inList().queryByRole('button',{name:'Rebuild the tags file'})).toBeNull();
+  });
   it('lists Reduced CSDK 12 while the draft settings choose it, collapsed, with the steps on click', async () => {
     await withCsdk12();
     const row = csdkItem()!;
@@ -726,6 +847,7 @@ describe('Sidebar notifications', () => {
     expect(csdkItem()).toBeNull();
     expect(JSON.parse(localStorage.getItem('dmb.ignoredNotifications')!)).toEqual(['csdk12']);
     // The check under the field stays.
+    settingsSection('Folders and tools');
     expect(screen.getByText('Reduced CSDK 12 found. Reduced CSDK 13 replaces it and also compiles hero models.')).toBeVisible();
     cleanup();
     mocks.checkSettingFields.mockClear();

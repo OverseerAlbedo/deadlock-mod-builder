@@ -1,4 +1,4 @@
-/** Words of Motion → Another hero's animation, made only from the engine's answers (the report of
+/** Words of Motion → A game animation, made only from the engine's answers (the report of
  * `taken_clip_report`, the lists of `taken_clip_heroes` / `taken_clip_sources`). No clip or
  * retarget logic: numbers are only put into sentences. The sentences come in the interface
  * language and are only drawn; hero, clip and bone names and the engine's kinds stay as they come. */
@@ -7,8 +7,8 @@ import type { AnimationEntry } from '../components/AssetCatalog';
 import { mc, t, tp } from '../i18n';
 import { shownHero } from '../i18n/gameNames';
 import { nameList } from '../build/words';
-import { liftLine, someBones, type MakesLine } from './madeRows';
-import type { ClipSet, SourceClip, TakenReport } from './takenTypes';
+import { HELD_FEET_NOTE_INCHES, keptKindWord, liftLine, someBones, type MakesLine } from './madeRows';
+import type { ClipSet, SourceClip, TakenReport, TakenWay } from './takenTypes';
 
 const secs = (value: number) => t('{value} s', { value: value.toFixed(2) });
 /** Faster or slower and by how much ("1.5"), or null at its own speed, from the report's stretch. */
@@ -25,14 +25,30 @@ export function speedFactor(stretch: number): string | null {
 
 /** A clip of one frame (0 s): a held pose, which has no timing. */
 export const isOneFrame = (frames: number) => frames <= 1;
-/** The plain line for a one-frame menu pose taken from another hero. */
-export const heldPoseWords = (other: string, hero: string) =>
-  t('{hero}’s menu pose is a single frame: the game holds it, so it shows the last pose of {other}’s animation. There is no timing to choose.', { other, hero });
+/** "Haze’s own Melee hit": the source when it is the hero's own animation (`own`, its name). */
+export const ownSource = (hero: string, own: string) => t('{hero}’s own {animation}', { hero, animation: own });
 
-/** The sentence under Timing: how the other hero's clip fills this hero's (from the report). */
-export function timingWords(report: TakenReport, hero: string, stretched: boolean): string {
+/** The plain line for a one-frame menu pose taken from another hero (`own`: the name of the hero's
+ * own animation it is taken from instead). */
+export const heldPoseWords = (other: string, hero: string, own?: string) => own !== undefined
+  ? t('{hero}’s menu pose is a single frame: the game holds it, so it shows the last pose of {source}. There is no timing to choose.', { hero, source: ownSource(hero, own) })
+  : t('{hero}’s menu pose is a single frame: the game holds it, so it shows the last pose of {other}’s animation. There is no timing to choose.', { other, hero });
+
+/** The sentence under Timing: how the other hero's clip fills this hero's (from the report).
+ * `own`: the source is the hero's own animation of that name. */
+export function timingWords(report: TakenReport, hero: string, stretched: boolean, own?: string): string {
   const made = report.made, other = shownHero(report.source_name);
-  if (isOneFrame(made.clip_frames)) return heldPoseWords(other, hero);
+  if (isOneFrame(made.clip_frames)) return heldPoseWords(other, hero, own);
+  if (own !== undefined) {
+    const source = ownSource(hero, own);
+    if (!stretched) return t('{source} plays at its own speed, from {from} to {to} of its {action}, over {hero}’s {clip}.', { source, hero, from: secs(made.plays_from), to: secs(made.plays_to), action: secs(made.action_seconds), clip: secs(made.clip_seconds) });
+    const change = speed(made.stretch);
+    const values = { source, hero, action: secs(made.action_seconds), clip: secs(made.clip_seconds) };
+    if (!change) return t('{source} plays whole ({action}) in {hero}’s {clip}, at its own speed.', values);
+    return change.faster
+      ? t('{source} plays whole ({action}) in {hero}’s {clip}, {factor} times faster.', { ...values, factor: change.factor })
+      : t('{source} plays whole ({action}) in {hero}’s {clip}, {factor} times slower.', { ...values, factor: change.factor });
+  }
   if (!stretched) return t('{other}’s clip plays at its own speed, from {from} to {to} of its {action}, over {hero}’s {clip}.', { other, hero, from: secs(made.plays_from), to: secs(made.plays_to), action: secs(made.action_seconds), clip: secs(made.clip_seconds) });
   const change = speed(made.stretch);
   const values = { other, hero, action: secs(made.action_seconds), clip: secs(made.clip_seconds) };
@@ -47,23 +63,37 @@ export const armsWords = (other: string, hero: string) =>
   t('{other}’s arms and hands pose as if holding their own weapon; keep {hero}’s own for their grip.', { other, hero });
 
 /** "What you get", only from the report. A taken clip always keeps this hero's length, events and
- * travel, so there is no pass or fail here. */
-export function takenLines(report: TakenReport, hero: string, stretched: boolean): MakesLine[] {
-  const made = report.made, other = shownHero(report.source_name);
+ * travel, so there is no pass or fail here. `own`: the source is the hero's own animation of that
+ * name, named wherever another hero would be. */
+export function takenLines(report: TakenReport, hero: string, stretched: boolean, own?: string, way?: { way: TakenWay; at?: number }): MakesLine[] {
+  const made = report.made, source = own !== undefined ? ownSource(hero, own) : null, other = source ?? shownHero(report.source_name);
   const kept = t('kept by the app'), timing = t('timing'), unchanged = t('unchanged');
+  // The way it plays on a menu screen: a held moment, or the whole animation at its own length.
+  const at = way?.way === 'hold' ? secs(way.at ?? 0) : null;
+  const whole = way?.way === 'once' || way?.way === 'loop';
   const out: MakesLine[] = [
     { id: 'body', mark: 'yours', text: report.driven.length
       ? tp(report.driven.length, { one: 'The body’s motion comes from {other}: {count} bone ({bones})', other: 'The body’s motion comes from {other}: {count} bones ({bones})' }, { other, bones: someBones(report.driven) })
       : tp(0, { one: 'The body’s motion comes from {other}: {count} bone', other: 'The body’s motion comes from {other}: {count} bones' }, { other }), side: t('from {other}', { other }) },
     { id: 'travel', mark: 'kept', text: t('How far and how fast the move goes stays {hero}’s', { hero }), side: kept },
     isOneFrame(made.clip_frames)
-      ? { id: 'timing-kept', mark: 'kept', text: t('A held pose of one frame, as {hero}’s own: {other}’s last pose is held', { hero, other }), side: kept }
-      : { id: 'timing-kept', mark: 'kept', text: t('Its timing, sounds and effects stay {hero}’s ({clip}, events at the same times)', { hero, clip: secs(made.clip_seconds) }), side: kept },
+      ? { id: 'timing-kept', mark: 'kept', text: at !== null
+        ? source ? t('A held pose of one frame, as {hero}’s own: the pose of {source} at {at} is held', { hero, source, at }) : t('A held pose of one frame, as {hero}’s own: {other}’s pose at {at} is held', { hero, other, at })
+        : source ? t('A held pose of one frame, as {hero}’s own: the last pose of {source} is held', { hero, source }) : t('A held pose of one frame, as {hero}’s own: {other}’s last pose is held', { hero, other }), side: kept }
+      : whole
+        ? { id: 'timing-kept', mark: 'kept', text: t('It plays whole at its own speed ({clip}); {hero}’s sounds and effects keep their place in it', { hero, clip: secs(made.clip_seconds) }), side: kept }
+        : { id: 'timing-kept', mark: 'kept', text: t('Its timing, sounds and effects stay {hero}’s ({clip}, events at the same times)', { hero, clip: secs(made.clip_seconds) }), side: kept },
   ];
   // A held pose of one frame has no speed.
   const change = isOneFrame(made.clip_frames) ? null : speed(made.stretch);
   const values = { other, hero, action: secs(made.action_seconds), clip: secs(made.clip_seconds) };
-  if (!stretched && !isOneFrame(made.clip_frames)) out.push({ id: 'speed', mark: 'note', text: t('Plays at its own speed: {from} to {to} of {other}’s {action}', { ...values, from: secs(made.plays_from), to: secs(made.plays_to) }), side: timing });
+  if (source) {
+    const own = { ...values, source };
+    if (!stretched && !isOneFrame(made.clip_frames)) out.push({ id: 'speed', mark: 'note', text: t('Plays at its own speed: {from} to {to} of {source} ({action})', { ...own, from: secs(made.plays_from), to: secs(made.plays_to) }), side: timing });
+    else if (change) out.push({ id: 'speed', mark: 'note', text: change.faster
+      ? t('Played {factor} times faster to fit: {source} ({action}) in {hero}’s {clip}', { ...own, factor: change.factor })
+      : t('Played {factor} times slower to fit: {source} ({action}) in {hero}’s {clip}', { ...own, factor: change.factor }), side: timing });
+  } else if (!stretched && !isOneFrame(made.clip_frames)) out.push({ id: 'speed', mark: 'note', text: t('Plays at its own speed: {from} to {to} of {other}’s {action}', { ...values, from: secs(made.plays_from), to: secs(made.plays_to) }), side: timing });
   else if (change) out.push({ id: 'speed', mark: 'note', text: change.faster
     ? t('Played {factor} times faster to fit: {other}’s {action} in {hero}’s {clip}', { ...values, factor: change.factor })
     : t('Played {factor} times slower to fit: {other}’s {action} in {hero}’s {clip}', { ...values, factor: change.factor }), side: timing });
@@ -78,7 +108,7 @@ export function takenLines(report: TakenReport, hero: string, stretched: boolean
   const kinds = Object.entries(keptKinds).filter(([kind, n]) => n > 0 && kind !== 'other').sort((a, b) => b[1] - a[1]).map(([kind]) => kind);
   if ((keptKinds.other ?? 0) > 0 && kinds.length) kinds.push('other');
   const withArms = arms > 0 && !apart;
-  const keptValues = { hero, kinds: nameList(kinds) };
+  const keptValues = { hero, kinds: nameList(kinds.map(keptKindWord)) };
   if (keptCount > 0) out.push({ id: 'kept', mark: 'note', text: kinds.length
     ? withArms
       ? tp(keptCount, { one: '{count} bone keep {hero}’s own motion ({kinds}), the arms and hands included', other: '{count} bones keep {hero}’s own motion ({kinds}), the arms and hands included' }, keptValues)
@@ -89,24 +119,32 @@ export function takenLines(report: TakenReport, hero: string, stretched: boolean
   if (report.not_matched.length) out.push({ id: 'unmatched', mark: 'note', text: tp(report.not_matched.length, { one: '{count} bone of {hero}’s have no bone of that name in {other} and keep their own motion ({bones})', other: '{count} bones of {hero}’s have no bone of that name in {other} and keep their own motion ({bones})' }, { hero, other, bones: someBones(report.not_matched, 3) }), side: unchanged });
   const lift = liftLine(report);
   if (lift) out.push({ id: 'lift', mark: 'note', text: lift });
-  out.push(...heldLines(report, hero));
+  out.push(...heldLines(report, hero, source !== null));
   return out;
 }
 
-/** Feet this far (inches) above or below the hero's own held pose get a note. */
-export const HELD_FEET_NOTE_INCHES = 6;
-/** The lines of a held menu pose (`made.held_pose` / `held_pose_skipped`), only from the report. */
-export function heldLines(report: TakenReport, hero: string): MakesLine[] {
+export { HELD_FEET_NOTE_INCHES } from './madeRows';
+/** The lines of a held menu pose (`made.held_pose` / `held_pose_skipped`), only from the report.
+ * `own`: the source is the hero's own animation (no other hero's menu scene to point at). */
+export function heldLines(report: TakenReport, hero: string, own = false): MakesLine[] {
   const made = report.made, other = shownHero(report.source_name);
   if (made.held_pose_skipped) return [{ id: 'held', mark: 'note', text: t('Put on the floor, not at {hero}’s own height for this menu pose: {reason}', { hero, reason: made.held_pose_skipped }) }];
   const held = made.held_pose;
   if (!held) return [];
   const out: MakesLine[] = [{ id: 'held', mark: 'note', text: t('Placed at {hero}’s own height for this menu pose', { hero }) }];
+  const turned = held.turned_degrees ?? 0;
+  if (Number.isFinite(turned) && Math.abs(turned) >= 0.5) {
+    const amount = Math.abs(turned).toFixed(0);
+    out.push({ id: 'held-turn', mark: 'note', text: turned > 0
+      ? t('Turned {amount}° to the left to face the camera of the hero selection screen', { amount })
+      : t('Turned {amount}° to the right to face the camera of the hero selection screen', { amount }) });
+  }
+  if (held.turn_skipped) out.push({ id: 'held-turn', mark: 'note', text: t('Not turned to face the camera of the hero selection screen: {reason}', { reason: held.turn_skipped }) });
   const feet = held.feet_inches;
   if (Number.isFinite(feet) && Math.abs(feet) >= HELD_FEET_NOTE_INCHES) {
     const amount = Math.abs(feet).toFixed(0);
     out.push({ id: 'held-feet', mark: 'note', text: feet > 0
-      ? t('The feet end {amount} in above where {hero}’s own pose has them: the pose may look seated or floating, because {other}’s own menu scene has something to sit or stand on', { amount, hero, other })
+      ? own ? t('The feet end {amount} in above where {hero}’s own pose has them: the pose may look seated or floating', { amount, hero }) : t('The feet end {amount} in above where {hero}’s own pose has them: the pose may look seated or floating, because {other}’s own menu scene has something to sit or stand on', { amount, hero, other })
       : t('The feet end {amount} in below where {hero}’s own pose has them: they may go through the floor', { amount, hero }) });
   }
   return out;

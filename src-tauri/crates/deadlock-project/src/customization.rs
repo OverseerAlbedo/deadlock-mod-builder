@@ -180,13 +180,16 @@ choices!(Physics {
 choices!(ClothSetup { meshes: Vec<String>, attachment: String, collision: String });
 choices!(SecondaryMotion {
     enabled: bool, preset: String, roots: Vec<String>, profiles: BTreeMap<String, String>, part_kinds: BTreeMap<String, String>,
-    tuning: BTreeMap<String, MotionTuning>, use_source_springs: bool
+    tuning: BTreeMap<String, MotionTuning>, use_source_springs: bool,
+    // Bones left out of a moving part, by the part's root (named as in the
+    // user's model): each moves with the joint above it.
+    left_out_bones: BTreeMap<String, Vec<String>>
 });
 // Fine-tuning of one part type (keyed by type: hair, tail, breast ...): each
 // value from -1 (much less) to 1 (much more); 0 or missing keeps the automatic value.
 choices!(MotionTuning { stiffness: f64, damping: f64, gravity: f64, swing: f64 });
 /// Part types the Physics page offers (rigid parts do not move, so they have no tuning).
-pub const PART_KINDS: [&str; 11] = ["hair", "streamer", "tail", "ear", "cloth", "long_skirt", "accessory", "breast", "butt", "charm", "rigid"];
+pub const PART_KINDS: [&str; 12] = ["hair", "streamer", "tail", "ear", "cloth", "long_skirt", "sheet", "accessory", "breast", "butt", "charm", "rigid"];
 choices!(Appearance { enabled: bool, materials: Vec<AppearanceMaterial> });
 // hue: experimental color editor hue shift in degrees (-180 to 180); saturation and
 // brightness: factors from 0 to 2 where 1 keeps the original. ranges: color
@@ -297,7 +300,11 @@ choices!(Customization {
     ability_objects: Vec<crate::ability_objects::AbilityObjectRow>,
     item_names: Vec<crate::item_names::ItemNameRow>,
     hero_tags: Vec<crate::hero_tags::HeroTagRow>,
-    name_pictures: Vec<crate::name_pictures::NamePictureRow>
+    name_pictures: Vec<crate::name_pictures::NamePictureRow>,
+    hero_colors: crate::hero_colors::HeroColors,
+    name_area: crate::name_area::NameArea,
+    reload_door: crate::reload_door::ReloadDoor,
+    map_textures: Vec<crate::map_textures::MapTextureRow>
 });
 fn error(text: impl Into<String>) -> Error {
     Error::Validation(text.into())
@@ -694,9 +701,19 @@ impl Customization {
         }
         crate::effect_edit::validate_rows(self.effect_edits.as_deref().unwrap_or_default())?;
         crate::ability_objects::validate_rows(self.ability_objects.as_deref().unwrap_or_default())?;
+        if let Some(door) = &self.reload_door {
+            door.validate()?;
+        }
         crate::item_names::validate_rows(self.item_names.as_deref().unwrap_or_default())?;
+        crate::map_textures::validate_rows(self.map_textures.as_deref().unwrap_or_default())?;
         crate::hero_tags::validate_rows(self.hero_tags.as_deref().unwrap_or_default())?;
         crate::name_pictures::validate_rows(self.name_pictures.as_deref().unwrap_or_default())?;
+        if let Some(colors) = &self.hero_colors {
+            colors.validate()?;
+        }
+        if let Some(area) = &self.name_area {
+            area.validate()?;
+        }
         if let Some(face) = &self.face {
             if face.mode.as_ref().is_some_and(|v| v != "static") {
                 return Err(error(
@@ -752,6 +769,12 @@ impl Customization {
                 row.source = transform(&row.source)?;
             }
         }
+        if let Some(door) = self.reload_door.as_mut().filter(|d| !d.source.is_empty()) {
+            door.source = transform(&door.source)?;
+        }
+        for row in self.map_textures.iter_mut().flatten() {
+            change(&mut row.source, &mut transform)?;
+        }
         if let Some(v) = &mut self.physics {
             change(&mut v.source, &mut transform)?;
         }
@@ -799,6 +822,8 @@ impl Customization {
         if self.ability_objects.is_some() {
             self.ability_objects = Some(Vec::new());
         }
+        // The reload prop is one hero's.
+        self.reload_door = None;
         // The hero's tags on the select screen belong to one hero.
         if self.hero_tags.is_some() {
             self.hero_tags = Some(Vec::new());
@@ -807,6 +832,10 @@ impl Customization {
         if self.name_pictures.is_some() {
             self.name_pictures = Some(Vec::new());
         }
+        // And the colors of its tags and ability icons.
+        self.hero_colors = None;
+        // And its name area.
+        self.name_area = None;
         // Item icons and item names are the same for every hero: kept.
         // Hero colors belong to one hero's materials and hold no user files.
         if let Some(v) = &mut self.hero_materials {
@@ -885,6 +914,21 @@ mod tests {
         assert_eq!(with.item_names.as_ref().unwrap().len(), 1);
     }
     #[test]
+    fn map_textures_are_absent_unless_set_validated_moved_and_kept_for_another_hero() {
+        let empty: super::Customization = serde_json::from_value(serde_json::json!({"enabled": true})).unwrap();
+        assert!(!serde_json::to_string(&empty).unwrap().contains("map_textures"));
+        let row = serde_json::json!({"picture": "theater_posters_01/2", "source": "C:/art/poster.png"});
+        let mut with: super::Customization = serde_json::from_value(serde_json::json!({"enabled": true, "map_textures": [row.clone()]})).unwrap();
+        assert!(with.validate().is_ok());
+        let twice: super::Customization = serde_json::from_value(serde_json::json!({"map_textures": [row.clone(), row.clone()]})).unwrap();
+        assert!(twice.validate().unwrap_err().to_string().contains(crate::map_textures::PICTURE_TWICE));
+        with.map_sources(|s| Ok(format!("moved/{s}"))).unwrap();
+        assert_eq!(with.map_textures.as_ref().unwrap()[0].source.as_deref(), Some("moved/C:/art/poster.png"));
+        // The same for every hero: another hero keeps them.
+        with.clear_targets();
+        assert_eq!(with.map_textures.as_ref().unwrap().len(), 1);
+    }
+    #[test]
     fn hero_tags_are_absent_unless_set_validated_and_emptied_for_another_hero() {
         let empty: super::Customization = serde_json::from_value(serde_json::json!({"enabled": true, "item_names": []})).unwrap();
         assert!(!serde_json::to_string(&empty).unwrap().contains("hero_tags"));
@@ -899,6 +943,32 @@ mod tests {
         // They belong to the hero: another hero starts without them.
         with.clear_targets();
         assert_eq!(with.hero_tags, Some(vec![]));
+    }
+    #[test]
+    fn hero_colors_are_absent_unless_set_validated_and_emptied_for_another_hero() {
+        let empty: super::Customization = serde_json::from_value(serde_json::json!({"enabled": true, "hero_tags": []})).unwrap();
+        assert!(!serde_json::to_string(&empty).unwrap().contains("hero_colors"));
+        let mut with: super::Customization = serde_json::from_value(serde_json::json!({"enabled": true, "hero_colors": {"tag_background": "#10130D", "ability_icons": "#ffefd7"}})).unwrap();
+        assert!(with.validate().is_ok());
+        assert!(serde_json::to_string(&with).unwrap().contains(r##""tag_background":"#10130d""##), "lower case on save");
+        for bad in ["#abc", "red", "#GGGGGG"] {
+            let wrong: super::Customization = serde_json::from_value(serde_json::json!({"hero_colors": {"tag_words": bad}})).unwrap();
+            assert_eq!(wrong.validate().unwrap_err().to_string(), crate::hero_colors::COLOR_FORM, "{bad}");
+        }
+        // They belong to the hero: another hero starts without them.
+        with.clear_targets();
+        assert_eq!(with.hero_colors, None);
+    }
+    #[test]
+    fn the_name_area_is_absent_unless_set_validated_and_emptied_for_another_hero() {
+        let empty: super::Customization = serde_json::from_value(serde_json::json!({"enabled": true})).unwrap();
+        assert!(!serde_json::to_string(&empty).unwrap().contains("name_area"));
+        let mut with: super::Customization = serde_json::from_value(serde_json::json!({"enabled": true, "name_area": {"height": 300, "bottom": -40}})).unwrap();
+        assert!(with.validate().is_ok());
+        let wrong: super::Customization = serde_json::from_value(serde_json::json!({"name_area": {"width": 900}})).unwrap();
+        assert_eq!(wrong.validate().unwrap_err().to_string(), crate::name_area::AREA_FORM);
+        with.clear_targets();
+        assert_eq!(with.name_area, None);
     }
     #[test]
     fn name_pictures_are_absent_unless_set_validated_and_emptied_for_another_hero() {
@@ -1019,7 +1089,7 @@ mod tests {
     }
     #[test]
     fn every_part_type_the_physics_page_offers_is_accepted() {
-        for kind in ["hair", "streamer", "tail", "ear", "cloth", "long_skirt", "accessory", "breast", "butt", "charm", "rigid"] {
+        for kind in ["hair", "streamer", "tail", "ear", "cloth", "long_skirt", "sheet", "accessory", "breast", "butt", "charm", "rigid"] {
             let choice: super::Customization = serde_json::from_value(serde_json::json!({"secondary_motion": {"part_kinds": {"hip_L": kind}}})).unwrap();
             assert!(choice.validate().is_ok(), "{kind}");
         }

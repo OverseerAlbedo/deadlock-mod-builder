@@ -56,6 +56,11 @@ pub(crate) fn parameters(
         Kind::Ear => (if root { 1. } else { 0.6 - 0.2 * t }, 0., 0.),
         Kind::Cloth => (if root { 1. } else { 0.75 - 0.25 * t }, 0.15, 1.),
         Kind::LongSkirt => (if root { 1. } else { 0.12 - 0.09 * t }, 0.15, 1.),
+        Kind::Sheet => (
+            if root { 1. } else { crate::sheets::GOAL_HEM + (crate::sheets::GOAL_TOP - crate::sheets::GOAL_HEM) * (1. - t) },
+            crate::sheets::DRAG,
+            crate::sheets::GRAVITY,
+        ),
         Kind::Streamer => (
             if root { 1. } else { 0.12 - 0.06 * t },
             if root { 0.38 } else { 0.18 },
@@ -207,7 +212,8 @@ fn level_tail_goal(t: f64, dense: f64, choice: Option<&str>) -> f64 {
 }
 /// Travel limit (inches) of a held root (`held_root_ring`): the root joint of
 /// a held ear or automatic hair strand stays on the head while it keeps
-/// simulating. A pull of 1 compiles to attraction 0.5, not a lock, and a fixed
+/// simulating (a long strand that hangs clear from its root may turn instead,
+/// `hair_root_released`). A pull of 1 compiles to attraction 0.5, not a lock, and a fixed
 /// node would leave the weighted bone without the cloth flags the compiled
 /// check requires, so its nodes may not leave their place by more than
 /// this (Valve's own hair roots: attraction 1 and 0.3 to 0.4 in).
@@ -241,8 +247,9 @@ pub(crate) fn ear_base_held(part: &Part) -> bool {
 /// The radius of a held root's rings, or `None` when the root is not held.
 /// `automatic_hair` is whether the part is automatic hair with a measured
 /// strand (`hair_motion::reference`, which needs two weighted joints and the
-/// Automatic movement setting): its root is held. Ears follow
-/// `ear_base_held`.
+/// Automatic movement setting): its root is held, unless the strand hangs
+/// clear from it (`hair_root_released`; the rings stay this size). Ears
+/// follow `ear_base_held`.
 pub(crate) fn held_root_ring(part: &Part, automatic_hair: bool, ordinary: f64) -> Option<f64> {
     let cross = if ear_base_held(part) {
         part.shape_radii_inches[1].min(part.shape_radii_inches[2])
@@ -262,19 +269,114 @@ pub(crate) const HAIR_UPPER_GOAL: f64 = 0.9;
 /// How far the second and third joint of a held hair strand (weighted joints
 /// 1 and 2 from the root) move toward `HAIR_UPPER_GOAL`.
 pub(crate) const HAIR_UPPER_SHARE: [f64; 2] = [1., 0.5];
-/// The share of `HAIR_UPPER_GOAL` for a held hair strand's bone, by the place
-/// in the weighted chain of the bone itself or, for an export helper, of the
-/// nearest weighted joint above it (so a helper moves like the joint it
-/// follows, as `hair_motion::coordinates` keeps them); lower joints: 0.
-pub(crate) fn hair_upper_share(part: &Part, sk: &Skeleton, lookup: &BTreeMap<&str, usize>, bone: &str) -> f64 {
+/// The share of `HAIR_UPPER_GOAL` for a held hair strand's bone and the joint
+/// it is measured at, by the place in the weighted chain of the bone itself
+/// or, for an export helper, of the nearest weighted joint above it (so a
+/// helper moves like the joint it follows, as `hair_motion::coordinates` keeps
+/// them); lower joints: no share.
+pub(crate) fn hair_upper_share(part: &Part, sk: &Skeleton, lookup: &BTreeMap<&str, usize>, bone: &str) -> (f64, usize) {
     let mut at = lookup[bone] as i32;
     while at >= 0 {
         if let Some(k) = part.weighted_chain.iter().position(|b| *b == sk.names[at as usize]) {
-            return if (1..=2).contains(&k) { HAIR_UPPER_SHARE[k - 1] } else { 0. };
+            return (if (1..=2).contains(&k) { HAIR_UPPER_SHARE[k - 1] } else { 0. }, at as usize);
         }
         at = sk.parents[at as usize];
     }
-    0.
+    (0., lookup[bone])
+}
+/// Share of a joint's skin that must lie on the body for the joint to count
+/// as lying on it (`HAIR_ON_BODY_GAP`).
+pub(crate) const HAIR_ON_BODY_SHARE: f64 = 0.1;
+/// Gaps to the body (inches) between which the firm pull of a long strand's
+/// upper joints fades out (`HAIR_UPPER_GOAL`; strands longer than the
+/// short-hair limit only). The pull keeps hair that lies on the head from
+/// sliding over it. A joint whose skin hangs clear of the body has nothing to
+/// uncover, and on a long strand the firm pull is several times the strand's
+/// own (softened) pull: a long tail that leaves the head at its root stood
+/// stiff for its first two joints while the rest swung. The gap is the
+/// distance within which `HAIR_ON_BODY_SHARE` of the joint's skin lies
+/// (`Body::skin_gap`): up to the first value the pull stays whole, from the
+/// second on the joint keeps its own pull. Long hair that lies on the head or
+/// the shoulders has skin within an inch of the body at these joints; a tail,
+/// ponytail or braid that leaves the head at its root has none within 1.5 in.
+/// A tenth rather than the nearest place, so a stray vertex does not decide.
+///
+/// The travel limits of the two joints stay (`TravelCap::AtMost`): they keep
+/// the strand out of the head. Short hair keeps the firm pull everywhere: it
+/// lies on the head, where that pull is what holds it. So the pull of a strand
+/// that hangs clear steps down where its length passes the short-hair limit.
+pub(crate) const HAIR_ON_BODY_GAP: [f64; 2] = [1., 1.5];
+/// How much of the firm upper pull a joint keeps whose skin lies `gap` from
+/// the body (`HAIR_ON_BODY_GAP`); all of it where the skin is not known.
+pub(crate) fn hair_on_body(gap: Option<f64>) -> f64 {
+    let [whole, none] = HAIR_ON_BODY_GAP;
+    gap.map_or(1., |g| ((none - g) / (none - whole)).clamp(0., 1.))
+}
+/// The travel limit of a released hair root (`hair_root_released`), as a
+/// share of the short-hair limit: the jump protection's own travel at the
+/// root (`hair_limits::plan`), 0.37 in on a model whose limit is 12.4 in.
+/// Swing range can shorten it, never lengthen it (`TravelCap::AtMost`); it
+/// is never below `HELD_ROOT_TRAVEL` / 0.25, so even the shortest Swing
+/// range (×0.25) leaves the compiler a limit it keeps.
+///
+/// A long tail whose root was held turned only below its second joint: the
+/// first inch or two of its mesh follows the head and the held root, so all
+/// of the swing began there in one sharp bend. With the root free to turn a
+/// little the swing starts close to where the tail leaves the head.
+pub(crate) const HAIR_TAIL_ROOT_TRAVEL: f64 = 0.03;
+/// The gap to the body (inches, `Body::skin_gap`) from which a long strand's
+/// root counts as hanging clear: the skin the root moves most lies clear of
+/// the head, so the hair on the head is the head's and the next joint's, and
+/// a root that turns does not lift it. Roots that carry the hair lying on the
+/// head have that skin within about half an inch (0.15 to 0.6 in on the
+/// measured models, 0.46 in at most on long strands), a ponytail whose root
+/// alone moves the hair at its base within 0.95 in; long tails that leave the
+/// head at their root, whose skin there is mostly the head's, have none
+/// within 1.75 in. Skin not known: the root stays held.
+pub(crate) const HAIR_ROOT_SKIN_GAP: f64 = 1.25;
+/// The pull the joints just below a released root (`hair_root_released`)
+/// move toward (`HAIR_TAIL_PULL_JOINTS`; Automatic only): the joint's own
+/// pull × `HAIR_TAIL_PULL_RATIO`, at most this, never lower than before.
+/// With its root turning, a tail curves into its swing instead of folding
+/// below its top joints. On a tail whose own pull is about 0.11 the target is
+/// this value; a strand with a much weaker own pull gets a target in
+/// proportion, since a pull four times its own made bends lower down sharper.
+/// Below a held root the joints keep their pull.
+pub(crate) const HAIR_TAIL_PULL: f64 = 0.25;
+/// The target pull of `HAIR_TAIL_PULL` relative to the joint's own pull.
+pub(crate) const HAIR_TAIL_PULL_RATIO: f64 = 2.5;
+/// How many weighted joints below the root move toward the target: the first
+/// all the way, each next one a share less (1, 2/3, 1/3); helpers as the
+/// joint they follow.
+pub(crate) const HAIR_TAIL_PULL_JOINTS: usize = 3;
+/// Whether a long hair strand hangs clear of the body below its root: the
+/// skin of its second weighted joint lies at least `HAIR_ON_BODY_GAP[1]` from
+/// the body (`hair_on_body` 0). `long` is whether the strand is longer than the
+/// short-hair limit (`hair_motion::reference` with a multiplier below 1).
+pub(crate) fn hair_hangs_clear(part: &Part, long: bool, body: Option<&Body>, root: &str) -> bool {
+    part.kind == Kind::Hair && long && part.weighted_chain.len() >= 2
+        && body.and_then(|b| b.skin_gap(&part.weighted_chain[1], root)).is_some_and(|g| hair_on_body(Some(g)) == 0.)
+}
+/// Whether the root of a long hair strand is released to
+/// `HAIR_TAIL_ROOT_TRAVEL`, with the graded pull below it (`HAIR_TAIL_PULL`):
+/// the strand hangs clear (`hair_hangs_clear`) and the root's own skin lies
+/// at least `HAIR_ROOT_SKIN_GAP` from the body. Every other strand plans
+/// as before: its root held, its joints their own pull.
+pub(crate) fn hair_root_released(part: &Part, long: bool, body: Option<&Body>, root: &str) -> bool {
+    hair_hangs_clear(part, long, body, root)
+        && body.and_then(|b| b.skin_gap(&part.weighted_chain[0], root)).is_some_and(|g| g >= HAIR_ROOT_SKIN_GAP)
+}
+/// The place in the weighted chain of skeleton bone `bone` or, for an export
+/// helper, of the nearest weighted joint above it.
+fn weighted_place(part: &Part, sk: &Skeleton, bone: usize) -> Option<usize> {
+    let mut at = bone as i32;
+    while at >= 0 {
+        if let Some(k) = part.weighted_chain.iter().position(|b| *b == sk.names[at as usize]) {
+            return Some(k);
+        }
+        at = sk.parents[at as usize];
+    }
+    None
 }
 /// A travel limit `generate_inner` holds after Fine-tune (the movement preview
 /// applies the same through `PreviewNode.max_travel`).
@@ -329,12 +431,46 @@ pub(crate) fn streamer_drag_multiplier(joints: usize) -> f64 {
 /// Body vertices (skinned to bones outside every moving part), used to keep
 /// long strands from swinging through the body: a node whose travel limit is
 /// smaller than its distance to the body cannot reach the body.
+#[derive(Default)]
 pub(crate) struct Body {
     pub points: Vec<[f64; 3]>,
+    /// For each point, the moving part that holds most of the rest of its
+    /// vertex's weight, where one does (a place in `parts`): the skin a part
+    /// shares with the body at its root. Empty when not recorded.
+    pub shared: Vec<Option<u32>>,
+    /// The root bone of each moving part `shared` names.
+    pub parts: Vec<String>,
+    /// For each moving bone, places on the skin that follows it more than any
+    /// other bone (at most `Body::SKIN_SAMPLES`, evenly taken).
+    pub skin: BTreeMap<String, Vec<[f64; 3]>>,
 }
 impl Body {
+    /// How many places of a bone's skin are kept.
+    pub(crate) const SKIN_SAMPLES: usize = 64;
     pub(crate) fn clearance(&self, p: [f64; 3]) -> Option<f64> {
         self.points.iter().map(|q| norm(sub(*q, p))).min_by(f64::total_cmp)
+    }
+    /// `clearance` without the body vertices that are also skinned to the
+    /// moving part rooted at `root`: how far `p` is from the body the part
+    /// hangs beside, not from the part's own skin.
+    pub(crate) fn clearance_apart(&self, p: [f64; 3], root: &str) -> Option<f64> {
+        let own = self.parts.iter().position(|n| n == root).map(|i| i as u32);
+        self.points.iter().enumerate()
+            .filter(|(i, _)| own.is_none() || self.shared.get(*i).copied().flatten() != own)
+            .map(|(_, q)| norm(sub(*q, p)))
+            .min_by(f64::total_cmp)
+    }
+    /// The distance from the body within which `HAIR_ON_BODY_SHARE` of the
+    /// skin of `bone` lies (`clearance_apart` of its places, for the part
+    /// rooted at `root`); `None` where no skin of the bone is known.
+    pub(crate) fn skin_gap(&self, bone: &str, root: &str) -> Option<f64> {
+        let mut gaps: Vec<f64> = self.skin.get(bone)?.iter().filter_map(|p| self.clearance_apart(*p, root)).collect();
+        if gaps.is_empty() {
+            return None;
+        }
+        gaps.sort_by(f64::total_cmp);
+        let place = ((gaps.len() as f64 * HAIR_ON_BODY_SHARE).ceil() as usize).clamp(1, gaps.len());
+        Some(gaps[place - 1])
     }
 }
 /// Travel limit for a long strand node, capped by its clearance to the body.
@@ -377,7 +513,7 @@ pub(crate) fn simulated_bones<'a>(group: &'a Group, lookup: &BTreeMap<&str, usiz
     let mut at = lookup[group.weighted_bones[0].as_str()] as i32;
     while at >= 0 && members.contains(&(at as usize)) {
         keep.insert(at as usize);
-        at = sk.parents[at as usize];
+        at = if sk.names[at as usize] == group.root { -1 } else { group.joint_parent(sk, at as usize) as i32 };
     }
     group.bones.iter().filter(|n| keep.contains(&lookup[n.as_str()])).collect()
 }
@@ -596,8 +732,11 @@ pub(crate) fn append_capped(
         // length) get a lower pose pull; every automatic strand gets the jump
         // protection (height limit, travel limit, tethers).
         let hair_length = hair_reference.as_ref().filter(|a| a.goal_strength_multiplier < 1.);
+        // Long hair hanging clear of the body from its root: the root may turn
+        // and the joints below it get the graded pull (`hair_root_released`).
+        let root_released = hair_root_released(part, hair_length.is_some(), body, &group.root);
         let hair_limits = hair_reference.as_ref()
-            .map(|length| crate::hair_limits::plan(group, part, sk, state, length))
+            .map(|length| crate::hair_limits::plan(group, part, sk, state, length, root_released))
             .transpose()?;
         let x = axis(&group.root, 0);
         let y = axis(&group.root, 1);
@@ -673,6 +812,13 @@ pub(crate) fn append_capped(
                 |coordinates| coordinates[name],
             ), |skirt| skirt.coordinates[name]);
             let root = hair_coordinates.as_ref().map_or(name == &group.root, |_| t == 0.);
+            // The share of the upper-strand rules this bone gets below a held
+            // hair root, and the joint it has it from (`hair_upper_share`).
+            let (upper, upper_joint) = if held_ring.is_some() && part.kind == Kind::Hair {
+                hair_upper_share(part, sk, lookup, name)
+            } else {
+                (0., i)
+            };
             let mut settings = parameters(
                 part.kind,
                 t,
@@ -688,7 +834,7 @@ pub(crate) fn append_capped(
                     if choice.is_none_or(|c| c == "automatic") {
                         settings[1] *= streamer_drag_multiplier(joints);
                     }
-                    if crate::secondary::arm_anchor(&group.anchor) {
+                    if crate::secondary::arm_anchor(&group.anchor, sk) {
                         arm_strip(&mut settings, t, choice);
                     }
                 }
@@ -710,9 +856,17 @@ pub(crate) fn append_capped(
                 }
                 // Below a held hair root the upper strand stays on the head:
                 // the next joint gets `HAIR_UPPER_GOAL`, the one after it part
-                // of the way there; never a lower pull than before.
-                if held_ring.is_some() && part.kind == Kind::Hair {
-                    settings[0] += (HAIR_UPPER_GOAL - settings[0]).max(0.) * hair_upper_share(part, sk, lookup, name);
+                // of the way there; never a lower pull than before. On a long
+                // strand only as far as the joint's skin lies on the body
+                // (`HAIR_ON_BODY_GAP`): a joint that hangs clear of it keeps
+                // its own pull.
+                if upper > 0. {
+                    let on_body = if hair_length.is_some() {
+                        hair_on_body(body.and_then(|b| b.skin_gap(&sk.names[upper_joint], &group.root)))
+                    } else {
+                        1.
+                    };
+                    settings[0] += (HAIR_UPPER_GOAL - settings[0]).max(0.) * upper * on_body;
                 }
             }
             // Long tails and accessory strands: tethers stop the chain from
@@ -775,20 +929,37 @@ pub(crate) fn append_capped(
             // The two joints below a held hair root travel no further than
             // their distance to the body (at least an inch), and never further
             // after Fine-tune (`TravelCap::AtMost`).
-            if held_ring.is_some() && part.kind == Kind::Hair && hair_upper_share(part, sk, lookup, name) > 0. {
+            if upper > 0. {
                 settings[4] = body_capped_travel(settings[4], body.and_then(|b| b.clearance(p)), radius);
                 caps.insert(slots[name.as_str()], TravelCap::AtMost(settings[4]));
             }
+            // Below a released root the joints move toward
+            // `HAIR_TAIL_PULL_RATIO` × their own pull (at most
+            // `HAIR_TAIL_PULL`), the first all the way, the next ones a share
+            // less; never a lower pull than before.
+            if root_released && !root {
+                if let Some(k) = weighted_place(part, sk, i).filter(|k| (1..=HAIR_TAIL_PULL_JOINTS).contains(k)) {
+                    let share = 1. - (k as f64 - 1.) / HAIR_TAIL_PULL_JOINTS as f64;
+                    let target = (HAIR_TAIL_PULL_RATIO * settings[0]).min(HAIR_TAIL_PULL);
+                    settings[0] += (target - settings[0]).max(0.) * share;
+                }
+            }
             // A held root stays on the head (`HELD_ROOT_TRAVEL`); the part
-            // moves from its next joint.
+            // moves from its next joint. A released root keeps its jump
+            // protection's travel (`HAIR_TAIL_ROOT_TRAVEL`), which Swing range
+            // never lengthens.
             if held_ring.is_some() && root {
-                settings[4] = HELD_ROOT_TRAVEL;
-                caps.insert(slots[name.as_str()], TravelCap::Held);
+                if root_released {
+                    caps.insert(slots[name.as_str()], TravelCap::AtMost(settings[4]));
+                } else {
+                    settings[4] = HELD_ROOT_TRAVEL;
+                    caps.insert(slots[name.as_str()], TravelCap::Held);
+                }
             }
             let from = if name == &group.root {
                 fixed_center
             } else {
-                pos(&sk.names[sk.parents[i] as usize])
+                pos(&sk.names[group.joint_parent(sk, i)])
             };
             let (ring_x, ring_z) = ring_axes(axis(name, 0), axis(name, 2), from, p);
             let ids = ring(
@@ -806,7 +977,7 @@ pub(crate) fn append_capped(
                 fixed
             } else {
                 *frames
-                    .get(&sk.names[sk.parents[i] as usize])
+                    .get(&sk.names[group.joint_parent(sk, i)])
                     .ok_or_else(|| invalid("Automatic secondary hierarchy is not parent-first."))?
             };
             connect(s, parent, ids);
@@ -896,7 +1067,7 @@ fn append_breast(
     let others: Vec<&String> = group.bones.iter().filter(|n| *n != bone).collect();
     if !others.is_empty() {
         let parent_of = |name: &str| {
-            let at = sk.parents[lookup[name]];
+            let at = group.joint_parent(sk, lookup[name]) as i32;
             (at >= 0).then(|| sk.names[at as usize].clone())
         };
         let reach = others.iter().map(|n| norm(sub(pos(n), center))).fold(0f64, f64::max).max(1e-3);
@@ -1214,7 +1385,7 @@ mod level_tail_tests {
         let d = [0., 0.99, -0.11].map(|v: f64| v / (0.99f64 * 0.99 + 0.11 * 0.11).sqrt());
         let (sk, group, mut part) = tail_rig(d, 7.1);
         // Body vertices at the hips cap an ordinary dense tail's travel.
-        let body = Body { points: vec![[0., 3., 37.], [0., 2., 30.]] };
+        let body = Body { points: vec![[0., 3., 37.], [0., 2., 30.]], ..Default::default() };
         let before = tail_rows(&sk, &group, &part, None, Some(&body));
         part.level_rest = crate::parts::level_rest(&(1..9).map(|k| [0., 4. + d[1] * 7.1 * (k - 1) as f64, 38. + d[2] * 7.1 * (k - 1) as f64]).collect::<Vec<_>>(), [0., 0., 1.]);
         assert!(part.level_rest.is_some());
@@ -1339,7 +1510,7 @@ mod new_motion_tests {
     }
     #[test]
     fn body_clearance_caps_long_strand_travel_but_never_pins_it() {
-        let body = Body { points: vec![[0., 0., 0.], [10., 0., 0.]] };
+        let body = Body { points: vec![[0., 0., 0.], [10., 0., 0.]], ..Default::default() };
         assert_eq!(body.clearance([0., 3., 0.]), Some(3.));
         // Far from the body: unchanged. Near it: limited to the gap.
         assert_eq!(body_capped_travel(4., Some(20.), 0.2), 4.);
@@ -1393,7 +1564,7 @@ mod hair_ear_tests {
     }
     const DOWN: [f64; 3] = [0., -0.2, -0.98];
     const UP: [f64; 3] = [0.3, 0., 0.95];
-    fn body() -> Body { Body { points: vec![[0., -4., 55.], [0., -5., 45.], [0., -4., 35.]] } }
+    fn body() -> Body { Body { points: vec![[0., -4., 55.], [0., -5., 45.], [0., -4., 35.]], ..Default::default() } }
     /// The travel a dense strand had before the body shortened it is handed
     /// out by bone slot, and only where the body did shorten it; the authored
     /// rows are the same as without asking for it.
@@ -1412,7 +1583,7 @@ mod hair_ear_tests {
         }
         // Far from the body nothing is shortened and nothing is reported.
         before.clear();
-        let far = Body { points: vec![[0., 200., 0.]] };
+        let far = Body { points: vec![[0., 200., 0.]], ..Default::default() };
         append_capped(&mut surface(), &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut vec![], None, Some(&far), &mut BTreeMap::new(), &mut before).unwrap();
         assert!(before.is_empty());
     }
@@ -1473,7 +1644,7 @@ mod hair_ear_tests {
         norm(sub(p[0], c))
     }
     /// Body vertices on the scalp beside a strand's upper joints.
-    fn scalp() -> Body { Body { points: vec![[0., -2.5, 62.4], [0., -2.5, 61.], [0., -4., 35.]] } }
+    fn scalp() -> Body { Body { points: vec![[0., -2.5, 62.4], [0., -2.5, 61.], [0., -4., 35.]], ..Default::default() } }
     #[test]
     fn short_hair_gets_jump_protection_a_held_root_a_firm_upper_strand_and_light_gravity() {
         // A 4.5 in strand, under the 12 in short-hair limit.
@@ -1481,7 +1652,7 @@ mod hair_ear_tests {
         let state = deadlock_skeleton::transforms::bind_state(&sk).unwrap();
         let reference = crate::hair_motion::reference(&group, &part, &sk, &state, None).unwrap();
         assert_eq!(reference.goal_strength_multiplier, 1.);
-        let limits = crate::hair_limits::plan(&group, &part, &sk, &state, &reference).unwrap();
+        let limits = crate::hair_limits::plan(&group, &part, &sk, &state, &reference, false).unwrap();
         let body = scalp();
         let lookup: BTreeMap<&str, usize> = sk.names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
         let (mut s, mut maps, mut caps) = (surface(), vec![], BTreeMap::new());
@@ -1544,7 +1715,7 @@ mod hair_ear_tests {
         let state = deadlock_skeleton::transforms::bind_state(&sk).unwrap();
         let reference = crate::hair_motion::reference(&group, &part, &sk, &state, None).unwrap();
         assert!(reference.goal_strength_multiplier < 1.);
-        let limits = crate::hair_limits::plan(&group, &part, &sk, &state, &reference).unwrap();
+        let limits = crate::hair_limits::plan(&group, &part, &sk, &state, &reference, false).unwrap();
         for (k, row) in automatic.iter().enumerate().skip(3) {
             let t = k as f64 / 8.;
             let own = (0.6 - 0.2 * t) * reference.goal_strength_multiplier * dense_chain_multiplier(9);
@@ -1609,4 +1780,236 @@ mod hair_ear_tests {
         assert!(!ear_base_held(&Part { kind: Kind::Hair, ..part }));
     }
     fn rows_of(maps: Vec<Maps>) -> Vec<Maps> { rows(&maps) }
+    /// The scalp, with the skin a strand's second and third joint move lying
+    /// `gap` inches from it (ten places each, all at that distance).
+    fn scalp_with_skin(gap: f64) -> Body {
+        let places: Vec<[f64; 3]> = (0..10).map(|k| {
+            let turn = k as f64 * std::f64::consts::TAU / 10.;
+            [gap * turn.cos(), -2.5 + gap * turn.sin(), 62.4]
+        }).collect();
+        Body { skin: BTreeMap::from([("strand2".to_string(), places.clone()), ("strand3".to_string(), places)]), ..scalp() }
+    }
+    #[test]
+    fn the_firm_upper_pull_fades_out_between_the_two_gaps() {
+        let [whole, none] = HAIR_ON_BODY_GAP;
+        assert_eq!(hair_on_body(None), 1., "skin not known: the whole pull");
+        assert_eq!([hair_on_body(Some(0.)), hair_on_body(Some(whole))], [1., 1.]);
+        assert!((hair_on_body(Some((whole + none) / 2.)) - 0.5).abs() < 1e-12);
+        assert_eq!([hair_on_body(Some(none)), hair_on_body(Some(none * 4.))], [0., 0.]);
+    }
+    #[test]
+    fn a_joints_gap_to_the_body_is_where_a_tenth_of_its_skin_lies() {
+        // Twenty places: one stray place on the body, one more 0.9 in from it,
+        // the rest 3 in away. A tenth of them lies within 0.9 in.
+        let mut places = vec![[0.2, 0., 0.], [0.9, 0., 0.]];
+        places.extend([[3., 0., 0.]; 18]);
+        let mut body = Body { points: vec![[0.; 3]], skin: BTreeMap::from([("strand2".to_string(), places)]), ..Default::default() };
+        assert_eq!(body.skin_gap("strand2", "strand1"), Some(0.9));
+        assert_eq!(body.skin_gap("strand3", "strand1"), None, "no skin known for the bone");
+        // A single place decides by itself.
+        body.skin.insert("strand3".to_string(), vec![[0., 1.25, 0.]]);
+        assert_eq!(body.skin_gap("strand3", "strand1"), Some(1.25));
+        // The skin the body shares with the strand itself is not the body it
+        // hangs beside: the next body vertex counts, 7 in from the nearest
+        // places.
+        body.points.push([10., 0., 0.]);
+        body.shared = vec![Some(0), None];
+        body.parts = vec!["strand1".to_string(), "other1".to_string()];
+        assert_eq!(body.skin_gap("strand2", "strand1"), Some(7.));
+        assert_eq!(body.skin_gap("strand2", "other1"), Some(0.9));
+        assert_eq!(body.clearance([0.2, 0., 0.]), Some(0.2), "the travel limits keep measuring to every body vertex");
+    }
+    #[test]
+    fn upper_joints_of_long_hair_keep_the_firm_pull_only_where_their_skin_lies_on_the_body() {
+        // Long hair (softened, 9 joints, 20 in against the 12 in limit).
+        let (sk, group, part) = chain_rig(Kind::Hair, 9, 2.5, DOWN);
+        let state = deadlock_skeleton::transforms::bind_state(&sk).unwrap();
+        let reference = crate::hair_motion::reference(&group, &part, &sk, &state, None).unwrap();
+        assert!(reference.goal_strength_multiplier < 1.);
+        let own = |k: usize| ((0.6 - 0.2 * k as f64 / 8.) * reference.goal_strength_multiplier * dense_chain_multiplier(9)).max(0.03);
+        // Where the skin is not known the pull stays firm.
+        let unknown = rows_of(run(&sk, &group, &part, None, Some(&scalp())).0);
+        assert!((unknown[1][0] - HAIR_UPPER_GOAL).abs() < 1e-12);
+        assert!((unknown[2][0] - (own(2) + (HAIR_UPPER_GOAL - own(2)) * 0.5)).abs() < 1e-12);
+        for (gap, kept) in [(0.4, 1.), (1., 1.), (1.25, 0.5), (1.5, 0.), (4., 0.)] {
+            let rows = rows_of(run(&sk, &group, &part, None, Some(&scalp_with_skin(gap))).0);
+            for (k, share) in [(1, 1.), (2, 0.5)] {
+                let pull = own(k) + (HAIR_UPPER_GOAL - own(k)) * share * kept;
+                assert!((rows[k][0] - pull).abs() < 1e-12, "{gap} in, joint {}: pull {}", k + 1, rows[k][0]);
+            }
+            // Nothing else changes: the root, the lower joints and every other
+            // value of the two joints, their travel limits among them.
+            for (k, (row, before)) in rows.iter().zip(&unknown).enumerate() {
+                assert_eq!(row[1..], before[1..], "{gap} in, joint {}", k + 1);
+                assert!((1..=2).contains(&k) || row[0] == before[0], "{gap} in, joint {}", k + 1);
+            }
+        }
+        // Clear of the body the two joints have the strand's own pull, several
+        // times weaker than the firm one, and their travel limits still hold
+        // after Fine-tune.
+        assert!(own(1) < HAIR_UPPER_GOAL / 3.);
+        let lookup: BTreeMap<&str, usize> = sk.names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
+        let (mut maps, mut caps) = (vec![], BTreeMap::new());
+        append_capped(&mut surface(), &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut maps, None, Some(&scalp_with_skin(4.)), &mut caps, &mut BTreeMap::new()).unwrap();
+        let rows = rows(&maps);
+        assert_eq!(caps.get(&lookup["strand1"]).copied(), Some(TravelCap::Held));
+        for k in [1, 2] {
+            assert_eq!(caps.get(&lookup[format!("strand{}", k + 1).as_str()]).copied(), Some(TravelCap::AtMost(rows[k][4])));
+            assert!(rows[k][4] > 0.);
+        }
+    }
+    #[test]
+    fn short_hair_keeps_the_firm_upper_pull_wherever_its_skin_lies() {
+        // 4.5 in and 11.2 in strands, under the 12 in short-hair limit.
+        for (joints, pitch) in [(4, 1.5), (9, 1.4)] {
+            let (sk, group, part) = chain_rig(Kind::Hair, joints, pitch, DOWN);
+            let on_the_head = run(&sk, &group, &part, None, Some(&scalp())).0;
+            assert_eq!(run(&sk, &group, &part, None, Some(&scalp_with_skin(4.))).0, on_the_head);
+            assert!((rows(&on_the_head)[1][0] - HAIR_UPPER_GOAL).abs() < 1e-12);
+        }
+    }
+    /// `body` with the skin the strand's root moves most lying `gap` inches
+    /// from the scalp (ten places, as `scalp_with_skin`).
+    fn with_root_skin(mut body: Body, gap: f64) -> Body {
+        body.skin.insert("strand1".to_string(), scalp_with_skin(gap).skin["strand2"].clone());
+        body
+    }
+    /// A 28 in strand of 14 joints (2.3 × the 12 in short-hair limit), its
+    /// rows and its travel caps by bone, with `body`.
+    fn long_tail(body: &Body) -> (Vec<Maps>, Vec<[f64; 3]>, BTreeMap<String, TravelCap>) {
+        let (sk, group, part) = chain_rig(Kind::Hair, 14, 28. / 13., DOWN);
+        let state = deadlock_skeleton::transforms::bind_state(&sk).unwrap();
+        let lookup: BTreeMap<&str, usize> = sk.names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
+        let (mut s, mut maps, mut caps) = (surface(), vec![], BTreeMap::new());
+        append_capped(&mut s, &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut maps, None, Some(body), &mut caps, &mut BTreeMap::new()).unwrap();
+        let caps = caps.into_iter().map(|(slot, cap)| (sk.names[slot].clone(), cap)).collect();
+        (rows(&maps), s.points, caps)
+    }
+    #[test]
+    fn a_long_strand_hanging_clear_from_a_clear_root_lets_its_root_turn() {
+        let (sk, group, part) = chain_rig(Kind::Hair, 14, 28. / 13., DOWN);
+        let state = deadlock_skeleton::transforms::bind_state(&sk).unwrap();
+        let reference = crate::hair_motion::reference(&group, &part, &sk, &state, None).unwrap();
+        assert!(reference.goal_strength_multiplier < 1.);
+        let travel = HAIR_TAIL_ROOT_TRAVEL * reference.short_hair_limit_inches;
+        assert!((travel - 0.36).abs() < 1e-12);
+        // Root skin not known: held, as before.
+        let (held, held_points, held_caps) = long_tail(&scalp_with_skin(4.));
+        assert_eq!((held[0][4], held_caps.get("strand1")), (HELD_ROOT_TRAVEL, Some(&TravelCap::Held)));
+        let (rows, points, caps) = long_tail(&with_root_skin(scalp_with_skin(4.), 4.));
+        assert!((rows[0][4] - travel).abs() < 1e-12, "root travel {}", rows[0][4]);
+        // Swing range can shorten it, never lengthen it.
+        assert_eq!(caps.get("strand1"), Some(&TravelCap::AtMost(rows[0][4])));
+        // The jump-protection report carries the released root's limit.
+        let limits = crate::hair_limits::plan(&group, &part, &sk, &state, &reference, true).unwrap();
+        assert_eq!(limits.travel_radius_by_bone["strand1"], rows[0][4]);
+        // Nothing else changes but the pull of joints 2 to 4 (the next test):
+        // the root's other values, its ring, every other joint and cap.
+        assert_eq!((&rows[0][..4], &rows[0][5..]), (&held[0][..4], &held[0][5..]));
+        assert_eq!((&rows[4..], &points), (&held[4..], &held_points));
+        assert!((1..4).all(|k| rows[k][1..] == held[k][1..] && rows[k][0] > held[k][0]));
+        assert_eq!(caps.iter().filter(|(b, _)| *b != "strand1").collect::<Vec<_>>(), held_caps.iter().filter(|(b, _)| *b != "strand1").collect::<Vec<_>>());
+    }
+    #[test]
+    fn a_long_strand_whose_root_carries_the_hair_on_the_head_keeps_its_root_held() {
+        let (unknown, _, _) = long_tail(&scalp_with_skin(4.));
+        for gap in [0., 0.4, HAIR_ROOT_SKIN_GAP - 0.01] {
+            let (rows, _, caps) = long_tail(&with_root_skin(scalp_with_skin(4.), gap));
+            assert_eq!(rows, unknown, "root skin {gap} in from the body");
+            assert_eq!(caps.get("strand1"), Some(&TravelCap::Held));
+        }
+        // Hanging clear below a held root, joints 2 to 4 keep their own pull
+        // (the firmer pull comes with a root that turns, never alone).
+        let (sk, group, part) = chain_rig(Kind::Hair, 14, 28. / 13., DOWN);
+        let state = deadlock_skeleton::transforms::bind_state(&sk).unwrap();
+        let m = crate::hair_motion::reference(&group, &part, &sk, &state, None).unwrap().goal_strength_multiplier;
+        for k in 1..=3 {
+            let own = (0.6 - 0.2 * k as f64 / 13.) * m * dense_chain_multiplier(14);
+            assert!((unknown[k][0] - own).abs() < 1e-12, "joint {}: pull {} against its own {own}", k + 1, unknown[k][0]);
+        }
+        let (rows, _, caps) = long_tail(&with_root_skin(scalp_with_skin(4.), HAIR_ROOT_SKIN_GAP + 0.01));
+        assert!(rows[0][4] > HELD_ROOT_TRAVEL && matches!(caps.get("strand1"), Some(TravelCap::AtMost(_))));
+        // A strand that lies on the body below its root keeps it held, however
+        // clear the root's own skin.
+        for gap in [0.4, 1.25] {
+            let (rows, _, caps) = long_tail(&with_root_skin(scalp_with_skin(gap), 4.));
+            assert_eq!(rows, long_tail(&scalp_with_skin(gap)).0, "joint 2 {gap} in from the body");
+            assert_eq!(caps.get("strand1"), Some(&TravelCap::Held));
+        }
+    }
+    #[test]
+    fn joints_below_the_root_of_long_hair_hanging_clear_move_toward_a_pull_relative_to_their_own() {
+        // A tail whose own pull is under half the target (14 joints, 28 in)
+        // and one whose own pull is about a quarter of it (30 joints, 23.4 in).
+        for (n, length, binds) in [(14, 28., true), (30, 23.4, false)] {
+            let (sk, group, part) = chain_rig(Kind::Hair, n, length / (n - 1) as f64, DOWN);
+            let state = deadlock_skeleton::transforms::bind_state(&sk).unwrap();
+            let reference = crate::hair_motion::reference(&group, &part, &sk, &state, None).unwrap();
+            let own = |k: usize| ((0.6 - 0.2 * k as f64 / (n - 1) as f64) * reference.goal_strength_multiplier * dense_chain_multiplier(n)).max(0.03);
+            for body in [with_root_skin(scalp_with_skin(4.), 4.)] {
+                let rows = rows_of(run(&sk, &group, &part, None, Some(&body)).0);
+                for (k, row) in rows.iter().enumerate().skip(1) {
+                    let target = (HAIR_TAIL_PULL_RATIO * own(k)).min(HAIR_TAIL_PULL);
+                    let share = if k <= HAIR_TAIL_PULL_JOINTS { 1. - (k as f64 - 1.) / HAIR_TAIL_PULL_JOINTS as f64 } else { 0. };
+                    let pull = own(k) + (target - own(k)).max(0.) * share;
+                    assert!((row[0] - pull).abs() < 1e-12, "{n} joints, joint {}: pull {} against {pull}", k + 1, row[0]);
+                    if (1..=3).contains(&k) {
+                        assert!(row[0] > own(k) + 1e-3, "{n} joints, joint {}: firmer than its own pull", k + 1);
+                        assert_eq!(target == HAIR_TAIL_PULL, binds, "{n} joints, joint {}: target {target}", k + 1);
+                    }
+                }
+            }
+        }
+        // The graded shares: all the way, two thirds, one third.
+        let (rows, _, _) = long_tail(&with_root_skin(scalp_with_skin(4.), 4.));
+        for (k, share) in [(1, 1.), (2, 2. / 3.), (3, 1. / 3.)] {
+            let (sk, group, part) = chain_rig(Kind::Hair, 14, 28. / 13., DOWN);
+            let state = deadlock_skeleton::transforms::bind_state(&sk).unwrap();
+            let m = crate::hair_motion::reference(&group, &part, &sk, &state, None).unwrap().goal_strength_multiplier;
+            let own = (0.6 - 0.2 * k as f64 / 13.) * m * dense_chain_multiplier(14);
+            assert!((rows[k][0] - (own + (HAIR_TAIL_PULL - own) * share)).abs() < 1e-12, "joint {}", k + 1);
+        }
+    }
+    #[test]
+    fn a_released_roots_travel_never_falls_under_the_held_roots_at_the_shortest_swing() {
+        // A model a fifth of the size: the short-hair limit is 2.4 in, so
+        // 0.03 × the limit (0.072 in) would leave 0.018 in at Swing range -1.
+        let (mut sk, group, part) = chain_rig(Kind::Hair, 14, 28. / 13. / 5., DOWN);
+        for p in &mut sk.positions { *p = p.map(|v| v / 5.); }
+        let state = deadlock_skeleton::transforms::bind_state(&sk).unwrap();
+        let reference = crate::hair_motion::reference(&group, &part, &sk, &state, None).unwrap();
+        assert!((reference.short_hair_limit_inches - 2.4).abs() < 1e-9 && reference.goal_strength_multiplier < 1.);
+        let travel = crate::hair_limits::plan(&group, &part, &sk, &state, &reference, true).unwrap().travel_radius_by_bone["strand1"];
+        assert_eq!(travel, HELD_ROOT_TRAVEL / 0.25);
+        let mut row: Maps = [1., 0., 1., 0., travel, 0., 1., 0.];
+        tune(&mut row, &deadlock_project::customization::MotionTuning { swing: Some(-1.), ..Default::default() });
+        assert!((row[4] - HELD_ROOT_TRAVEL).abs() < 1e-12, "{}", row[4]);
+        // On a full-size model the share decides (0.36 in).
+        let (sk, group, part) = chain_rig(Kind::Hair, 14, 28. / 13., DOWN);
+        let state = deadlock_skeleton::transforms::bind_state(&sk).unwrap();
+        let reference = crate::hair_motion::reference(&group, &part, &sk, &state, None).unwrap();
+        assert_eq!(crate::hair_limits::plan(&group, &part, &sk, &state, &reference, true).unwrap().travel_radius_by_bone["strand1"], HAIR_TAIL_ROOT_TRAVEL * 12.);
+    }
+    #[test]
+    fn short_hair_ears_hair_on_the_body_and_explicit_settings_ignore_a_clear_root() {
+        let clear = |gap: f64| with_root_skin(scalp_with_skin(gap), 4.);
+        // Short hair: 4.5 in and 11.2 in.
+        for (joints, pitch) in [(4, 1.5), (9, 1.4)] {
+            let (sk, group, part) = chain_rig(Kind::Hair, joints, pitch, DOWN);
+            assert_eq!(run(&sk, &group, &part, None, Some(&clear(4.))).0, run(&sk, &group, &part, None, Some(&scalp())).0);
+        }
+        // Long hair lying on the body below its root.
+        let (sk, group, part) = chain_rig(Kind::Hair, 14, 28. / 13., DOWN);
+        for gap in [0.4, 1.] {
+            assert_eq!(run(&sk, &group, &part, None, Some(&clear(gap))).0, run(&sk, &group, &part, None, Some(&scalp_with_skin(gap))).0);
+        }
+        // Soft and Stiff long hair.
+        for choice in ["soft", "stiff"] {
+            assert_eq!(run(&sk, &group, &part, Some(choice), Some(&clear(4.))).0, run(&sk, &group, &part, Some(choice), Some(&scalp())).0, "{choice}");
+        }
+        // A long ear.
+        let (sk, group, mut part) = chain_rig(Kind::Ear, 9, 3.5, UP);
+        part.shape_radii_inches = [3., 1.2, 0.8];
+        assert_eq!(run(&sk, &group, &part, None, Some(&clear(4.))).0, run(&sk, &group, &part, None, Some(&scalp())).0);
+    }
 }

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { TimingReport, TimingStep } from '../models';
 import { PageTitle, Status } from './Primitives';
-import { m, tp, useT } from '../i18n';
+import { m, tp, useLanguage, useT } from '../i18n';
+import { operationName, stepMatches, stepName, stepReason } from './stepNames';
 // i18n-area: common
 
 export function duration(ns: number): string {
@@ -25,18 +26,19 @@ export function stepDepth(step: TimingStep, steps: TimingStep[]): number {
 }
 export function Timings({ report, openReport, busy }: { report: TimingReport | null; openReport: () => void; busy: boolean }) {
   const t = useT();
+  const language = useLanguage();
   /** A duration as drawn: the numbers and units as they are, "Unavailable" translated. */
   const shown = (ns: number) => t(duration(ns));
   const [query, setQuery] = useState('');
-  const rows = useMemo(() => report?.steps.filter(step => step.name.toLowerCase().includes(query.toLowerCase())) ?? [], [report, query]);
+  const rows = useMemo(() => report?.steps.filter(step => stepMatches(step.name, query)) ?? [], [report, query, language]);
   return <>
     <PageTitle eyebrow={t('Performance')} title={t('Step timings')} subtitle={t('See where time is spent, from the full operation to each individual step.')} action={<button className="primary" onClick={openReport} disabled={busy}>{t('Open timing report…')}</button>} />
     {!report ? <div className="empty-state"><h2>{t('No timing report open')}</h2><p>{t('Analyze a model or open a saved timing report. Older logs without timing records cannot provide durations for unmeasured steps.')}</p></div> : <>
-      <div className="report-meta"><div><span className="eyebrow">{t('Operation')}</span><strong>{report.operation}</strong></div><div><span className="eyebrow">{t('Total elapsed')}</span><strong data-testid="total-duration">{shown(report.total_ns)}</strong></div><div><span className="eyebrow">{t('Recorded steps')}</span><strong>{report.steps.length}</strong></div><div><span className="eyebrow">{t('Result')}</span><Status status={report.status} /></div></div>
+      <div className="report-meta"><div><span className="eyebrow">{t('Operation')}</span><strong>{operationName(report.operation)}</strong></div><div><span className="eyebrow">{t('Total elapsed')}</span><strong data-testid="total-duration">{shown(report.total_ns)}</strong></div><div><span className="eyebrow">{t('Recorded steps')}</span><strong>{report.steps.length}</strong></div><div><span className="eyebrow">{t('Result')}</span><Status status={report.status} /></div></div>
       <div className="timing-records">
       <div className="toolbar"><input aria-label={t('Filter timing steps')} placeholder={t('Filter steps…')} value={query} onChange={event => setQuery(event.target.value)} /><span className="muted">{query?tp(report.steps.length,{other:'{shown} of {count} recorded steps'},{shown:rows.length}):tp(report.steps.length,{other:'{count} recorded steps'})}</span></div>
       <div className="table-scroll"><table className="timing-table"><thead><tr><th>{t('Step')}</th><th>{t('Status')}</th><th>{t('Elapsed')}</th><th>{t('Own work')}</th></tr></thead><tbody>
-        {rows.map(step => <tr key={step.id}><td style={{ paddingLeft: 12 + stepDepth(step, report.steps) * 18 }}><span>{step.name}</span>{step.reason && <small className="step-reason">{step.reason}</small>}{step.error && <details className="step-error"><summary>{t('Error details')}</summary><pre>{step.error}</pre></details>}</td><td><Status status={step.status} /></td><td className="numeric timing-elapsed">{step.status === 'skipped' ? '—' : shown(step.inclusive_ns)}{step.status!=='skipped'&&report.total_ns>0&&Number.isFinite(step.inclusive_ns)&&<span className="timing-bar" aria-hidden="true" style={{width:`${Math.min(100,Math.max(0,step.inclusive_ns/report.total_ns*100))}%`}}/>}</td><td className="numeric">{step.status === 'skipped' ? '—' : shown(step.exclusive_ns)}</td></tr>)}
+        {rows.map(step => <tr key={step.id}><td style={{ paddingLeft: 12 + stepDepth(step, report.steps) * 18 }}><span>{stepName(step.name)}</span>{step.reason && <small className="step-reason">{stepReason(step.reason)}</small>}{step.error && <details className="step-error"><summary>{t('Error details')}</summary><pre>{step.error}</pre></details>}</td><td><Status status={step.status} /></td><td className="numeric timing-elapsed">{step.status === 'skipped' ? '—' : shown(step.inclusive_ns)}{step.status!=='skipped'&&report.total_ns>0&&Number.isFinite(step.inclusive_ns)&&<span className="timing-bar" aria-hidden="true" style={{width:`${Math.min(100,Math.max(0,step.inclusive_ns/report.total_ns*100))}%`}}/>}</td><td className="numeric">{step.status === 'skipped' ? '—' : shown(step.exclusive_ns)}</td></tr>)}
       </tbody></table></div>
       {rows.length === 0 && <p className="empty-state">{t('No matching steps.')}</p>}
       <p className="hint">{t('Elapsed includes child steps. Own work excludes measured child intervals. Total elapsed is the recorded wall time; nested or overlapping steps are never added to it.')}</p>
