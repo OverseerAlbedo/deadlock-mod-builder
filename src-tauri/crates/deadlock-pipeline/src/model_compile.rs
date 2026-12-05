@@ -490,7 +490,7 @@ impl ModelPipeline<'_> {
                             &custom,
                             matches!(runtime_motion,ValidatedMotion::Generated{..}),
                             &crate::secondary_motion::own_arm_slaves(p)?,
-                            &report.kept_meshes(p, self.cancel)?,
+                            &[report.kept_meshes(p, self.cancel)?, report.gun_cuts(p, self.cancel)?].concat(),
                         )
                     },
                 )?;

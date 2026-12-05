@@ -9,7 +9,7 @@ use crate::invalid;
 use deadlock_core::Result;
 use deadlock_preparation::own_arms::Plan;
 
-fn n(v: f64) -> String {
+pub(crate) fn n(v: f64) -> String {
     let v = v as f32;
     format!("{:?}", if v == 0. { 0. } else { v })
 }
@@ -44,6 +44,13 @@ pub fn with_constraints(text: &str, plan: &Plan) -> Result<(String, usize)> {
             c.slave, n(p[0]), n(p[1]), n(p[2]), n(a[0]), n(a[1]), n(a[2]), c.target
         ));
     }
+    Ok((insert(text, &nodes)?, plan.constraints.len()))
+}
+
+/// The hero model source with constraint nodes (`nodes`, written in the layout
+/// above) put first into its first `AnimConstraintList`, or into a new one (the
+/// first child of the `RootNode`) when the hero has none.
+pub(crate) fn insert(text: &str, nodes: &str) -> Result<String> {
     let Some(at) = text.find("_class = \"AnimConstraintList\"") else {
         // A hero model without bone constraints: a new AnimConstraintList as the
         // first child of the RootNode, holding only these constraints.
@@ -53,18 +60,18 @@ pub fn with_constraints(text: &str, plan: &Plan) -> Result<(String, usize)> {
         let mut out = String::with_capacity(text.len() + nodes.len() + 200);
         out.push_str(&text[..=bracket]);
         out.push_str("\n\t\t\t{\n\t\t\t\t_class = \"AnimConstraintList\"\n\t\t\t\tchildren = \n\t\t\t\t[");
-        out.push_str(&nodes);
+        out.push_str(nodes);
         out.push_str("\n\t\t\t\t]\n\t\t\t},");
         out.push_str(&text[bracket + 1..]);
-        return Ok((out, plan.constraints.len()));
+        return Ok(out);
     };
     let children = text[at..].find("children = ").map(|k| at + k).ok_or_else(|| invalid("The hero's AnimConstraintList has no children."))?;
     let bracket = text[children..].find('[').map(|k| children + k).ok_or_else(|| invalid("The hero's AnimConstraintList children are not a list."))?;
     let mut out = String::with_capacity(text.len() + nodes.len());
     out.push_str(&text[..=bracket]);
-    out.push_str(&nodes);
+    out.push_str(nodes);
     out.push_str(&text[bracket + 1..]);
-    Ok((out, plan.constraints.len()))
+    Ok(out)
 }
 
 #[cfg(test)]

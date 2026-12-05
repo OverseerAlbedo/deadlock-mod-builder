@@ -186,6 +186,64 @@ fn names_hero(folded: &str, tokens: &BTreeSet<String>) -> bool {
             tokens,
         )
 }
+/// The ambient effects of the hero's own abilities (casefolded compiled
+/// paths): the `m_AmbientParticle` named at the top of each ability record
+/// (`abilities`, the DATA root of `scripts/abilities.vdata`) that a hero
+/// record loading `original_model` binds (`heroes`, `m_mapBoundAbilities`).
+/// The game plays such an effect on the hero all the time (Deadman Danny's
+/// jetpack flames), and nothing else names it: the hero's folders, model,
+/// graphs and sound events do not. Listed even when another hero reaches it;
+/// the other files an ability record names come from `ability_effect_seeds`.
+pub fn ability_ambients(heroes: &Value, abilities: &Value, original_model: &str) -> BTreeSet<String> {
+    let model = |p: &str| casefold(p).trim_end_matches("_c").to_owned();
+    let want = model(original_model);
+    let text = |v: Option<&Value>| v.and_then(|v| v.string().ok()).filter(|s| !s.is_empty()).map(str::to_owned);
+    let mut out = BTreeSet::new();
+    for (_, hero) in heroes.object().unwrap_or_default() {
+        if text(hero.get("m_strModelName")).map(|m| model(&m)) != Some(want.clone()) {
+            continue;
+        }
+        for (_, bound) in hero.get("m_mapBoundAbilities").and_then(|b| b.object().ok()).unwrap_or_default() {
+            let Some(name) = text(Some(bound)) else { continue };
+            let Some(effect) = text(abilities.get(&name).and_then(|a| a.get("m_AmbientParticle"))) else { continue };
+            if let Ok(path) = compiled(&effect) {
+                out.insert(casefold(&path));
+            }
+        }
+    }
+    out
+}
+/// `ability_ambients` from the game archive; nothing when its hero or
+/// ability definitions cannot be read.
+fn ability_ambient_seeds(archive: &Vpk, original_model: &str) -> BTreeSet<String> {
+    let document = |path: &str| read(archive, path).and_then(|raw| crate::icon_catalog::definition(&raw)).ok();
+    match (document("scripts/heroes.vdata_c"), document("scripts/abilities.vdata_c")) {
+        (Some(heroes), Some(abilities)) => ability_ambients(&heroes, &abilities, original_model),
+        _ => BTreeSet::new(),
+    }
+}
+/// The game's definitions of `archive`, read once and kept until the archive
+/// changes; `None` when they cannot be read.
+fn definitions(archive: &Vpk) -> Option<std::sync::Arc<crate::effect_catalog::Definitions>> {
+    use std::sync::{Arc, Mutex};
+    type Kept = Option<(String, Option<Arc<crate::effect_catalog::Definitions>>)>;
+    static KEPT: Mutex<Kept> = Mutex::new(None);
+    let key = crate::effect_catalog::archive_key(archive);
+    if let Some((_, defs)) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|(k, _)| *k == key) {
+        return defs.clone();
+    }
+    let defs = crate::effect_catalog::Definitions::read(archive, &CancellationToken::new()).ok().flatten().map(Arc::new);
+    *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, defs.clone()));
+    defs
+}
+/// The particle files the hero's own bound abilities name that no other hero
+/// reaches (`Definitions::own_ability_files`), for every hero; nothing when
+/// the definitions cannot be read.
+/// A game plays them on the hero (a jetpack's thrust, an overheat), and the
+/// hero's folders, model, graphs and sound events do not name them.
+fn ability_effect_seeds(archive: &Vpk, original_model: &str) -> BTreeSet<String> {
+    definitions(archive).map(|defs| defs.own_ability_files(original_model)).unwrap_or_default()
+}
 /// The catalog and the sound event documents visited while finding it.
 fn collect(
     archive: &Vpk,
@@ -199,6 +257,11 @@ fn collect(
     }
     let tokens = heroes::tokens(original_model)?;
     let mut seeds: BTreeSet<String> = [model].into();
+    if kind == ResourceKind::Effects {
+        // Found from the ability records, never by name or reference.
+        seeds.extend(ability_ambient_seeds(archive, original_model));
+        seeds.extend(ability_effect_seeds(archive, original_model));
+    }
     let mut owned = BTreeSet::new();
     let mut voices = BTreeSet::new();
     for entry in archive.entries.values() {

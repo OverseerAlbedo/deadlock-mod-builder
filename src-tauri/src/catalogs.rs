@@ -997,6 +997,36 @@ pub mod scene {
         indices.chunks_exact(3).filter(|triangle| triangle.iter().all(on)).flatten().copied().collect()
     }
 
+    /// The separate parts of the user's own model (`deadlock_pipeline::own_parts`) as
+    /// triangles over the preview's meshes, appended to its data: the metadata key
+    /// `own_parts`, a list of `{mesh, id, parts: [{mesh, indices}]}` (`mesh` first the
+    /// model's mesh name, then the place of a preview mesh). A part whose triangles
+    /// are not all found is left out; None when the model has no parts.
+    pub fn own_parts(dmx: &deadlock_dmx::Dmx, preview: &mut Preview) -> Option<(&'static str, serde_json::Value)> {
+        let found = deadlock_pipeline::own_parts::find(dmx);
+        let mut out = vec![];
+        for (mesh, parts) in &found.meshes {
+            'part: for part in parts {
+                let mut drawn = vec![];
+                for set in &part.sets {
+                    let Some(at) = preview.sources.iter().position(|s| s.face_set == set.element) else { continue 'part };
+                    let info = &preview.metadata.meshes[at];
+                    let indices: Vec<u32> = preview.data.get(info.indices.offset..info.indices.offset + info.indices.count * 4).unwrap_or_default().chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().expect("4 bytes"))).collect();
+                    let selected = triangles_on(&indices, &preview.sources[at].position_ids, &set.positions);
+                    if selected.len() != set.triangles * 3 { continue 'part; }
+                    drawn.push((at, selected));
+                }
+                let parts: Vec<serde_json::Value> = drawn.into_iter().map(|(at, triangles)| {
+                    let indices = BufferSlice { offset: preview.data.len(), count: triangles.len() };
+                    preview.data.extend(triangles.iter().flat_map(|v| v.to_le_bytes()));
+                    serde_json::json!({"mesh": at, "indices": indices})
+                }).collect();
+                out.push(serde_json::json!({"mesh": mesh, "id": part.part.id, "parts": parts}));
+            }
+        }
+        (!out.is_empty()).then(|| ("own_parts", serde_json::Value::Array(out)))
+    }
+
     /// The hero's own pieces as triangles over the scene's meshes (`origin`:
     /// each kept mesh's node, file and place in the file's preview), appended
     /// to `data`. The faces are the ones a build keeps

@@ -63,9 +63,12 @@ impl ModelPipeline<'_> {
             let root=self.root(p)?;
             let dmx=self.clock.measure("Read and verify replacement DMX",Some(parent.id()),|_|{
                 let dmx=Dmx::load_with_cancel(Path::new(&p.dmx),self.cancel).map_err(deadlock_dmx::DmxError::into_core)?;
-                if hash(dmx.bytes())!=report.source_sha256{return Err(invalid("Replacement DMX changed after analysis."));}Ok(dmx)
-            })?;
-            if let Some(selected)=crate::motion::selection(p)?{
+                if hash(dmx.bytes())!=report.source_sha256{return Err(invalid("Replacement DMX changed after analysis."));}
+                // The model the build compiles: without the separate parts switched off (as Analyze cut it).
+                let (dmx,cut)=crate::own_parts::apply(dmx,&report.own_found,&p.own_parts,self.cancel)?;
+                if cut.as_ref().map(|c|&c.bytes)!=report.own_cut.as_ref().map(|c|&c.bytes){return Err(invalid(crate::own_parts::CHANGED_AFTER_ANALYSIS));}
+                Ok(dmx)
+            })?;            if let Some(selected)=crate::motion::selection(p)?{
                 let expected=report.original.tested_physics.as_ref().ok_or_else(||invalid("Analyze the matching rigged replacement and tested cloth before preparing output."))?;
                 if expected.source_sha256!=report.source_sha256||selected!=expected.reference{return Err(invalid("Tested cloth selection changed after analysis."));}
                 if safety::digest_with_cancel(&selected,self.cancel)?!=expected.selection.qualification.reference_sha256{return Err(invalid("Tested cloth reference changed after analysis."));}
@@ -153,7 +156,33 @@ impl ModelPipeline<'_> {
                 let kept=report.kept_meshes(p,self.cancel)?;
                 let patched=crate::built_in::add_to_model(&original_text,&patched,&content,&kept)?;
                 for k in &kept{(self.log)(&format!("Kept from the hero beside {}: {} ({} triangles) as {}.",k.beside,k.pieces.join(", "),k.triangles.values().sum::<usize>(),k.name));}
+                // A gun node kept whole without the pieces switched off (a hose on the gun).
+                let cuts=report.gun_cuts(p,self.cancel)?;
+                let patched=crate::built_in::cut_kept_guns(&patched,&content,&cuts)?;
+                for c in &cuts{(self.log)(&format!("Left out of the hero's {}: {}; it keeps {} triangles, from {}.",c.name,c.pieces.join(", "),c.triangles.values().sum::<usize>(),c.file));}
                 let patched=self.author_secondary(p,report,&content,&source,&patched)?;
+                // The roots of the kept moving parts follow the bones they hang from
+                // (`kept_parts_follow`, switched off in this version). Written before the
+                // own arms' constraints, which go first: a twin is placed before a part on it.
+                let patched=match(&report.secondary_motion,crate::kept_parts_follow::switched_on()){
+                    (Some(setup),true)=>{
+                        let binding=report.source_binding().ok_or_else(||invalid("The kept moving parts' skeleton is missing."))?;
+                        let(text,count)=crate::kept_parts_follow::with_constraints(&patched,true,&crate::kept_parts_follow::chains_of(setup),&binding.skeleton)?;
+                        if count>0{(self.log)(&format!("Kept moving parts: {count} bone constraints hold each moving chain's root at its rest place under the bone it hangs from."));}
+                        text
+                    }
+                    _=>patched,
+                };
+                // The cloth of the moving parts stays live on the game's menu scenes (`menu_cloth`):
+                // their bones are in no animation, so frozen cloth would leave them behind.
+                let patched=match(&report.secondary_motion,crate::menu_cloth::SWITCH){
+                    (Some(_),true)=>{
+                        let(text,count)=crate::menu_cloth::with_live_cloth(&patched)?;
+                        if count>0{(self.log)(&format!("Menu scenes: the moving parts' cloth stays live on {count} of the game's menu scenes, so the parts follow a menu animation."));}
+                        text
+                    }
+                    _=>patched,
+                };
                 // The model's own arms: the constraints stored at preparation (never fitted here).
                 let patched=match deadlock_preparation::service::own_arms_plan(p).map_err(map_error)?{
                     Some(plan)=>{let(text,count)=crate::own_arms_build::with_constraints(&patched,&plan)?;(self.log)(&format!("Own arms: {count} bone constraints of the prepared model written into the hero's model source."));text}
@@ -200,7 +229,11 @@ impl ModelPipeline<'_> {
             p.meshes=model::equipment::project_mappings(&report.model,&report.source_mappings,&report.project_mappings,&p.customization).map_err(map_error)?;
             // Choices for pieces the hero's model no longer has are dropped (Analyze noted them).
             crate::built_in::drop_unknown_choices(&report.model,&mut p.mesh_pieces);
-            p.materials=report.materials.clone();
+            crate::own_parts::drop_unknown_choices(&report.own_found,&mut p.own_parts);
+            // A material only the switched-off parts use keeps its choices for when they are switched on again.
+            let mut materials=report.materials.clone();
+            if let Some(cut)=&report.own_cut{for(name,choice)in &p.materials{if !materials.contains_key(name)&&crate::own_parts::left_out_material(cut,name){materials.insert(name.clone(),choice.clone());}}}
+            p.materials=materials;
             p.save(&root.join("last-project.dmb.json")).map_err(map_error)?;
             let prepared=PreparedModel{content,game,model:p.source_model().into(),generated_materials:created,mesh_sources:paths,dmx_sha256:report.source_sha256.clone(),automatic_split:report.automatic_split.clone(),tested_physics:report.original.tested_physics.clone()};
             safety::write_json(&root.join("prepared.json"),&prepared)?;

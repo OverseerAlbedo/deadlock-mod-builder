@@ -179,8 +179,9 @@ struct Selection {
     audio: Vec<ResourceReplacement>,
     materials: Vec<HeroMaterial>,
     effect_edits: Vec<deadlock_project::effect_edit::EffectEditRow>,
-    /// The hidden outline of a reload prop the mapping switches off
-    /// (`reload_doors::hide_rows`), built after `effect_edits` when the game
+    /// The rows the app adds by itself (`part_effects::default_rows`: the hidden
+    /// outline of a reload prop the mapping switches off, the hidden effects on
+    /// hero parts), built after `effect_edits` when the game
     /// has the effect; a row of the user's on the same effect takes the hidden
     /// parts instead.
     door_rows: Vec<deadlock_project::effect_edit::EffectEditRow>,
@@ -319,8 +320,8 @@ fn chosen(project: &Project) -> Result<Selection> {
         chosen.name_area = value.name_area.filter(|a| !a.is_empty());
         chosen.name_pictures.extend(value.name_pictures.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).cloned());
     }
-    // With extras paused too: the hidden outline belongs to the replacement model.
-    chosen.door_rows = crate::reload_doors::merge(&mut chosen.effect_edits, crate::reload_doors::hide_rows(project, crate::reload_doors::on(), crate::reload_doors::swap_on()));
+    // With extras paused too: the hidden outline and the hidden effects on hero parts belong to the replacement model.
+    chosen.door_rows = crate::reload_doors::merge(&mut chosen.effect_edits, crate::part_effects::default_rows(project));
     for row in &chosen.ability_objects {
         if row.source.trim().is_empty() {
             return Err(fail(crate::ability_objects::EMPTY_ROW));
@@ -640,6 +641,11 @@ fn original_hashes(receipt: &ComponentReceipt) -> Result<Hashes> {
     Ok(result)
 }
 
+/// Whether `receipt` was built from the effect rows `selected` builds.
+fn effect_rows_match(selected: &Selection, receipt: &crate::effect_build::EffectEditReceipt) -> bool {
+    // A default row is left out only when the build found no such effect in the game.
+    receipt.same_rows(&selected.built_effect_rows(|target| !receipt.absent.iter().any(|a| casefold(a) == casefold(target))))
+}
 fn verify_audio_choices(project: &Project, receipt: &ComponentReceipt) -> Result<()> {
     // With the items file on, a build that still carries item pictures or names is built again.
     if crate::items_file::on() && (!receipt.item_icons.entries.is_empty() || !receipt.item_names.is_empty()) {
@@ -674,7 +680,7 @@ fn verify_audio_choices(project: &Project, receipt: &ComponentReceipt) -> Result
     if !materials::same_choices(&selected.materials, &receipt.materials) {
         return Err(fail("Hero colors changed. Rebuild before installing."));
     }
-    if !receipt.effect_edits.same_rows(&selected.built_effect_rows(|target| receipt.effect_edits.trees.iter().any(|t| casefold(&t.target) == casefold(target)))) {
+    if !effect_rows_match(&selected, &receipt.effect_edits) {
         return Err(fail("Effect edits changed. Rebuild before installing."));
     }
     if !receipt.ability_objects.same_rows(&selected.ability_objects) {
@@ -1210,13 +1216,16 @@ impl<'a> ComponentService<'a> {
                 };
                 // The effect trees are read only for projects with effect edits.
                 let effect_rows = selected.built_effect_rows(|target| archive.entries.contains_key(&casefold(target)));
-                let effect_edits = if effect_rows.is_empty() {
+                let mut effect_edits = if effect_rows.is_empty() {
                     crate::effect_build::EffectEditReceipt::empty(&project.original_model)
                 } else {
                     self.clock.measure("Edit effects", Some(span.id()), |_| {
-                        crate::effect_build::stage(archive, &project.original_model, &effect_rows, &selected.effect_files(), game, self.cancel)
+                        let defaults = selected.door_rows.iter().map(|r| casefold(&r.target)).collect();
+                        crate::effect_build::stage_with_defaults(archive, &project.original_model, &effect_rows, &defaults, &selected.effect_files(), game, self.cancel)
                     })?
                 };
+                // Default rows whose effect the game does not have (or not as one of the hero's), so the checks before installing know.
+                effect_edits.absent.extend(selected.door_rows.iter().filter(|r| !archive.entries.contains_key(&casefold(&r.target))).map(|r| r.target.clone()));
                 Ok(ComponentReceipt {
                     schema: 1,
                     hero_path: project.original_model.clone(),
@@ -1561,5 +1570,61 @@ result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.an
     ) -> Result<()> {
         verify_audio_choices(project, receipt)?;
         self.clock.measure("Validate installed character components",None,|_|{let selected=selection(project)?;let mut wanted=selected.targets();/* Recolored hero textures are named by the receipt, whose choices verify_audio_choices bound to the project. */wanted.extend(materials::packaged_textures(&receipt.materials).iter().map(|p|casefold(p)));/* Edited effect parts are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.effect_edits.entries.iter().map(|e|casefold(&e.target)));/* Ability objects' own files are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.ability_objects.own_files().iter().map(|p|casefold(p)));/* Item names files are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.item_names.packaged().iter().map(|p|casefold(p)));/* Heroes text files likewise (rows bound by verify_audio_choices). */wanted.extend(receipt.hero_tags.packaged().iter().map(|p|casefold(p)));/* The name picture's twin for other languages is named by the receipt (rows bound by verify_audio_choices). */wanted.extend(receipt.name_pictures.packaged().iter().map(|p|casefold(p)));if wanted!=receipt.files.keys().map(|p|casefold(p)).collect()||casefold(&compiled(&project.original_model)?)!=casefold(&compiled(&receipt.hero_path)?)||receipt.model_enabled!=project.customization.model_enabled(){return Err(fail("Character extras changed since this VPK was built. Rebuild before installing."));}if !receipt.model_enabled&&candidate.entries.keys().cloned().collect::<BTreeSet<_>>()!=wanted{return Err(fail("An asset-only VPK must contain exactly its reviewed character extras."));}let root=self.root(project)?.join(format!("install-customization-{}",uuid::Uuid::new_v4().simple()));deadlock_vpk::check_unlinked_path(&root,true).map_err(fail)?;fs::create_dir_all(&root).map_err(fail)?;let _owner=OwnedMounts{paths:vec![root.clone()],executor:None};for(path,hash)in &receipt.files{self.cancel.check()?;let raw=read(candidate,path)?;if sha(&raw)!=*hash{return Err(fail("Character component package hash differs from its build receipt."));}safety::atomic_write(&safety::inside(&root,path)?,raw)?;}verify_snapshot(current_game,receipt,&root,self.cancel)})
+    }
+}
+
+#[cfg(test)]
+mod default_effect_rows_tests {
+    use super::*;
+    use crate::effect_build::{EditedTree, EffectEditReceipt};
+
+    /// A receipt whose trees are exactly `rows`, as a build of them writes it.
+    fn receipt(rows: &[deadlock_project::effect_edit::EffectEditRow], absent: &[&str]) -> EffectEditReceipt {
+        let mut receipt = EffectEditReceipt::empty("models/heroes_wip/deadpack/deadpack.vmdl");
+        receipt.trees = rows.iter().map(|r| EditedTree { target: r.target.clone(), edit: r.edit.clone(), parts: vec![] }).collect();
+        receipt.absent = absent.iter().map(|s| s.to_string()).collect();
+        receipt
+    }
+    fn project(shown: &[String]) -> Project {
+        let mut p = Project::default();
+        p.original_model = "models/heroes_wip/deadpack/deadpack.vmdl".into();
+        if !shown.is_empty() {
+            p.customization.part_effects = Some(deadlock_project::part_effects::PartEffects { shown: shown.to_vec() });
+        }
+        p
+    }
+
+    #[test]
+    fn turning_an_effect_on_a_hero_part_on_or_off_after_a_build_needs_a_new_build() {
+        let tops: Vec<String> = crate::part_effects::of("models/heroes_wip/deadpack/deadpack.vmdl")[0].effects.iter().map(|e| e.top.clone()).collect();
+        let hidden = project(&[]);
+        let shown = project(&tops);
+        let built_hidden = receipt(&chosen(&hidden).unwrap().built_effect_rows(|_| true), &[]);
+        let built_shown = receipt(&chosen(&shown).unwrap().built_effect_rows(|_| true), &[]);
+        assert_eq!(built_hidden.trees.len(), 5);
+        assert!(built_shown.trees.is_empty());
+        // The same choice: no new build.
+        assert!(effect_rows_match(&chosen(&hidden).unwrap(), &built_hidden));
+        assert!(effect_rows_match(&chosen(&shown).unwrap(), &built_shown));
+        // Built with them shown, now hidden; and the reverse.
+        assert!(!effect_rows_match(&chosen(&hidden).unwrap(), &built_shown), "built shown, now hidden");
+        assert!(!effect_rows_match(&chosen(&shown).unwrap(), &built_hidden), "built hidden, now shown");
+        // One effect turned on after the build.
+        assert!(!effect_rows_match(&chosen(&project(&tops[..1])).unwrap(), &built_hidden));
+        // A default row the game had no effect for was left out of the build, and the receipt says so.
+        let rows = chosen(&hidden).unwrap().built_effect_rows(|t| t != tops[0]);
+        assert!(effect_rows_match(&chosen(&hidden).unwrap(), &receipt(&rows, &[&tops[0]])));
+    }
+
+    #[test]
+    fn a_build_record_without_the_absent_list_still_matches_when_every_default_row_was_built() {
+        let hidden = project(&[]);
+        let built = receipt(&chosen(&hidden).unwrap().built_effect_rows(|_| true), &[]);
+        // A record of a version that did not know the list has no such key; an empty list is not written either.
+        let json = serde_json::to_value(&built).unwrap();
+        assert!(json.get("absent").is_none());
+        let read: EffectEditReceipt = serde_json::from_value(json).unwrap();
+        assert!(read.absent.is_empty());
+        assert!(effect_rows_match(&chosen(&hidden).unwrap(), &read));
     }
 }

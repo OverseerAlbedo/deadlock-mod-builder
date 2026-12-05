@@ -10,6 +10,7 @@ import { ExtrasWorkspace } from "./ExtrasPage";
 import { clearExtraMediaCache } from "./media";
 import { forgetTrees } from "./effectTreesLoad";
 import { BOMB, SMOKE, effectTrees, previewAll } from "./effectFixtures";
+import { EFFECTS_NOT_LOADED } from "./effectTypes";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
 
 const native = vi.hoisted(() => ({
@@ -79,4 +80,37 @@ it("plays the shown effect with the current edit, follows the edit and stops on 
   // Leaving Edit colors stops the helper.
   fireEvent.click(screen.getByRole("radio", { name: "Replace a file" }));
   await waitFor(() => expect(player.stop).toHaveBeenCalled());
+});
+
+it("after Open… of a project of the same hero, plays by itself once the backend has the effect list again", async () => {
+  const first = render(<Harness />);
+  fireEvent.click(screen.getByRole("tab", { name: /Effects/ }));
+  await screen.findByRole("option", { name: /Explode/ });
+  await waitFor(() => expect(player.play).toHaveBeenCalled());
+  first.unmount();
+  // The project opened: the page shows the list it kept at once, while the backend, after a new discovery, has
+  // none until the page's request for it is answered.
+  player.play.mockClear();
+  player.play.mockRejectedValueOnce({ message: EFFECTS_NOT_LOADED });
+  let answer: (value: typeof effectTrees) => void = () => undefined;
+  native.effectTrees.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+  render(<Harness />);
+  fireEvent.click(screen.getByRole("tab", { name: /Effects/ }));
+  await screen.findByRole("option", { name: /Explode/ });
+  expect(await screen.findByText(/The effect list is not loaded/)).toBeInTheDocument();
+  answer(effectTrees);
+  await waitFor(() => expect(player.play).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByText(/The effect list is not loaded/)).toBeNull());
+});
+
+it("a play refused for want of the list after the list was answered asks for it once more, then plays", async () => {
+  player.play.mockClear();
+  native.effectTrees.mockClear();
+  player.play.mockRejectedValueOnce({ message: EFFECTS_NOT_LOADED });
+  render(<Harness />);
+  fireEvent.click(screen.getByRole("tab", { name: /Effects/ }));
+  await screen.findByRole("option", { name: /Explode/ });
+  await waitFor(() => expect(player.play).toHaveBeenCalledTimes(2));
+  expect(native.effectTrees).toHaveBeenCalledTimes(2);
+  await waitFor(() => expect(screen.queryByText(/The effect list is not loaded/)).toBeNull());
 });

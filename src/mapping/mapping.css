@@ -78,6 +78,7 @@
 .mapping-piece .motion-switch { min-height: 30px; font-weight: 500; }
 .mapping-piece-name { overflow-wrap: anywhere; }
 .mapping-piece-tag { padding: 1px 8px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-strong); font-size: 11.5px; font-weight: 650; }
+.mapping-own-parts summary { cursor: pointer; }
 
 .mapping-levels .field { max-width: 520px; }
 .mapping-start p { max-width: 62ch; }

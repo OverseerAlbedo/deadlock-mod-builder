@@ -120,7 +120,7 @@ impl Default for TreeEdit {
 fn error(text: impl Into<String>) -> Error {
     Error::Validation(text.into())
 }
-fn effect_path(path: &str, what: &str) -> Result<String> {
+pub(crate) fn effect_path(path: &str, what: &str) -> Result<String> {
     if path.is_empty() || path.len() > MAX_PATH || path.contains('\0') {
         return Err(error(format!("Invalid {what} path.")));
     }

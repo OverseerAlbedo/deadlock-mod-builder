@@ -4,9 +4,6 @@
   "#|{count} parts left out": {
     "other": "{count} 个部件被排除"
   },
-  "#|{count} parts shared with other heroes included": {
-    "other": "包含 {count} 个与其他英雄共享的部件"
-  },
   "#|{count} single colors changed": {
     "other": "{count} 种单独颜色已更改"
   },
@@ -111,8 +108,6 @@
   "Black": "黑色",
   "Slate": "石板灰",
   "Your change shows there too.": "你的更改在那里也会显示。",
-  "The parts they share with this effect are used by other heroes and stay as the game has them unless you tick them in Advanced.": "它们与此特效共享的部件也被其他英雄使用，除非你在“高级”中勾选，否则保持原版。",
-  "Your change shows there too where the game uses the same parts; parts shared with other heroes stay as the game has them unless you tick them in Advanced.": "游戏在那里使用相同部件时，你的更改也会显示；与其他英雄共享的部件保持原版，除非你在“高级”中勾选。",
   "Effects view": "特效视图",
   "Edit colors": "编辑颜色",
   "Replace a file": "替换文件",
@@ -176,9 +171,6 @@
   "effects editor|Simple": "简单",
   "Advanced": "高级",
   "Show in Advanced": "在“高级”中显示",
-  "#|{count} parts keep the game's look because other heroes use them too; Advanced can include them.": {
-    "other": "{count} 个部件因其他英雄也在使用而保持原版外观；可在“高级”中包含它们。"
-  },
   "Whole effect": "整个特效",
   "Make it…": "改为…",
   "the same change as Simple, with exact numbers": "与“简单”相同的更改，使用精确数值",
@@ -228,9 +220,6 @@
   "Draws nothing": "不绘制内容",
   "No color setting of its own": "没有自己的颜色设置",
   "Left out: keeps the game's look (its colors, size, brightness and opacity).": "已排除：保持原版外观（颜色、大小、亮度和不透明度）。",
-  "Left out: other heroes use this part too, so it keeps the game's look. Ticking it changes it for them too.": "已排除：其他英雄也使用此部件，因此保持原版外观。勾选后也会为他们更改。",
-  "Left out: other heroes use this part too, so it keeps the game's look (Advanced can include it).": "已排除：其他英雄也使用此部件，因此保持原版外观（可在“高级”中包含它）。",
-  "Included: other heroes use this part too, and your change shows on theirs as well.": "已包含：其他英雄也使用此部件，你的更改也会显示在他们身上。",
   "This part keeps its own colors: {reasons}.": "此部件保留自己的颜色：{reasons}。",
   "May keep its colors: {reasons}.": "可能保留自己的颜色：{reasons}。",
   "Size limited by the game: it grows to at most {percent}% of the screen.": "大小受游戏限制：最多增大到屏幕的 {percent}%。",
@@ -305,12 +294,6 @@
   "applies to every part that has the setting": "作用于所有具有此设置的部件",
   "Effect size": "特效大小",
   "Effect opacity": "特效不透明度",
-  "#|, plus {count} you included that other heroes use": {
-    "other": "，另含你加入的 {count} 个其他英雄也使用的部件"
-  },
-  "#| ({count} that other heroes use are left out)": {
-    "other": "（{count} 个其他英雄也使用的部件已排除）"
-  },
   "The effect list is not loaded. Open Extras → Effects again": "特效列表尚未加载，请重新打开“附加内容 → 特效”。",
   "{value} s": "{value} 秒",
   "Choose the original game VPK in Settings, then return here.": "请在“设置”中选择 Deadlock 游戏资源包，然后回到这里。",
@@ -325,5 +308,43 @@
   "Show them again": "重新显示它们",
   "Hide them": "隐藏它们",
   "What to do": "解决方法",
-  "sentence end|.": "。"
+  "sentence end|.": "。",
+  "Turn all off": "全部关闭",
+  "Turn all on": "全部打开",
+  "Hidden in your mod: {group} above turns it on.": "在你的模组中已隐藏：可在上方的“{group}”中打开。",
+  "#|{count} parts from outside the hero's folders included": {
+    "other": "包含 {count} 个英雄文件夹之外的部件"
+  },
+  "Its parts lie outside the hero's own folders and are left out; Advanced can include them.": "它的部件位于英雄自己的文件夹之外，已被排除；可在“高级”中包含它们。",
+  "The parts they share with this effect lie outside the hero's own folders and stay as the game has them unless you tick them in Advanced.": "它们与此特效共用的部件位于英雄自己的文件夹之外，保持原版，除非你在“高级”中勾选。",
+  "Your change shows there too where the game uses the same parts; parts outside the hero's own folders stay as the game has them unless you tick them in Advanced.": "游戏在那里使用相同部件时，你的更改也会显示；英雄自己的文件夹之外的部件保持原版，除非你在“高级”中勾选。",
+  "other heroes": "其他英雄",
+  "items": "物品",
+  "other game effects": "游戏中的其他特效",
+  "Left out: {users} use this part too, so it keeps the game's look. Ticking it changes it for them too.": "已排除：{users}也使用此部件，因此保持原版外观。勾选后也会为它们更改。",
+  "Left out: {users} use this part too, so it keeps the game's look (Advanced can include it).": "已排除：{users}也使用此部件，因此保持原版外观（可在“高级”中包含它）。",
+  "Included: {users} use this part too, and your change shows on theirs as well.": "已包含：{users}也使用此部件，你的更改也会显示在它们那里。",
+  "Left out: this part lies outside the hero's own folders, so it keeps the game's look. No other user of it is known; ticking it changes it wherever the game uses it.": "已排除：此部件位于英雄自己的文件夹之外，因此保持原版外观。不知道还有谁使用它；勾选后，游戏中用到它的地方都会更改。",
+  "Left out: this part lies outside the hero's own folders, so it keeps the game's look (Advanced can include it).": "已排除：此部件位于英雄自己的文件夹之外，因此保持原版外观（可在“高级”中包含它）。",
+  "Included: this part lies outside the hero's own folders. No other user of it is known; your change shows wherever the game uses it.": "已包含：此部件位于英雄自己的文件夹之外。不知道还有谁使用它；游戏中用到它的地方都会显示你的更改。",
+  "An item's effect shows on every hero who buys the item.": "物品的特效会显示在每个购买该物品的英雄身上。",
+  "({files})": "（{files}）",
+  "#|{count} files on Replace a file": {
+    "other": "“替换文件”中有 {count} 个文件"
+  },
+  "Hidden by default in a mod with a replacement model, which has no such part. Turn on any of them to keep it as the game has it.": "在使用替换模型的模组中默认隐藏，因为替换模型没有这个部件。打开其中任意一个，即可保留游戏中的原样。",
+  "An effect can have more than one tag, so these numbers can add up to more than the list holds.": "一个特效可以有多个标签，因此这些数字相加可能多于列表中的特效数。",
+  "#|{count} parts keep the game's look because they lie outside the hero's own folders; Advanced can include them.": {
+    "other": "{count} 个部件位于英雄自己的文件夹之外，因此保持原版外观；可在“高级”中包含它们。"
+  },
+  "#|the {count} parts you included from outside the hero's folders": {
+    "other": "你加入的 {count} 个英雄文件夹之外的部件"
+  },
+  "#|, plus {count} you included from outside the hero's folders": {
+    "other": "，另含你加入的 {count} 个英雄文件夹之外的部件"
+  },
+  "#| ({count} outside the hero's folders are left out)": {
+    "other": "（{count} 个英雄文件夹之外的部件已排除）"
+  },
+  "other game data": "游戏的其他数据"
 }

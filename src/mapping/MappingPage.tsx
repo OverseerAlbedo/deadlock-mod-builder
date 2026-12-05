@@ -2,7 +2,7 @@
 import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Project } from '../models';
 import type { InspectionReport, ProjectInspection } from '../build/models';
-import { AddUnused, effectiveMappings, inGame, keptPieces, MappingTable, suggestedMappings, SuggestionText, type InGame, type Mappings, type PieceChoices } from '../build/MeshMapping';
+import { AddUnused, effectiveMappings, inGame, keptPieces, MappingTable, ownPartKey, suggestedMappings, SuggestionText, type InGame, type Mappings, type OwnPartChoices, type PieceChoices } from '../build/MeshMapping';
 import { modelEnabled } from '../build/readiness';
 import { Check, SelectField } from '../components/CustomizationPages';
 import { Disclosure, PageTitle } from '../components/Primitives';
@@ -61,6 +61,11 @@ export function MappingPage({project, update, report, fresh, busy, analyzing = f
     // A piece is drawn from the hero's own parts: a switch that keeps one loads them (as the button does).
     if (shown && keptPieces(shown, meshes, next).length > 0) setHeroWanted(true);
   };
+  const ownParts = useMemo(() => project.own_parts ?? {}, [project.own_parts]);
+  // Only a part switched off is saved; the key is left out of the project when every part is kept.
+  const setOwnParts = (next: OwnPartChoices) => {
+    const {own_parts: _old, ...rest} = project; update(Object.keys(next).length ? {...rest, own_parts: next} : rest);
+  };
   const listed = useMemo(() => shown ? inGame(shown, meshes, pieces) : null, [shown, meshes, pieces]);
   const suggestion = useMemo(() => shown ? suggestedMappings(shown, meshes, project.lod_strategy) : {}, [shown, meshes, project.lod_strategy]);
   const pending = Object.keys(suggestion).length > 0;
@@ -84,6 +89,7 @@ export function MappingPage({project, update, report, fresh, busy, analyzing = f
 
   // Pointing at a row or a name lights its parts; a click on a part (or a name) marks its row.
   const [pointed, setPointed] = useState<MappingPick | null>(null);
+  const [pointedPart, setPointedPart] = useState<string | null>(null);
   const [marked, setMarked] = useState<string | null>(null);
   const [showOff, setShowOff] = useState(false);
   const [reset, setReset] = useState(0);
@@ -102,8 +108,11 @@ export function MappingPage({project, update, report, fresh, busy, analyzing = f
     const litMeshes = light?.kind === 'mesh' ? [light.name] : light && listed ? listed.shows[light.name] ?? [] : [];
     // The hero's own pieces kept beside your meshes are drawn as kept; a piece switched off has no look.
     const kept = Object.fromEntries((listed?.pieces ?? []).map(piece => [pieceKey(piece.node, piece.piece.id), 'kept' as PartLook]));
-    return {yours: own, hero: theirs, pieces: kept, litMeshes, litNodes};
-  }, [yours, listed, shown, meshes, pointed, marked]);
+    // A separate part of your mesh switched off is drawn as switched off; a kept one as its mesh.
+    const parts: Record<string, PartLook> = {};
+    for (const [mesh, row] of Object.entries(ownParts)) for (const [id, kept] of Object.entries(row)) if (kept === false) parts[ownPartKey(mesh, id)] = 'off';
+    return {yours: own, hero: theirs, pieces: kept, parts, litMeshes, litNodes, litParts: pointedPart ? [pointedPart] : []};
+  }, [yours, listed, shown, meshes, pointed, marked, ownParts, pointedPart]);
   const drawnPieces = useMemo(() => new Set(scenePieces(heroScene.scene).map(piece => pieceKey(piece.node, piece.id))), [heroScene.scene]);
   const drawnNodes = useMemo(() => new Set((heroScene.scene?.metadata.meshes ?? []).flatMap(mesh => { const part = mesh as typeof mesh & {node?: string; default_hidden?: boolean}; return part.node && !part.default_hidden ? [part.node] : []; })), [heroScene.scene]);
 
@@ -192,7 +201,7 @@ export function MappingPage({project, update, report, fresh, busy, analyzing = f
   const table = shown && <section className="mapping-table-section" aria-label={t('Parts of {hero}', {hero})}>
     <h2>{t('Parts of {hero}', {hero})}</h2>
     <p className="hint">{t('Map source meshes to each original render node. A render node can use several source meshes; tick every mesh it should show. Saved mappings are rechecked during preparation.')}</p>
-    <MappingTable report={shown} meshes={meshes} busy={busy} update={setMeshes} point={node => point(node ? {kind: 'node', name: node} : null)} marked={marked} pieces={pieces} updatePieces={setPieces}/>
+    <MappingTable report={shown} meshes={meshes} busy={busy} update={setMeshes} point={node => point(node ? {kind: 'node', name: node} : null)} marked={marked} pieces={pieces} updatePieces={setPieces} ownParts={ownParts} updateOwnParts={setOwnParts} pointPart={setPointedPart}/>
   </section>;
   const levels = shown && <section className="mapping-levels" id="build-settings" aria-label={t('Detail levels')}>
     <h2>{t('Detail levels')}</h2>

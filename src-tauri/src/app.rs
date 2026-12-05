@@ -359,6 +359,7 @@ impl Application {
             project.skeleton_reference = package.skeleton_reference;
             project.meshes.clear();
             project.mesh_pieces.clear();
+            project.own_parts.clear();
             project.materials.clear();
             project.lod_strategy = deadlock_project::LodStrategy::Choose;
             project.review_lods = false;
@@ -597,7 +598,8 @@ impl Application {
     }
     pub fn preview_dmx(&self, path: &Path) -> Result<Vec<u8>> {
         self.operation("Load model preview", |clock, token| {
-            deadlock_preview::load_packet(path, token, clock).map_err(|e| unreadable_model(DMX_UNREADABLE, path, e))
+            // Mesh mapping draws and lights the separate parts of the model (`own_parts`).
+            deadlock_preview::load_packet_with(path, token, clock, crate::catalogs::scene::own_parts).map_err(|e| unreadable_model(DMX_UNREADABLE, path, e))
         })
         .map(|(packet, _)| packet)
     }
@@ -1346,6 +1348,10 @@ impl Application {
             .writer
             .flush()
             .map_err(|e| AppError::io("Could not flush session log", e))?;
+        output
+            .as_file_mut()
+            .write_all(saved_line(&chrono::Local::now()).as_bytes())
+            .map_err(|e| AppError::io("Could not export session log", e))?;
         std::io::copy(
             &mut File::open(&self.log_path)
                 .map_err(|e| AppError::io("Could not read session log", e))?,
@@ -1382,6 +1388,19 @@ impl Application {
     }
 }
 
+/// The first line of a saved log: when it was saved, in this PC's time with its
+/// offset, and in UTC.
+fn saved_line<Tz: chrono::TimeZone>(now: &chrono::DateTime<Tz>) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    format!(
+        "Log saved: {} (UTC {})\n",
+        now.format("%Y-%m-%d %H:%M:%S %:z"),
+        now.with_timezone(&Utc).format("%Y-%m-%d %H:%M:%S")
+    )
+}
+
 /// One tool log in an exported log: its header and its output. Tool output
 /// and the log's own path can name the user's profile folder; exports are
 /// shared, so both go through `hide`.
@@ -1404,6 +1423,20 @@ fn evidence_section(
 #[cfg(test)]
 mod log_tests {
     use super::*;
+
+    #[test]
+    fn a_saved_log_starts_with_the_date_and_time_it_was_saved_at() {
+        use chrono::TimeZone;
+        let now = chrono::FixedOffset::east_opt(2 * 3600)
+            .unwrap()
+            .with_ymd_and_hms(2026, 3, 4, 5, 6, 7)
+            .unwrap();
+        assert_eq!(
+            saved_line(&now),
+            "Log saved: 2026-03-04 05:06:07 +02:00 (UTC 2026-03-04 03:06:07)\n"
+        );
+    }
+
     #[test]
     fn an_exported_tool_log_hides_the_profile_folder_in_its_header_and_output() {
         let profile = r"C:\Users\sample-person";
@@ -1577,6 +1610,9 @@ mod log_tests {
         let output = folder.path().join("export.log");
         app.save_log(&output).unwrap();
         let text = fs::read_to_string(output).unwrap();
+        // The saved file starts with the date and time it was saved at.
+        let first = text.lines().next().unwrap();
+        assert!(first.starts_with("Log saved: 20") && first.contains("(UTC 20"), "{first}");
         assert!(text.contains("hello raw stdout"));
         assert!(text.contains("diagnostic stderr"));
         assert!(text.contains("Step time: run tool"));

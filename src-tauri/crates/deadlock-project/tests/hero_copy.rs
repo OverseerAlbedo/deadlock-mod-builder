@@ -19,10 +19,11 @@ fn keys(value: serde_json::Value) -> BTreeSet<String> {
 
 #[test]
 fn every_project_field_is_in_the_table() {
-    // `copied_report` and `mesh_pieces` are left out of saved files while empty: set them so they are listed.
+    // `copied_report`, `mesh_pieces` and `own_parts` are left out of saved files while empty: set them so they are listed.
     let mut project = Project::default();
     project.copied_report = "report.json".into();
     project.mesh_pieces.insert("body".into(), [("gun:weapon".to_owned(), false)].into());
+    project.own_parts.insert("model".into(), [("hat".to_owned(), false)].into());
     assert_eq!(keys(serde_json::to_value(&project).unwrap()), names(PROJECT_FIELDS));
 }
 
@@ -35,7 +36,7 @@ fn every_customization_field_is_in_the_table() {
         clothing: Some(Clothing::default()), physics: Some(Physics::default()), cloth_setup: Some(ClothSetup::default()),
         secondary_motion: Some(SecondaryMotion::default()), appearance: Some(Appearance::default()), equipment: Some(Equipment::default()),
         face: Some(Face::default()), face_layers: Some(FaceLayers::default()), hero_materials: Some(HeroMaterials::default()),
-        effect_edits: Some(vec![]), ability_objects: Some(vec![]), item_names: Some(vec![]), hero_tags: Some(vec![]), name_pictures: Some(vec![]), hero_colors: Some(Default::default()), name_area: Some(Default::default()), reload_door: Some(Default::default()), map_textures: Some(vec![]), extensions: Default::default(),
+        effect_edits: Some(vec![]), ability_objects: Some(vec![]), item_names: Some(vec![]), hero_tags: Some(vec![]), name_pictures: Some(vec![]), hero_colors: Some(Default::default()), name_area: Some(Default::default()), reload_door: Some(Default::default()), part_effects: Some(Default::default()), map_textures: Some(vec![]), extensions: Default::default(),
     };
     let mut expected = names(CUSTOMIZATION_FIELDS);
     expected.remove("extensions");
@@ -88,6 +89,7 @@ fn source() -> Project {
         "hero_tags": [{"slot": 1, "text": "Sample"}],
         "hero_colors": {"tag_background": "#123456", "tag_words": "#abcdef"},
         "name_pictures": [{"target": "panorama/images/heroes/hero_names/sample.vsvg_c", "source": "D:/name.svg"}],
+        "part_effects": {"shown": ["particles/abilities/geist/geist_ambient.vpcf_c"]},
         "some_future": {"x": 1}
     })).unwrap();
     project
@@ -121,6 +123,16 @@ fn carries_the_characters_choices_to_the_new_hero() {
 }
 
 #[test]
+fn carries_the_separate_parts_of_your_model_switched_off() {
+    // They are the character's own (its meshes and materials), not the hero's.
+    let mut original = source();
+    original.own_parts.insert("model_mesh".into(), [("cape+cape_trim".to_owned(), false)].into());
+    let copy = copy_for_hero(&original, "Haze", NEW, None);
+    assert_eq!(copy.project.own_parts, original.own_parts);
+    assert!(copy.report.carried.iter().any(|line| line == "Separate parts of your model switched off (1)"), "{:?}", copy.report.carried);
+}
+
+#[test]
 fn keeps_nothing_that_names_the_old_heros_files() {
     let mut original = source();
     // The old hero's own pieces kept beside the replacement.
@@ -133,6 +145,7 @@ fn keeps_nothing_that_names_the_old_heros_files() {
     assert!(c.hero_tags.is_none(), "the tags are the old hero's");
     assert!(c.name_pictures.is_none(), "the name picture is the old hero's");
     assert!(c.hero_colors.is_none(), "the tag and icon colors are the old hero's");
+    assert!(c.part_effects.is_none(), "the effects on the old hero's parts are the old hero's");
     assert!(c.hero_path.is_none() && c.extensions.is_empty());
     for key in ["target_roles", "mapping", "mapping_anchors", "weapon", "reviewed", "future_key"] {
         assert!(!p.preparation_options.values.contains_key(key), "{key}");

@@ -3,7 +3,7 @@ import { setLanguage } from '../i18n';
 import { missingInRust } from '../i18n/backendTextRust';
 import { PART_REASONS, partReason, partReasonSentence } from './partReasons';
 
-const RUST = ['parts', 'long_skirt', 'sheets'].map(file => `src-tauri/crates/deadlock-cloth-authoring/src/${file}.rs`);
+const RUST = ['parts', 'long_skirt', 'sheets', 'hair_fork'].map(file => `src-tauri/crates/deadlock-cloth-authoring/src/${file}.rs`);
 
 afterEach(async () => { await setLanguage('en'); });
 
@@ -22,6 +22,9 @@ describe('moving-part reasons', () => {
     expect(strips).toContain('2');
     expect(partReason('A longer part hangs from this breast bone (reaching 12 in); it moves with that part, not as a breast')).toContain('胸部');
     expect(partReason('Same type as its mirror twin hem_L_01, a cloth panel')).toContain('hem_L_01');
+    const fork = partReason('Unnamed strand on the head; hair motion; forks into 2 strands, each moving as hair of its own length');
+    expect(fork).not.toMatch(/[A-Za-z]{3}/);
+    expect(fork).toContain('分叉成 2 股');
     expect(partReasonSentence('Something the app does not know')).toBe('Something the app does not know.');
   });
 });

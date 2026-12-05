@@ -1030,3 +1030,29 @@ fn a_holder_counts_only_for_the_files_the_package_carries() {
     assert_eq!(choose_slot(&looked.files, &[SharedKind::TagStyle, SharedKind::AbilityStyle]).unwrap(), 4);
     assert!(matches!(shared_package::write(&game.addons, 4, &game.archive, &[], &words, &game.work, &cancel).unwrap(), Outcome::Written(_)));
 }
+#[test]
+fn an_earlier_mod_in_front_and_a_name_area_from_another_mod() {
+    use deadlock_project::name_area::NameArea;
+    let area = NameArea { height: Some(300), width: Some(600), bottom: None, left: None };
+    let older = entry("Older mod", 3, vec![hero(SAMPLE, "Sample", vec![row(1, "Old")])]);
+    let mut newer = hero(OTHER, "Other", vec![]);
+    newer.classes = vec!["hero_other".into()];
+    newer.name_area = Some(area.clone());
+    let merged = merge_tags(&[older.clone(), entry("Newer mod", 7, vec![newer])]);
+    assert_eq!(merged.areas, [("hero_other".to_owned(), area)]);
+    assert_eq!(merged.kinds(), [SharedKind::HeroText, SharedKind::NameStyle, SharedKind::RosterStyle]);
+    // The earlier mod's own hero text shows its words, but not another mod's name area.
+    assert!(!shared_package::all_from(&merged, "Older mod", 3));
+    assert!(shared_package::all_from(&merge_tags(&[older]), "Older mod", 3));
+    // The earlier mod in front carries the hero text only: in front for the words, not for the name area.
+    let planned = shared_package::Planned { entries: vec![], read_back: vec![], holders: vec![], older: vec![("pak03_dir.vpk".into(), "Older mod".into(), 3)] };
+    let files = [file("pak02_dir.vpk", false), file("pak03_dir.vpk", true)];
+    assert_eq!(shared_package::older_in_front(&files, &merged.kinds(), &planned).map(|o| o.0.as_str()), Some("pak03_dir.vpk"));
+    assert_eq!(shared_package::older_in_front(&files, &[SharedKind::NameStyle, SharedKind::RosterStyle], &planned), None);
+    // Another add-on with the name stylesheets at a lower number is in front of a package that carries an area.
+    let styles = AddonFile { name: "pak05_dir.vpk".into(), holds: vec![SharedKind::NameStyle, SharedKind::RosterStyle], unreadable: false };
+    let error = choose_slot(&[file("pak02_dir.vpk", false), file("pak03_dir.vpk", false), file("pak04_dir.vpk", false), styles.clone()], &merged.kinds()).unwrap_err().to_string();
+    assert!(error.contains(NO_SLOT_BELOW) && error.contains("pak05_dir.vpk") && error.contains("name area"), "{error}");
+    // A package without an area does not mind it.
+    assert_eq!(choose(&[file("pak02_dir.vpk", false), styles]).unwrap(), 3);
+}

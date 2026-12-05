@@ -51,7 +51,7 @@ const BODY_SKIN_SHARE: f64 = 0.5;
 /// A skeleton with fewer of the usual joints seeds the body skin with its largest part.
 const NAMED_BODY_JOINTS: usize = 15;
 /// Corners closer than this many inches are one corner when parts are joined.
-const WELD: f64 = 1000.;
+pub(crate) const WELD: f64 = 1000.;
 /// The note when the hero's animation graphs could not be read.
 pub const GRAPH_NOT_READ: &str = "The hero's animation graphs could not be read, so only the weapon bones decide which of its own pieces are weapons.";
 /// The note for saved piece choices this analysis no longer finds.
@@ -61,18 +61,18 @@ pub const UNKNOWN_PIECES: &str = "Saved choices for pieces this hero's model no 
 
 /// One face set of a mesh: its material and its polygons, as position indices
 /// (for joining and weights) and as the file's corner indices (for the cut).
-struct FaceSet {
-    element: usize,
-    material: String,
-    polys: Vec<Vec<usize>>,
-    corners: Vec<Vec<i32>>,
+pub(crate) struct FaceSet {
+    pub(crate) element: usize,
+    pub(crate) material: String,
+    pub(crate) polys: Vec<Vec<usize>>,
+    pub(crate) corners: Vec<Vec<i32>>,
 }
-struct Mesh {
-    name: String,
-    positions: Vec<[f64; 3]>,
+pub(crate) struct Mesh {
+    pub(crate) name: String,
+    pub(crate) positions: Vec<[f64; 3]>,
     /// Per position: (bone, weight) with weight above 0.
-    skin: Vec<Vec<(String, f64)>>,
-    sets: Vec<FaceSet>,
+    pub(crate) skin: Vec<Vec<(String, f64)>>,
+    pub(crate) sets: Vec<FaceSet>,
 }
 
 fn vec3(d: &Dmx, v: Option<&DValue>) -> Vec<[f64; 3]> {
@@ -91,7 +91,7 @@ fn element(d: &Dmx, v: Option<&DValue>) -> Option<usize> {
 }
 
 /// Every mesh of a hero DMX file that the render node's `import_filter` keeps.
-fn read_meshes(dmx: &Dmx, filter: Option<&Node>) -> Vec<Mesh> {
+pub(crate) fn read_meshes(dmx: &Dmx, filter: Option<&Node>) -> Vec<Mesh> {
     let palette: Vec<String> = dmx
         .elements
         .iter()
@@ -161,7 +161,7 @@ fn read_meshes(dmx: &Dmx, filter: Option<&Node>) -> Vec<Mesh> {
     out
 }
 
-fn root_of(parent: &mut [usize], x: usize) -> usize {
+pub(crate) fn root_of(parent: &mut [usize], x: usize) -> usize {
     let mut root = x;
     while parent[root] != root {
         root = parent[root];
@@ -174,7 +174,7 @@ fn root_of(parent: &mut [usize], x: usize) -> usize {
     }
     root
 }
-fn join(parent: &mut [usize], a: usize, b: usize) {
+pub(crate) fn join(parent: &mut [usize], a: usize, b: usize) {
     let (a, b) = (root_of(parent, a), root_of(parent, b));
     parent[a] = b;
 }
@@ -407,7 +407,7 @@ impl Pieces {
     }
 }
 
-fn stem(material: &str) -> String {
+pub(crate) fn stem(material: &str) -> String {
     let path = material.replace('\\', "/");
     let name = path.rsplit('/').next().unwrap_or(&path);
     name.strip_suffix(".vmat").unwrap_or(name).to_owned()
@@ -416,6 +416,10 @@ fn stem(material: &str) -> String {
 /// The default-shown base render nodes of a hero model with their meshes:
 /// nodes no body group shows only by a later choice.
 fn default_nodes(base: &Path, document: &Document, cancel: &CancellationToken) -> Result<Vec<(String, String, Vec<Mesh>)>> {
+    nodes_where(base, document, cancel, &|_| true)
+}
+/// `default_nodes` of the names `wanted` keeps (the others' files are not read).
+fn nodes_where(base: &Path, document: &Document, cancel: &CancellationToken, wanted: &dyn Fn(&str) -> bool) -> Result<Vec<(String, String, Vec<Mesh>)>> {
     let groups = body_groups(document);
     let mut grouped = BTreeSet::new();
     let mut first = BTreeSet::new();
@@ -428,7 +432,7 @@ fn default_nodes(base: &Path, document: &Document, cancel: &CancellationToken) -
     let mut out = vec![];
     for node in document.objects(Some("RenderMeshFile")) {
         let (Some(name), Some(file)) = (node.get("name").and_then(|v| v.scalar()), node.get("filename").and_then(|v| v.scalar())) else { continue };
-        if lod_base(name) != name || (grouped.contains(name) && !first.contains(name)) {
+        if lod_base(name) != name || (grouped.contains(name) && !first.contains(name)) || !wanted(name) {
             continue;
         }
         cancel.check()?;
@@ -622,6 +626,7 @@ fn find_in(document: &Document, nodes: &[(String, String, Vec<Mesh>)], graph: Op
                 weapon: is_weapon,
                 gun_replaced: false,
                 held: hand.is_some(),
+                on_body: false,
             };
             let bones = weights.iter().filter(|(_, w)| **w > 0.).map(|(b, _)| b.clone()).collect();
             rows.entry(node).or_default().push(Found { piece, own, bones, own_share, weapon_share, dominant, follow, hand });
@@ -773,7 +778,7 @@ fn kept(piece: &Piece, saved: Option<&BTreeMap<String, bool>>) -> bool {
 pub fn unknown_choices(analysis: &Analysis, choices: &BTreeMap<String, BTreeMap<String, bool>>) -> Vec<String> {
     let mut out = vec![];
     for (node, saved) in choices {
-        let known: BTreeSet<&str> = analysis.meshes.iter().find(|m| &m.name == node && !m.lower_lod).map(|m| m.pieces.iter().map(|p| p.id.as_str()).collect()).unwrap_or_default();
+        let known: BTreeSet<&str> = analysis.meshes.iter().find(|m| &m.name == node && !m.lower_lod).map(|m| m.pieces.iter().chain(&m.gun_pieces).map(|p| p.id.as_str()).collect()).unwrap_or_default();
         out.extend(saved.keys().filter(|id| !known.contains(id.as_str())).map(|id| format!("{node}: {id}")));
     }
     out
@@ -782,7 +787,7 @@ pub fn unknown_choices(analysis: &Analysis, choices: &BTreeMap<String, BTreeMap<
 /// Leaves out saved piece choices the analysis does not know.
 pub fn drop_unknown_choices(analysis: &Analysis, choices: &mut BTreeMap<String, BTreeMap<String, bool>>) {
     for (node, saved) in choices.iter_mut() {
-        let known: BTreeSet<&str> = analysis.meshes.iter().find(|m| &m.name == node && !m.lower_lod).map(|m| m.pieces.iter().map(|p| p.id.as_str()).collect()).unwrap_or_default();
+        let known: BTreeSet<&str> = analysis.meshes.iter().find(|m| &m.name == node && !m.lower_lod).map(|m| m.pieces.iter().chain(&m.gun_pieces).map(|p| p.id.as_str()).collect()).unwrap_or_default();
         saved.retain(|id, _| known.contains(id.as_str()));
     }
     choices.retain(|_, saved| !saved.is_empty());
@@ -1048,6 +1053,175 @@ pub fn add_to_model(original_text: &str, patched: &str, content: &Path, kept: &[
     Ok(out)
 }
 
+// ---------- the pieces of a gun node the hero keeps whole ----------
+
+/// Whether a render node is one of the hero's gun nodes: a base node named for a
+/// gun or a weapon, or a part of the hero's gun (`MeshInfo::gun_part`). The page's
+/// `weaponNode` reads the same names.
+pub fn gun_node(mesh: &deadlock_model::MeshInfo) -> bool {
+    let name = deadlock_model::canonical(&mesh.name);
+    !mesh.lower_lod && (name.contains("gun") || name.contains("weapon") || mesh.gun_part)
+}
+
+/// The pieces of each gun node of the hero model `text` (decompiled sources in
+/// `base`), by node: the cut of `find` run on the node alone, where the gun's
+/// frame stands for the body (its largest connected part, and the parts mostly
+/// on the frame's bones). The other parts, joined through bones the frame does
+/// not use, are its pieces (a hose, a magazine). Each is kept by default; a
+/// switch leaves one out of the node while the node is kept whole ("Keep
+/// original"). Weapon and held marks do not apply to them. A piece is marked
+/// `on_body` when one of its own bones hangs under a bone of the hero's body
+/// skin (`body`: the hero's pieces as `find` gives them), not through a weapon
+/// bone: up from the bone, a body bone comes before any weapon bone.
+pub fn gun_pieces(base: &Path, text: &str, guns: &BTreeSet<String>, body: &Pieces, cancel: &CancellationToken) -> Result<BTreeMap<String, Pieces>> {
+    let document = Document::parse(text).map_err(|e| CoreError::Integrity(e.to_string()))?;
+    let bones: Vec<deadlock_preparation::algorithms::Bone> = body.parents.iter().map(|(name, parent)| deadlock_preparation::algorithms::Bone { name: name.clone(), parent: parent.clone(), position: [0.; 3], details: Default::default() }).collect();
+    let weapon = deadlock_preparation::weapon::weapon_bones(&bones);
+    let hangs_on_body = |bone: &str| {
+        let mut at = body.parents.get(bone).cloned().flatten();
+        for _ in 0..4096 {
+            let Some(p) = at else { return false };
+            if weapon.contains(&p) {
+                return false;
+            }
+            if body.body_bones.contains(&p) {
+                return true;
+            }
+            at = body.parents.get(&p).cloned().flatten();
+        }
+        false
+    };
+    let mut out = BTreeMap::new();
+    for node in nodes_where(base, &document, cancel, &|name| guns.contains(name))? {
+        let mut found = find_in(&document, std::slice::from_ref(&node), None, cancel)?;
+        for f in found.nodes.values_mut().flatten() {
+            f.piece.weapon = false;
+            f.piece.held = false;
+            f.piece.gun_replaced = false;
+            f.piece.on_body = f.own.iter().any(|b| hangs_on_body(b));
+            f.follow = None;
+            f.hand = None;
+        }
+        found.graph_read = false;
+        if found.nodes.get(&node.0).is_some_and(|f| !f.is_empty()) {
+            out.insert(node.0.clone(), found);
+        }
+    }
+    Ok(out)
+}
+
+/// Writes the gun pieces on the analysis' base nodes (detail levels carry none).
+pub fn apply_gun(analysis: &mut Analysis, guns: &BTreeMap<String, Pieces>) {
+    for mesh in &mut analysis.meshes {
+        mesh.gun_pieces = if mesh.lower_lod { vec![] } else { guns.get(&mesh.name).and_then(|p| p.nodes.get(&mesh.name)).map(|f| f.iter().map(|f| f.piece.clone()).collect()).unwrap_or_default() };
+    }
+}
+
+/// Whether a node is kept whole ("Keep original").
+fn kept_whole(mappings: &deadlock_model::Mappings, node: &str) -> bool {
+    matches!(mappings.get(node), Some(deadlock_project::MeshMapping::One(v)) if v == "@keep")
+}
+
+/// The gun pieces a build leaves out, per base gun node kept whole: those
+/// switched off (a gun piece is kept unless its switch is off).
+pub fn gun_off_ids(analysis: &Analysis, mappings: &deadlock_model::Mappings, choices: &BTreeMap<String, BTreeMap<String, bool>>) -> BTreeMap<String, Vec<String>> {
+    let mut out = BTreeMap::new();
+    for mesh in analysis.meshes.iter().filter(|m| !m.lower_lod && !m.gun_pieces.is_empty() && kept_whole(mappings, &m.name)) {
+        let saved = choices.get(&mesh.name);
+        let ids: Vec<String> = mesh.gun_pieces.iter().filter(|p| saved.and_then(|s| s.get(&p.id)) == Some(&false)).map(|p| p.id.clone()).collect();
+        if !ids.is_empty() {
+            out.insert(mesh.name.clone(), ids);
+        }
+    }
+    out
+}
+
+/// The gun nodes a build cuts: for every render node (base and detail levels)
+/// kept whole whose base node has pieces switched off (`off`, from
+/// `gun_off_ids`), the hero's own mesh file of that node without those
+/// pieces' faces, to draw in its place. Detail levels find a piece's faces by
+/// its own bones. `name` and `beside` are the node itself.
+pub fn plan_gun_cuts(
+    original_text: &str,
+    sources: &Path,
+    hero_root: &str,
+    found: &BTreeMap<String, Pieces>,
+    off: &BTreeMap<String, Vec<String>>,
+    mappings: &deadlock_model::Mappings,
+    cancel: &CancellationToken,
+) -> Result<Vec<KeptMesh>> {
+    if off.is_empty() {
+        return Ok(vec![]);
+    }
+    let document = Document::parse(original_text).map_err(|e| CoreError::Integrity(e.to_string()))?;
+    let mut out = vec![];
+    for node in document.objects(Some("RenderMeshFile")) {
+        let (Some(name), Some(file)) = (node.get("name").and_then(|v| v.scalar()), node.get("filename").and_then(|v| v.scalar())) else { continue };
+        let base = lod_base(name);
+        let (Some(ids), Some(pieces)) = (off.get(&base), found.get(&base)) else { continue };
+        if !kept_whole(mappings, name) {
+            continue;
+        }
+        cancel.check()?;
+        let dmx = Dmx::load_with_cancel(&safety::inside(sources, file)?, cancel).map_err(deadlock_dmx::DmxError::into_core)?;
+        let meshes = read_meshes(&dmx, node.get("import_filter"));
+        let mut removed: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+        for part in parts_of(0, &meshes) {
+            if piece_of(pieces, &base, &part).is_some_and(|f| ids.contains(&f.piece.id)) {
+                removed.entry(meshes[part.mesh].sets[part.set].element).or_default().extend(part.polys.iter().copied());
+            }
+        }
+        if removed.is_empty() {
+            continue;
+        }
+        // What the node still draws: triangles per material and the bones of its kept faces.
+        let mut triangles: BTreeMap<String, usize> = BTreeMap::new();
+        let mut bones = BTreeSet::new();
+        for mesh in &meshes {
+            for set in &mesh.sets {
+                let gone = removed.get(&set.element);
+                for (pi, poly) in set.polys.iter().enumerate() {
+                    if gone.is_some_and(|g| g.contains(&pi)) {
+                        continue;
+                    }
+                    *triangles.entry(set.material.replace('\\', "/")).or_default() += set.corners[pi].len().saturating_sub(2);
+                    for v in poly {
+                        bones.extend(mesh.skin.get(*v).into_iter().flatten().map(|(b, _)| b.clone()));
+                    }
+                }
+            }
+        }
+        let bytes = dmx.only_faces(&crate::own_parts::faces_without(&dmx, &removed)?).map_err(deadlock_dmx::DmxError::into_core)?;
+        let file = safety::relative_asset(&format!("{hero_root}/dmx/{name}{GUN_CUT_SUFFIX}.dmx"))?;
+        out.push(KeptMesh { name: name.to_owned(), beside: name.to_owned(), file, pieces: ids.clone(), triangles, bones, bytes });
+    }
+    Ok(out)
+}
+/// The file of a gun node drawn without some of its pieces (after the node's name).
+pub const GUN_CUT_SUFFIX: &str = "_without_pieces";
+
+/// Writes the cut gun nodes' files into `content` and points each node of the
+/// patched model source at its file (`plan_gun_cuts`). Nothing to cut: the
+/// source as it is.
+pub fn cut_kept_guns(patched: &str, content: &Path, cuts: &[KeptMesh]) -> Result<String> {
+    if cuts.is_empty() {
+        return Ok(patched.to_owned());
+    }
+    let map_error = |e: deadlock_resource::Error| CoreError::Integrity(e.to_string());
+    let doc = Document::parse(patched).map_err(map_error)?;
+    let mut edits = vec![];
+    for cut in cuts {
+        safety::atomic_write(&safety::inside(content, &cut.file)?, &cut.bytes)?;
+        let node = doc
+            .objects(Some("RenderMeshFile"))
+            .into_iter()
+            .find(|n| n.get("name").and_then(|v| v.scalar()) == Some(cut.name.as_str()))
+            .ok_or_else(|| invalid(format!("Gun pieces: {} is not in the model source", cut.name)))?;
+        edits.push(field_edit(node, "filename", &cut.file).map_err(map_error)?);
+    }
+    doc.apply(&edits).map_err(map_error)
+}
+
 // ---------- the compiled model ----------
 
 /// A compiled mesh as the checks see it: triangles per material, the bones it binds.
@@ -1139,7 +1313,7 @@ mod tests {
     const HEADER: &str = "<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc29:version{3cec427c-1b0e-4d48-a90a-0436f33a6041} -->\n";
     fn found(id: &str, own: &[&str], weapon: bool) -> Found {
         Found {
-            piece: Piece { id: id.into(), label: id.into(), vertices: 40, faces: 30, materials: vec!["models/sample/gun.vmat".into()], weapon, gun_replaced: false, held: false },
+            piece: Piece { id: id.into(), label: id.into(), vertices: 40, faces: 30, materials: vec!["models/sample/gun.vmat".into()], weapon, gun_replaced: false, held: false, on_body: false },
             own: own.iter().map(|b| (*b).to_owned()).collect(),
             bones: own.iter().map(|b| (*b).to_owned()).collect(),
             own_share: 1.,
@@ -1426,5 +1600,90 @@ mod tests {
         assert_eq!(kept_name("priest"), "priest_kept");
         assert_eq!(kept_name("priest_lod2"), "priest_kept_lod2");
         assert_eq!(lod_base(&kept_name("body_lod1")), "body_kept");
+    }
+    /// A gun node's mesh file: the frame, a strip of 60 triangles on `weapon`; a hose of its
+    /// own material apart from it, 30 triangles on `weapon_hose`; a trigger too small for a row.
+    fn gun_file(dir: &Path) -> String {
+        use deadlock_skeleton::export::{export_bytes, PreparedFace, PreparedMesh, PreparedReport};
+        let mut mesh = PreparedMesh { name: "gun_mesh".into(), positions: vec![], normals: vec![], uvs: vec![vec![]], colors: vec![], tangents: vec![], weights: vec![], faces: vec![], extra: BTreeMap::new() };
+        for (x, triangles, material, bone) in [(0., 60, "gun", "weapon"), (100., 30, "hose", "weapon_hose"), (200., 2, "gun", "weapon_trigger")] {
+            let first = mesh.positions.len();
+            for i in 0..triangles + 2 {
+                mesh.positions.push([x + (i / 2) as f64, (i % 2) as f64, 0.]);
+                mesh.weights.push(vec![(bone.to_owned(), 1.)]);
+            }
+            for t in 0..triangles {
+                let corner = mesh.normals.len();
+                for _ in 0..3 {
+                    mesh.normals.push([0., 0., 1.]);
+                    mesh.uvs[0].push([0., 0.]);
+                }
+                mesh.faces.push(PreparedFace { vertices: vec![first + t, first + t + 1, first + t + 2], corners: (corner..corner + 3).collect(), material: format!("models/sample/{material}.vmat") });
+            }
+        }
+        let names = ["root", "weapon", "weapon_hose", "weapon_trigger"];
+        let skeleton = deadlock_skeleton::Skeleton { names: names.iter().map(|n| (*n).to_owned()).collect(), parents: vec![-1, 0, 1, 1], positions: vec![[0.; 3]; 4], rotations: vec![[0., 0., 0., 1.]; 4], scales: vec![1.; 4], flags: vec![] };
+        let bytes = export_bytes(&PreparedReport { meshes: vec![mesh], extra: BTreeMap::new() }, &skeleton).unwrap().0;
+        std::fs::create_dir_all(dir.join("models/sample")).unwrap();
+        std::fs::write(dir.join("models/sample/gun.dmx"), bytes).unwrap();
+        format!("{HEADER}{{ rootNode = {{ _class = \"RootNode\" children = [ {{ _class = \"RenderMeshList\" children = [
+            {{ _class = \"RenderMeshFile\" name = \"gun\" filename = \"models/sample/gun.dmx\" }},
+            {{ _class = \"RenderMeshFile\" name = \"gun_lod1\" filename = \"models/sample/gun.dmx\" }},
+            {{ _class = \"RenderMeshFile\" name = \"body\" filename = \"models/sample/body.dmx\" }},
+        ] }} ] }} }}")
+    }
+    #[test]
+    fn a_gun_node_kept_whole_leaves_out_only_the_pieces_switched_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = gun_file(dir.path());
+        let cancel = CancellationToken::new();
+        let mut analysis = deadlock_model::analyze(&text).unwrap();
+        let guns: BTreeSet<String> = analysis.meshes.iter().filter(|m| gun_node(m)).map(|m| m.name.clone()).collect();
+        assert_eq!(guns, BTreeSet::from(["gun".to_owned()]), "a gun node by its name; detail levels follow it");
+        // The frame gets no row; the hose is the one piece, kept by default; the trigger is too small.
+        // The hose's bone hangs under the spine, a bone of the body skin, not under the gun.
+        let body = Pieces { body_bones: BTreeSet::from(["spine".to_owned()]), parents: [("root", None), ("spine", Some("root")), ("weapon", Some("root")), ("weapon_hose", Some("spine"))].iter().map(|(n, p)| ((*n).to_owned(), p.map(str::to_owned))).collect(), ..Pieces::default() };
+        let found = gun_pieces(dir.path(), &text, &guns, &body, &cancel).unwrap();
+        apply_gun(&mut analysis, &found);
+        let rows: Vec<(&str, usize)> = analysis.meshes[0].gun_pieces.iter().map(|p| (p.id.as_str(), p.faces)).collect();
+        assert_eq!(rows, [("hose:weapon_hose", 30)]);
+        assert!(!analysis.meshes[0].gun_pieces[0].weapon && analysis.meshes[0].pieces.is_empty(), "no piece of the body's rule");
+        assert!(analysis.meshes[0].gun_pieces[0].on_body, "it hangs on the body");
+        let under_gun = Pieces { parents: [("weapon_hose", Some("weapon")), ("weapon", Some("spine"))].iter().map(|(n, p)| ((*n).to_owned(), p.map(str::to_owned))).collect(), ..body.clone() };
+        assert!(!gun_pieces(dir.path(), &text, &guns, &under_gun, &cancel).unwrap()["gun"].nodes["gun"][0].piece.on_body, "through the gun it does not");
+        assert!(analysis.meshes[1].gun_pieces.is_empty(), "detail levels carry none");
+        let keep = |nodes: &[&str]| -> deadlock_model::Mappings { nodes.iter().map(|n| ((*n).to_owned(), deadlock_project::MeshMapping::One("@keep".into()))).collect() };
+        let off = BTreeMap::from([("gun".to_owned(), BTreeMap::from([("hose:weapon_hose".to_owned(), false)]))]);
+        // Nothing switched off, or the gun showing your meshes: nothing is cut.
+        assert!(gun_off_ids(&analysis, &keep(&["gun", "gun_lod1"]), &BTreeMap::new()).is_empty());
+        assert!(gun_off_ids(&analysis, &replaced(&["gun", "gun_lod1"]), &off).is_empty());
+        assert!(kept_ids(&analysis, &replaced(&["gun", "gun_lod1"]), &BTreeMap::new()).is_empty(), "a gun piece is never kept beside your meshes");
+        // The hose switched off: both levels of the gun drop its faces and keep the frame's.
+        let ids = gun_off_ids(&analysis, &keep(&["gun", "gun_lod1"]), &off);
+        assert_eq!(ids, BTreeMap::from([("gun".to_owned(), vec!["hose:weapon_hose".to_owned()])]));
+        let cuts = plan_gun_cuts(&text, dir.path(), "models/sample", &found, &ids, &keep(&["gun", "gun_lod1"]), &cancel).unwrap();
+        assert_eq!(cuts.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["gun", "gun_lod1"]);
+        assert_eq!(cuts[0].triangles, BTreeMap::from([("models/sample/gun.vmat".to_owned(), 62)]));
+        assert!(!cuts[0].bones.contains("weapon_hose"));
+        let cut = Dmx::parse(cuts[0].bytes.clone()).unwrap();
+        assert_eq!(cut.geometry_counts().unwrap().source_triangles, 62);
+        assert_eq!(cuts[1].file, "models/sample/dmx/gun_lod1_without_pieces.dmx");
+        // A detail level shown by your meshes is not cut.
+        let mut lod_mapped = keep(&["gun"]);
+        lod_mapped.extend(replaced(&["gun_lod1"]));
+        assert_eq!(plan_gun_cuts(&text, dir.path(), "models/sample", &found, &ids, &lod_mapped, &cancel).unwrap().len(), 1);
+        // The model source points each cut node at its file; nothing else changes.
+        let content = tempfile::tempdir().unwrap();
+        let out = cut_kept_guns(&text, content.path(), &cuts).unwrap();
+        let doc = Document::parse(out.as_str()).unwrap();
+        let files: Vec<(&str, &str)> = doc.objects(Some("RenderMeshFile")).iter().filter_map(|n| Some((n.get("name")?.scalar()?, n.get("filename")?.scalar()?))).collect();
+        assert_eq!(files, [("gun", "models/sample/dmx/gun_without_pieces.dmx"), ("gun_lod1", "models/sample/dmx/gun_lod1_without_pieces.dmx"), ("body", "models/sample/body.dmx")]);
+        assert_eq!(std::fs::read(content.path().join("models/sample/dmx/gun_without_pieces.dmx")).unwrap(), cuts[0].bytes);
+        assert_eq!(cut_kept_guns(&text, content.path(), &[]).unwrap(), text, "nothing cut: the source as it is");
+        // A saved switch for a gun piece is a known choice.
+        assert!(unknown_choices(&analysis, &off).is_empty());
+        let mut saved = off.clone();
+        drop_unknown_choices(&analysis, &mut saved);
+        assert_eq!(saved, off);
     }
 }

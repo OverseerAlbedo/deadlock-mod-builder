@@ -53,3 +53,21 @@ fn an_older_project_with_few_keys_still_opens() {
     let opened = open("old.dmb.json", br#"{"id": "0123456789abcdef0123456789abcdef", "name": "old_project"}"#).unwrap();
     assert_eq!(opened.name, "old_project");
 }
+
+#[test]
+fn the_separate_parts_switched_off_are_saved_only_when_there_are_some() {
+    // An earlier version's file has no `own_parts`: it opens, and is saved again without it.
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("old.dmb.json");
+    fs::write(&path, br#"{"id": "0123456789abcdef0123456789abcdef", "name": "old_project"}"#).unwrap();
+    let mut project = Project::load(&path).unwrap();
+    assert!(project.own_parts.is_empty());
+    project.save(&path).unwrap();
+    assert!(!fs::read_to_string(&path).unwrap().contains("own_parts"));
+    // A switched-off part is saved and read back.
+    project.own_parts.insert("model".into(), [("hat".to_owned(), false)].into());
+    project.save(&path).unwrap();
+    assert_eq!(Project::load(&path).unwrap().own_parts, project.own_parts);
+    // A file holding only that key is a project's.
+    assert!(open("parts.dmb.json", br#"{"own_parts": {"model": {"hat": false}}}"#).is_ok());
+}

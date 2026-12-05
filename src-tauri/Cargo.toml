@@ -5,7 +5,7 @@ resolver = "2"
 [package]
 name = "deadlock-desktop"
 default-run = "deadlock-mod-builder"
-version = "0.15.0"
+version = "0.15.1"
 edition = "2021"
 publish = false
 description = "Native character mod preparation, validation and packaging"
@@ -54,6 +54,7 @@ tempfile = "3"
 deadlock-components = { path = "crates/deadlock-components", features = ["object-test-switches", "name-picture-test-switches", "taken-clip-test-switches", "items-file-test-switches", "map-textures-test-switches"] }
 deadlock-materials = { path = "crates/deadlock-materials", features = ["color-test-switches"] }
 deadlock-preparation = { path = "crates/deadlock-preparation", features = ["own-arms-test-overrides", "cloak-test-switches"] }
+deadlock-pipeline = { path = "crates/deadlock-pipeline", features = ["parts-follow-test-switch"] }
 
 [[bin]]
 name = "deadlock-mod-builder"

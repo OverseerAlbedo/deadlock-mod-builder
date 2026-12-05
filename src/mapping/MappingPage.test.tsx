@@ -355,6 +355,97 @@ describe('Mesh mapping: the hero’s own pieces of a part', () => {
     await scene();
     expect(screen.getByText('Kept from the hero beside your meshes: crossbow (sample_crossbow).')).toBeInTheDocument();
   });
+
+  it('lists the pieces of a gun part kept whole, every one kept by default, and saves only a switch turned off', async () => {
+    const gunReport = {...report, model: {...report.model, meshes: [
+      node('ghost'), {...node('gun'), gun_pieces: [piece('hose:weapon_hose', 'weapon_hose (sample_hose)', {on_body: true}), piece('sight:weapon_sight', 'weapon_sight (sample_gun)')]},
+      node('ghost_lod1', true), node('gun_lod1', true)]}} as unknown as InspectionReport;
+    render(<PiecesPage initial={mapped} shown={gunReport}/>);
+    await scene();
+    const list = screen.getByRole('list', {name: 'The hero’s own pieces in gun'});
+    const hose = within(list).getByRole('switch', {name: 'Keep weapon_hose (sample_hose)'});
+    expect(hose).toBeChecked();
+    expect(within(list).getByRole('switch', {name: 'Keep weapon_sight (sample_gun)'})).toBeChecked();
+    expect(within(list).getAllByText('hangs on the body')).toHaveLength(1);
+    expect(screen.getByText('2 of 2 kept')).toBeInTheDocument();
+    expect(screen.getByTestId('pieces').textContent).toBe('null');
+    fireEvent.click(hose);
+    expect(JSON.parse(screen.getByTestId('pieces').textContent!)).toEqual({gun: {'hose:weapon_hose': false}});
+    expect(screen.getByText('1 of 2 kept')).toBeInTheDocument();
+    fireEvent.click(hose);
+    expect(screen.getByTestId('pieces').textContent).toBe('null');
+    // The gun showing your meshes, or a detail level: no rows.
+    cleanup();
+    render(<PiecesPage initial={{...mapped, meshes: {...mapped.meshes, gun: ['Body'], gun_lod1: ['Body']}} as unknown as Project} shown={gunReport}/>);
+    await scene();
+    expect(screen.queryByRole('list', {name: 'The hero’s own pieces in gun'})).toBeNull();
+  });
+});
+
+describe('Mesh mapping: your model’s separate parts', () => {
+  const part = (id: string, materials: string[], faces: number) => ({id, materials, pieces: 3, faces, vertices: faces * 2});
+  const partsReport = {...report, own_parts: {Body: [part('cape+cape_trim', ['models/sample/cape.vmat', 'models/sample/cape_trim.vmat'], 2400), part('hat', ['models/sample/prepared/hat_0ae57f18.vmat'], 600)]}} as unknown as InspectionReport;
+  const mapped = {...start, meshes: {ghost: ['Body', 'Face'], gun: '@keep', ghost_lod1: ['Body', 'Face'], gun_lod1: '@keep'}} as unknown as Project;
+  function PartsPage({initial = mapped, shown = partsReport}: {initial?: Project; shown?: InspectionReport}) {
+    const [project, setProject] = useState(initial);
+    const [steps, setSteps] = useState(0);
+    return <><MappingPage project={project} update={next => { setProject(next); setSteps(value => value + 1); }} report={shown} fresh busy={false} analyze={vi.fn()} next={vi.fn()} preview={prepared} load={vi.fn()}/>
+      <output data-testid="parts">{JSON.stringify(project.own_parts ?? null)}</output><output data-testid="steps">{steps}</output></>;
+  }
+  const list = () => screen.getByRole('list', {name: 'Separate parts of Body'});
+
+  it('lists them folded with their count under the part that shows the mesh, every one kept, largest first', async () => {
+    render(<PartsPage/>);
+    await scene();
+    const fold = document.querySelector<HTMLDetailsElement>('tr[data-own-parts="Body"] details')!;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector('summary')!.textContent).toContain('Your model’s separate parts');
+    expect(fold.querySelector('summary')!.textContent).toContain('2 of 2 kept');
+    // Under the first (not lower-detail) part that shows the mesh, never under a detail level.
+    expect(row('ghost').nextElementSibling?.getAttribute('data-own-parts')).toBe('Body');
+    expect(document.querySelectorAll('tr[data-own-parts]')).toHaveLength(1);
+    const switches = within(list()).getAllByRole('switch');
+    expect(switches.map(s => s.getAttribute('aria-label'))).toEqual(['Keep cape, cape_trim', 'Keep hat']);
+    expect(switches.every(s => (s as HTMLInputElement).checked)).toBe(true);
+    expect(within(list()).getByText('2400 faces')).toBeInTheDocument();
+    expect(screen.getByTestId('parts').textContent).toBe('null');
+    expect(probe.draw?.parts).toEqual({});
+  });
+
+  it('saves only a part switched off, one step per switch, draws it as switched off and stays open', async () => {
+    render(<PartsPage/>);
+    await scene();
+    fireEvent.click(within(list()).getByRole('switch', {name: 'Keep cape, cape_trim'}));
+    expect(JSON.parse(screen.getByTestId('parts').textContent!)).toEqual({Body: {'cape+cape_trim': false}});
+    expect(screen.getByTestId('steps').textContent).toBe('1');
+    expect(probe.draw?.parts).toEqual({'Body\ncape+cape_trim': 'off'});
+    expect(document.querySelector<HTMLDetailsElement>('tr[data-own-parts="Body"] details')!.open).toBe(true);
+    expect(document.querySelector('tr[data-own-parts="Body"] summary')!.textContent).toContain('1 of 2 kept');
+    fireEvent.click(within(list()).getByRole('switch', {name: 'Keep cape, cape_trim'}));
+    expect(screen.getByTestId('parts').textContent).toBe('null');
+    expect(probe.draw?.parts).toEqual({});
+  });
+
+  it('opens unfolded while a part is off, and pointing at a row lights that part', async () => {
+    render(<PartsPage initial={{...mapped, own_parts: {Body: {hat: false}}} as unknown as Project}/>);
+    await scene();
+    expect(document.querySelector<HTMLDetailsElement>('tr[data-own-parts="Body"] details')!.open).toBe(true);
+    expect(within(list()).getByRole('switch', {name: 'Keep hat'})).not.toBeChecked();
+    fireEvent.mouseEnter(within(list()).getByRole('switch', {name: 'Keep cape, cape_trim'}).closest('li')!);
+    expect(probe.draw?.litParts).toEqual(['Body\ncape+cape_trim']);
+    fireEvent.mouseLeave(within(list()).getByRole('switch', {name: 'Keep cape, cape_trim'}).closest('li')!);
+    expect(probe.draw?.litParts).toEqual([]);
+  });
+
+  it('lists nothing for a mesh no part shows, nor for a report without parts', async () => {
+    render(<PartsPage initial={{...mapped, meshes: {ghost: ['Face'], gun: '@keep', ghost_lod1: ['Face'], gun_lod1: '@keep'}} as unknown as Project}/>);
+    await scene();
+    expect(document.querySelector('tr[data-own-parts]')).toBeNull();
+    cleanup();
+    render(<PartsPage shown={report}/>);
+    await scene();
+    expect(document.querySelector('tr[data-own-parts]')).toBeNull();
+  });
 });
 
 describe('Mesh mapping: the hero’s own parts load by themselves while a piece is kept', () => {

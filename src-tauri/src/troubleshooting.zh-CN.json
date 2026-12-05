@@ -749,7 +749,7 @@
  "The game plays this one animation file in two places that play it differently: the shop repeats it, the hero selection screen plays it once. A taken animation written for one would look wrong in the other.": "游戏在两个播放方式不同的地方播放这同一个动画文件：商店会重复播放，英雄选择界面只播放一次。为其中一处编写的获取的动画在另一处会显得不对。",
  "The game plays this sound for a fixed length, and your file is longer. No part of your file has been chosen yet, so the app does not know which part should play.": "游戏以固定的时长播放此声音，而你的文件更长。你还没有选择文件中的某一部分，因此应用不知道该播放哪一部分。",
  "The game shows only one package's hero text, the lowest-numbered one. The app's shared package comes before the files the message names, so their own hero text (their tag words and other texts) is not shown.": "游戏只显示一个包中的英雄文本，即编号最小的那个。应用的共享包排在消息中指出的文件之前，因此这些文件自己的英雄文本（它们的标签文字和其他文本）不会显示。",
- "The game shows the hero text and the style files of the lowest-numbered package that carries them. A mod with a lower number carries the game's hero text or one of its style files for the hero tags and ability icons (or could not be read), and every number below it is taken, so the app's shared package has no place below it.": "游戏显示带有英雄文本和样式文件、编号最小的包中的这些内容。某个编号更小的模组带有游戏的英雄文本，或带有英雄标签和技能图标的某个样式文件（或无法读取），且它下方的每个编号都已被占用，因此应用的共享包无法放在它之前。",
+ "The game shows the hero text and the style files of the lowest-numbered package that carries them. A mod with a lower number carries the game's hero text or one of its style files for the hero tags, the ability icons or the hero's name (or could not be read), and every number below it is taken, so the app's shared package has no place below it.": "游戏显示带有英雄文本和样式文件、编号最小的包中的这些内容。某个编号更小的模组带有游戏的英雄文本，或带有英雄标签、技能图标或英雄名称的某个样式文件（或无法读取），且它下方的每个编号都已被占用，因此应用的共享包无法放在它之前。",
  "The game stores some bones of this clip by where they are in the whole model, not by how they turn on the bone above them. The app does not write clips of that kind.": "游戏按此动画片段中某些骨骼在整个模型中的位置保存它们，而不是按它们相对上一级骨骼的旋转保存。应用不写出这类动画片段。",
  "The game stores this clip in a way the app cannot write from an animation.": "游戏存储此动画片段的方式是应用无法用动画写出的。",
  "The game stores this clip in a way the app does not write, so it cannot be taken from another hero.": "游戏存储此动画片段的方式是应用无法写出的，因此无法从另一位英雄获取它。",
@@ -1040,5 +1040,12 @@
  "Your animation file was not found": "未找到你的动画文件",
  "The animation file this clip is made from is not where it was: it was moved, renamed or deleted, or its drive is not connected.": "制作这个动画片段所用的动画文件已不在原来的位置：它被移动、重命名或删除了，或者它所在的驱动器没有连接。",
  "Put the file back where it was (the clip's card names it), or choose it again there with Change file….": "把文件放回原来的位置（动画片段的卡片上写有它的路径），或在那里用“更换文件…”重新选择它。",
- "Make the clip again.": "重新制作动画片段。"
+ "Make the clip again.": "重新制作动画片段。",
+ "A picture you chose as a replacement is not where it was: the file was moved, renamed or deleted. The project remembers where the picture is; it does not keep a copy.": "你选为替换的图片已不在原来的位置：文件被移动、重命名或删除了。项目只记录图片所在的位置，不会保存副本。",
+ "Find the picture the message names. The roster picture and the ability pictures are on Select screen; every other picture is on Extras → Icons or Extras → Items (turn on Replaced only).": "找到消息中列出的图片。选人卡片图片和技能图片在“选择界面”；其他图片在“附加内容 → 图标”或“附加内容 → 物品”（开启“仅显示已替换”）。",
+ "Choose the picture again, or remove that replacement to keep the game's picture.": "重新选择该图片，或移除这项替换以保留游戏原本的图片。",
+ "Keep replacement pictures in a folder you do not clean out, for example the project's folder, then build again.": "把替换图片放在不会被清理的文件夹中，例如项目自己的文件夹，然后重新构建。",
+ "Some separate parts of your model are switched off on Mesh mapping, and a tested cloth setup is compiled for your whole model, so the two cannot be used together.": "你的模型中有些独立的部分在“网格映射”中被关闭了，而已验证的布料配置是为你的整个模型编译的，因此两者不能同时使用。",
+ "Open Mesh mapping and switch your model's separate parts back on (the list under the part that shows your mesh), or open Physics & preview → Physics mode and choose Automatic secondary motion or Preserve original physics.": "打开“网格映射”，重新打开你的模型中独立的部分（在显示你的网格的那个部分下方的列表中）；或打开“物理与预览 → 物理模式”，选择“自动物理摆动”或“保留原版物理”。",
+ "Your model's separate parts were switched on or off on Mesh mapping after the project was analyzed, so the analysis no longer describes the model the build would make.": "你的模型中独立的部分在项目分析之后又在“网格映射”中被打开或关闭了，因此分析结果已不再对应构建将要生成的模型。"
 }

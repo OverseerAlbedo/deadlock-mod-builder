@@ -241,7 +241,7 @@ describe('Name picture options', () => {
     expect(screen.getByText('Fill and Stretch always cover the whole name area, so Size and Place do not apply.')).toBeInTheDocument();
     // The replacement is previewed as the build writes it (at full size: the small drawing's answer, not sent again).
     expect(native.previewExtra.mock.calls.filter(([request]) => request.name_layout?.mode === 'fill')).toHaveLength(1);
-    await waitFor(() => expect(screen.getByRole('img', { name: 'Name area 480 × 210' }).querySelector('img')).toHaveAttribute('src', 'blob:test'));
+    await waitFor(() => expect(screen.getByRole('img', { name: 'Name area 480 × 210' }).querySelector('image')).toHaveAttribute('href', 'blob:test'));
     // As drawn, smaller, in the bottom left corner.
     fireEvent.click(within(ways()).getByRole('radio', { name: /^As drawn/ }));
     expect(screen.queryByText('Fill and Stretch always cover the whole name area, so Size and Place do not apply.')).not.toBeInTheDocument();
@@ -273,12 +273,30 @@ describe('Name picture options', () => {
   it('draws the hero’s name area in its own shape with the written picture, the tags and the ability icons under it', async () => {
     native.previewExtra.mockResolvedValue(svgMedia(AREA));
     render(<Page initial={project({ name_pictures: [{ ...ROW, layout: { size: 50, place: 'top_right' } }] })} assets={catalog({ method: 'name_picture' })}/>);
-    const area = await screen.findByRole('img', { name: 'Name area 480 × 210' });
-    expect(area).toHaveStyle({ width: '288px', height: '126px' });
-    await waitFor(() => expect(area.querySelector('img')).toHaveAttribute('src', 'blob:test'));
-    const stage = area.closest('.ss-name-stage')!;
-    expect(stage.querySelectorAll('.ss-name-tag')).toHaveLength(3);
-    expect(stage.querySelectorAll('.ss-name-icon')).toHaveLength(4);
+    const stage = await screen.findByRole('img', { name: 'Name area 480 × 210' });
+    await waitFor(() => expect(stage.querySelector('image')).toHaveAttribute('href', 'blob:test'));
+    // One drawing in the game's layout units, scaled as a whole (0.6 px a unit at most).
+    const n = (element: Element, name: string) => Number(element.getAttribute(name));
+    const area = stage.querySelector('.ss-name-area')!;
+    expect([n(area, 'width'), n(area, 'height')]).toEqual([480, 210]);
+    const [, , viewWidth] = stage.getAttribute('viewBox')!.split(' ').map(Number);
+    expect(stage).toHaveStyle({ width: `${viewWidth * 0.6}px` });
+    // The tags and ability icons at the game's sizes against the area: three tags about 180 wide, 11 apart,
+    // the middle one 10 lower, together wider than the area; four icons 76 across, 99 apart; all centred.
+    const tags = [...stage.querySelectorAll('.ss-name-tag')];
+    const icons = [...stage.querySelectorAll('.ss-name-icon')];
+    expect(tags).toHaveLength(3);
+    expect(icons).toHaveLength(4);
+    const centre = n(area, 'x') + 240;
+    expect(tags.map(tag => n(tag, 'width'))).toEqual([180, 180, 180]);
+    expect(n(tags[1], 'x') - n(tags[0], 'x')).toBe(191);
+    expect(n(tags[0], 'x') + (n(tags[2], 'x') + 180 - n(tags[0], 'x')) / 2).toBe(centre);
+    expect(n(tags[0], 'y')).toBe(n(area, 'y') + 210 + 6);
+    expect(n(tags[1], 'y') - n(tags[0], 'y')).toBe(10);
+    expect(icons.map(icon => n(icon, 'r'))).toEqual([38, 38, 38, 38]);
+    expect(n(icons[1], 'cx') - n(icons[0], 'cx')).toBe(99);
+    expect((n(icons[0], 'cx') + n(icons[3], 'cx')) / 2).toBe(centre);
+    expect(n(icons[0], 'cy') - 38).toBe(n(tags[0], 'y') + 82);
     expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument();
     expect(native.previewExtra).toHaveBeenCalledWith(expect.objectContaining({ source: ROW.source, name_layout: { size: 50, place: 'top_right' } }));
     expect(within(placeGrid()).getByRole('radio', { name: 'Top right' })).toHaveAttribute('aria-checked', 'true');
@@ -298,11 +316,42 @@ describe('Name picture options', () => {
     expect(writes).toBe(0);
   });
 
+  it('with the name area applied, the Size goes past 100 and grows the area with the picture, to what the game’s box draws', async () => {
+    // The picture's own page (Fit's full-size answer) is 832 × 432; the hero's name is 140 high in a box of 600.
+    native.previewExtra.mockResolvedValue(svgMedia(AREA));
+    const LIMITS = { height: [140, 320], width: [500, 600], bottom: [-60, 20], left: [0, 120] };
+    native.nameAreaState.mockResolvedValue({ open: true, classes: ['hero_sample'], game: { height: 140, width: 500, bottom: 0, left: 0, space: 600, read: true }, limits: LIMITS });
+    render(<Page initial={project({ name_pictures: [ROW], name_area: { bottom: -40 } })} assets={catalog({ method: 'name_picture' })}/>);
+    const slider = await screen.findByRole('slider', { name: 'Size' });
+    await waitFor(() => expect(slider).toHaveAttribute('max', '223'));
+    expect(slider).toHaveValue('100');
+    expect(screen.getByText('Past 100% the name area grows with the picture, up to 600 × 312: the largest area the game’s box holds where the area is now. Beside the hero badge the game may squeeze the name a little narrower.')).toBeInTheDocument();
+    // To the end: the picture at full size, the area 600 wide in the picture's shape, its place kept, in one step.
+    const size = screen.getByRole('textbox', { name: 'Size value' });
+    fireEvent.focus(size); fireEvent.change(size, { target: { value: '223%' } }); fireEvent.keyDown(size, { key: 'Enter' });
+    expect(writes).toBe(1);
+    expect(saved().customization.name_area).toEqual({ height: 312, width: 600, bottom: -40 });
+    expect(saved().customization.name_pictures).toEqual([ROW]);
+    await waitFor(() => expect(screen.getByRole('slider', { name: 'Size' })).toHaveValue('223'));
+    // Halfway: an area between, read back as the same number.
+    fireEvent.focus(size); fireEvent.change(size, { target: { value: '150%' } }); fireEvent.keyDown(size, { key: 'Enter' });
+    expect(saved().customization.name_area).toEqual({ height: 210, bottom: -40 });
+    await waitFor(() => expect(screen.getByRole('slider', { name: 'Size' })).toHaveValue('150'));
+    // Back under 100: the game's height and width, the picture smaller inside it; the place stays.
+    fireEvent.focus(size); fireEvent.change(size, { target: { value: '80%' } }); fireEvent.keyDown(size, { key: 'Enter' });
+    expect(saved().customization.name_area).toEqual({ bottom: -40 });
+    expect(saved().customization.name_pictures).toEqual([{ ...ROW, layout: { size: 80 } }]);
+    // Fill covers the area: no Size past it, no line.
+    fireEvent.click(within(ways()).getByRole('radio', { name: /^Fill/ }));
+    expect(screen.queryByText(/Past 100%/)).toBeNull();
+  });
+
   it('says when the hero’s area could not be read from the game’s files', async () => {
     native.previewExtra.mockResolvedValue(svgMedia({ ...AREA, area_width: 500, area_height: 160, area_read: false }));
     render(<Page initial={project({ name_pictures: [ROW] })} assets={catalog({ method: 'name_picture' })}/>);
     expect(await screen.findByText('The game’s name area for this hero could not be read, so the usual 500 × 160 is used.')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Name area 500 × 160' })).toHaveStyle({ width: '300px', height: '96px' });
+    const area = screen.getByRole('img', { name: 'Name area 500 × 160' }).querySelector('.ss-name-area')!;
+    expect([area.getAttribute('width'), area.getAttribute('height')]).toEqual(['500', '160']);
   });
 
   it('offers only As drawn, with its size and place, for a picture the app cannot measure', async () => {

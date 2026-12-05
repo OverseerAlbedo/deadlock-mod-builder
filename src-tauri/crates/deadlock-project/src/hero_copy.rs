@@ -63,6 +63,8 @@ pub const PROJECT_FIELDS: &[(&str, Carry)] = &[
     ("meshes", Remade),
     // The pieces kept beside the replacement are the old hero's pieces.
     ("mesh_pieces", Remade),
+    // The parts of the user's own model switched off: the character's, by its meshes and materials.
+    ("own_parts", Carried),
     // Moved to the new hero's material folder; the first preparation refreshes them.
     ("materials", Carried),
     ("lod_strategy", Carried),
@@ -119,6 +121,8 @@ pub const CUSTOMIZATION_FIELDS: &[(&str, Carry)] = &[
     ("name_area", Dropped),
     // The old hero's reload prop (another hero has none).
     ("reload_door", Dropped),
+    // The old hero's ability effects on its parts (another hero has other ones).
+    ("part_effects", Dropped),
     // Map textures are the same for every hero.
     ("map_textures", Carried),
     ("extensions", Dropped),
@@ -245,7 +249,7 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
         customization, schema, id: _, name, hero_name: from_hero, original_model: from_model, dmx,
         textures, source_root: _, imported_source: _, original_compiled: _, source_overlay: _,
         mesh_template: _, material_mapping: _, material_remap: _, skeleton_reference: _,
-        expected_dmx_sha256: _, meshes, mesh_pieces, materials, lod_strategy, ag2_mode, animation_policy,
+        expected_dmx_sha256: _, meshes, mesh_pieces, own_parts, materials, lod_strategy, ag2_mode, animation_policy,
         vpk_number: _, auto_decompile, auto_map, generate_materials, compile_model, build_vpk,
         install, review_lods: _, allow_unskinned: _, auto_split, split_target, copied_report: _,
         resolved_source: _, resolved_textures: _, rebase_log: _,
@@ -253,7 +257,7 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
     let Customization {
         schema: customization_schema, enabled, model_enabled, hero_path: _, icons, item_icons,
         animations, effects, audio, clothing, physics, cloth_setup, secondary_motion, appearance,
-        equipment, face, face_layers, hero_materials, effect_edits, ability_objects, item_names, hero_tags, name_pictures, hero_colors, name_area, reload_door: _, map_textures, extensions,
+        equipment, face, face_layers, hero_materials, effect_edits, ability_objects, item_names, hero_tags, name_pictures, hero_colors, name_area, reload_door: _, part_effects: _, map_textures, extensions,
     } = customization;
     let mut report = CopyReport { from_hero: if from_hero.is_empty() { "the original hero".into() } else { from_hero.clone() }, ..Default::default() };
     let carried = |report: &mut CopyReport, text: String| report.carried.push(text);
@@ -296,6 +300,8 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
     let prepared_textures = Path::new(&dmx).parent().map(|folder| folder.join("textures"));
     let textures = if !textures.is_empty() && !preparation_report.is_empty() && prepared_textures.as_deref() == Some(Path::new(&textures)) { String::new() } else { textures };
     if !textures.is_empty() { carried(&mut report, "Texture folder".into()); }
+    let off = own_parts.values().map(|parts| parts.values().filter(|kept| !**kept).count()).sum::<usize>();
+    if off > 0 { carried(&mut report, format!("Separate parts of your model switched off ({off})")); }
     if face.is_some() || face_layers.is_some() { carried(&mut report, "Face expression and face details".into()); }
     if secondary_motion.as_ref().is_some_and(|m| m.tuning.as_ref().is_some_and(|t| !t.is_empty()) || m.preset.is_some()) {
         carried(&mut report, "Physics fine-tuning and preset".into());
@@ -354,6 +360,7 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
         hero_name: hero_name.to_owned(),
         original_model: hero_path.to_owned(),
         textures,
+        own_parts,
         materials,
         lod_strategy, ag2_mode, animation_policy, auto_decompile, auto_map, generate_materials,
         compile_model, build_vpk, install, auto_split, split_target,

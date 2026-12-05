@@ -19,7 +19,7 @@ import { GradientSlider, percentUnit, shiftUnit } from "./GradientSlider";
 import { cssColor, fromHsb, textOn, toHsb } from "./colorMath";
 import { previewError } from "./media";
 import { treesKey, useEffectTrees, loadedTrees, forgetTrees } from "./effectTreesLoad";
-import type { AmbientPart, EffectEdit, EffectEditRow, EffectPart, EffectPartSetting, EffectPick, EffectPickRequest, EffectPreview, EffectTag, EffectTree, Rgb } from "./effectTypes";
+import type { AmbientPart, EffectEdit, EffectEditRow, EffectPart, EffectPartSetting, EffectPick, EffectPickRequest, EffectPreview, EffectSiteCounts, EffectTag, EffectTree, Rgb } from "./effectTypes";
 import { useHistory } from "../history/useProjectHistory";
 import { EFFECTS_GAME_CHANGED, EFFECTS_NOT_LOADED, EFFECT_UNKNOWN_PREFIX, LIGHT_MAX, LIGHT_MIN, NO_OWN_COLOR_NOTE } from "./effectTypes";
 import {
@@ -51,6 +51,8 @@ import {
   isReplaced,
   mainIndex,
   partUnreached,
+  partUsers,
+  type PartUser,
   matches,
   reachText,
   replacedPaths,
@@ -88,13 +90,19 @@ import {
   ambientNote,
   withAmbientHidden,
   ambientList,
+  shownPartEffects,
+  withPartEffectsShown,
+  withPartEffectsHidden,
+  partEffectsHidden,
+  partEffectsApply,
+  joinAnd,
   type EffectsMode,
   type StripStop,
 } from "./effectEdits";
 import { EffectPlayer, desktopBridge, type PlayerBridge } from "./EffectPlayer";
 import { closed, nameList, sentences } from "../build/words";
 import "./effects.css";
-import { showEffectGroup, showStripRole, shownTreeName } from "./effectTexts";
+import { showEffectGroup, showPartEffectText, showPartKind, showPartNote, showStripRole, shownTreeName } from "./effectTexts";
 import { ReachBadge } from "../components/ReachBadge";
 import { rowBadge } from "../components/reach";
 
@@ -117,9 +125,29 @@ export type EffectsView = "colors" | "replace";
 /** The end of the "Also used by" note: whether the change shows there (shared parts left out keep the game's look). */
 const ALSO_USED = {
   shows: m("Your change shows there too."),
-  kept: m("The parts they share with this effect are used by other heroes and stay as the game has them unless you tick them in Advanced."),
-  partly: m("Your change shows there too where the game uses the same parts; parts shared with other heroes stay as the game has them unless you tick them in Advanced."),
+  kept: m("The parts they share with this effect lie outside the hero's own folders and stay as the game has them unless you tick them in Advanced."),
+  partly: m("Your change shows there too where the game uses the same parts; parts outside the hero's own folders stay as the game has them unless you tick them in Advanced."),
 } as const;
+/** Who else uses a part outside the hero's folders (`partUsers`), as one phrase each; joined in the sentence. */
+const PART_USERS: Record<PartUser, string> = { heroes: m("other heroes"), items: m("items"), other: m("other game effects"), data: m("other game data") };
+const OUTSIDE_TEXT = {
+  left: m("Left out: {users} use this part too, so it keeps the game's look. Ticking it changes it for them too."),
+  "left-simple": m("Left out: {users} use this part too, so it keeps the game's look (Advanced can include it)."),
+  included: m("Included: {users} use this part too, and your change shows on theirs as well."),
+} as const;
+const OUTSIDE_ALONE = {
+  left: m("Left out: this part lies outside the hero's own folders, so it keeps the game's look. No other user of it is known; ticking it changes it wherever the game uses it."),
+  "left-simple": m("Left out: this part lies outside the hero's own folders, so it keeps the game's look (Advanced can include it)."),
+  included: m("Included: this part lies outside the hero's own folders. No other user of it is known; your change shows wherever the game uses it."),
+} as const;
+const ITEM_REACH = m("An item's effect shows on every hero who buys the item.");
+/** Why a part outside the hero's folders is left out or what including it does, true for what the game's data
+ * names: other heroes, items (shown on every hero who buys one), other game effects, other game data, or no one. */
+function outsideText(users: PartUser[], state: keyof typeof OUTSIDE_TEXT): string {
+  if (!users.length) return t(OUTSIDE_ALONE[state]);
+  const text = t(OUTSIDE_TEXT[state], { users: joinAnd(users.map((u) => t(PART_USERS[u]))) });
+  return users.includes("items") ? sentences(text, t(ITEM_REACH)) : text;
+}
 /** The page's own notice (kept English in state, drawn translated). */
 const TOO_MANY_EFFECTS = `At most ${MAX_ROWS} effects can be changed. Reset one before changing another.`;
 const fold = (value: string) => value.toLowerCase();
@@ -388,6 +416,14 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
   // A failed preview: the picked color was not saved; when the backend lost its effect index,
   // ask for the trees again once (the preview follows when they arrive).
   const reloadedFor = useRef("");
+  // The player was refused for want of the backend's list: ask for the trees once per list key (the player
+  // plays again on their answer). The page may show a kept list while the backend has none (after Open…).
+  const playerAsked = useRef("");
+  const playerUnlisted = useCallback(() => {
+    if (!key || playerAsked.current === key) return;
+    playerAsked.current = key;
+    setAttempt((v) => v + 1);
+  }, [key]);
   useEffect(() => {
     const failure = previewer.error;
     if (!failure) return;
@@ -468,7 +504,7 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
   // Effects of hero parts the replacement model removes: asked once the trees are here, again
   // only when the model, its mapping, the hero's kept pieces or the loaded assets change. A
   // failure shows no note.
-  const modelOn = !project.customization.enabled || project.customization.model_enabled !== false;
+  const modelOn = partEffectsApply(project);
   const ambientKey = data && key && modelOn && project.dmx ? JSON.stringify([key, project.dmx, project.meshes ?? {}, project.mesh_pieces ?? {}]) : "";
   const [ambient, setAmbient] = useState<{ key: string; parts: AmbientPart[] }>({ key: "", parts: [] });
   useEffect(() => {
@@ -489,7 +525,21 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
     projectRef.current = next;
     updateRef.current(next);
   }
-  const sharedKept = tree ? sharedLeftOut(tree, edit).length : 0;
+  // Effects on a part of the hero (a jetpack's fire): hidden with a replacement model unless turned on.
+  const partGroups = modelOn ? data?.part_groups ?? [] : [];
+  const shownParts = new Set(shownPartEffects(project).map(fold));
+  const hiddenGroup = tree ? partGroups.find((g) => g.effects.some((e) => fold(e.target) === fold(tree.target) && !shownParts.has(fold(e.target)))) : undefined;
+  // What a build hides of the selected effect by default: the moving preview plays that, and Advanced says so.
+  const defaultHidden = tree && hiddenGroup ? partEffectsHidden(project, data, tree.target) : [];
+  const byDefault = hiddenGroup ? { group: showPartEffectText(hiddenGroup.name), parts: new Set(defaultHidden.map(fold)) } : undefined;
+  // Parts outside the hero's folders that keep the game's look (a part the mod hides by default is not one).
+  const sharedKept = tree ? sharedLeftOut(tree, edit).filter((p) => !byDefault?.parts.has(fold(p.path))).length : 0;
+  function setPartEffects(targets: string[], shown: boolean) {
+    const next = withPartEffectsShown(projectRef.current, targets, shown);
+    if (next === projectRef.current) return;
+    projectRef.current = next;
+    updateRef.current(next);
+  }
 
   // ── States of the list ──
   function listBody() {
@@ -564,7 +614,7 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
       <header className="colors-head">
         <div>
           <h2>{t("Effects")}</h2>
-          <p>{t("Recolor and adjust the hero's ability and weapon effects")}{data ? ` · ${tp(all.length, { one: "{count} effect from your game", other: "{count} effects from your game" })}` : ""}</p>
+          <p>{t("Recolor and adjust the hero's ability and weapon effects")}{data ? ` · ${tp(all.length, { one: "{count} effect from your game", other: "{count} effects from your game" })}${catalog ? ` ${t("({files})", { files: tp(catalog.effects.length, { one: "{count} file on Replace a file", other: "{count} files on Replace a file" }) })}` : ""}` : ""}</p>
         </div>
         <EffectsViewSwitch view={view} setView={setView} />
         <span className="color-picker-spacer" />
@@ -605,6 +655,31 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
           </div>
         );
       })()}
+      {partGroups.map((group) => {
+        const allOn = group.effects.every((e) => shownParts.has(fold(e.target)));
+        const name = showPartEffectText(group.name);
+        return (
+          <div key={group.id} className="effects-ambient-note effects-part-group" role="group" aria-label={name}>
+            <div className="effects-part-group-text">
+              <strong>{name}</strong>
+              <p>{t("Hidden by default in a mod with a replacement model, which has no such part. Turn on any of them to keep it as the game has it.")}</p>
+              <div className="effects-part-group-switches">
+                {group.effects.map((effect) => {
+                  const on = shownParts.has(fold(effect.target));
+                  return (
+                    <button key={effect.target} type="button" role="switch" aria-checked={on} className="sounds-filter" disabled={disabled} onClick={() => setPartEffects([effect.target], !on)}>
+                      {showPartEffectText(effect.label)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <button type="button" className="extra-secondary" disabled={disabled} onClick={() => setPartEffects(group.effects.map((e) => e.target), !allOn)}>
+              {allOn ? t("Turn all off") : t("Turn all on")}
+            </button>
+          </div>
+        );
+      })}
       <div className="colors-grid">
         <section className="color-list effects-list" aria-label={t("Effects")}>
           <div className="color-list-head">
@@ -628,6 +703,7 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
               </button>
             ))}
           </div>
+          {TAGS.reduce((sum, tag) => sum + (counts.get(tag.key) ?? 0), 0) > visible.length && <p className="effects-list-note">{t("An effect can have more than one tag, so these numbers can add up to more than the list holds.")}</p>}
           {data && all.length > 0 && <p className="effects-list-note">{t("Effects from {hero}'s own folders, grouped by ability.", { hero: shownHero(data.hero_name) || hero })}</p>}
           {listBody()}
         </section>
@@ -649,7 +725,8 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
               status={row ? (rowActive(row, active) ? "Changed" : "Paused") : ""}
               toggle={(part, on) => commit(tree.target, withPart(edit, part, on))}
               setPart={(path, patch) => commit(tree.target, withPartSetting(edit, path, patch))}
-              player={bridge && trees.status === "ready" ? <EffectPlayer key={`${project.id}:${project.original_model}:${revision}`} project={project} tree={tree} edit={cleanEdit(edit)} bridge={bridge} /> : null}
+              byDefault={byDefault}
+              player={bridge && trees.status === "ready" ? <EffectPlayer key={`${project.id}:${project.original_model}:${revision}`} project={project} tree={tree} edit={cleanEdit(withPartEffectsHidden(edit, defaultHidden))} bridge={bridge} listed={trees.answers ?? 0} onUnlisted={playerUnlisted} /> : null}
             />
           ) : (
             <div className="color-stage-message effects-stage-empty">
@@ -677,9 +754,12 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
                   <button type="button" className="extra-text-button" onClick={() => setMode("advanced")}>{t("Show in Advanced")}</button>
                 </p>
               )}
+              {hiddenGroup && (
+                <p className="effects-advanced-line" role="note">{t("Hidden in your mod: {group} above turns it on.", { group: showPartEffectText(hiddenGroup.name) })}</p>
+              )}
               {!advanced && sharedKept > 0 && (
                 <p className="effects-advanced-line" role="note">
-                  {tp(sharedKept, { one: "{count} part keeps the game's look because other heroes use it too; Advanced can include it.", other: "{count} parts keep the game's look because other heroes use them too; Advanced can include them." })}{" "}
+                  {tp(sharedKept, { one: "{count} part keeps the game's look because it lies outside the hero's own folders; Advanced can include it.", other: "{count} parts keep the game's look because they lie outside the hero's own folders; Advanced can include them." })}{" "}
                   <button type="button" className="extra-text-button" onClick={() => setMode("advanced")}>{t("Show in Advanced")}</button>
                 </p>
               )}
@@ -743,7 +823,7 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
                   chooseMain={chooseMain}
                 />
               )}
-              <Multipliers tree={tree} edit={edit} advanced={advanced} disabled={disabled} change={(next) => commit(tree.target, next)} />
+              <Multipliers tree={tree} edit={edit} advanced={advanced} disabled={disabled} byDefault={byDefault} change={(next) => commit(tree.target, next)} />
               {conflicts.length > 0 && (
                 <p className="effects-conflict-line" role="note">
                   <ExtraIcon name="warning" size={15} />
@@ -869,11 +949,13 @@ function Strip({ label, kind, stops, dim }: { label: string; kind: EffectTree["p
   );
 }
 
-function EffectDetails({ tree, preview, stale, previewFailed, retry, edit, advanced, disabled, names, replaced, conflicts, status, rows, toggle, setPart, player }: {
+function EffectDetails({ tree, preview, stale, previewFailed, retry, edit, advanced, disabled, names, replaced, conflicts, status, rows, toggle, setPart, player, byDefault }: {
   tree: EffectTree; preview: EffectPreview; stale: boolean; previewFailed: string; retry: () => void; edit: EffectEdit; advanced: boolean; disabled: boolean;
   names: Map<string, string>; replaced: Set<string>; conflicts: number; status: string; rows: EffectEditRow[]; toggle: (part: EffectPart, on: boolean) => void;
   setPart: (path: string, patch: Partial<EffectPartSetting> | null) => void;
   player?: ReactNode;
+  /** The effect is hidden in the mod by default (an effect on a hero part): its group's name and the parts its row hides. */
+  byDefault?: { group: string; parts: Set<string> };
 }) {
   const t = useT();
   const after = new Map(preview.parts.map((p) => [fold(p.path), p]));
@@ -919,6 +1001,7 @@ function EffectDetails({ tree, preview, stale, previewFailed, retry, edit, advan
             part={part}
             after={after.get(fold(part.path))}
             left={leftOut(edit, part)}
+            users={partUsers(tree, part)}
             advanced={advanced}
             disabled={disabled}
             others={others}
@@ -926,6 +1009,7 @@ function EffectDetails({ tree, preview, stale, previewFailed, retry, edit, advan
             toggle={(on) => toggle(part, on)}
             setting={partSetting(edit, part.path)}
             setPart={(patch) => setPart(part.path, patch)}
+            byDefault={byDefault?.parts.has(fold(part.path)) && !Object.keys(edit.parts ?? {}).some((p) => fold(p) === fold(part.path)) ? byDefault.group : undefined}
           />
           );
         })}
@@ -934,10 +1018,12 @@ function EffectDetails({ tree, preview, stale, previewFailed, retry, edit, advan
   );
 }
 
-function PartRow({ part, after, left, advanced, disabled, others, replaced, toggle, setting, setPart }: {
-  tree: EffectTree; part: EffectPart; after: EffectPreview["parts"][number] | undefined; left: "user" | "shared" | null; advanced: boolean; disabled: boolean;
+function PartRow({ part, users, after, left, advanced, disabled, others, replaced, toggle, setting, setPart, byDefault }: {
+  tree: EffectTree; part: EffectPart; users: PartUser[]; after: EffectPreview["parts"][number] | undefined; left: "user" | "shared" | null; advanced: boolean; disabled: boolean;
   others: { name: string; edited: boolean; earlier: boolean }[]; replaced: boolean; toggle: (on: boolean) => void;
   setting: EffectPartSetting; setPart: (patch: Partial<EffectPartSetting> | null) => void;
+  /** Hidden in the mod by default: the name of the group whose switch turns it on. */
+  byDefault?: string;
 }) {
   const t = useT();
   const excluded = left !== null;
@@ -952,15 +1038,17 @@ function PartRow({ part, after, left, advanced, disabled, others, replaced, togg
   const summary = quiet ? quietText : [...new Set(strips.map((s) => KIND_TEXT[s.kind]))].map((kind) => t(kind)).join(" · ");
   const notes: { tone: string; text: string }[] = [];
   if (left === "user") notes.push({ tone: "kept", text: t("Left out: keeps the game's look (its colors, size, brightness and opacity).") });
-  else if (left === "shared") notes.push({ tone: "kept", text: advanced ? t("Left out: other heroes use this part too, so it keeps the game's look. Ticking it changes it for them too.") : t("Left out: other heroes use this part too, so it keeps the game's look (Advanced can include it).") });
-  else if (part.outside_hero) notes.push({ tone: "fixed", text: t("Included: other heroes use this part too, and your change shows on theirs as well.") });
-  if (part.does_not_follow.length) notes.push({ tone: "fixed", text: t("This part keeps its own colors: {reasons}.", { reasons: [...new Set(part.does_not_follow.map((n) => n.reason))].join("; ") }) });
-  if (part.may_not_follow.length) notes.push({ tone: "maybe", text: t("May keep its colors: {reasons}.", { reasons: [...new Set(part.may_not_follow.map((n) => n.reason))].join("; ") }) });
+  // The selected effect's own note says it in Simple; Advanced says it on each part it hides.
+  if (byDefault) { if (advanced) notes.push({ tone: "fixed", text: t("Hidden in your mod: {group} above turns it on.", { group: byDefault }) }); }
+  else if (left === "shared") notes.push({ tone: "kept", text: outsideText(users, advanced ? "left" : "left-simple") });
+  else if (part.outside_hero) notes.push({ tone: "fixed", text: outsideText(users, "included") });
+  if (part.does_not_follow.length) notes.push({ tone: "fixed", text: t("This part keeps its own colors: {reasons}.", { reasons: [...new Set(part.does_not_follow.map((n) => showPartNote(n.reason)))].join("; ") }) });
+  if (part.may_not_follow.length) notes.push({ tone: "maybe", text: t("May keep its colors: {reasons}.", { reasons: [...new Set(part.may_not_follow.map((n) => showPartNote(n.reason)))].join("; ") }) });
   if (part.size_limit !== undefined) notes.push({ tone: "", text: t("Size limited by the game: it grows to at most {percent}% of the screen.", { percent: Math.round(part.size_limit * 1000) / 10 }) });
   // A part left out gets no change at all; the left-out note says so. Otherwise say which sliders do not reach it.
   // Advanced: a 3D part with settings of its own says so in its panel instead.
   if (!excluded && !own) for (const why of partUnreached(part)) notes.push({ tone: "", text: why });
-  else for (const why of new Set((after?.multipliers ?? []).filter((m) => !m.applied && m.reason).map((m) => m.reason))) notes.push({ tone: "", text: why });
+  else for (const why of new Set((after?.multipliers ?? []).filter((m) => !m.applied && m.reason).map((m) => m.reason))) notes.push({ tone: "", text: showPartNote(why) });
   // The build's rules for a part two changes meet in: the user's own file wins; of two
   // edited effects, the one changed first (earlier in the saved list) wins.
   const first = others.filter((o) => o.edited && o.earlier).map((o) => o.name);
@@ -977,12 +1065,12 @@ function PartRow({ part, after, left, advanced, disabled, others, replaced, togg
     <li className={`effects-part ${quiet ? "quiet" : ""} ${excluded ? "excluded" : ""} ${advanced ? "advanced-row" : ""} ${hidden ? "hidden-part" : ""}`} style={{ "--depth": Math.max(0, part.depth - 1) } as CSSProperties}>
       <div className="effects-part-name">
         {advanced && (!quiet || (part.outside_hero && part.visible)) ? (
-          <input type="checkbox" aria-label={t("Recolor {part}", { part: part.label })} checked={!excluded} disabled={disabled} onChange={(e) => toggle(e.target.checked)} />
+          <input type="checkbox" aria-label={t("Recolor {part}", { part: part.label })} checked={!excluded} disabled={disabled || Boolean(byDefault)} onChange={(e) => toggle(e.target.checked)} />
         ) : advanced ? <span className="effects-part-nobox" aria-hidden="true" /> : null}
         <div>
           <strong title={part.path}>
             {part.label}
-            {advanced && part.kind && part.kind.kind !== "none" && <span className="effects-kind" title={part.kind.mixed ? t("Draws more than one kind of thing: {kinds}", { kinds: part.kind.label }) : undefined}>{part.kind.label}</span>}
+            {advanced && part.kind && part.kind.kind !== "none" && <span className="effects-kind" title={part.kind.mixed ? t("Draws more than one kind of thing: {kinds}", { kinds: showPartKind(part.kind.label) }) : undefined}>{showPartKind(part.kind.label)}</span>}
           </strong>
           <small>{summary}</small>
         </div>
@@ -993,14 +1081,14 @@ function PartRow({ part, after, left, advanced, disabled, others, replaced, togg
             <button
               type="button"
               className="effects-shown"
-              aria-pressed={Boolean(setting.hidden)}
-              aria-label={setting.hidden ? t("Hidden: {part}", { part: part.label }) : t("Shown: {part}", { part: part.label })}
-              title={excluded ? t("Left out of the edit: it keeps the game's look") : setting.hidden ? t("Show this part again") : t("Hide this part")}
-              disabled={disabled || excluded}
+              aria-pressed={Boolean(setting.hidden || byDefault)}
+              aria-label={setting.hidden || byDefault ? t("Hidden: {part}", { part: part.label }) : t("Shown: {part}", { part: part.label })}
+              title={byDefault ? t("Hidden in your mod: {group} above turns it on.", { group: byDefault }) : excluded ? t("Left out of the edit: it keeps the game's look") : setting.hidden ? t("Show this part again") : t("Hide this part")}
+              disabled={disabled || excluded || Boolean(byDefault)}
               onClick={() => setPart({ hidden: setting.hidden ? undefined : true })}
             >
-              <i aria-hidden="true" className={setting.hidden ? "off" : "on"} />
-              {setting.hidden ? t("Hidden") : t("Shown")}
+              <i aria-hidden="true" className={setting.hidden || byDefault ? "off" : "on"} />
+              {setting.hidden || byDefault ? t("Hidden") : t("Shown")}
             </button>
           )}
           {own && (
@@ -1013,7 +1101,7 @@ function PartRow({ part, after, left, advanced, disabled, others, replaced, togg
       {(hidden || kindNote) && (
         <div className="effects-part-lines">
           {hidden && <p className="effects-hidden-line" role="note">{part.children.length ? t("Hidden: this part is not drawn. The rest of the effect is unchanged; the parts below it keep working.") : t("Hidden: this part is not drawn. The rest of the effect is unchanged.")}</p>}
-          {kindNote && <p className="effects-kind-line">{kindNote}</p>}
+          {kindNote && <p className="effects-kind-line">{showPartNote(kindNote)}</p>}
         </div>
       )}
       {!quiet && (
@@ -1297,19 +1385,23 @@ function Palette({ tree, preview, edit, mainAt, selected, select, disabled, chan
   );
 }
 
-function Multipliers({ tree, edit, advanced = false, disabled, change }: { tree: EffectTree; edit: EffectEdit; advanced?: boolean; disabled: boolean; change: (edit: EffectEdit) => void }) {
+function Multipliers({ tree, edit, advanced = false, disabled, byDefault, change }: { tree: EffectTree; edit: EffectEdit; advanced?: boolean; disabled: boolean; byDefault?: { group: string; parts: Set<string> }; change: (edit: EffectEdit) => void }) {
   // Advanced: under Size, the 3D parts that have a Size of their own.
   const t = useT();
   const own = advanced ? ownSizeText(tree) : "";
-  // The counts describe the default edit: parts other heroes use are not reached until ticked in.
-  const outside = tree.parts.filter((p) => p.outside_hero && p.visible).length;
-  const ticked = tree.parts.filter((p) => p.outside_hero && p.visible && leftOut(edit, p) === null).length;
+  // The counts describe the default edit: parts outside the hero's folders are not reached until ticked in.
+  // A part the mod hides by default (an effect on a hero part that is off) is neither left out nor reached.
+  const mine = (p: EffectPart) => p.outside_hero && p.visible && !byDefault?.parts.has(fold(p.path));
+  const outside = tree.parts.filter(mine).length;
+  const ticked = tree.parts.filter((p) => mine(p) && leftOut(edit, p) === null).length;
+  const none = (counts: EffectSiteCounts | undefined) => !counts || counts.visible_parts === 0;
+  const allHidden = Boolean(byDefault) && outside === 0 && tree.parts.some((p) => p.visible && byDefault!.parts.has(fold(p.path)));
   return (
     <section className="color-section">
       <h4>{t("Shape and strength")}<small>{t("applies to every part that has the setting")}</small></h4>
       {MULTIPLIERS.map(({ key, label }) => {
         const counts = tree.multipliers?.[key];
-        const reason = unreachedReason(key, counts);
+        const reason = none(counts) && allHidden ? t("Hidden in your mod: {group} above turns it on.", { group: byDefault!.group }) : unreachedReason(key, counts, { outside, included: ticked });
         const value = edit[key] ?? 1;
         return (
           <div key={key} className="effects-multiplier">
@@ -1327,7 +1419,7 @@ function Multipliers({ tree, edit, advanced = false, disabled, change }: { tree:
               disabled={disabled || Boolean(reason)}
               onChange={(v) => change({ ...edit, [key]: v })}
             />
-            <small className={reason ? "effects-reach none" : "effects-reach"}>{reason ?? reachText(counts)}{!reason && outside ? (ticked ? tp(ticked, { one: ", plus {count} you included that other heroes use", other: ", plus {count} you included that other heroes use" }) : tp(outside, { one: " ({count} that other heroes use is left out)", other: " ({count} that other heroes use are left out)" })) : ""}{key === "size" && own ? ` · ${own}` : ""}</small>
+            <small className={reason ? "effects-reach none" : "effects-reach"}>{reason ?? (none(counts) ? tp(ticked, { one: "the {count} part you included from outside the hero's folders", other: "the {count} parts you included from outside the hero's folders" }) : reachText(counts))}{!reason && outside && !none(counts) ? (ticked ? tp(ticked, { one: ", plus {count} you included from outside the hero's folders", other: ", plus {count} you included from outside the hero's folders" }) : tp(outside, { one: " ({count} outside the hero's folders is left out)", other: " ({count} outside the hero's folders are left out)" })) : ""}{key === "size" && own ? ` · ${own}` : ""}</small>
           </div>
         );
       })}

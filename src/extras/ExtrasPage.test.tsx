@@ -444,3 +444,64 @@ describe("Extras workspace", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("Extras previews after the game's files changed", () => {
+  // The backend's refusal when the game's files changed since the hero's assets were loaded.
+  const STALE = { kind: "validation", message: "Reload character assets", details: "Package input changed: pak01_dir.vpk", help: { cause: "The game files changed.", steps: ["Reload assets."], action: null } };
+  const SENTENCE = "The game’s files changed since this hero’s assets were loaded, usually by a game update.";
+  /** The page as the app holds it: loading the assets greys the page until it finishes. */
+  function Reloading({ discover, start = initial }: { discover: () => Promise<void>; start?: Project }) {
+    const [p, set] = useState(structuredClone(start));
+    const [loading, setLoading] = useState(false);
+    const load = async () => {
+      setLoading(true);
+      try { await discover(); } finally { setLoading(false); }
+    };
+    return <ExtrasWorkspace project={p} update={set} disabled={loading} catalog={catalog} discover={load} discovering={loading} fail={vi.fn()} />;
+  }
+  const originalCalls = () => native.previewExtra.mock.calls.filter(([request]) => request.target === original && !request.source).length;
+  it("loads the hero's assets again once by itself, then asks for the previews again and shows them", async () => {
+    let fresh = false, finish = () => undefined as void;
+    const discover = vi.fn(() => new Promise<void>((resolve) => { finish = () => { fresh = true; resolve(); }; }));
+    native.previewExtra.mockImplementation(async ({ kind }) => {
+      if (!fresh) throw STALE;
+      return packet(kind === "icons" ? "image/png" : "audio/wav");
+    });
+    render(<Reloading discover={discover} />);
+    fireEvent.click(screen.getByRole("button", { name: /Hero portrait/ }));
+    await waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    // The thumbnail and the editor's original failed at once: one load for both, and the box waits for it.
+    await waitFor(() => expect(document.querySelector(".extras-inspector")).toHaveTextContent("Loading assets…"));
+    const asked = originalCalls();
+    await act(async () => { finish(); await Promise.resolve(); });
+    await waitFor(() => expect(screen.getByAltText("Original icon preview")).toBeVisible());
+    expect(originalCalls()).toBeGreaterThan(asked);
+    expect(screen.queryByText("Preview unavailable")).toBeNull();
+    expect(screen.queryByText(SENTENCE)).toBeNull();
+    expect(discover).toHaveBeenCalledTimes(1);
+  });
+  it("does not load the assets a second time when they are still stale, and offers Reload assets in the box", async () => {
+    const discover = vi.fn(async () => undefined);
+    native.previewExtra.mockRejectedValue({ ...STALE, message: "Load this character’s assets first", details: "The character or game archive changed." });
+    render(<Reloading discover={discover} />);
+    fireEvent.click(screen.getByRole("button", { name: /Hero portrait/ }));
+    const inspector = document.querySelector(".extras-inspector") as HTMLElement;
+    await waitFor(() => expect(within(inspector).getByText(SENTENCE)).toBeVisible());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(discover).toHaveBeenCalledTimes(1);
+    expect(within(inspector).queryByText("Preview unavailable")).toBeNull();
+    fireEvent.click(within(inspector).getByRole("button", { name: "Reload assets" }));
+    await waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+  });
+  it("loads nothing again for an unrelated preview error", async () => {
+    const discover = vi.fn(async () => undefined);
+    native.previewExtra.mockRejectedValue({ kind: "validation", message: "This asset is too large to preview", details: original });
+    render(<Reloading discover={discover} />);
+    fireEvent.click(screen.getByRole("button", { name: /Hero portrait/ }));
+    const inspector = document.querySelector(".extras-inspector") as HTMLElement;
+    await waitFor(() => expect(within(inspector).getByText("Preview unavailable")).toBeVisible());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    expect(discover).not.toHaveBeenCalled();
+    expect(screen.queryByText(SENTENCE)).toBeNull();
+  });
+});

@@ -593,6 +593,17 @@ pub(crate) fn append(
 ) -> Result<Option<[usize; 3]>> {
     append_capped(s, group, part, slots, lookup, sk, state, choice, skirt, maps, partner, body, &mut BTreeMap::new(), &mut BTreeMap::new())
 }
+/// One strand's hair values in `append_capped`: its distance along the
+/// strand by bone, its length against the body, its root, its jump
+/// protection, and whether it is dense.
+struct StrandPlan<'a> {
+    part: &'a Part,
+    coordinates: Option<BTreeMap<String, f64>>,
+    reference: Option<crate::secondary::HairLengthAdjustment>,
+    released: bool,
+    limits: Option<crate::hair_limits::JumpProtection>,
+    dense: bool,
+}
 /// The part's proxy points and maps. `caps` receives the travel limits that
 /// must hold after Fine-tune, by bone slot (`TravelCap`); `body_capped` the
 /// travel a dense strand's joint had before the body shortened it, by bone
@@ -619,7 +630,13 @@ pub(crate) fn append_capped(
     if matches!(part.kind, Kind::Breast | Kind::Butt) {
         return append_breast(s, group, part, slots, lookup, sk, state, choice, maps, partner).map(Some);
     }
-    let pos = |name: &str| std::array::from_fn::<_, 3, _>(|r| state.world[lookup[name]][r][3]);
+    // A forked hair part (`hair_fork`, behind its switch): each long branch is
+    // a strand of its own; the rings and the root take the longest one's
+    // values. Every other part is its own single strand.
+    let forks = crate::hair_fork::strands(sk, group, part, state, choice);
+    let owners = crate::hair_fork::owners(sk, group, &forks);
+    let part = forks.first().unwrap_or(part);
+    let pos =|name: &str| std::array::from_fn::<_, 3, _>(|r| state.world[lookup[name]][r][3]);
     let axis = |name: &str, c: usize| {
         std::array::from_fn::<_, 3, _>(|r| {
             state.world[lookup[name]][r][c] / state.accumulated[lookup[name]]
@@ -724,24 +741,30 @@ pub(crate) fn append_capped(
             previous = Some(at);
         }
     } else {
-        let hair_coordinates = crate::hair_motion::coordinates(group, part, sk, state)?;
-        let hair_reference = hair_coordinates.as_ref().and_then(|_| {
-            crate::hair_motion::reference(group, part, sk, state, choice)
-        });
-        // Strands longer than the short-hair limit (half the head-to-pelvis
-        // length) get a lower pose pull; every automatic strand gets the jump
-        // protection (height limit, travel limit, tethers).
-        let hair_length = hair_reference.as_ref().filter(|a| a.goal_strength_multiplier < 1.);
-        // Long hair hanging clear of the body from its root: the root may turn
-        // and the joints below it get the graded pull (`hair_root_released`).
-        let root_released = hair_root_released(part, hair_length.is_some(), body, &group.root);
-        let hair_limits = hair_reference.as_ref()
-            .map(|length| crate::hair_limits::plan(group, part, sk, state, length, root_released))
-            .transpose()?;
-        let x = axis(&group.root, 0);
+        // Each strand's own hair values (one strand unless the part forks).
+        let strands = if forks.is_empty() { vec![part] } else { forks.iter().collect() };
+        let plans = strands.into_iter().map(|part| -> Result<StrandPlan> {
+            let coordinates = crate::hair_motion::coordinates(group, part, sk, state)?;
+            let reference = coordinates.as_ref().and_then(|_| {
+                crate::hair_motion::reference(group, part, sk, state, choice)
+            });
+            // Strands longer than the short-hair limit (half the head-to-pelvis
+            // length) get a lower pose pull; every automatic strand gets the jump
+            // protection (height limit, travel limit, tethers).
+            let long = reference.as_ref().is_some_and(|a| a.goal_strength_multiplier < 1.);
+            // Long hair hanging clear of the body from its root: the root may turn
+            // and the joints below it get the graded pull (`hair_root_released`).
+            let released = hair_root_released(part, long, body, &group.root);
+            let limits = reference.as_ref()
+                .map(|length| crate::hair_limits::plan(group, part, sk, state, length, released))
+                .transpose()?;
+            let dense = part.weighted_chain.len() > DENSE_CHAIN_NODES && matches!(part.kind, Kind::Hair | Kind::Tail | Kind::Accessory);
+            Ok(StrandPlan { part, coordinates, reference, released, limits, dense })
+        }).collect::<Result<Vec<_>>>()?;
+        let hair_reference = &plans[0].reference;
+        let x =axis(&group.root, 0);
         let y = axis(&group.root, 1);
         let z = axis(&group.root, 2);
-        let dense = part.weighted_chain.len() > DENSE_CHAIN_NODES && matches!(part.kind, Kind::Hair | Kind::Tail | Kind::Accessory);
         let level_tail = part.kind == Kind::Tail && part.level_rest.is_some() && skirt.is_none();
         let fixed_center: [f64; 3] = std::array::from_fn(|r| center[r] - y[r] * offset);
         // A held root's ring (and the head ring it hangs from) spans the
@@ -796,7 +819,7 @@ pub(crate) fn append_capped(
         // lengths) floated out sideways with neither; shorter hair (2.45 torso
         // lengths and less on the test projects) keeps hair's no-gravity motion
         // (`HAIR_GRAVITY` is for short hair only).
-        let hang = hair_length.filter(|a| a.scale_reference == "head_to_pelvis").map_or(0., |a| {
+        let hang_of = |hair_length: Option<&crate::secondary::HairLengthAdjustment>| hair_length.filter(|a| a.scale_reference == "head_to_pelvis").map_or(0., |a| {
             let torsos = a.strand_length_inches / (2. * a.short_hair_limit_inches);
             ((torsos - HANGING_HAIR) / 0.5).clamp(0., 1.)
         });
@@ -805,6 +828,12 @@ pub(crate) fn append_capped(
             _ => [0., 0., 1.],
         };
         for name in simulated_bones(group, lookup, sk) {
+            // The values of the strand this bone moves with (`hair_fork::owners`).
+            let StrandPlan { part, coordinates: hair_coordinates, reference: hair_reference, released: root_released, limits: hair_limits, dense } =
+                &plans[owners.get(name).copied().unwrap_or(0)];
+            let (part, root_released, dense) = (*part, *root_released, *dense);
+            let hair_length = hair_reference.as_ref().filter(|a| a.goal_strength_multiplier < 1.);
+            let hang = hang_of(hair_length);
             let i = lookup[name.as_str()];
             let p = pos(name);
             let t = skirt.map_or_else(|| hair_coordinates.as_ref().map_or_else(

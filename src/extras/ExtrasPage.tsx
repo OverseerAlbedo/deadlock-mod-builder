@@ -27,6 +27,7 @@ import { itemNameCounts, pausedItemNames, savedItemNames } from "./itemNames";
 import { heroTagCounts, pausedHeroTags, savedHeroTags } from "./heroTags";
 import { namePictureCounts, pausedNamePictures, savedNamePictures } from "./namePicture";
 import { clearExtraMediaCache } from "./media";
+import { StaleAssetsContext, useStaleAssetsReload } from "./staleAssets";
 import { NOT_A_PICTURE, NOT_A_PICTURE_STATUS, isNotAPicture, usePictureChecks } from "./pictureChecks";
 import { openTabs } from "./extrasTabs";
 import { hasEdit } from "./soundEdit";
@@ -312,10 +313,22 @@ export function ExtrasWorkspace({
     }
     setSelected(item.key);
   }
+  // Reload assets, by hand or by itself once when a preview finds the hero's assets stale (a game
+  // update while the project was open); the previews ask again when the load has finished.
+  const staleAssets = useStaleAssetsReload({
+    discover: noHero ? undefined : discover,
+    canDiscover,
+    disabled,
+    discovering,
+    before: () => setRevision((v) => v + 1),
+  });
   function reload() {
-    clearExtraMediaCache();
-    setRevision((v) => v + 1);
-    void discover?.();
+    if (staleAssets.reload) staleAssets.reload();
+    else {
+      clearExtraMediaCache();
+      setRevision((v) => v + 1);
+      void discover?.();
+    }
   }
   function tab(next: (typeof allTabs)[number]) {
     openTabs.set(project.id, next);
@@ -437,6 +450,7 @@ export function ExtrasWorkspace({
   // Why Apply waits on Items and Map textures while the buttons are greyed.
   const waiting = disabled ? (discovering ? t("Loading assets…") : t("Another operation is running")) : "";
   return (
+    <StaleAssetsContext.Provider value={staleAssets}>
     <div className="extras-shell">
       <header className="extras-heading">
         <div>
@@ -1047,6 +1061,7 @@ export function ExtrasWorkspace({
         </div>
       </footer>
     </div>
+    </StaleAssetsContext.Provider>
   );
 }
 

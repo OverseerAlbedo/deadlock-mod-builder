@@ -173,6 +173,19 @@ pub struct InspectionReport {
     /// The hero's own pieces with what the build needs to cut them (`crate::built_in`).
     #[serde(skip)]
     pub built_in: crate::built_in::Pieces,
+    /// The pieces of the hero's gun nodes, by node, for the cut of a gun node kept whole.
+    #[serde(skip)]
+    pub gun_found: BTreeMap<String, crate::built_in::Pieces>,
+    /// The separate parts of the user's meshes (mesh name → its rows on Mesh
+    /// mapping, largest first; `crate::own_parts`); absent when there are none.
+    #[serde(default, skip_serializing_if="BTreeMap::is_empty")]
+    pub own_parts: BTreeMap<String, Vec<crate::own_parts::OwnPart>>,
+    /// Those parts with their faces, for the build's cut and the preview.
+    #[serde(skip)]
+    pub own_found: crate::own_parts::OwnParts,
+    /// What the analysis left out of the model (the switched-off parts).
+    #[serde(skip)]
+    pub own_cut: Option<crate::own_parts::Cut>,
 }
 impl InspectionReport {
     pub fn source_binding(&self) -> Option<SourceBinding> {
@@ -196,6 +209,16 @@ impl InspectionReport {
         }
         let text = self.original.verified_source(cancel)?;
         crate::built_in::plan(&text, &self.effective_sources, &self.hero_root, &self.built_in, &kept, &self.mappings, cancel)
+    }
+    /// The gun nodes kept whole that this build draws without the pieces switched off,
+    /// cut from the decompiled hero meshes of the analysis (`crate::built_in::plan_gun_cuts`).
+    pub fn gun_cuts(&self, project: &Project, cancel: &CancellationToken) -> Result<Vec<crate::built_in::KeptMesh>> {
+        let off = crate::built_in::gun_off_ids(&self.model, &self.mappings, &project.mesh_pieces);
+        if off.is_empty() {
+            return Ok(vec![]);
+        }
+        let text = self.original.verified_source(cancel)?;
+        crate::built_in::plan_gun_cuts(&text, &self.effective_sources, &self.hero_root, &self.gun_found, &off, &self.mappings, cancel)
     }
     pub fn verify_inputs(&self, project: &Project, cancel: &CancellationToken) -> Result<()> {
         cancel.check()?;
@@ -387,9 +410,20 @@ impl<'a> ModelPipeline<'a> {
             let initial_inputs=self.fingerprint_inputs(p,&p.materials)?;
             let base=self.sources().ensure_base(p)?;let mut original=self.inspect_original(p,Some(&base))?;let root=self.root(p)?;
             deadlock_vpk::check_unlinked_path(Path::new(&p.dmx),false).map_err(vpk_error)?;
-            let dmx=self.clock.measure("Read and parse replacement DMX",Some(parent.id()),|_|Dmx::load_with_cancel(Path::new(&p.dmx),self.cancel).map_err(deadlock_dmx::DmxError::into_core))?;
-            let source_sha256=hash(dmx.bytes());
+            let full=self.clock.measure("Read and parse replacement DMX",Some(parent.id()),|_|Dmx::load_with_cancel(Path::new(&p.dmx),self.cancel).map_err(deadlock_dmx::DmxError::into_core))?;
+            let source_sha256=hash(full.bytes());
             if !p.expected_dmx_sha256.is_empty()&&p.expected_dmx_sha256!=source_sha256{return Err(invalid("Replacement DMX differs from the imported package hash. Import the revised source package or explicitly review the new source hash."));}
+            // The separate parts of the user's meshes, found on the whole file; everything
+            // below reads the model the build compiles, without the switched-off ones.
+            let own_found=self.clock.measure("Find your model's separate parts",Some(parent.id()),|_|Ok::<_,CoreError>(crate::own_parts::find(&full)))?;
+            let (dmx,own_cut)=crate::own_parts::apply(full,&own_found,&p.own_parts,self.cancel)?;
+            if own_cut.is_some()&&crate::motion::selection(p)?.is_some(){return Err(invalid(crate::own_parts::TESTED_CLOTH));}
+            // The custom-bone source contract names the model the build compiles.
+            let analyzed_sha256=hash(dmx.bytes());
+            let compiled_dmx=match &own_cut{
+                Some(cut)=>{let name=Path::new(&p.dmx).file_name().ok_or_else(||invalid("Replacement DMX has no file name."))?;let path=root.join("own-parts").join(name);safety::atomic_write(&path,&cut.bytes)?;path}
+                None=>PathBuf::from(&p.dmx),
+            };
             let summary=self.clock.measure("Analyze DMX meshes, weights and bones",Some(parent.id()),|_|dmx.summary_with_cancel(self.cancel).map_err(deadlock_dmx::DmxError::into_core))?;
             let geometry=self.clock.measure("Count model geometry",Some(parent.id()),|_|dmx.geometry_counts_with_cancel(self.cancel).map_err(deadlock_dmx::DmxError::into_core))?;
             // The game may load another model of this hero (Rem: familiar_wip.vmdl);
@@ -413,12 +447,20 @@ impl<'a> ModelPipeline<'a> {
             self.clock.measure("Read carried and gun parts",Some(parent.id()),|_|crate::carried::mark(&mut model,&base,&original_source,self.cancel))?;
             // The hero's own pieces of the nodes that hold body skin, and which of them are
             // weapons built into the body mesh (kept beside the user's meshes by default).
-            let (built_in,piece_notes)=self.clock.measure("Find the hero's own pieces",Some(parent.id()),|_|{
+            let (built_in,mut piece_notes)=self.clock.measure("Find the hero's own pieces",Some(parent.id()),|_|{
                 let compiled=if original.compiled_snapshot.is_some(){original.compiled_bytes(self.cancel).ok()}else{None};
                 let pak=Some(Path::new(&self.settings.pak)).filter(|p|!self.settings.pak.is_empty()&&p.is_file());
                 crate::built_in::analyze(&base,&original_source,pak,compiled.as_deref(),&crate::built_in::fitted_gun_bones(p,&dmx),self.cancel)
             })?;
             crate::built_in::apply(&mut model,&built_in);
+            // The connected pieces of the hero's gun nodes, each kept unless switched off while the node is kept whole.
+            let guns:BTreeSet<String>=model.meshes.iter().filter(|m|crate::built_in::gun_node(m)).map(|m|m.name.clone()).collect();
+            let gun_found=if guns.is_empty(){BTreeMap::new()}else{self.clock.measure("Find the pieces of the hero's gun",Some(parent.id()),|_|match crate::built_in::gun_pieces(&base,&original_source,&guns,&built_in,self.cancel){
+                Ok(found)=>Ok(found),
+                Err(CoreError::Cancelled)=>Err(CoreError::Cancelled),
+                Err(e)=>{piece_notes.push(format!("The pieces of the hero's gun could not be read, so its gun is kept whole: {e}"));Ok(BTreeMap::new())}
+            })?};
+            crate::built_in::apply_gun(&mut model,&gun_found);
             // The reload prop's nodes and pieces come from its one stored choice (`reload_doors`).
             let reload_door=deadlock_components::reload_doors::offer(&p.original_model,&model,deadlock_components::reload_doors::on(),deadlock_components::reload_doors::swap_on());
             if let Some(offer)=reload_door.as_ref().filter(|_|p.customization.model_enabled()){let show=deadlock_components::reload_doors::choice(p,offer.swap);deadlock_components::reload_doors::apply(&mut p.meshes,&mut p.mesh_pieces,offer,show);}
@@ -430,7 +472,7 @@ impl<'a> ModelPipeline<'a> {
             if let Some(name)=required_props.iter().find(|n|!selected.contains(*n)){return Err(invalid(format!("Map prepared attached prop mesh before building: {name}")));}
             if let Some(name)=selected.iter().find(|n|!name_set.contains(*n)){return Err(invalid(format!("Replacement DMX does not contain mapped mesh: {name}")));}
             let source_audit=original.source_audit();
-            let source_identity=self.clock.measure("Validate source skeleton identity",Some(parent.id()),|_|source_identity::preflight(&dmx,&source_audit,&selected,Some(&source_sha256)).map_err(map_error))?;
+            let source_identity=self.clock.measure("Validate source skeleton identity",Some(parent.id()),|_|source_identity::preflight(&dmx,&source_audit,&selected,Some(&analyzed_sha256)).map_err(map_error))?;
             safety::write_json(&root.join("source-skeleton-identity.json"),&source_identity)?;
             if source_identity.blocked{return Err(invalid(format!("Source skeleton additions have no valid source authority: {}",source_identity.identity.errors.join("; "))));}
             let source_bones=if !p.mesh_template.is_empty(){
@@ -442,7 +484,7 @@ impl<'a> ModelPipeline<'a> {
                 // otherwise prepared secondary bones hit the original-only
                 // gate and prevent the user from reaching mesh review.
                 let template_extension = if source_identity.extension.is_none() {
-                    source_identity::source_contract(&dmx, &source_audit, &name_set, &source_sha256)
+                    source_identity::source_contract(&dmx, &source_audit, &name_set, &analyzed_sha256)
                         .map_err(map_error)?
                 } else {
                     None
@@ -523,7 +565,7 @@ impl<'a> ModelPipeline<'a> {
                 let counts:BTreeMap<_,_>=geometry.meshes.iter().map(|m|(&m.name,m)).collect();
                 let candidates:Vec<_>=summary.meshes.iter().filter(|m|selected.contains(&m.name)&&m.has_skin_weights&&(m.vertices>p.split_target as usize||counts[&m.name].triangles.saturating_mul(3)>p.split_target as u64)).map(|m|m.name.clone()).collect();
                 if !candidates.is_empty(){
-                    let report=self.clock.measure("Split and verify oversized meshes",Some(parent.id()),|_|split::split_file(Path::new(&p.dmx),&candidates,&root.join("split-dmx"),p.split_target as usize,self.cancel).map_err(deadlock_dmx::DmxError::into_core))?;
+                    let report=self.clock.measure("Split and verify oversized meshes",Some(parent.id()),|_|split::split_file(&compiled_dmx,&candidates,&root.join("split-dmx"),p.split_target as usize,self.cancel).map_err(deadlock_dmx::DmxError::into_core))?;
                     mappings=expand_mapping(&mappings,&report)?;
                     vertex_preflight=limits::preflight(&summary,&selected.iter().filter(|n|!candidates.contains(n)).cloned().collect());vertex_preflight.automatic_subdivision=true;automatic_split=Some(report);
                 }
@@ -534,6 +576,9 @@ impl<'a> ModelPipeline<'a> {
             warnings.extend(piece_notes);
             let unknown_pieces=crate::built_in::unknown_choices(&model,&p.mesh_pieces);
             if !unknown_pieces.is_empty(){warnings.push(format!("{}: {}.",crate::built_in::UNKNOWN_PIECES,unknown_pieces.join(", ")));}
+            let unknown_parts=crate::own_parts::unknown_choices(&own_found,&p.own_parts);
+            if !unknown_parts.is_empty(){warnings.push(format!("{}: {}.",crate::own_parts::UNKNOWN_PARTS,unknown_parts.join(", ")));}
+            if let Some(cut)=&own_cut{(self.log)(&format!("Separate parts of your model switched off: {} ({} triangles); materials only they used are left out: {}.",cut.parts.join(", "),cut.triangles,if cut.materials.is_empty(){"none".to_owned()}else{cut.materials.join(", ")}));}
             if !secondary_meshes_left_out.is_empty() {
                 warnings.push(format!("Automatic motion: the moving-part bones kept from your rig are only in meshes that are not part of the build: {}. On step 4, {}, tick them for the main body node (or click Add it to … under Not shown in game), then Analyze again.", secondary_meshes_left_out.join(", "), deadlock_preparation::page_names::MESH_MAPPING_STEP));
             } else if secondary_waiting_for_mesh_mapping {
@@ -562,10 +607,15 @@ impl<'a> ModelPipeline<'a> {
             if p.animation_policy==AnimationPolicy::DisableLegacy{warnings.push("Legacy animation nodes will be disabled only in the compiler copy; check sequences in game.".into());}
             let needs_review=!unresolved_meshes.is_empty()||!secondary_meshes_left_out.is_empty()||materials.values().any(|c|c.mode.as_deref()==Some("generate")&&(!c.confirmed.unwrap_or(false)||c.ambiguous.as_ref().is_some_and(|v|!v.is_empty())))||p.lod_strategy==LodStrategy::Choose||((model.lod_groups>1||geometry.source_triangles>500000)&&!p.review_lods)||(!unskinned_meshes.is_empty()&&!summary.bones.is_empty()&&!p.allow_unskinned);
             let input_hashes=self.fingerprint_inputs(p,&materials)?;
-            for(path,sha)in &initial_inputs{if input_hashes.get(path)!=Some(sha){return Err(invalid(format!("Source input changed during analysis: {}",path.display())));}}
+            // Pictures of materials only your model's switched-off parts used are read no more.
+            let left_out_inputs:BTreeSet<PathBuf>=match &own_cut{
+                Some(cut)=>{let only:deadlock_materials::Plans=p.materials.iter().filter(|(name,_)|crate::own_parts::left_out_material(cut,name)).map(|(k,v)|(k.clone(),v.clone())).collect();self.fingerprint_inputs(p,&only)?.into_keys().filter(|path|!input_hashes.contains_key(path)).collect()}
+                None=>BTreeSet::new(),
+            };
+            for(path,sha)in &initial_inputs{if left_out_inputs.contains(path){continue;}if input_hashes.get(path)!=Some(sha){return Err(invalid(format!("Source input changed during analysis: {}",path.display())));}}
             if input_hashes.get(Path::new(&p.dmx))!=Some(&source_sha256){return Err(invalid("Replacement DMX changed during analysis."));}
             let effective_hashes=inventory(&effective,self.cancel)?;
-            let report=InspectionReport{reload_door,secondary_motion,motion_preview_nodes,motion_travel_before_body,moving_parts_prepared_earlier,secondary_meshes_left_out,inward_materials,generated_contract:None,project:p.name.clone(),hero_root:p.hero_root(),model,dmx:summary,geometry,source_materials,source_bones,source_identity,vertex_preflight,automatic_split,source_mappings,project_mappings,path_rebases,effective_sources:effective,mappings,unresolved_meshes,materials,warnings,unskinned_meshes,original,needs_review,source_sha256,project_sha256:project_hash(p)?,input_hashes,effective_hashes,built_in};
+            let report=InspectionReport{reload_door,secondary_motion,motion_preview_nodes,motion_travel_before_body,moving_parts_prepared_earlier,secondary_meshes_left_out,inward_materials,generated_contract:None,project:p.name.clone(),hero_root:p.hero_root(),model,dmx:summary,geometry,source_materials,source_bones,source_identity,vertex_preflight,automatic_split,source_mappings,project_mappings,path_rebases,effective_sources:effective,mappings,unresolved_meshes,materials,warnings,unskinned_meshes,original,needs_review,source_sha256,project_sha256:project_hash(p)?,input_hashes,effective_hashes,built_in,gun_found,own_parts:own_found.rows(),own_found,own_cut};
             self.cancel.check()?;safety::write_json(&root.join("inspection.json"),&report)?;
             for warning in &report.warnings{(self.log)(warning);}
             (self.log)(&format!("Replacement DMX parsed: {} meshes, {} materials, {} bones",names.len(),report.dmx.materials.len(),report.dmx.bones.len()));Ok(report)

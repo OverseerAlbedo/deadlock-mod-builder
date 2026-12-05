@@ -97,7 +97,14 @@ describe('Connected desktop workspace', () => {
     expect(mocks.analyze).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('button',{name:'Appearance & weapons'})).toHaveAttribute('aria-current','page');
     fireEvent.click(screen.getByRole('button',{name:'Step timings'}));
+    expect(screen.getByRole('radio',{name:'Summary'})).toHaveAttribute('aria-checked','true');
+    fireEvent.click(screen.getByRole('radio',{name:'Full list'}));
     expect(screen.getByTestId('total-duration')).toHaveTextContent('1.000 s');
+    // The choice holds while the app is open: away to another page and back.
+    fireEvent.click(screen.getByRole('button',{name:'Character & model'}));
+    fireEvent.click(screen.getByRole('button',{name:'Step timings'}));
+    expect(screen.getByRole('radio',{name:'Full list'})).toHaveAttribute('aria-checked','true');
+    expect(screen.getByTestId('total-duration')).toBeInTheDocument();
   });
   it('puts a dot on the Prepare model step for a model prepared with an earlier version of the app', async () => {
     const project = {...structuredClone(reference.cases[1].expected), dmx:'C:\work\model.dmx', preparation_report:'C:\work\report.json'} as unknown as Project;
@@ -190,6 +197,7 @@ describe('Connected desktop workspace', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Unexpected binary block at byte 500');
     fireEvent.click(screen.getByRole('button',{name:'Step timings'}));
     expect(screen.getByText(/Failed/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio',{name:'Full list'}));
     expect(screen.getByTestId('total-duration')).toHaveTextContent('1.000 s');
   });
   it('ends a run that starts no backend operation on its own result, not on an earlier failed operation', async () => {

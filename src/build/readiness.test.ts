@@ -165,6 +165,8 @@ describe('Where the mesh mapping is set', () => {
     expect(mappingChanged(reviewedProject, reviewedProject)).toBe(false);
     expect(mappingChanged({ ...reviewedProject, meshes: { body: ['body', 'face'] } } as Project, reviewedProject)).toBe(true);
     expect(mappingChanged({ ...reviewedProject, lod_strategy: 'single' } as Project, reviewedProject)).toBe(true);
+    // A separate part of your model switched off changes what Analyze cuts.
+    expect(mappingChanged({ ...reviewedProject, own_parts: { body: { hat: false } } } as Project, reviewedProject)).toBe(true);
     // A Fine-tune change is not a mapping change.
     expect(mappingChanged({ ...reviewedProject, customization: { ...reviewedProject.customization, secondary_motion: { enabled: true, tuning: { hair: { stiffness: .5 } } } } } as unknown as Project, reviewedProject)).toBe(false);
   });

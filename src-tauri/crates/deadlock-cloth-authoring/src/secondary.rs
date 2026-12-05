@@ -712,6 +712,14 @@ pub fn setup_with(
     } else {None};
     let hair_bind = surface::binds(d)?.skeleton;
     let hair_state = transforms::bind_state(&hair_bind)?;
+    // A fork whose branches move as hair says so on the Moving parts list,
+    // without the review flag (`hair_fork::describe`).
+    if effective == "automatic" {
+        for (part, group) in parts.iter_mut().zip(&groups).filter(|(p, _)| p.kind == crate::parts::Kind::Hair) {
+            let choice = profiles.get(&part.root).cloned();
+            crate::hair_fork::describe(&hair_bind, group, part, &hair_state, choice.as_deref());
+        }
+    }
     // The body beside the moving parts (automatic motion): the hair report
     // and the automatic proxy read the same one.
     let body = if effective == "automatic" { Some(body_points(d,&groups,&left_bones,cancel)?) } else { None };
@@ -723,7 +731,32 @@ pub fn setup_with(
             jump_protected_groups: vec![],
         };
         for (part, group) in parts.iter().zip(&groups).filter(|(p,_)| p.kind == crate::parts::Kind::Hair) {
-            if part.weighted_chain.len() < 2 || part.chain_length_inches <= 1e-4 {
+            // A forked strand (`hair_fork`, behind its switch): the shared
+            // profile, its longest branch's softening, and one jump protection
+            // with each bone's limit from the branch it moves with.
+            let forks = crate::hair_fork::strands(&hair_bind, group, part, &hair_state, profiles.get(&part.root).map(String::as_str));
+            if !forks.is_empty() {
+                let owners = crate::hair_fork::owners(&hair_bind, group, &forks);
+                let mut plans = vec![];
+                for (k, strand) in forks.iter().enumerate() {
+                    let Some(reference) = crate::hair_motion::reference(group, strand, &hair_bind, &hair_state, None) else { continue };
+                    let released = crate::secondary_auto::hair_root_released(strand, reference.goal_strength_multiplier < 1., body.as_ref(), &group.root);
+                    plans.push((k, crate::hair_limits::plan(group, strand, &hair_bind, &hair_state, &reference, released)?));
+                    if k == 0 && reference.goal_strength_multiplier < 1. {
+                        report.length_adjusted_groups.push(reference);
+                    }
+                }
+                if plans.len() == forks.len() {
+                    let mut merged = plans.remove(0).1;
+                    for (name, travel) in merged.travel_radius_by_bone.iter_mut() {
+                        if let Some((_, own)) = plans.iter().find(|(k, _)| Some(k) == owners.get(name)) {
+                            *travel = own.travel_radius_by_bone[name];
+                        }
+                    }
+                    report.jump_protected_groups.push(merged);
+                }
+                report.shared_profile_groups.push(part.root.clone());
+            } else if part.weighted_chain.len() < 2 || part.chain_length_inches <= 1e-4 {
                 report.review_groups.push(part.root.clone());
             } else if profiles.contains_key(&part.root) {
                 report.custom_profile_groups.push(part.root.clone());
@@ -787,6 +820,21 @@ pub fn setup_with(
             }
         }
     }
+    // Twist protection per branch of a forked strand (`hair_fork`, behind its
+    // switch): chains may not share joints, so the longest branch takes the
+    // joints the branches share. A chain without a well-conditioned
+    // reference keeps its own ring orientation rather than stopping the build.
+    if effective=="automatic" {
+        for (part,group) in parts.iter().zip(&groups).filter(|(p,_)|p.kind==crate::parts::Kind::Hair && !still.contains(&p.root)) {
+            let mut claimed=BTreeSet::new();
+            for strand in crate::hair_fork::strands(&hair_bind,group,part,&hair_state,profiles.get(&part.root).map(String::as_str)) {
+                let bones:Vec<String>=strand.weighted_chain.iter().filter(|b|claimed.insert(b.to_string())).cloned().collect();
+                if bones.len()>=2 {
+                    roll_lock_chains.push(deadlock_cloth::generated::roll_lock::Chain{anchor:group.anchor.clone(),bones,per_joint_reference:true,optional:true});
+                }
+            }
+        }
+    }
     let mut preset_fit = None;
     let mut preview_nodes = vec![];
     let mut preview_points = vec![];
@@ -834,7 +882,7 @@ pub fn setup_with(
             // The movement preview's moving parts for the bundled setup as well;
             // the proxy stays the reviewed one (the automatic plan is thrown away).
             if let Ok(body) = body_points(d, &groups, &left_bones, cancel) {
-                let _ = generate_inner(d, &groups, &profiles, &tuning, &springs, Some(&parts), Some(&body), long_skirt.as_ref(), &still, &hero_vertex_sets, &mut preview_nodes, &mut vec![], &mut BTreeMap::new(), cancel);
+                let _ = crate::hair_fork::held_back(|| generate_inner(d, &groups, &profiles, &tuning, &springs, Some(&parts), Some(&body), long_skirt.as_ref(), &still, &hero_vertex_sets, &mut preview_nodes, &mut vec![], &mut BTreeMap::new(), cancel));
             }
             (proxy, 900, 786)
         }

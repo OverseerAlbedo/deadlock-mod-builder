@@ -538,6 +538,76 @@ fn an_image_on_a_mesh_without_a_uv_map_is_left_out_with_a_warning() {
         .to_string();
     assert!(error.contains("no UV0"), "{error}");
 }
+/// One triangle with a UV map whose material shows `color.png`, a picture
+/// beside the model.
+fn textured_triangle(folder: &Path) -> PathBuf {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let buffer: Vec<u8> = [0f32, 0., 0., 1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 1.]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let doc = json!({
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"name": "Body", "mesh": 0}],
+        "meshes": [{"name": "Body", "primitives": [{"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": 0}]}],
+        "materials": [{"name": "Skin", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0, "roughnessFactor": 0.5}}],
+        "textures": [{"source": 0}],
+        "images": [{"uri": "color.png"}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+            {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"},
+        ],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 24}],
+        "buffers": [{"byteLength": 60, "uri": format!("data:application/octet-stream;base64,{}", STANDARD.encode(&buffer))}],
+    });
+    let path = folder.join("model.gltf");
+    fs::write(&path, serde_json::to_vec(&doc).unwrap()).unwrap();
+    path
+}
+/// The most pixels a preview texture may have is the build's own limit for
+/// material textures, 64 × 1024 × 1024: a texture of 8192 × 8192.
+#[test]
+fn a_texture_of_8192_by_8192_is_shown_and_a_larger_one_is_refused() {
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    use image::ImageEncoder;
+    let temp = tempfile::tempdir().unwrap();
+    let path = textured_triangle(temp.path());
+    let picture = temp.path().join("color.png");
+    // Flat grey: a small file that decodes to 8192 × 8192 pixels.
+    let file = std::io::BufWriter::new(fs::File::create(&picture).unwrap());
+    PngEncoder::new_with_quality(file, CompressionType::Fast, FilterType::Up)
+        .write_image(&vec![128u8; 8192 * 8192], 8192, 8192, image::ExtendedColorType::L8)
+        .unwrap();
+    let bytes = packet(&path);
+    let (meta, glb) = parts(&bytes);
+    assert_eq!(meta["mesh_count"], 1);
+    let doc = glb_json(glb);
+    assert_eq!(doc["images"].as_array().unwrap().len(), 1, "{doc}");
+    assert!(doc["materials"][0]["pbrMetallicRoughness"].get("baseColorTexture").is_some(), "{doc}");
+    // One row more is over the limit. A small PNG whose header claims
+    // 8192 × 8193 is refused from the header, before anything is decoded.
+    let mut raw = Vec::new();
+    image::GrayImage::from_pixel(2, 2, image::Luma([128]))
+        .write_to(&mut std::io::Cursor::new(&mut raw), image::ImageFormat::Png)
+        .unwrap();
+    raw[16..20].copy_from_slice(&8192u32.to_be_bytes());
+    raw[20..24].copy_from_slice(&8193u32.to_be_bytes());
+    let mut crc = !0u32;
+    for &byte in &raw[12..29] {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    raw[29..33].copy_from_slice(&(!crc).to_be_bytes());
+    fs::write(&picture, raw).unwrap();
+    let error = load_packet(&path, &CancellationToken::default(), &TimingRecorder::new("too large"))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Preview texture exceeds 64 megapixels"), "{error}");
+}
 /// A real export (for example from Blender) in `DMB_GLTF_PREVIEW`, read
 /// through the preview reader; prints what it found.
 #[test]

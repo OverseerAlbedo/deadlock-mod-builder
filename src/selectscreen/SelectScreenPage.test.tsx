@@ -17,6 +17,7 @@ import type { TakenReport, TakenSources } from '../motion/takenTypes';
 import { ExtrasWorkspace } from '../extras/ExtrasPage';
 import { TAG_TOO_LONG, type HeroTagsState } from '../extras/heroTags';
 import { SelectScreenPage } from './SelectScreenPage';
+import { clearExtraMediaCache } from '../extras/media';
 import { forgetHeroTagStates, resetQuestion } from './HeroTagsEditor';
 import { setLanguage, t } from '../i18n';
 import { resetHeroTags } from '../build/heroTagsCheck';
@@ -510,5 +511,75 @@ describe('One-frame menu poses', () => {
     expect(card.textContent).not.toMatch(/NaN|Infinity|times faster|times slower/);
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
     expect(writes).toBe(0);
+  });
+});
+
+describe('Select screen previews after the game’s files changed', () => {
+  // The backend's refusal when the game's files changed since the hero's assets were loaded.
+  const STALE = { message: 'Reload character assets', details: 'Package input changed: pak01_dir.vpk', help: { cause: 'The game files changed.', steps: ['Reload assets.'], action: null } };
+  const picturePacket = () => {
+    const head = new TextEncoder().encode(JSON.stringify({ mime_type: 'image/png', details: {} }));
+    const out = new ArrayBuffer(4 + head.length + 8);
+    new DataView(out).setUint32(0, head.length, true); new Uint8Array(out, 4, head.length).set(head);
+    return out;
+  };
+  const ROW: ResourceReplacement = { enabled: true, source: 'C:\\pictures\\roster.png', target: ROSTER, allow_shared: false, fit: 'contain' };
+  /** The page as the app holds it: loading the assets greys the page until it finishes. */
+  function Reloading({ discover }: { discover: () => Promise<void> }) {
+    const [project, setProject] = useState(withCustomization({ icons: [ROW] }));
+    const [loading, setLoading] = useState(false);
+    const controls: HistoryControls = { canUndo: false, canRedo: false, undo: () => undefined, redo: () => undefined, gesture: on => history.gesture(on), fence: () => history.fence() };
+    const load = async () => { setLoading(true); try { await discover(); } finally { setLoading(false); } };
+    return <HistoryContext.Provider value={controls}>
+      <SelectScreenPage project={project} update={setProject} disabled={loading} fail={vi.fn()} preview={scene} load={vi.fn()} catalog={assets} discover={load} discovering={loading}/>
+    </HistoryContext.Provider>;
+  }
+  const rosterCalls = () => native.previewExtra.mock.calls.filter(([request]) => request.target === ROSTER && !request.source).length;
+  beforeEach(() => {
+    clearExtraMediaCache();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:test'), revokeObjectURL: vi.fn() }));
+  });
+
+  it('loads the hero’s assets again once by itself, then asks for the pictures again and shows them', async () => {
+    let fresh = false, finish = () => undefined as void;
+    const discover = vi.fn(() => new Promise<void>(resolve => { finish = () => { fresh = true; resolve(); }; }));
+    native.previewExtra.mockImplementation(async () => { if (!fresh) throw STALE; return picturePacket(); });
+    await open(<Reloading discover={discover}/>);
+    const picture = screen.getByRole('region', { name: 'Roster picture' });
+    await waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    // Every box failed at once (roster, replacement, name, ability pictures): one load for all, and the boxes wait for it.
+    await waitFor(() => expect(within(picture).getAllByText('Loading assets…').length).toBeGreaterThan(0));
+    const asked = rosterCalls();
+    await act(async () => { finish(); await Promise.resolve(); });
+    await waitFor(() => expect(within(picture).getByAltText('Original icon preview')).toBeInTheDocument());
+    expect(within(picture).getByAltText('Replacement icon preview')).toBeInTheDocument();
+    expect(rosterCalls()).toBeGreaterThan(asked);
+    expect(within(picture).queryByText('Preview unavailable')).not.toBeInTheDocument();
+    expect(discover).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not load the assets a second time when they are still stale, and offers Reload assets in the box', async () => {
+    const discover = vi.fn(async () => undefined);
+    native.previewExtra.mockRejectedValue({ ...STALE, message: 'This game asset changed. Reload character assets.' });
+    await open(<Reloading discover={discover}/>);
+    const picture = screen.getByRole('region', { name: 'Roster picture' });
+    await waitFor(() => expect(within(picture).getAllByText('The game’s files changed since this hero’s assets were loaded, usually by a game update.')).toHaveLength(2));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    expect(discover).toHaveBeenCalledTimes(1);
+    expect(within(picture).queryByText('Preview unavailable')).not.toBeInTheDocument();
+    // The box's own button loads them again by hand.
+    fireEvent.click(within(picture).getAllByRole('button', { name: 'Reload assets' })[0]);
+    await waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
+  });
+
+  it('loads nothing again for an unrelated preview error', async () => {
+    const discover = vi.fn(async () => undefined);
+    native.previewExtra.mockRejectedValue({ message: 'This asset is too large to preview', details: ROSTER });
+    await open(<Reloading discover={discover}/>);
+    const picture = screen.getByRole('region', { name: 'Roster picture' });
+    await waitFor(() => expect(within(picture).getAllByText('Preview unavailable').length).toBeGreaterThan(0));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    expect(discover).not.toHaveBeenCalled();
+    expect(within(picture).queryByRole('button', { name: 'Reload assets' })).not.toBeInTheDocument();
   });
 });

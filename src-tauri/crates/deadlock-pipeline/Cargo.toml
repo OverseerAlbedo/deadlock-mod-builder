@@ -1,9 +1,15 @@
 [package]
 name = "deadlock-pipeline"
-version = "0.15.0"
+version = "0.15.1"
 edition = "2021"
 publish = false
 license = "AGPL-3.0-or-later"
+
+[features]
+# Test builds only: an end-to-end test may open the switched-off constraints of
+# the kept moving parts (kept_parts_follow.rs; never in the app's own build;
+# enabled through the app crate's dev-dependencies).
+parts-follow-test-switch = []
 
 [dependencies]
 deadlock-core = { path = "../deadlock-core" }

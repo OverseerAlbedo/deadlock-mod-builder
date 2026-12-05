@@ -1,0 +1,63 @@
+[
+  {
+    "id": "jetpack",
+    "model": "models/heroes_wip/deadpack/deadpack.vmdl",
+    "name": "Jetpack effects",
+    "effects": [
+      {
+        "top": "particles/abilities/airheart/airheart_jetpack_ambient.vpcf_c",
+        "label": "Standing fire",
+        "parts": [
+          "particles/abilities/airheart/airheart_jetpack_ambient_thrust_constant.vpcf_c",
+          "particles/abilities/airheart/airheart_jetpack_ambient_thrust_constant_glow.vpcf_c",
+          "particles/abilities/airheart/airheart_jetpack_ambient_thrust_constant_stylized.vpcf_c",
+          "particles/heroes/airheart/airheart_port_ambient_glow.vpcf_c",
+          "particles/heroes/airheart/airheart_port_ambient_glow_jet.vpcf_c"
+        ]
+      },
+      {
+        "top": "particles/abilities/airheart/airheart_jetpack.vpcf_c",
+        "label": "Thrust while flying",
+        "parts": [
+          "particles/abilities/airheart/airheart_jetpack_thruster_main.vpcf_c",
+          "particles/abilities/airheart/airheart_jetpack_thruster_initial_ring.vpcf_c",
+          "particles/abilities/airheart/airheart_jetpack_thruster_light.vpcf_c",
+          "particles/abilities/airheart/airheart_jetpack_thruster_smoke.vpcf_c",
+          "particles/abilities/airheart/airheart_jetpack_thruster_stretched.vpcf_c"
+        ]
+      },
+      {
+        "top": "particles/abilities/airheart/airheart_cooldown_jump.vpcf_c",
+        "label": "Launch while cooling down",
+        "parts": [
+          "particles/abilities/airheart/airheart_cooldown_sputter_jump.vpcf_c",
+          "particles/abilities/airheart/airheart_cooldown_sputter_dust.vpcf_c",
+          "particles/abilities/airheart/airheart_cooldown_sputter_sparks.vpcf_c"
+        ]
+      },
+      {
+        "top": "particles/abilities/airheart/airheart_overheat.vpcf_c",
+        "label": "Overheat fire",
+        "parts": [
+          "particles/abilities/airheart/airheart_overheat_thrust.vpcf_c",
+          "particles/abilities/airheart/airheart_overheat_thrust_child.vpcf_c",
+          "particles/abilities/airheart/airheart_overheat_thrust_ports_sparks.vpcf_c",
+          "particles/abilities/airheart/airheart_overheat_smoke.vpcf_c",
+          "particles/abilities/airheart/airheart_overheat_sparks.vpcf_c",
+          "particles/abilities/airheart/airheart_overheat_magma_drips.vpcf_c",
+          "particles/abilities/airheart/airheart_overheat_flames.vpcf_c"
+        ]
+      },
+      {
+        "top": "particles/abilities/airheart/airheart_cooldown_jetpack.vpcf_c",
+        "label": "Lockout smoke and sparks",
+        "parts": [
+          "particles/abilities/airheart/airheart_cooldown_jetpack_smoke_vertical.vpcf_c",
+          "particles/abilities/airheart/airheart_cooldown_smoke.vpcf_c",
+          "particles/abilities/airheart/airheart_cooldown_sparks.vpcf_c",
+          "particles/abilities/airheart/airheart_cooldown_sputter.vpcf_c"
+        ]
+      }
+    ]
+  }
+]

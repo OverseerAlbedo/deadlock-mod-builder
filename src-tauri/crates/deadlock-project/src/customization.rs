@@ -304,6 +304,7 @@ choices!(Customization {
     hero_colors: crate::hero_colors::HeroColors,
     name_area: crate::name_area::NameArea,
     reload_door: crate::reload_door::ReloadDoor,
+    part_effects: crate::part_effects::PartEffects,
     map_textures: Vec<crate::map_textures::MapTextureRow>
 });
 fn error(text: impl Into<String>) -> Error {
@@ -704,6 +705,9 @@ impl Customization {
         if let Some(door) = &self.reload_door {
             door.validate()?;
         }
+        if let Some(effects) = &self.part_effects {
+            effects.validate()?;
+        }
         crate::item_names::validate_rows(self.item_names.as_deref().unwrap_or_default())?;
         crate::map_textures::validate_rows(self.map_textures.as_deref().unwrap_or_default())?;
         crate::hero_tags::validate_rows(self.hero_tags.as_deref().unwrap_or_default())?;
@@ -824,6 +828,8 @@ impl Customization {
         }
         // The reload prop is one hero's.
         self.reload_door = None;
+        // So are the ability effects on its parts.
+        self.part_effects = None;
         // The hero's tags on the select screen belong to one hero.
         if self.hero_tags.is_some() {
             self.hero_tags = Some(Vec::new());

@@ -4,6 +4,7 @@ import { useT } from "../i18n";
 import { ExtraIcon } from "./Icons";
 import { AudioPlayer } from "./AudioPlayer";
 import { useExtraMedia, useVisible } from "./media";
+import { isStaleAssets, useStaleAssets } from "./staleAssets";
 import type { ExtraKind, ExtraPreviewRequest } from "./models";
 import type { CatalogEntry } from "../components/AssetCatalog";
 
@@ -61,6 +62,7 @@ export function AssetPreview({
 }) {
   const t = useT();
   const own = useExtraMedia(answer ? null : request, identity);
+  const stale = useStaleAssets();
   const { media, url, loading, error } = answer ?? own;
   // `label` stays English (callers and tests key on it); each label has its own whole sentences.
   const original = label === "Original";
@@ -77,7 +79,24 @@ export function AssetPreview({
           {loadingText}
         </div>
       )}
-      {error && errorView?.(error) ? errorView(error) : error && (
+      {error && isStaleAssets(error) ? (
+        stale.waiting ? (
+          <div className="extra-preview-placeholder" role="status">
+            <span className="extra-spinner" />
+            {t("Loading assets…")}
+          </div>
+        ) : (
+          <div className="extra-preview-placeholder extra-error" role="status">
+            <ExtraIcon name="warning" size={26} />
+            <p>{t("The game’s files changed since this hero’s assets were loaded, usually by a game update.")}</p>
+            {stale.reload && (
+              <button type="button" disabled={disabled || stale.disabled} onClick={stale.reload}>
+                {t("Reload assets")}
+              </button>
+            )}
+          </div>
+        )
+      ) : error && errorView?.(error) ? errorView(error) : error && (
         <div className="extra-preview-placeholder extra-error" role="status">
           <ExtraIcon name="warning" size={26} />
           <strong>{t("Preview unavailable")}</strong>

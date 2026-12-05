@@ -3,7 +3,7 @@
  * `effect_colors.rs`), shown in the interface language. Ability names as the game's text has them in that
  * language (`shownAbility`, by the group's record); file names stay as they
  * come. Display only: what is saved, searched and compared stays English. */
-import { m } from '../i18n';
+import { m, mc, tc } from '../i18n';
 import { backendTexts } from '../i18n/backendText';
 import { shownAbility, shownHero } from '../i18n/gameNames';
 
@@ -38,12 +38,57 @@ const DRIVERS = [
   m('chosen by the game while it plays'),
 ];
 
+/** The names of the effects on a part of the hero (`resources/catalog/part_effects.json`): a new group or
+ * effect there needs its name here and in the catalogs (the test reads the table). */
+const PART_EFFECTS = [
+  m('Jetpack effects'),
+  m('Standing fire'),
+  m('Thrust while flying'),
+  m('Launch while cooling down'),
+  m('Overheat fire'),
+  m('Lockout smoke and sparks'),
+];
+
+/** What a part draws (`effect_trees.rs` `kind_of`; a mixed part joins them with " + "). */
+const KINDS = [mc('part kind', 'Line'), mc('part kind', 'Glow sprites'), mc('part kind', 'Trail'), mc('part kind', '3D model'), mc('part kind', 'Light'), mc('part kind', 'Decal'), mc('part kind', 'Other')];
+/** The kind notes, the reasons a part keeps its colors (`effect_trees.rs` `analyse`, with the reasons
+ * `effect_edit.rs` gives) and why a slider leaves a part out. */
+const NOTES = [
+  m("A light on nearby surfaces. It takes the effect's colors."),
+  m("Its light takes the effect's colors."),
+  m("This part has no color of its own in the game's files."),
+  m("a 3D model that takes the color through its material's settings"),
+  m('a 3D model drawn without the particle color (its tint is switched off)'),
+  m("takes its color from its parent part's particles; whether it then shows the parent's new color is not proven"),
+  m('the game sets this color while the effect plays (a control point)'),
+  m('the color comes from an input this editor does not change ({input})'),
+  m('a color value written to another particle setting, not to its color'),
+  m('the color is not a 0–255 integer array'),
+  m('color set by a function this edit does not change'),
+  m('a model drawn with its own materials'),
+  m("a decal drawn with its material's texture"),
+  m("drawn with the game's status-effect shader"),
+  m("the texture {name} has a color of its own ({hex}): the part's color changes, but that tint stays mixed in"),
+  m('the texture {name} {why}; if it is colored, that tint stays'),
+  m('this part is left out of the edit'),
+  m("this part lies outside the hero's own folders and is left out unless you choose it"),
+];
+/** The values some notes hold. */
+const INPUT = [m('color from a {type} input')];
+const TEXTURE_WHY = [m('is not in the game files, so its colors were not checked'), m('could not be decoded, so its colors were not checked')];
+
 /** Every template, by the Rust file that writes it (for the test against the source). */
 export const EFFECT_TEXTS = {
+  kinds: KINDS as readonly string[],
+  notes: NOTES as readonly string[],
+  /** Values inside the notes. */
+  noteValues: [...INPUT, ...TEXTURE_WHY] as readonly string[],
   trees: [...GROUPS] as readonly string[],
   colors: [...ROLES, ...DRIVEN] as readonly string[],
   /** Checked as quoted literals. */
   drivers: DRIVERS as readonly string[],
+  /** Names from the table of effects on hero parts. */
+  partEffects: PART_EFFECTS as readonly string[],
 };
 
 /** The record a group key names (`ability:<record>`, `innate:…`, `weapon:…`, `melee:…`), else ''. */
@@ -76,3 +121,11 @@ export function shownTreeName(tree: { name: string; label: string; group: string
 }
 /** A colour channel's role in the interface language. */
 export const showStripRole = backendTexts([...ROLES, ...DRIVEN], { values: { driver: backendTexts(DRIVERS) } });
+const showKind = (kind: string) => ((KINDS as readonly string[]).includes(kind) ? tc('part kind', kind) : kind);
+/** What a part draws, in the interface language (a mixed part's kinds each). */
+export const showPartKind = (label: string) => label.split(' + ').map(showKind).join(' + ');
+/** A part's kind note, or a reason it keeps its colors, in the interface language; file names, colors and the
+ * game's own type names as they came. */
+export const showPartNote = backendTexts(NOTES, { values: { input: backendTexts(INPUT), why: backendTexts(TEXTURE_WHY) } });
+/** A group or effect name of the effects on a part of the hero, in the interface language. */
+export const showPartEffectText = backendTexts(PART_EFFECTS);

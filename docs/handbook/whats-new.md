@@ -1,7 +1,25 @@
 # What is new in this version
 
-The biggest changes of version 0.15.0 since version 0.14.6, in plain words.
-The [changelog](../../CHANGELOG.md) lists every change.
+The biggest changes of versions 0.15.0 and 0.15.1 since version 0.14.6, in
+plain words. The [changelog](../../CHANGELOG.md) lists every change.
+
+## New in version 0.15.1
+
+- **Hair, tails and other moving parts stay on the hero** when a menu
+  animation moves the body on the hero selection screen. Build the mod again
+  to get it.
+- **Mesh mapping** can switch off a separate part of your own model (an
+  ornament on the back, a cape, a hat) and a single piece of a hero's gun kept
+  whole. See [Mesh mapping](mesh-mapping.md).
+- **The name area** of the hero's name can be made larger or moved, and
+  **Size** goes past 100 %. See [Name picture](name-picture.md).
+- **Deadman Danny's jetpack effects** are hidden by default with a
+  replacement model; **Jetpack effects** on Extras → Effects has a switch for
+  each. See [Effects](effects.md).
+- **Step timings** opens on a summary, with **Full list** for the table as
+  before. See [The app window](the-app-window.md).
+- **A hair strand that splits into two long branches** swings like the hair
+  around it.
 
 ## Looks
 

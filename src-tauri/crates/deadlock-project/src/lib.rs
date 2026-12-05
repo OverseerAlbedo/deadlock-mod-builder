@@ -15,6 +15,7 @@ pub mod made_clip;
 pub mod map_textures;
 pub mod name_area;
 pub mod name_pictures;
+pub mod part_effects;
 pub mod presets;
 pub mod reload_door;
 pub mod taken_clip;
@@ -235,6 +236,11 @@ pub struct Project {
     /// mesh are kept); absent from saved files when empty.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub mesh_pieces: BTreeMap<String, BTreeMap<String, bool>>,
+    /// The separate parts of the user's own meshes switched off on Mesh mapping:
+    /// mesh → part id → kept (only `false` is stored; every part is kept by
+    /// default). Absent from saved files when empty.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub own_parts: BTreeMap<String, BTreeMap<String, bool>>,
     pub materials: BTreeMap<String, MaterialChoices>,
     pub lod_strategy: LodStrategy,
     pub ag2_mode: Ag2Mode,
@@ -290,6 +296,7 @@ impl Default for Project {
             expected_dmx_sha256: String::new(),
             meshes: BTreeMap::new(),
             mesh_pieces: BTreeMap::new(),
+            own_parts: BTreeMap::new(),
             materials: BTreeMap::new(),
             lod_strategy: LodStrategy::default(),
             ag2_mode: Ag2Mode::default(),
@@ -639,7 +646,7 @@ impl Project {
         }
         let own = serde_json::to_value(Self::default())?;
         let own = own.as_object().expect("Project serializes an object");
-        let extra = ["mesh_pieces", "copied_report", "hero_root"];
+        let extra = ["mesh_pieces", "own_parts", "copied_report", "hero_root"];
         if !object.keys().any(|key| own.contains_key(key) || extra.contains(&key.as_str())) {
             return Err(serde_json::Error::custom("the file holds none of a project's keys").into());
         }

@@ -63,7 +63,11 @@ fn real_dmx_analysis_records_each_stage_and_durable_log() {
     }
     let exported = temp.path().join("copied.log");
     app.save_log(&exported).unwrap();
-    assert_eq!(fs::read_to_string(exported).unwrap(), log);
+    // The saved file: one line saying when it was saved, then the log as it is.
+    let saved = fs::read_to_string(exported).unwrap();
+    let (first, rest) = saved.split_once('\n').unwrap();
+    assert!(first.starts_with("Log saved: "), "{first}");
+    assert_eq!(rest, log);
 }
 
 #[test]

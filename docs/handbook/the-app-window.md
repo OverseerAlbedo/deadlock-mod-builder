@@ -81,13 +81,25 @@ stopped.
 
 - **Search logs…** finds a word; the level list shows only warnings or errors.
 - **Copy session log** copies this run's log.
-- **Save complete log…** saves everything to a file, for a bug report.
+- **Save complete log…** saves everything to a file, for a bug report. The first line of the file says when it was saved, and the name the window offers carries the date and time.
 - **Complete tool output** lists the compiler's and Blender's own output.
 
 ## Step timings (Expert)
 
 **Step timings** shows how long each step of the last operation took. It is
 useful when something is slow or stops halfway.
+
+It opens on **Summary**: the total time and the result, a bar of where the time went by phase (Analyze,
+Prepare, Compile, Package & install, and the like) with **Not measured** for the time between steps, the five
+slowest steps that have ended with the slowest piece inside each, and every step folded by phase. The times of
+the phases are their parts of the bar, so with **Not measured** they add up to the total. A slow step that did
+not succeed shows its result. Click a phase, then a step with steps inside, to open it in place: its steps inside
+and its own work. Why a step was skipped and **Error details** for a step that failed show in its row. A run that
+failed or was stopped shows the step under **Where it stopped**, with the steps around it as its path. While an
+operation runs, the times still growing say **so far**.
+
+**Full list** beside **Open timing report…** shows every step in one table, as before. The page keeps your choice
+until you close the app.
 
 ## Errors
 

@@ -129,5 +129,34 @@
   "Accepted on this PC.": "已在这台电脑上接受。",
   "Item pictures and names are the same for every hero: the app applies them on this PC in its items file, so this shows on every hero while it is applied.": "物品图片和名称对所有英雄都相同：本应用通过自己的物品文件在这台电脑上应用它们，因此只要已应用，所有英雄都会显示这些更改。",
   "Every match": "所有对局",
-  "The map is the same in every match and in the hideout, so this picture shows there on any hero, for whoever plays on this PC. Other players see the game’s own.": "每一场对局和藏身处的地图都相同，因此无论使用哪个英雄，在这台电脑上游玩的任何人都会在那里看到这张图片。其他玩家看到的是游戏原版。"
+  "The map is the same in every match and in the hideout, so this picture shows there on any hero, for whoever plays on this PC. Other players see the game’s own.": "每一场对局和藏身处的地图都相同，因此无论使用哪个英雄，在这台电脑上游玩的任何人都会在那里看到这张图片。其他玩家看到的是游戏原版。",
+  "timing phase|Analyze": "分析",
+  "timing phase|Prepare": "准备",
+  "timing phase|Compile": "编译",
+  "timing phase|Package & install": "打包与安装",
+  "timing phase|Preview": "预览",
+  "timing phase|Files and tools": "文件与工具",
+  "timing phase|Other": "其他",
+  "Not measured": "未测量",
+  "Summary": "摘要",
+  "Full list": "完整列表",
+  "Step timings view": "步骤耗时视图",
+  "{time} so far": "目前 {time}",
+  "#|{count} recorded steps, {skipped} skipped": {
+    "other": "共记录 {count} 个步骤，跳过 {skipped} 个"
+  },
+  "Where the time went": "时间花在哪里",
+  "No steps were recorded in this report.": "此报告中没有记录任何步骤。",
+  "This report has no start times, so the time of each phase cannot be shown.": "此报告没有开始时间，因此无法显示各阶段的耗时。",
+  "Where it stopped": "在哪里停下",
+  "Slowest steps": "最慢的步骤",
+  "Slowest inside: {name} {time}": "其中最慢：{name} {time}",
+  "Own work {time}": "自身耗时 {time}",
+  "Every step, by phase": "按阶段列出的所有步骤",
+  "#|{count} steps": {
+    "other": "{count} 个步骤"
+  },
+  "#|{shown} of {count} steps": {
+    "other": "{count} 个步骤中的 {shown} 个"
+  }
 }

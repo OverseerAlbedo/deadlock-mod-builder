@@ -265,7 +265,8 @@ impl MotionService<'_> {
                 else{safety::atomic_write(&native_model_backup,&candidate)?;}
                 Ok(())
             })?;
-            if let Some(source)=source{if safety::digest_with_cancel(Path::new(&project.dmx),self.cancel)?!=source.source_sha256{return Err(invalid("Custom source changed after inspection. Analyze again."));}}
+            // The custom-bone contract names the model the build compiles (without your model's switched-off parts).
+            if let Some(source)=source{if crate::own_parts::source_digest(Path::new(&project.dmx),&project.own_parts,self.cancel)?!=source.source_sha256{return Err(invalid("Custom source changed after inspection. Analyze again."));}}
             let (changed,restoration)=if let Some(contract)=tested{
                 if safety::digest_with_cancel(Path::new(&project.dmx),self.cancel)?!=contract.source_sha256{return Err(invalid("Replacement DMX changed after tested-cloth analysis. Analyze again."));}
                 let reference=self.reference(project,contract)?;
@@ -282,7 +283,7 @@ impl MotionService<'_> {
             let _barrier=self.runner.quiescent()?;
             self.cancel.check()?;
             if safety::digest_with_cancel(output,self.cancel)?!=candidate_sha{return Err(invalid("Compiled output changed during motion validation; no replacement committed."));}
-            if let Some(source)=source{if safety::digest_with_cancel(Path::new(&project.dmx),self.cancel)?!=source.source_sha256{return Err(invalid("Custom source changed during motion validation."));}}
+            if let Some(source)=source{if crate::own_parts::source_digest(Path::new(&project.dmx),&project.own_parts,self.cancel)?!=source.source_sha256{return Err(invalid("Custom source changed during motion validation."));}}
             if let Some(contract)=tested{
                 if safety::digest_with_cancel(Path::new(&project.dmx),self.cancel)?!=contract.source_sha256{return Err(invalid("Replacement DMX changed during motion validation."));}
                 let reference=self.reference(project,contract)?;

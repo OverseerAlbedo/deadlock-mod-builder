@@ -40,12 +40,39 @@ Under **How the picture sits in the name area**, choose one of four ways:
 
 With **Fit** and **As drawn** you can also set:
 
-- **Size**: 30 to 100 %.
+- **Size**: from 30 %. Up to 100 % the picture grows inside the game's name
+  area. Past 100 % the name area grows with the picture, in the picture's
+  shape, up to the largest area the game's box holds; the hint under the
+  slider says that size. Beside the hero badge the game may squeeze the
+  name a little narrower.
 - **Place**: one of nine points, such as **Top left**, **Middle** or
   **Bottom**.
 
-The drawing below shows the hero's own name area, to scale, with your picture
-as the build writes it and the tag boxes under it.
+## The name area: larger or moved
+
+The card **Name area** under the picture shows the hero's name area to scale,
+with your picture as the build writes it and the tag boxes and ability circles
+under it. Make the area larger or move it in three ways that set the same
+values:
+
+1. A ready-made area: **Game's area**, **Taller**, **Larger** or **Lower, to
+   the right**.
+2. The drawing: drag the top edge or a top corner to make the area larger;
+   drag inside it to move it. Arrow keys move it by 10; with Shift they make it
+   larger or smaller.
+3. **Fine-tune the numbers**: **Height**, **Width**, **Up or down** and **To
+   the right**, each with the game's own value under it.
+
+The game draws the name in a box beside the hero badge, so the width and the
+move to the right together end at that box's width. At that edge the game
+squeezes the name smaller; it does not cut it off. Moved down, the name goes
+under the tags, which the game draws on top. For a hero whose name the game
+fades toward its right end, the drawing shows the fade.
+
+The name area is written into the app's own file for every hero (see
+[Installed mods](installed-mods.md)). If another mod with a lower number
+also changes the game's style files for the hero's name, Installed mods says
+so: the game reads that mod's copy and your name area does not show.
 
 ## When the picture cannot be measured
 

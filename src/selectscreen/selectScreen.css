@@ -141,16 +141,16 @@
 .ss-name-place-grid button.selected { border-color: var(--accent); }
 .ss-name-place-grid button.selected span { background: var(--accent); }
 .ss-name-place-grid button:disabled { opacity: .4; cursor: not-allowed; }
-/* A drawing of the select screen round the name (not the game): the hero's name area in its
-   shape (0.6 px a layout unit) with the written picture drawn whole and centred in it, as the
-   game draws the page, and the tags and ability icons under it. */
-.ss-name-stage { display: grid; justify-items: center; gap: 8px; padding: 14px 12px 12px; border: 1px solid var(--border); border-radius: 8px; background: hsl(calc(var(--hue) + 4) 14% calc(var(--shade-flip) + var(--shade-sign) * 8%)); overflow: hidden; }
-.ss-name-area { position: relative; max-width: 100%; border: 1px dashed hsl(0 0% calc(var(--shade-flip) + var(--shade-sign) * 100%) / .45); }
-.ss-name-area img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.ss-name-area-label { position: absolute; top: -1px; right: -1px; padding: 1px 6px; font-size: 10.5px; color: var(--secondary); background: hsl(calc(var(--hue) + 4) 14% calc(var(--shade-flip) + var(--shade-sign) * 8%) / .85); }
-.ss-name-tags, .ss-name-icons { display: flex; gap: 6px; }
-.ss-name-tag { width: 54px; height: 16px; border-radius: 2px; background: hsl(0 0% calc(var(--shade-flip) + var(--shade-sign) * 100%) / .16); }
-.ss-name-icon { width: 26px; height: 26px; border-radius: 50%; border: 2px solid hsl(0 0% calc(var(--shade-flip) + var(--shade-sign) * 100%) / .22); }
+/* A drawing of the select screen round the name (not the game), one SVG in the game's layout units
+   (0.6 px a unit at most, smaller as a whole in a narrow card): the hero's name area with the written
+   picture drawn whole and centred in it, and the tags and ability icons under it at the game's sizes.
+   Lines and text are in layout units too (1.7 units = 1 px at 0.6). */
+.ss-name-stage { display: grid; justify-items: center; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; background: hsl(calc(var(--hue) + 4) 14% calc(var(--shade-flip) + var(--shade-sign) * 8%)); overflow: hidden; }
+.ss-name-stage svg { display: block; max-width: 100%; height: auto; }
+.ss-name-area { fill: none; stroke: hsl(0 0% calc(var(--shade-flip) + var(--shade-sign) * 100%) / .45); stroke-width: 1.7; stroke-dasharray: 5 3.4; }
+.ss-name-area-label { font-size: 17.5px; fill: var(--secondary); }
+.ss-name-tag { fill: hsl(0 0% calc(var(--shade-flip) + var(--shade-sign) * 100%) / .16); }
+.ss-name-icon { fill: none; stroke: hsl(0 0% calc(var(--shade-flip) + var(--shade-sign) * 100%) / .22); stroke-width: 3.4; }
 
 @container (max-width: 900px) { .ss-below { grid-template-columns: 1fr; } }
 @container (max-width: 700px) { .ss-overview { grid-template-columns: 1fr; } }

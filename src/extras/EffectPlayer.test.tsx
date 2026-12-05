@@ -180,6 +180,23 @@ describe("EffectPlayer", () => {
     expect(m.bridge.play).toHaveBeenCalledTimes(1);
   });
 
+  it("an edit that changes and comes back while one is on its way leaves no updating label", async () => {
+    const m = mockBridge();
+    let finish: (a: PlayerAnswer) => void = () => undefined;
+    m.bridge.edit.mockImplementation(() => new Promise<PlayerAnswer>((r) => { finish = r; }));
+    const { rerender } = render(<EffectPlayer project={project} tree={tree} edit={{ hue: 10 }} bridge={m.bridge} />);
+    await screen.findByRole("img", { name: /Moving preview/ });
+    rerender(<EffectPlayer project={project} tree={tree} edit={{ hue: 20 }} bridge={m.bridge} />);
+    await waitFor(() => expect(m.bridge.edit).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("Updating yours…")).toBeInTheDocument();
+    // The edit moves on and comes back to what is already on its way: the waiting call has nothing to send.
+    for (const hue of [30, 20]) rerender(<EffectPlayer project={project} tree={tree} edit={{ hue }} bridge={m.bridge} />);
+    await new Promise((r) => setTimeout(r, 40));
+    await act(async () => finish(answer({ generation: 2 })));
+    await waitFor(() => expect(screen.queryByText("Updating yours…")).toBeNull());
+    expect(m.bridge.edit).toHaveBeenCalledTimes(1);
+  });
+
   it("controls send their commands; compare labels both halves", async () => {
     const m = mockBridge();
     render(<EffectPlayer project={project} tree={tree} edit={{}} bridge={m.bridge} />);
@@ -367,6 +384,23 @@ describe("the backend's line and the page's sentence, in either language", () =>
     expect(alert.querySelector("span")!.textContent).toBe("The effect list is not loaded. Open Extras → Effects again. The color strips below still show your edit.");
     await act(() => setLanguage("zh-CN"));
     expect(alert.querySelector("span")!.textContent).toBe("特效列表尚未加载，请重新打开“附加内容 → 特效”。下方的颜色条仍会显示你的编辑。");
+  });
+
+  it("a play refused because the effect list is not loaded asks the page to load it, and plays again once it is", async () => {
+    const m = mockBridge();
+    m.bridge.play.mockRejectedValueOnce({ message: EFFECTS_NOT_LOADED });
+    const unlisted = vi.fn();
+    const view = render(<EffectPlayer project={project} tree={tree} edit={{}} bridge={m.bridge} listed={1} onUnlisted={unlisted} />);
+    await screen.findByRole("alert");
+    expect(unlisted).toHaveBeenCalledTimes(1);
+    // The page's list answered again: the player plays by itself, no Try again needed.
+    view.rerender(<EffectPlayer project={project} tree={tree} edit={{}} bridge={m.bridge} listed={2} onUnlisted={unlisted} />);
+    await waitFor(() => expect(m.bridge.play).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    // A new answer while it plays starts nothing.
+    view.rerender(<EffectPlayer project={project} tree={tree} edit={{}} bridge={m.bridge} listed={3} onUnlisted={unlisted} />);
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(m.bridge.play).toHaveBeenCalledTimes(2);
   });
 
   it("the helper's failure without a final stop reads as two sentences", async () => {

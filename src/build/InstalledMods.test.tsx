@@ -266,6 +266,18 @@ describe('Installed mods: the shared hero tags file', () => {
     expect(screen.queryByText('The hero tags file is out of date')).toBeNull();
   });
 
+  it('says when a file with a lower number carries the name’s style files, on both rows', async () => {
+    const FRONT: InstalledMod = { ...OTHER, path: `${ADDONS}pak01_dir.vpk`, file: 'pak01_dir.vpk', identity: id(8) };
+    api.checkHeroTags.mockResolvedValue(check({ area_lost_to: ['pak01_dir.vpk'], holds: [{ model: 'models/heroes_staging/haze/haze.vmdl', hero: 'Haze', source: 'Sample mod', area: true }] }));
+    api.scanInstalledMods.mockResolvedValue([FRONT, OWN]);
+    render(<InstalledMods />);
+    fireEvent.click(screen.getByRole('button', { name: 'Check installed mods' }));
+    const list = await screen.findByRole('list', { name: 'Installed mods' });
+    const first = within(within(list).getAllByRole('listitem')[0]);
+    expect(first.getByText('The name area does not show: pak01_dir.vpk has a lower number and also changes the game’s style files for the hero’s name, so the game reads its copy first.')).toBeVisible();
+    expect(within(row('pak01_dir.vpk')).getByText('It changes the game’s style files for the hero’s name and has a lower number than this app’s hero tags file, so the name area of your mods does not show while it is installed.')).toBeVisible();
+  });
+
   it('names a stopped install and a missing file, and leaves a switched-off file alone', async () => {
     api.checkHeroTags.mockResolvedValue(check({ state: 'out_of_line', reasons: [{ kind: 'missing_or_changed' }, { kind: 'install_stopped', mods: [{ source: 'Sample mod C', heroes: ['Vindicta'] }] }] }));
     const { unmount } = render(<InstalledMods />);

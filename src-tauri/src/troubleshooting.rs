@@ -225,6 +225,18 @@ const RULES: &[Rule] = &[
         cause: "A tested cloth setup is compiled for one replacement model, and the model's own arms add bones that setup was not made with.",
         steps: &["Open Physics & preview → Physics mode and choose Automatic secondary motion or Preserve original physics, or open Prepare model → Fit & review → Proportions, choose Model fitting → Arms → Arms fitted to the hero and prepare the model again.", "Click Analyze project again."],
         action: Some(("Open Physics & preview", "physics")) },
+    // Separate parts of the user's own model switched off with a tested cloth setup
+    // (deadlock-pipeline own_parts.rs TESTED_CLOTH, at Analyze).
+    Rule { any: &["separate parts of your model are switched off, and a tested cloth setup"], all: &[],
+        cause: "Some separate parts of your model are switched off on Mesh mapping, and a tested cloth setup is compiled for your whole model, so the two cannot be used together.",
+        steps: &["Open Mesh mapping and switch your model's separate parts back on (the list under the part that shows your mesh), or open Physics & preview → Physics mode and choose Automatic secondary motion or Preserve original physics.", "Click Analyze project again."],
+        action: Some(("Open Mesh mapping", "mapping")) },
+    // Separate parts of the user's own model switched after Analyze
+    // (deadlock-pipeline own_parts.rs CHANGED_AFTER_ANALYSIS, at the build's preparation).
+    Rule { any: &["your model's separate parts changed after analysis"], all: &[],
+        cause: "Your model's separate parts were switched on or off on Mesh mapping after the project was analyzed, so the analysis no longer describes the model the build would make.",
+        steps: &["Click Analyze project again.", "Build again."],
+        action: Some(("Open Mesh mapping", "mapping")) },
     // Feet on the floor with Leg joints on the hero's joints (deadlock-preparation
     // fitting.rs and own_arms.rs add_own_ankles; the first two are also raised by
     // worker.py inside a Blender run, in its own words).
@@ -680,7 +692,7 @@ const RULES: &[Rule] = &[
         steps: &["Open the project of the mod the message names, build that mod again and install it over the same file (Replace an existing installed VPK at the selected slot): a build of this version no longer carries the hero text.", "Then the shared package is written again on that install, with the tag words of every mod."],
         action: Some(("Open Build & install", "build")) },
     Rule { any: &["no free number in the addons folder is lower than"], all: &[],
-        cause: "The game shows the hero text and the style files of the lowest-numbered package that carries them. A mod with a lower number carries the game's hero text or one of its style files for the hero tags and ability icons (or could not be read), and every number below it is taken, so the app's shared package has no place below it.",
+        cause: "The game shows the hero text and the style files of the lowest-numbered package that carries them. A mod with a lower number carries the game's hero text or one of its style files for the hero tags, the ability icons or the hero's name (or could not be read), and every number below it is taken, so the app's shared package has no place below it.",
         steps: &["Give the mod the message names a higher number, or remove it from the addons folder: the app does not move or rename other files.", "Then click Rebuild the tags file on Build & install → Installed mods: the shared package is written again."],
         action: Some(("Open Build & install", "build")) },
     Rule { any: &["every number from pak02 to pak99 is taken in the addons folder"], all: &[],
@@ -825,6 +837,14 @@ const RULES: &[Rule] = &[
         cause: "A file chosen as a replacement picture in Extras is not a PNG or JPEG image the app can read. It may be another kind of file with a .png or .jpg name.",
         steps: &["Open Extras → Icons (or Items) and find the picture the message names.", "Choose a real PNG or JPEG image for it, or remove that replacement.", "Analyze and build again."],
         action: Some(("Open Extras", "extras")) },
+    // A picture row whose file is gone (icons.rs `picture`, at Analyze and at build:
+    // "The replacement picture … could not be used: …: … (os error 2)"). Before the
+    // general missing-file rule, which speaks of Settings and the model file. The
+    // row is on Select screen or in Extras, so no button names one page.
+    Rule { any: &["os error 2)", "os error 3)"], all: &["the replacement picture", "could not be used"],
+        cause: "A picture you chose as a replacement is not where it was: the file was moved, renamed or deleted. The project remembers where the picture is; it does not keep a copy.",
+        steps: &["Find the picture the message names. The roster picture and the ability pictures are on Select screen; every other picture is on Extras → Icons or Extras → Items (turn on Replaced only).", "Choose the picture again, or remove that replacement to keep the game's picture.", "Keep replacement pictures in a folder you do not clean out, for example the project's folder, then build again."],
+        action: None },
     // Effect edits at build (deadlock-components effect_build.rs).
     Rule { any: &["an edited effect is no longer one of this hero's effects"], all: &[],
         cause: "A game update removed or renamed an effect you edited, so the saved edit points at an effect the game no longer has.",
@@ -2312,6 +2332,23 @@ mod tests {
             assert_eq!(blender.action.unwrap().page, "prepare", "{text}");
         }
     }
+    /// Analyze's refusal of switched-off separate parts of the user's model with a tested cloth setup.
+    #[test]
+    fn switched_off_parts_with_tested_cloth_point_to_mesh_mapping() {
+        let message = deadlock_pipeline::own_parts::TESTED_CLOTH;
+        let help = help("validation", message, &format!("Integrity check failed: {message}")).expect("help");
+        assert!(help.cause.contains("separate parts of your model"), "{}", help.cause);
+        assert_eq!(help.action.map(|a| a.page).as_deref(), Some("mapping"));
+    }
+    /// The build's refusal when the separate parts were switched after Analyze.
+    #[test]
+    fn separate_parts_switched_after_analysis_ask_for_analyze() {
+        let message = deadlock_pipeline::own_parts::CHANGED_AFTER_ANALYSIS;
+        let help = help("validation", message, &format!("Integrity check failed: {message}")).expect("help");
+        assert!(help.cause.contains("switched on or off on Mesh mapping after the project was analyzed"), "{}", help.cause);
+        assert_eq!(help.steps, ["Click Analyze project again.", "Build again."]);
+        assert_eq!(help.action.map(|a| a.page).as_deref(), Some("mapping"));
+    }
     /// A prepared model that no longer fits its gun file or the project's choices
     /// (deadlock-preparation service.rs and provenance.rs, and weapon_fit.py inside a
     /// Blender failure): each message has help on Prepare model.
@@ -2778,6 +2815,26 @@ mod tests {
         assert!(checks.contains(&format!("export const PICTURE_NOT_READABLE = \"{}\";", deadlock_components::icons::PICTURE_NOT_READABLE)));
         // The older message without the file name gets the same help.
         assert_eq!(page("The image format could not be determined").as_deref(), Some("extras"));
+    }
+    /// A replacement picture whose file is gone, as Analyze and the build report it.
+    #[test]
+    fn a_replacement_picture_that_is_gone_says_to_choose_it_again() {
+        let temp = tempfile::tempdir().unwrap();
+        let gone = temp.path().join("card.png");
+        let message = deadlock_components::icons::readable_picture(&gone, "panorama/images/heroes/haze_card.vtex_c", &deadlock_core::CancellationToken::new())
+            .unwrap_err()
+            .to_string();
+        assert!(message.contains("The replacement picture") && message.contains("could not be used") && message.contains("(os error 2)"), "{message}");
+        let picture = help("validation", &message, "").unwrap();
+        assert!(picture.cause.contains("moved, renamed or deleted"), "{}", picture.cause);
+        assert!(picture.steps[0].contains("Select screen") && picture.steps[0].contains("Extras → Icons"), "{:?}", picture.steps);
+        assert!(picture.steps[1].contains("Choose the picture again"), "{:?}", picture.steps);
+        assert!(picture.action.is_none());
+        // The same with the path gone (a folder that was removed).
+        let folder = message.replace("(os error 2)", "(os error 3)");
+        assert_eq!(help("validation", &folder, "").unwrap().cause, picture.cause);
+        // A model file or a folder that is gone keeps the general help.
+        assert_eq!(page(r"C:\Models\hero.fbx: The system cannot find the file specified. (os error 2)").as_deref(), Some("settings"));
     }
     /// The page compares error messages with the texts in `src/extras/effectTypes.ts`.
     #[test]
@@ -3533,6 +3590,12 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         let found = help("validation", &below_style, "").unwrap();
         assert!(found.cause.contains("style files"), "{found:?}");
         assert!(below.contains("also carries") && below_unread.contains("could not be read"), "{below} / {below_unread}");
+        // A loaded file holding the style file for the hero's name, while the package carries a name area.
+        let name = AddonFile { name: "pak02_dir.vpk".into(), holds: vec![SharedKind::NameStyle], unreadable: false };
+        let below_name = shared::choose_slot(&[name], &[SharedKind::HeroText, SharedKind::NameStyle, SharedKind::RosterStyle]).unwrap_err().to_string();
+        assert!(below_name.contains("style file for the hero's name") && below_name.contains("name area"), "{below_name}");
+        let found = help("validation", &below_name, "").unwrap();
+        assert!(found.cause.contains("the hero's name") && found.steps[0].contains("higher number"), "{found:?}");
         let full: Vec<AddonFile> = (2..=99).map(|n| AddonFile { name: shared::slot_name(n), holds: vec![], unreadable: false }).collect();
         let no_free = shared::choose_slot(&full, &[SharedKind::HeroText]).unwrap_err().to_string();
         let temp = tempfile::tempdir().unwrap();

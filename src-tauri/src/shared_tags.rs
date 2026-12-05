@@ -403,6 +403,10 @@ pub struct TagsCheck {
     pub holds: Vec<Held>,
     /// Loaded files carrying the hero text whose hero text the app's package hides.
     pub hidden: Vec<String>,
+    /// Loaded files with a lower number than the app's file that also carry the
+    /// game's two style files of the hero's name: the game reads their copy
+    /// first, so the name area of the app's file does not show.
+    pub area_lost_to: Vec<String>,
     /// What could not be read (state `unknown`).
     pub doubt: Option<String>,
     /// Loaded mods built by an earlier version of the app, which carry the
@@ -604,6 +608,7 @@ pub fn check(state: &Path, settings: &Settings, records: std::result::Result<BTr
             .collect(),
         None => vec![],
     };
+    let area_lost_to = area_lost_to(&found.files, own_slot, &merged.kinds());
     let file = loaded.first().map(|p| name_of(p)).or_else(|| recorded.as_deref().map(name_of));
     let state = if !reasons.is_empty() {
         CheckState::OutOfLine
@@ -612,7 +617,21 @@ pub fn check(state: &Path, settings: &Settings, records: std::result::Result<BTr
     } else {
         CheckState::InLine
     };
-    TagsCheck { state, reasons, file, holds, hidden, doubt: None, older, build_again, room: placeable, in_force: in_force_count, taken_back: taken }
+    TagsCheck { state, reasons, file, holds, hidden, area_lost_to, doubt: None, older, build_again, room: placeable, in_force: in_force_count, taken_back: taken }
+}
+/// The loaded files of `files` in front of the app's file at `own` (a lower
+/// number) that carry either style file of the hero's name, while the app's
+/// file holds a name area (`kinds`): their copy is the one the game reads.
+fn area_lost_to(files: &[shared_package::AddonFile], own: Option<u8>, kinds: &[shared_package::SharedKind]) -> Vec<String> {
+    let area = [shared_package::SharedKind::NameStyle, shared_package::SharedKind::RosterStyle];
+    match own {
+        Some(own) if kinds.iter().any(|k| area.contains(k)) => files
+            .iter()
+            .filter(|f| f.holds_any(&area) && shared_package::loaded_slot(&f.name).is_some_and(|slot| slot < own))
+            .map(|f| f.name.clone())
+            .collect(),
+        _ => vec![],
+    }
 }
 /// The hero's three tag keys from the game's definitions in `archive`.
 fn keys_of(archive: &Path, model: &str) -> std::result::Result<[String; 3], &'static str> {
@@ -757,6 +776,20 @@ mod tests {
         let found = check(state, settings, Ok(BTreeMap::new()));
         assert_eq!(snapshot(settings), before, "the check changes nothing in the addons folder");
         found
+    }
+    #[test]
+    fn a_lower_numbered_file_with_the_name_s_style_files_is_named_when_the_app_s_file_holds_a_name_area() {
+        use shared_package::{AddonFile, SharedKind::*};
+        let file = |name: &str, holds: Vec<shared_package::SharedKind>| AddonFile { name: name.into(), holds, unreadable: false };
+        let files = [file("pak01_dir.vpk", vec![NameStyle]), file("pak02_dir.vpk", vec![RosterStyle, HeroText]), file("pak03_dir.vpk", vec![HeroText]), file("pak09_dir.vpk", vec![NameStyle]), file("pak04_dir_off.vpk", vec![NameStyle])];
+        // The app's file at pak05 with a name area: the two in front that carry a name style file.
+        assert_eq!(area_lost_to(&files, Some(5), &[HeroText, NameStyle, RosterStyle]), ["pak01_dir.vpk", "pak02_dir.vpk"]);
+        // Without a name area, or without the app's file loaded, nothing is lost.
+        assert!(area_lost_to(&files, Some(5), &[HeroText]).is_empty());
+        assert!(area_lost_to(&files, None, &[NameStyle]).is_empty());
+        // A file that could not be read may carry them.
+        let unread = [AddonFile { name: "pak03_dir.vpk".into(), holds: vec![], unreadable: true }];
+        assert_eq!(area_lost_to(&unread, Some(5), &[NameStyle]), ["pak03_dir.vpk"]);
     }
     fn names(mods: &[NamedMod]) -> Vec<&str> {
         mods.iter().map(|m| m.source.as_str()).collect()

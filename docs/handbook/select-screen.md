@@ -18,7 +18,7 @@ line of the legend says what is in use now, such as "the game's own" or
 | --- | --- | --- | --- |
 | 1 | **Menu animations** | What the hero does in the scene. | [Menu animations](menu-animations.md) |
 | 2 | **Roster picture** | The hero's card in the hero grid. | [Roster and ability pictures](ability-pictures.md) |
-| 3 | **Name picture** | The lettering of the hero's name. | [Name picture](name-picture.md) |
+| 3 | **Name picture** | The lettering of the hero's name, its size and its place. | [Name picture](name-picture.md) |
 | 4 | **Hero tags** | The three short words under the name. | [Hero tags](hero-tags.md) |
 | 5 | **Ability pictures** | The circles under the tags. | [Roster and ability pictures](ability-pictures.md) |
 

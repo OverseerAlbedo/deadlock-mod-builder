@@ -6,7 +6,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { floatBuffer, indexBuffer, type PreviewMesh, type PreviewScene } from '../preview/packet';
 import { useT } from '../i18n';
 import { useViewColors, useViewStage } from '../theme/ViewBackdrop';
-import { pieceKey, scenePieces } from './pieces';
+import { ownScenePieces, pieceKey, scenePieces } from './pieces';
+import { ownPartKey } from '../build/MeshMapping';
 
 /** How a part is drawn: your mesh shown in game, your mesh no part shows, the hero's part kept,
  * a hero part that still needs a choice, a hero part switched off (drawn faint only when asked),
@@ -16,7 +17,10 @@ export type PartLook = 'yours' | 'missing' | 'kept' | 'choice' | 'off' | 'hidden
  * node of the hero and per own piece of a node the build keeps beside your meshes (`pieceKey`;
  * a piece without a look is not drawn), and the meshes and nodes lit (the row or the name the
  * pointer is on). */
-export interface MappingDraw { yours: Record<string, PartLook>; hero: Record<string, PartLook>; pieces: Record<string, PartLook>; litMeshes: string[]; litNodes: string[] }
+export interface MappingDraw { yours: Record<string, PartLook>; hero: Record<string, PartLook>; pieces: Record<string, PartLook>; litMeshes: string[]; litNodes: string[];
+  /** The separate parts of your meshes with a look of their own (`ownPartKey`; a part switched
+   * off), the others drawn as their mesh; and the parts lit (the row the pointer is on). */
+  parts?: Record<string, PartLook>; litParts?: string[] }
 /** A click on a drawn part: your mesh by its source name, or a hero part by its render node. */
 export type MappingPick = {kind: 'mesh' | 'node'; name: string};
 /** A hero scene mesh as `hero_scene` gives it (`node`, and `default_hidden` for parts the game
@@ -49,15 +53,37 @@ function geometryOf(scene: PreviewScene, mesh: PreviewMesh) {
 }
 /** One drawn mesh: its geometry, its own material (changed in place when the look changes) and
  * what a click on it picks; `piece` for one of the hero's own pieces (its `pieceKey`). */
-interface Drawn { geometry: BufferGeometry; material: MeshStandardMaterial; pick: MappingPick; key: string; piece?: string }
+interface Drawn { geometry: BufferGeometry; material: MeshStandardMaterial; pick: MappingPick; key: string; piece?: string; part?: string }
 function drawnOf(scene: PreviewScene | null, kind: 'mesh' | 'node'): Drawn[] {
   if (!scene) return [];
-  return (scene.metadata.meshes as HeroMesh[]).flatMap((mesh, index) => {
+  // Your meshes' separate parts are drawn on their own (to switch them off and light them): the
+  // mesh is drawn without their triangles.
+  const own = kind === 'mesh' ? ownScenePieces(scene) : [];
+  const taken = new Map<number, Set<string>>();
+  for (const part of own) for (const slice of part.parts) {
+    const set = taken.get(slice.mesh) ?? new Set<string>(); taken.set(slice.mesh, set);
+    const indices = indexBuffer(scene, slice.indices);
+    for (let at = 0; at + 2 < indices.length; at += 3) set.add(`${indices[at]},${indices[at + 1]},${indices[at + 2]}`);
+  }
+  const drawn = (scene.metadata.meshes as HeroMesh[]).flatMap((mesh, index) => {
     // The hero's parts the game does not show at first (a gun placed by animation, a glow layer) are never drawn.
     if (kind === 'node' && (mesh.default_hidden || !mesh.node)) return [];
     const name = kind === 'node' ? mesh.node! : mesh.source_name;
-    return [{geometry: geometryOf(scene, mesh), material: new MeshStandardMaterial({roughness: .72, metalness: 0, side: DoubleSide}), pick: {kind, name}, key: `${kind}:${index}`}];
+    const without = taken.get(index);
+    let geometry = geometryOf(scene, mesh);
+    if (without) {
+      const indices = indexBuffer(scene, mesh.indices), rest: number[] = [];
+      for (let at = 0; at + 2 < indices.length; at += 3) if (!without.has(`${indices[at]},${indices[at + 1]},${indices[at + 2]}`)) rest.push(indices[at], indices[at + 1], indices[at + 2]);
+      geometry.setIndex(new BufferAttribute(new Uint32Array(rest), 1));
+    }
+    return [{geometry, material: new MeshStandardMaterial({roughness: .72, metalness: 0, side: DoubleSide}), pick: {kind, name}, key: `${kind}:${index}`}];
   });
+  const parts = own.flatMap((part, at) => part.parts.flatMap((slice, index) => {
+    const mesh = scene.metadata.meshes[slice.mesh];
+    if (!mesh) return [];
+    return [{geometry: geometryOf(scene, {...mesh, indices: slice.indices}), material: new MeshStandardMaterial({roughness: .72, metalness: 0, side: DoubleSide}), pick: {kind: 'mesh' as const, name: mesh.source_name}, part: ownPartKey(part.mesh, part.id), key: `part:${at}:${index}`}];
+  }));
+  return [...drawn, ...parts];
 }
 /** The hero's own pieces: each part is some triangles of one hero mesh, over that mesh's vertices.
  * A click on one picks its render node. */
@@ -106,13 +132,17 @@ function Parts({drawn, draw, showOff, colors, onPick}: {drawn: Drawn[]; draw: Ma
   const {invalidate} = useThree();
   const litMeshes = useMemo(() => new Set(draw.litMeshes), [draw.litMeshes]);
   const litNodes = useMemo(() => new Set(draw.litNodes), [draw.litNodes]);
+  const litParts = useMemo(() => new Set(draw.litParts ?? []), [draw.litParts]);
   // The looks change only when the mapping, the pointer or the switch changes: the materials are
   // set here, and the canvas draws one frame.
   const visible = useMemo(() => drawn.map(part => {
-    const look = (part.piece ? draw.pieces[part.piece] : (part.pick.kind === 'mesh' ? draw.yours : draw.hero)[part.pick.name]) ?? 'hidden';
-    const lit = part.pick.kind === 'mesh' ? litMeshes.has(part.pick.name) : litNodes.has(part.pick.name);
+    // A separate part of your mesh switched off is drawn as switched off while its mesh is drawn.
+    const mesh = part.pick.kind === 'mesh' ? draw.yours[part.pick.name] : undefined;
+    const own = part.part && mesh && mesh !== 'hidden' ? draw.parts?.[part.part] : undefined;
+    const look = (part.piece ? draw.pieces[part.piece] : own ?? (part.pick.kind === 'mesh' ? draw.yours : draw.hero)[part.pick.name]) ?? 'hidden';
+    const lit = part.part && litParts.has(part.part) ? true : part.pick.kind === 'mesh' ? litMeshes.has(part.pick.name) : litNodes.has(part.pick.name);
     return style(part.material, look, lit, colors, showOff);
-  }), [drawn, draw, litMeshes, litNodes, colors, showOff]);
+  }), [drawn, draw, litMeshes, litNodes, litParts, colors, showOff]);
   useEffect(() => { invalidate(); }, [visible, invalidate]);
   return <>{drawn.map((part, index) => <mesh key={part.key} geometry={part.geometry} material={part.material} visible={visible[index]} renderOrder={part.material.transparent ? 1 : 0}
     onClick={(event: ThreeEvent<MouseEvent>) => { if (!visible[index]) return; event.stopPropagation(); if (event.delta <= 4) onPick(part.pick); }}/>)}</>;

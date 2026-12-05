@@ -3,8 +3,8 @@
 //! nothing else builds a small marker file, its receipt keeps the area and the
 //! hero's classes, the install hands them to the app, and the app's package
 //! holds the game's name and select screen stylesheets with the area written in.
-//! With the app's switches the area is refused. One test: the switch is shared
-//! by the whole process.
+//! The app's switches apply it; with the switch closed (test builds only) the
+//! area is refused. One test: the switch is shared by the whole process.
 use deadlock_components::name_area;
 use deadlock_components::name_pictures::{LOGO_STYLE, ROSTER_STYLE};
 use deadlock_components::hero_tags;
@@ -98,6 +98,13 @@ fn project() -> Project {
 
 #[test]
 fn a_name_area_built_alone_reaches_the_app_s_shared_package_and_follows_the_switch() {
+    let result = std::panic::catch_unwind(a_name_area_built_alone);
+    name_area::open_for_test(None);
+    if let Err(panic) = result {
+        std::panic::resume_unwind(panic);
+    }
+}
+fn a_name_area_built_alone() {
     let w = world();
     let clock = TimingRecorder::new("name area build");
     let service = BuildService {
@@ -105,12 +112,14 @@ fn a_name_area_built_alone_reaches_the_app_s_shared_package_and_follows_the_swit
     };
     let mut project = project();
 
-    // The app's switches: refused, with its plain sentence.
+    // The switch closed: refused, with its plain sentence.
+    name_area::open_for_test(Some(name_area::Switches { area: false }));
     let error = service.build(&mut project, false, false).unwrap_err().to_string();
     assert!(error.contains(name_area::SWITCHED_OFF), "{error}");
 
-    name_area::open_for_test(Some(name_area::Switches { area: true }));
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    // The app's own switches apply it.
+    name_area::open_for_test(None);
+    {
         // A build of the area only: the project's small marker file, nothing else.
         let output = service.build(&mut project, false, false).unwrap().vpk.unwrap();
         let built = Vpk::open(&output).unwrap();
@@ -146,10 +155,26 @@ fn a_name_area_built_alone_reaches_the_app_s_shared_package_and_follows_the_swit
         let state_of = |id: &str| deadlock_desktop::hero_tags::name_area_state(Path::new(&w.settings.pak), &state, HERO, id);
         let view = state_of(&project.id);
         assert!(view.open && view.reason.is_none() && view.other.is_none(), "{view:?}");
-        assert_eq!(view.game, name_area::GameArea { height: 160, width: 500, bottom: 0, left: 0, space: 600, read: true });
+        assert_eq!(view.game, name_area::GameArea { height: 160, width: 500, bottom: 0, left: 0, space: 600, read: true, fade: None });
         assert_eq!(view.limits, deadlock_project::name_area::LIMITS);
         let source = stored.values.values().next().unwrap().entry.source.clone();
         assert_eq!(state_of("another-project").other, Some(source), "another project's page names the mod whose area shows");
+
+        // Another maker's add-on with a lower number carrying the style file for the hero's name: the
+        // game reads its copy, so Installed mods names it; a reconcile cannot place the package below it.
+        let front = addons.join("pak01_dir.vpk");
+        let stage = w.temp.path().join("front");
+        safety::atomic_write(&stage.join(LOGO_STYLE), compiled(LOGO_TEXT)).unwrap();
+        let spare = w.temp.path().join("pak42_dir.vpk");
+        write_vpk(&stage, &[LOGO_STYLE.to_owned()], &spare, None, 2, &mut || Ok(())).unwrap();
+        fs::rename(&spare, &front).unwrap();
+        let found = shared_tags::check(&state, &w.settings, Ok(Default::default()));
+        assert_eq!(found.area_lost_to, ["pak01_dir.vpk"], "{found:?}");
+        let line = shared_tags::reconcile(&state, &w.settings, Ok(Default::default()), &w.token).unwrap();
+        assert!(line.contains("pak01_dir.vpk") && line.contains("style file for the hero's name") && line.contains("name area"), "{line}");
+        fs::remove_file(&front).unwrap();
+        shared_tags::reconcile(&state, &w.settings, Ok(Default::default()), &w.token).unwrap();
+        assert!(package.is_file() && shared_tags::check(&state, &w.settings, Ok(Default::default())).area_lost_to.is_empty());
 
         // Another area since the build stops a reinstall: build again.
         let mut changed = project.clone();
@@ -157,14 +182,10 @@ fn a_name_area_built_alone_reaches_the_app_s_shared_package_and_follows_the_swit
         let error = service.install(&mut changed, &output, true).unwrap_err().to_string();
         assert!(error.contains(deadlock_pipeline::build::BUILD_AGAIN), "{error}");
 
-        // With the app's switches the recorded area is not applied: the package goes.
-        name_area::open_for_test(None);
+        // With the switch closed the recorded area is not applied: the package goes.
+        name_area::open_for_test(Some(name_area::Switches { area: false }));
         shared_tags::reconcile(&state, &w.settings, Ok(Default::default()), &w.token);
         assert!(!package.exists());
         assert!(!deadlock_desktop::hero_tags::name_area_state(Path::new(&w.settings.pak), &state, HERO, &project.id).open, "nothing shown with the switch off");
-    }));
-    name_area::open_for_test(None);
-    if let Err(panic) = result {
-        std::panic::resume_unwind(panic);
     }
 }

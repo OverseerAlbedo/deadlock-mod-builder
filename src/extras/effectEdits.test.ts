@@ -15,6 +15,7 @@ import {
   sharedLeftOut,
   alsoUsedReach,
   partUnreached,
+  partUsers,
   pausedRows,
   replacementConflicts,
   stripBackground,
@@ -118,6 +119,11 @@ describe("effect edits", () => {
     expect(unreachedReason("opacity", effectTrees.trees[0].multipliers.opacity)).toBe("Its parts are 3D models, ground decals or lights, which have no opacity setting.");
     expect(unreachedReason("size", effectTrees.trees[0].multipliers.size)).toBeNull();
     expect(unreachedReason("glow", { changes: 0, adds: 0, no_setting: 0, game_input: 2, parts_reached: 0, visible_parts: 2 })).toBe("The game sets its brightness while the effect plays.");
+    // Every part that draws lies outside the hero's folders (the counts leave those out): not "draws nothing".
+    const none = { changes: 0, adds: 0, no_setting: 0, game_input: 0, parts_reached: 0, visible_parts: 0 };
+    expect(unreachedReason("size", none)).toBe("This effect draws nothing this could change.");
+    expect(unreachedReason("size", none, { outside: 3, included: 0 })).toBe("Its parts lie outside the hero's own folders and are left out; Advanced can include them.");
+    expect(unreachedReason("size", none, { outside: 3, included: 1 })).toBeNull();
   });
   it("says per part why Size, Brightness or Opacity do not reach it", () => {
     const [, core, smoke] = effectTrees.trees[0].parts;
@@ -150,9 +156,22 @@ describe("parts other heroes use", () => {
     expect(changesSomething({ shared: [DEBRIS] })).toBe(false);
     expect(leftOut({ shared: [DEBRIS], excluded: [DEBRIS] }, debris)).toBe("user");
   });
+  it("name who else the game shows a part outside the hero's folders for, as its data knows it", () => {
+    // The fixture's tracer: an effect of the game holds the part as a child.
+    expect(partUsers(tracer, debris)).toEqual(["other"]);
+    expect(partUsers({ ...tracer, also_used_by: undefined }, debris)).toEqual([]);
+    const record = (kind: "hero" | "every_hero" | "item" | "other", parts: string[]) => ({ kind, record: kind, name: kind, text: kind, parts });
+    // A record naming the part's parent reaches the part; one naming only another part does not.
+    const users = (records: ReturnType<typeof record>[], part = debris) => partUsers({ ...tracer, also_used_by: { records, effects: [], note: "" } }, part);
+    expect(users([record("item", [TRACER])])).toEqual(["items"]);
+    expect(users([record("hero", [DEBRIS]), record("item", [DEBRIS]), record("every_hero", [DEBRIS])])).toEqual(["heroes", "items"]);
+    // Another game record (a creature's, a map object's) is game data, not an effect.
+    expect(users([record("other", [DEBRIS.toUpperCase()])])).toEqual(["data"]);
+    expect(users([record("hero", [DEBRIS])], tracer.parts[0])).toEqual([]);
+  });
   it("count as Advanced settings only when ticked in", () => {
     expect(advancedText({})).toBe("");
-    expect(advancedText({ shared: [DEBRIS] })).toBe("Advanced settings are active: 1 part shared with other heroes included.");
+    expect(advancedText({ shared: [DEBRIS] })).toBe("Advanced settings are active: 1 part from outside the hero's folders included.");
     expect(sharedLeftOut(tracer, {}).map((p) => p.label)).toEqual(["Impact debris"]);
     expect(sharedLeftOut(tracer, { shared: [DEBRIS] })).toEqual([]);
   });

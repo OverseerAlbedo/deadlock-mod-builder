@@ -1,6 +1,6 @@
 // i18n-area: build
-import { useEffect, useRef } from 'react';
-import type { HeroPiece, InspectionReport } from './models';
+import { useEffect, useRef, useState } from 'react';
+import type { HeroPiece, InspectionReport, OwnPart } from './models';
 import { tc, tp, useT } from '../i18n';
 import { T } from '../i18n/T';
 import { nameList } from './words';
@@ -140,6 +140,44 @@ export function withPieceChoice(choices: PieceChoices, node: string, piece: Hero
   return next;
 }
 
+/** Whether a build keeps a piece of a gun node kept whole: every piece is kept unless its switch
+ * is off (Rust `built_in::gun_off_ids`). */
+export const gunPieceKept = (choices: PieceChoices, node: string, id: string) => choices[node]?.[id] !== false;
+/** The choices with one gun piece switched: only a piece switched off is saved. */
+export function withGunPieceChoice(choices: PieceChoices, node: string, id: string, kept: boolean): PieceChoices {
+  const row = { ...(choices[node] ?? {}) };
+  if (kept) delete row[id]; else row[id] = false;
+  const next = { ...choices };
+  if (Object.keys(row).length) next[node] = row; else delete next[node];
+  return next;
+}
+
+/** The separate parts of your own meshes as switched on Mesh mapping: mesh name to part id to
+ * kept. Every part is kept by default, so only `false` is ever saved (Rust `own_parts::cut`). */
+export type OwnPartChoices = Record<string, Record<string, boolean>>;
+export const ownPartKept = (choices: OwnPartChoices, mesh: string, id: string) => choices[mesh]?.[id] !== false;
+/** The key of a part of your mesh in the preview (a part id is unique only in its mesh). */
+export const ownPartKey = (mesh: string, id: string) => `${mesh}\n${id}`;
+/** The choices with one part switched: only a part switched off is saved. */
+export function withOwnPartChoice(choices: OwnPartChoices, mesh: string, id: string, kept: boolean): OwnPartChoices {
+  const row = { ...(choices[mesh] ?? {}) };
+  if (kept) delete row[id]; else row[id] = false;
+  const next = { ...choices };
+  if (Object.keys(row).length) next[mesh] = row; else delete next[mesh];
+  return next;
+}
+/** Your meshes with separate parts, each under the first render node (not a lower detail level) that shows it. */
+export function ownPartsNodes(report: InspectionReport, saved: Mappings): Record<string, string[]> {
+  const effective = effectiveMappings(report, saved);
+  const out: Record<string, string[]> = {};
+  for (const mesh of Object.keys(report.own_parts ?? {})) {
+    if (!report.own_parts?.[mesh]?.length) continue;
+    const node = report.model.meshes.find(node => !node.lower_lod && mappedTargets(effective[node.name]).includes(mesh));
+    if (node) (out[node.name] ??= []).push(mesh);
+  }
+  return out;
+}
+
 /** Render nodes with no choice yet (no saved row and no match from the analysis): the build cannot
  * use the project until each has one. */
 export function nodesNeedingChoice(report: InspectionReport, saved: Mappings): string[] {
@@ -225,15 +263,19 @@ export function AddUnused({ report, meshes, busy, update, className }: { report:
 /** The table: one row per render node of the hero, its Action and the meshes it shows.
  * `point`: the row the pointer is on (or null), for a preview to light; `marked`: a row to mark
  * (for example the part clicked in a preview), scrolled into view when it changes. */
-export function MappingTable({ report, meshes, busy, update, point, marked, pieces, updatePieces }: {
+export function MappingTable({ report, meshes, busy, update, point, marked, pieces, updatePieces, ownParts, updateOwnParts, pointPart }: {
   report: InspectionReport; meshes: Mappings; busy: boolean; update: (meshes: Mappings) => void; point?: (node: string | null) => void; marked?: string | null;
   /** The hero's own pieces as switched, and the edit of one switch (without it the pieces are not listed). */
   pieces?: PieceChoices; updatePieces?: (pieces: PieceChoices) => void;
+  /** The separate parts of your meshes as switched, the edit of one switch (without it they are not
+   * listed), and the part the pointer is on (`ownPartKey`, or null). */
+  ownParts?: OwnPartChoices; updateOwnParts?: (parts: OwnPartChoices) => void; pointPart?: (key: string | null) => void;
 }) {
   const t = useT();
   const effective = effectiveMappings(report, meshes);
   const withPieces = new Set(updatePieces ? piecesNodes(report, meshes).map(node => node.name) : []);
   const sources = report.dmx.meshes.map(mesh => mesh.name);
+  const withParts = updateOwnParts ? ownPartsNodes(report, meshes) : {};
   const body = useRef<HTMLTableSectionElement>(null);
   useEffect(() => {
     if (!marked) return;
@@ -250,6 +292,8 @@ export function MappingTable({ report, meshes, busy, update, point, marked, piec
       const fromAnalysis = meshes[node.name] === undefined && value !== undefined;
       const selected = mappedTargets(value);
       const own = withPieces.has(node.name) && updatePieces ? <PiecesRow key={`${node.name} pieces`} node={node.name} pieces={node.pieces ?? []} choices={pieces ?? {}} busy={busy} update={updatePieces}/> : null;
+      const gun = updatePieces && !node.lower_lod && value === '@keep' && (node.gun_pieces?.length ?? 0) > 0 ? <GunPiecesRow key={`${node.name} gun`} node={node.name} pieces={node.gun_pieces ?? []} choices={pieces ?? {}} busy={busy} update={updatePieces}/> : null;
+      const parts = updateOwnParts ? (withParts[node.name] ?? []).map(mesh => <OwnPartsRow key={`${node.name} own ${mesh}`} mesh={mesh} parts={report.own_parts?.[mesh] ?? []} choices={ownParts ?? {}} busy={busy} update={updateOwnParts} point={pointPart}/>) : [];
       return [<tr key={node.name} data-node={node.name} className={marked === node.name ? 'marked' : undefined}
         onMouseEnter={point && (() => point(node.name))} onMouseLeave={point && (() => point(null))}>
         <td>{node.name}{node.lower_lod && <small className="muted"> · {t('Lower detail')}</small>}{fromAnalysis && <small className="muted"> · {t('Suggested')}</small>}</td>
@@ -265,7 +309,7 @@ export function MappingTable({ report, meshes, busy, update, point, marked, piec
               <span>{source}</span>
             </label>)}
           </div>}</td>
-      </tr>, own];
+      </tr>, ...parts, own, gun];
     })}
   </tbody></table></div>;
 }
@@ -295,6 +339,70 @@ function PiecesRow({ node, pieces, choices, busy, update }: { node: string; piec
         </li>;
       })}
     </ul>
+  </td></tr>;
+}
+
+/** Under a gun node kept whole ("Keep original"): the connected pieces of the hero's gun, each with a
+ * Keep switch, on by default, so one piece (a hose running to the back) can be left out alone. Folded
+ * with its count while every piece is kept. Labels are the game's bone and material names. */
+function GunPiecesRow({ node, pieces, choices, busy, update }: { node: string; pieces: HeroPiece[]; choices: PieceChoices; busy: boolean; update: (pieces: PieceChoices) => void }) {
+  const t = useT();
+  const kept = pieces.filter(piece => gunPieceKept(choices, node, piece.id)).length;
+  const [open, setOpen] = useState(kept < pieces.length);
+  useEffect(() => { if (kept < pieces.length) setOpen(true); }, [kept, pieces.length]);
+  return <tr className="mapping-pieces mapping-gun-pieces" data-gun-pieces={node}><td colSpan={3}>
+    <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary className="mapping-pieces-head"><strong>{t('The hero’s own pieces in this part')}</strong> <small className="muted">{t('{kept} of {count} kept', { kept, count: pieces.length })}</small></summary>
+      <ul className="mapping-piece-list" aria-label={t('The hero’s own pieces in {node}', { node })}>
+        {pieces.map(piece => <li key={piece.id} className="mapping-piece">
+          <label className="motion-switch">
+            <input type="checkbox" role="switch" checked={gunPieceKept(choices, node, piece.id)} disabled={busy} aria-label={t('Keep {piece}', { piece: piece.label })}
+              onChange={event => update(withGunPieceChoice(choices, node, piece.id, event.target.checked))}/>
+            <span className="motion-switch-track" aria-hidden="true"/>
+            <span className="mapping-piece-name">{piece.label}</span>
+          </label>
+          {piece.on_body && <span className="mapping-piece-tag">{t('hangs on the body')}</span>}
+          <small className="muted">{tp(piece.faces, { one: '{count} face', other: '{count} faces' })}</small>
+        </li>)}
+      </ul>
+    </details>
+  </td></tr>;
+}
+
+/** A part's name: its materials as the model names them (file names without the eight-digit mark
+ * preparation adds), the most used first. */
+const partName = (part: OwnPart) => nameList(part.materials.map(material => material.replace(/\\/g, '/').split('/').pop()!.replace(/\.vmat$/i, '').replace(/_[0-9a-f]{8}$/, '')));
+
+/** Under the render node that shows one of your meshes: the mesh's separate parts (pieces not
+ * connected to its main body), each with a Keep switch, on by default. Folded with its count while
+ * every part is kept. Pointing at a part lights it in the preview. Names are the model's material
+ * names and stay as they come. */
+function OwnPartsRow({ mesh, parts, choices, busy, update, point }: { mesh: string; parts: OwnPart[]; choices: OwnPartChoices; busy: boolean; update: (parts: OwnPartChoices) => void; point?: (key: string | null) => void }) {
+  const t = useT();
+  const kept = parts.filter(part => ownPartKept(choices, mesh, part.id)).length;
+  const [open, setOpen] = useState(kept < parts.length);
+  useEffect(() => { if (kept < parts.length) setOpen(true); }, [kept, parts.length]);
+  return <tr className="mapping-pieces mapping-own-parts" data-own-parts={mesh}><td colSpan={3}>
+    <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary className="mapping-pieces-head"><strong>{t('Your model’s separate parts')}</strong> <small className="muted">{t('{mesh}: {kept} of {count} kept', { mesh, kept, count: parts.length })}</small></summary>
+      <ul className="mapping-piece-list" aria-label={t('Separate parts of {mesh}', { mesh })}>
+        {parts.map(part => {
+          const name = partName(part);
+          const on = ownPartKept(choices, mesh, part.id);
+          const key = ownPartKey(mesh, part.id);
+          return <li key={part.id} className="mapping-piece" onMouseEnter={point && (() => point(key))} onMouseLeave={point && (() => point(null))}>
+            <label className="motion-switch">
+              <input type="checkbox" role="switch" checked={on} disabled={busy} aria-label={t('Keep {part}', { part: name })}
+                onFocus={point && (() => point(key))} onBlur={point && (() => point(null))}
+                onChange={event => update(withOwnPartChoice(choices, mesh, part.id, event.target.checked))}/>
+              <span className="motion-switch-track" aria-hidden="true"/>
+              <span className="mapping-piece-name">{name}</span>
+            </label>
+            <small className="muted">{tp(part.faces, { one: '{count} face', other: '{count} faces' })}</small>
+          </li>;
+        })}
+      </ul>
+    </details>
   </td></tr>;
 }
 

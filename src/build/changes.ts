@@ -9,7 +9,7 @@ const key = (id: string) => `dmb.lastBuild.${id}`;
 /** Names for the project parts people change between builds. */
 const TOP: Record<string, string> = {
   original_model: m('Hero'), dmx: m('Prepared model'), preparation_source: m('Model file'), materials: m('Materials'),
-  meshes: m('Mesh mapping'), mesh_pieces: m('Mesh mapping'), lod_strategy: m('Detail levels'), vpk_number: m('VPK slot'), textures: m('Texture folder'),
+  meshes: m('Mesh mapping'), mesh_pieces: m('Mesh mapping'), own_parts: m('Mesh mapping'), lod_strategy: m('Detail levels'), vpk_number: m('VPK slot'), textures: m('Texture folder'),
   compile_model: m('Output settings'), build_vpk: m('Output settings'), install: m('Output settings'),
   animation_policy: m('Animation settings'), ag2_mode: m('Animation settings'),
   // Named exactly as `humanize` would name them, so that they can be translated.
@@ -29,6 +29,8 @@ const CUSTOMIZATION: Record<string, string> = {
   item_icons: m('Item icons'), item_names: m('Item names'), map_textures: m('Map textures'), hero_tags: m('Hero tags'), hero_colors: m('Tag and icon colors'), name_pictures: m('Name picture'), name_area: m('Name area'),
   animations: m('Animations'), effects: m('Effects'), audio: m('Audio'), enabled: m('Customization on or off'), model_enabled: m('Character model on or off'),
   face_layers: m('Face layers'), hero_materials: m('Hero materials'), effect_edits: m('Effect edits'), ability_objects: m('Ability objects'), reload_door: m('Reload door'),
+  // The name of the box its switches sit in on Extras → Effects (the one group of `part_effects.json`).
+  part_effects: m('Jetpack effects'),
 };
 /** Bookkeeping that changes on every save or analysis, never a reason the mod looks different. */
 const IGNORED = new Set(['schema', 'id', 'name', 'preparation_report', 'expected_dmx_sha256', 'reviewed', 'physics_offered', 'review_lods']);

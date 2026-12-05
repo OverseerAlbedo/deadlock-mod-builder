@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorText } from "../api";
 import type { ExtraMedia, ExtraPreviewRequest } from "./models";
 import { isNotAPicture, markPicture } from "./pictureChecks";
+import { isStaleAssets, useStaleAssets } from "./staleAssets";
 
 export function parseExtraMedia(data: ArrayBuffer): ExtraMedia {
   if (data.byteLength < 4) throw new Error("Incomplete asset preview.");
@@ -96,7 +97,12 @@ export function useExtraMedia(
     error: string;
   }>({ key: "", media: null, url: "", loading: false, error: "" });
   const serialized = JSON.stringify(request);
-  const key = `${serialized}:${identity}`;
+  // The page raises `epoch` after it loaded the hero's assets again (the game's files changed
+  // under the old ones), so a failed preview asks again even when its picture is unchanged.
+  const { epoch, report } = useStaleAssets();
+  const key = `${serialized}:${identity}:${epoch}`;
+  const reportRef = useRef(report);
+  reportRef.current = report;
   // A replacement picture (icons, item icons): whether its file reads as a picture.
   const picture = request?.source && (request.kind === "icons" || request.kind === "items") ? request.source : "";
   useEffect(() => {
@@ -123,6 +129,7 @@ export function useExtraMedia(
         .catch((error) => {
           if (controller.signal.aborted) return;
           if (picture && isNotAPicture(previewError(error))) markPicture(picture, false);
+          if (isStaleAssets(previewError(error))) reportRef.current?.();
           setState({
             key,
             media: null,

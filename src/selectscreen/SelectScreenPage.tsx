@@ -15,6 +15,7 @@ import { ReplacementEditor } from '../extras/ExtrasPage';
 import { AssetPreview, AssetThumbnail } from '../extras/AssetPreview';
 import { abilityPictures, type AssetItem, assetItems, namePictures, shownAssetLabel, newReplacementRow, replacementStatus, rosterEntry, sameTarget } from '../extras/models';
 import { savedHeroTags } from '../extras/heroTags';
+import { StaleAssetsContext, useStaleAssetsReload } from '../extras/staleAssets';
 import { tagColorCount } from './heroTagColors';
 import { HeroTagsEditor } from './HeroTagsEditor';
 import { NamePictureEditor } from './NamePictureEditor';
@@ -86,6 +87,11 @@ export function SelectScreenPage(props: SelectScreenPageProps) {
       void discoverAssets();
     }
   }, [noHero, assetCatalog, discoverAssets, canDiscover, disabled, assetsLoading, project.id, project.original_model]);
+  // A game update while the project is open makes the loaded assets stale: the first preview that
+  // says so loads them again by itself, once, and the pictures ask again after it (their identity
+  // has no revision here, so `useExtraMedia` follows the reload's own count). It waits for the menu
+  // animation list too: both loads take the backend's one operation at a time.
+  const staleAssets = useStaleAssetsReload({discover: noHero ? undefined : discoverAssets, canDiscover, disabled, discovering: assetsLoading || discovering});
   // The roster picture: the one icons row Rust marks, edited as Extras edits icons.
   const roster = rosterEntry(assetCatalog);
   const iconRows = project.customization.icons ?? [];
@@ -143,7 +149,7 @@ export function SelectScreenPage(props: SelectScreenPageProps) {
     : catalog ? (clips.length ? null : <p className="hint">{t('The game names no menu animation for this hero.')}</p>)
       : discovering ? <p className="hint" role="status">{t('Loading the hero’s menu animations…')}</p>
         : <div className="clip-list-empty" role="status"><p className="hint">{!canDiscover ? t('Choose the game’s pak01_dir.vpk in Settings to see the hero’s menu animations.') : listError ? t('The hero’s animation list could not be read: {reason}', {reason: listError}) : t('The hero’s animation list is not loaded.')}</p>{canDiscover && <button type="button" onClick={discover}>{listError ? t('Try again') : t('Load the animation list')}</button>}</div>;
-  return <StudioFrame label={t('Select screen')} className="motion-page select-screen-page">
+  return <StaleAssetsContext.Provider value={staleAssets}><StudioFrame label={t('Select screen')} className="motion-page select-screen-page">
     <h1 className="sr-only">{t('Select screen')}</h1>
     <StudioTopBar title={t('Select screen')} badge={changes ? tp(changes, {one: '{count} change', other: '{count} changes'}) : t('As the game has it')} badgeTone={changes ? undefined : 'ok'}
       status={t('{hero} · what the hero select screen and the menus show of the hero', {hero})}/>
@@ -234,5 +240,5 @@ export function SelectScreenPage(props: SelectScreenPageProps) {
             </div>}
       </section>
     </div>
-  </StudioFrame>;
+  </StudioFrame></StaleAssetsContext.Provider>;
 }

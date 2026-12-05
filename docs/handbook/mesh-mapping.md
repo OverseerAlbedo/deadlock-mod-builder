@@ -54,6 +54,24 @@ Turning **Keep** on shows the piece at once, without Analyze. While a piece is
 kept, the page loads the hero's own parts by itself, whatever **Load 3D
 previews automatically** says; a load that fails waits for **Try again**.
 
+Under the hero's gun kept with **Keep original**, the same list shows the
+gun's own pieces (a hose, a strap), folded with its count while all are kept.
+Every piece is kept by default; a piece that hangs on the body is marked
+**hangs on the body**. Turning **Keep** off leaves that piece out of the gun
+in every detail level once you analyze and build; the preview still draws the
+whole gun.
+
+## Your model's separate parts
+
+A mesh of your model can hold parts that are not connected to its body: an
+ornament on the back, a cape, a hat. Under the part that shows the mesh,
+**Your model's separate parts** lists them (folded, with their count, while all
+are kept), named by their materials and largest first, each with a **Keep**
+switch. Turn **Keep** off to leave a part out of the mod: it goes from the
+preview at once, and Analyze and the build leave it out at every detail level.
+Point at a part to light it in the preview. Tiny bits are not listed and always
+stay.
+
 On Doorman, the page also shows the choice for his reload door (see
 [Objects](objects.md#doormans-reload-door)).
 
@@ -71,5 +89,7 @@ ticking either one ticks both.
 > - Part of your model is missing in game: look under **Not shown in game** and
 >   add those meshes.
 > - The hero's own gun shows beside yours: turn its **Keep** switch off.
+> - A piece of your own model you do not want shows in game: turn its **Keep**
+>   switch off under **Your model's separate parts**.
 > - Moving parts need this step before they can swing; see
 >   [Moving parts do not move](../TROUBLESHOOTING.md#moving-parts-do-not-move).

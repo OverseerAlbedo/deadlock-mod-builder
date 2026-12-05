@@ -504,3 +504,70 @@ fn fresh_inspection_authorizes_only_source_bound_no_cloth_extensions() {
             .is_err());
     }
 }
+
+/// A separate part of the user's model switched off: the custom-bone source contract
+/// names the model the build compiles (without the part), the one the motion checks
+/// read back from the prepared file and the project's switches.
+#[test]
+fn the_custom_bone_contract_names_the_model_without_the_switched_off_parts() {
+    let temp = tempfile::tempdir().unwrap();
+    let original = fixture("absent-original.vmdl_c");
+    let candidate = fixture("absent-candidate.vmdl_c");
+    let mut project = Project::default();
+    project.original_model = "models/test/model.vmdl_c".into();
+    project.imported_source = temp.path().join("source").display().to_string();
+    project.original_compiled = temp.path().join("original.vmdl_c").display().to_string();
+    project.dmx = temp.path().join("replacement.dmx").display().to_string();
+    project.generate_materials = false;
+    project.meshes = BTreeMap::from([
+        ("body".into(), MeshMapping::One("body".into())),
+        ("cape".into(), MeshMapping::One("cape".into())),
+    ]);
+    let source = format!("{}\n{{ rootNode={{_class=\"RootNode\" children=[{{_class=\"RenderMeshList\" children=[{{_class=\"RenderMeshFile\" name=\"body\" filename=\"models/test/body.dmx\"}},{{_class=\"RenderMeshFile\" name=\"cape\" filename=\"models/test/cape.dmx\"}}]}}]}} }}", deadlock_model::modeldoc::header(28).unwrap());
+    write(&Path::new(&project.imported_source).join(project.source_model()), source);
+    for material in ["cloth", "hat"] {
+        write(&Path::new(&project.imported_source).join(format!("models/test/{material}.vmat")), b"Layer0 { shader=\"citadel_character.vfx\" }");
+    }
+    write(Path::new(&project.original_compiled), &original);
+    let data = container::read_blocks(&candidate, "DATA").unwrap().remove(0);
+    let skeleton = Skeleton::from_value(data.root.get("m_modelSkeleton").unwrap()).unwrap();
+    // The body: a strip of 60 triangles on the custom bone; apart from it a hat of its own
+    // material, 30 triangles held by the root.
+    let strip = |at: f64, triangles: usize, bone: &str, material: &str, mesh: &mut serde_json::Value| {
+        let first = mesh["positions"].as_array().unwrap().len();
+        for i in 0..triangles + 2 {
+            mesh["positions"].as_array_mut().unwrap().push(serde_json::json!([at + (i / 2) as f64, (i % 2) as f64, 0.]));
+            mesh["weights"].as_array_mut().unwrap().push(serde_json::json!([[bone, 1.]]));
+        }
+        for t in 0..triangles {
+            let corner = mesh["normals"].as_array().unwrap().len();
+            for _ in 0..3 {
+                mesh["normals"].as_array_mut().unwrap().push(serde_json::json!([0., 0., 1.]));
+                mesh["uvs"][0].as_array_mut().unwrap().push(serde_json::json!([0., 0.]));
+            }
+            mesh["faces"].as_array_mut().unwrap().push(serde_json::json!({"vertices": [first + t, first + t + 1, first + t + 2], "corners": [corner, corner + 1, corner + 2], "material": format!("models/test/{material}.vmat")}));
+        }
+    };
+    let empty = |name: &str| serde_json::json!({"name": name, "positions": [], "normals": [], "uvs": [[]], "colors": [], "weights": [], "faces": []});
+    let mut body = empty("body");
+    strip(0., 60, "custom_skirt_tip", "cloth", &mut body);
+    strip(100., 30, "root", "hat", &mut body);
+    let mut cape = empty("cape");
+    strip(0., 2, "root", "cloth", &mut cape);
+    let prepared: PreparedReport = serde_json::from_value(serde_json::json!({"meshes": [body, cape]})).unwrap();
+    export_dmx(&prepared, &skeleton, Path::new(&project.dmx)).unwrap();
+    project.own_parts = BTreeMap::from([("body".into(), BTreeMap::from([("hat".into(), false)]))]);
+    let mut settings = Settings::default();
+    settings.workspace = temp.path().join("work").display().to_string();
+    let cancel = CancellationToken::new();
+    let clock = TimingRecorder::new("own-parts-custom-bones");
+    let runner = Runner::new(temp.path().join("logs"), cancel.clone(), RunnerOptions::default()).unwrap();
+    let reader = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../resources/native/cloth-reader").canonicalize().unwrap();
+    let pipeline = ModelPipeline { settings: &settings, runner: &runner, cancel: &cancel, clock: &clock, log: &|_| {}, reader_root: &reader };
+    let report = pipeline.inspect(&mut project).unwrap();
+    assert_eq!(report.geometry.meshes.iter().find(|m| m.name == "body").unwrap().triangles, 60, "the hat is left out");
+    let contract = report.source_binding().expect("the custom bone has its source contract");
+    let compiled = deadlock_pipeline::own_parts::source_digest(Path::new(&project.dmx), &project.own_parts, &cancel).unwrap();
+    assert_eq!(contract.source_sha256, compiled);
+    assert_ne!(compiled, deadlock_core::safety::digest(Path::new(&project.dmx)).unwrap(), "the prepared file itself has the hat");
+}

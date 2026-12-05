@@ -26,7 +26,9 @@ use serde::Serialize;
 
 pub const STYLE_FORM: &str = "The game's style file for the hero's name is stored in a way this version of the app does not know, so the name area was not written.";
 pub const NO_RULE: &str = "The game's style file for the hero's name has no rule to add this hero's name area after, so the name area was not written.";
-/// A build of a project with a name area while the app keeps it switched off.
+/// A build of a project with a name area while the switch is off: reachable only
+/// with a test's own switches (`open_for_test`), never in this version's app,
+/// whose switch is on; kept with its help for a version that turns it off again.
 pub const SWITCHED_OFF: &str = "This version of the app cannot apply a larger or moved name area yet, so a project with one is not built or installed.";
 
 /// The switches of the name area.
@@ -35,8 +37,8 @@ pub struct Switches {
     /// Build and apply a larger or moved name area.
     pub area: bool,
 }
-/// The switches of the app: OFF until the name area is confirmed in the game.
-pub const SWITCHES: Switches = Switches { area: false };
+/// The switches of the app: the name area is built and applied.
+pub const SWITCHES: Switches = Switches { area: true };
 #[cfg(feature = "object-test-switches")]
 static TEST_SWITCHES: std::sync::Mutex<Option<Switches>> = std::sync::Mutex::new(None);
 /// Other switches for tests only (feature `object-test-switches`, never enabled
@@ -68,10 +70,21 @@ pub struct GameArea {
     pub left: i32,
     pub space: i32,
     pub read: bool,
+    /// How the game fades the hero's name towards its right end, when it does.
+    pub fade: Option<Fade>,
+}
+/// A fade the game draws over the hero's name (`opacity-brush` of a linear
+/// gradient on the hero's `#LogoImage`): full until `start` percent of the
+/// name's width, then fainter until `end`, where `opacity` percent is left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Fade {
+    pub start: u8,
+    pub end: u8,
+    pub opacity: u8,
 }
 /// The info box's width when the select screen's rule has none.
 const USUAL_SPACE: i32 = 600;
-const USUAL: GameArea = GameArea { height: 160, width: 500, bottom: 0, left: 0, space: USUAL_SPACE, read: false };
+const USUAL: GameArea = GameArea { height: 160, width: 500, bottom: 0, left: 0, space: USUAL_SPACE, read: false, fade: None };
 
 const BASE_LOGO: &str = "#LogoImage";
 const BASE_ROSTER: &str = "#HeroInfo .HeroNameContainer #HeroLogo";
@@ -114,7 +127,25 @@ pub fn game_area(logo: &[u8], roster: &[u8], class: &str) -> GameArea {
         left: pixels(logo, &own, "margin-left").unwrap_or(0),
         space: pixels(roster, INFO_BOX, "width").unwrap_or(USUAL_SPACE),
         read: true,
+        fade: fade(logo, class),
     }
+}
+/// The fade of the hero's name in the hero's own `.hero_<c> #LogoImage` rule,
+/// when it is the form the game uses: `gradient( linear, S% 0%, E% 0%, from(
+/// #rrggbb ), to( #rrggbbaa ) )`, left to right. Any other brush: none.
+fn fade(text: &str, class: &str) -> Option<Fade> {
+    let selector = format!(".{class} {BASE_LOGO}");
+    let rules = hero_styles::rules(text);
+    let value = rules.iter().filter(|r| r.selector == selector).flat_map(|r| hero_styles::values(text, r, "opacity-brush")).last()?;
+    let brush = text[value].trim();
+    let inner = brush.strip_prefix("gradient(")?.trim_start().strip_prefix("linear,")?;
+    let percents: Vec<f64> = inner.split([',', ' ']).filter_map(|t| t.strip_suffix('%')?.parse().ok()).collect();
+    let [start, 0.0, end, 0.0] = percents[..] else { return None };
+    let to = inner.split("to(").nth(1)?.trim_start().strip_prefix('#')?;
+    let alpha = u8::from_str_radix(to.get(6..8)?, 16).ok()?;
+    let whole = |p: f64| (0.0..=100.0).contains(&p).then(|| p.round() as u8);
+    let (start, end) = (whole(start)?, whole(end)?);
+    (start < end).then(|| Fade { start, end, opacity: (f64::from(alpha) * 100.0 / 255.0).round() as u8 })
 }
 /// The game's area of the hero class `class`, read from the game's archive.
 pub fn game_area_in(archive: &deadlock_vpk::Vpk, class: &str) -> GameArea {

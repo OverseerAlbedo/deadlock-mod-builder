@@ -173,6 +173,7 @@
   "One column of a cloth sheet, joined to its neighbours along the model's own physics joints": "布片中的一列，沿模型自带的物理关节与相邻的列相连",
   "{reason}; shared hair movement and twist protection need one non-collapsed chain of at least two weighted bones": "{reason}；共享的头发摆动和扭转保护需要一条至少有两根加权骨骼且未塌缩的链",
   "{reason}; twist protection needs one non-collapsed chain of at least two weighted bones": "{reason}；扭转保护需要一条至少有两根加权骨骼且未塌缩的链",
+  "{reason}; forks into {count} strands, each moving as hair of its own length": "{reason}；分叉成 {count} 股，每股按自身长度像头发一样摆动",
   "{reason}; {count} long hanging strip{s} move{v} like streamers": "{reason}；其中 {count} 条垂下的长条像飘带一样摆动{s}{v}",
   "{reason}; straight, level tail in the rest pose: it hangs under gravity": "{reason}；静止姿势中尾巴水平伸直：它会在重力下垂下",
   "sentence end|.": "。",

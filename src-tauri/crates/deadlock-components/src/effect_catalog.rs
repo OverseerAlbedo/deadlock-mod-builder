@@ -304,6 +304,41 @@ impl Definitions {
     }
 }
 
+impl Definitions {
+    /// The particle files (casefolded compiled paths) that the ability records
+    /// bound by the switched-on hero definitions loading `model` name anywhere inside them
+    /// (nested modifiers too), less every file an enabled hero definition loading
+    /// another model reaches through its own records and links. Records the
+    /// bound abilities only link to are not taken.
+    pub fn own_ability_files(&self, model: &str) -> BTreeSet<String> {
+        let key = model_key(model);
+        // The definitions the game has switched on; all of them only when every one is off.
+        let loading: Vec<&HeroDef> = self.heroes.iter().filter(|h| h.model == key).collect();
+        let on: Vec<&HeroDef> = loading.iter().copied().filter(|h| !h.disabled).collect();
+        let mut files = BTreeSet::new();
+        for hero in if on.is_empty() { loading } else { on } {
+            for (_, ability) in &hero.bound {
+                if let Some(record) = self.records.get(ability) {
+                    files.extend(record.particles.iter().cloned());
+                }
+            }
+        }
+        if files.is_empty() {
+            return files;
+        }
+        for hero in self.heroes.iter().filter(|h| !h.disabled && h.model != key) {
+            for name in self.reach(std::iter::once(hero.key.clone()).chain(hero.bound.iter().map(|(_, a)| a.clone()))) {
+                if let Some(record) = self.records.get(&name) {
+                    for file in &record.particles {
+                        files.remove(file);
+                    }
+                }
+            }
+        }
+        files
+    }
+}
+
 /// Who the game's definitions say uses a model or particle file: the enabled
 /// roster heroes whose definition and bound abilities reach a record naming it,
 /// and whether an item the game sells reaches it. For the installed-mods scan.

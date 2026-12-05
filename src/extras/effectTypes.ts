@@ -259,6 +259,17 @@ export interface EffectTrees {
   trees: EffectTree[];
   counts: EffectCounts;
   warnings: string[];
+  /** The hero's ability effects that sit on a part of the hero (Rust `part_effects`), hidden with a
+   * replacement model unless turned on; only effects that are trees here. Absent when none. */
+  part_groups?: EffectPartGroup[];
+}
+/** One group of effects on a part of the hero (Rust `effect_trees::PartGroupInfo`). */
+export interface EffectPartGroup {
+  id: string;
+  /** English; shown through `showPartEffectText`. */
+  name: string;
+  /** `parts`: what a build hides while the effect is off (absent from an older answer). */
+  effects: { target: string; label: string; parts?: string[] }[];
 }
 /** A part of one of the hero's ambient effects that hangs from a part of the hero the replacement
  * model removes (Rust `ambient_effects::AmbientPart`; paths casefolded, `….vpcf_c`). */

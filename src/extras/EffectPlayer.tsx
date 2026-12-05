@@ -10,7 +10,7 @@ import { api, isDesktop } from "../api";
 import { m, t, tc, tp, useT, type Values } from "../i18n";
 import { closed, nameList, sentences } from "../build/words";
 import type { Project } from "../models";
-import { EFFECTS_NOT_LOADED, type EffectEdit, type EffectTree } from "./effectTypes";
+import { EFFECTS_GAME_CHANGED, EFFECTS_NOT_LOADED, type EffectEdit, type EffectTree } from "./effectTypes";
 import { shownTreeName } from "./effectTexts";
 import {
   DEFAULT_VIEW,
@@ -150,9 +150,14 @@ export interface EffectPlayerProps {
   /** The page's current edit for this effect (saved or not). */
   edit: EffectEdit;
   bridge: PlayerBridge;
+  /** Counts the page's answers of the effect list (`useEffectTrees`): a play refused because the backend had no
+   * list, or a stale one, is tried again when a new answer comes. */
+  listed?: number;
+  /** Such a refusal: the page asks for the effect list again. */
+  onUnlisted?: () => void;
 }
 
-export function EffectPlayer({ project, tree, edit, bridge }: EffectPlayerProps) {
+export function EffectPlayer({ project, tree, edit, bridge, listed, onUnlisted }: EffectPlayerProps) {
   const t = useT();
   const [status, setStatus] = useState<Status>("starting");
   const [line, setLine] = useState<Line>("");
@@ -213,6 +218,17 @@ export function EffectPlayer({ project, tree, edit, bridge }: EffectPlayerProps)
   const latestEdit = useRef(edit);
   latestEdit.current = edit;
   const [attempt, setAttempt] = useState(0);
+  const unlisted = useRef(false);
+  const onUnlistedRef = useRef(onUnlisted);
+  onUnlistedRef.current = onUnlisted;
+  const seenListed = useRef(listed);
+  useEffect(() => {
+    if (seenListed.current === listed) return;
+    seenListed.current = listed;
+    if (!unlisted.current) return;
+    unlisted.current = false;
+    setAttempt((a) => a + 1);
+  }, [listed]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -243,9 +259,15 @@ export function EffectPlayer({ project, tree, edit, bridge }: EffectPlayerProps)
       },
       (cause) => {
         if (!current || !alive.current) return;
-        // The effects were not loaded or the game changed: the strips say so; the player waits.
+        // The effects were not loaded or the game changed: the strips say so; the page loads the list again and
+        // the player plays when it has (after Open… of a project, a new discovery may leave the backend without it).
+        const message = typeof cause === "object" && cause && "message" in cause ? String((cause as { message: unknown }).message) : String(cause);
         setStatus("failed");
-        setLine(typeof cause === "object" && cause && "message" in cause ? String((cause as { message: unknown }).message) : String(cause));
+        setLine(message);
+        if (message === EFFECTS_NOT_LOADED || message === EFFECTS_GAME_CHANGED) {
+          unlisted.current = true;
+          onUnlistedRef.current?.();
+        }
       },
     );
     return () => {
@@ -264,7 +286,12 @@ export function EffectPlayer({ project, tree, edit, bridge }: EffectPlayerProps)
       return;
     }
     const key = JSON.stringify(latestEdit.current);
-    if (key === lastSentEdit.current) return;
+    if (key === lastSentEdit.current) {
+      // Nothing is on its way and the player already has this edit: a call that waited for nothing ends here.
+      waiting.current = false;
+      setUpdating(false);
+      return;
+    }
     inFlight.current = true;
     waiting.current = false;
     lastSentEdit.current = key;

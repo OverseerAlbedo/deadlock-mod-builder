@@ -23,6 +23,13 @@ describe('What changed since the last build', () => {
     await setLanguage('zh-CN');
     try { expect(t('Map textures')).toBe('地图纹理'); } finally { await setLanguage('en'); }
   });
+  it('names the jetpack switches by the box they sit in on Extras → Effects', async () => {
+    const now = structuredClone(base);
+    now.customization = { ...base.customization, part_effects: { shown: ['particles/abilities/airheart/airheart_jetpack.vpcf_c'] } };
+    expect(changesSince(base, now)).toEqual(['Jetpack effects']);
+    await setLanguage('zh-CN');
+    try { expect(t('Jetpack effects')).toBe('喷气背包特效'); } finally { await setLanguage('en'); }
+  });
   it('names the hero tags', () => {
     const now = structuredClone(base);
     now.customization = { ...base.customization, hero_tags: [{ slot: 1, enabled: true, text: 'Sample' }] };

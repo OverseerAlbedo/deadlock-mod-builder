@@ -141,6 +141,16 @@ pub fn load_packet(
     cancel: &CancellationToken,
     clock: &TimingRecorder,
 ) -> Result<Vec<u8>> {
+    load_packet_with(path, cancel, clock, |_, _| None)
+}
+/// `load_packet`, with `extra` adding one key of its own to the packet's metadata (its
+/// buffers appended to the preview's data): left out when it gives None.
+pub fn load_packet_with(
+    path: &Path,
+    cancel: &CancellationToken,
+    clock: &TimingRecorder,
+    extra: impl FnOnce(&Dmx, &mut Preview) -> Option<(&'static str, serde_json::Value)>,
+) -> Result<Vec<u8>> {
     let (source, bytes) = measure(clock, "Read preview DMX", || {
         cancel.check()?;
         let path = path
@@ -193,15 +203,29 @@ pub fn load_packet(
             }
         })
     })?;
-    let preview = measure(clock, "Assemble bind and rest preview", || {
+    let mut preview = measure(clock, "Assemble bind and rest preview", || {
         from_dmx(&document, source, cancel)
     })?;
-    measure(clock, "Encode preview buffers", || preview.packet(cancel))
+    let extra = extra(&document, &mut preview);
+    measure(clock, "Encode preview buffers", || preview.packet_with(extra, cancel))
 }
 impl Preview {
     pub fn packet(&self, cancel: &CancellationToken) -> Result<Vec<u8>> {
+        self.packet_with(None, cancel)
+    }
+    /// The packet with one more metadata key (`load_packet_with`).
+    pub fn packet_with(&self, extra: Option<(&str, serde_json::Value)>, cancel: &CancellationToken) -> Result<Vec<u8>> {
         cancel.check()?;
-        let json = serde_json::to_vec(&self.metadata)?;
+        let json = match extra {
+            None => serde_json::to_vec(&self.metadata)?,
+            Some((key, value)) => {
+                let mut metadata = serde_json::to_value(&self.metadata)?;
+                if let Some(object) = metadata.as_object_mut() {
+                    object.insert(key.to_owned(), value);
+                }
+                serde_json::to_vec(&metadata)?
+            }
+        };
         if json.len() > 16 * 1024 * 1024 {
             return Err(fail("Preview metadata exceeds 16 MiB"));
         }

@@ -178,6 +178,7 @@ describe('The app in Chinese', () => {
     nav('步骤耗时');
     fireEvent.click(screen.getByRole('button',{name:'打开耗时报告…'}));
     expect(await screen.findByText('编译模型')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio',{name:'完整列表'}));
     expect(mocks.open).toHaveBeenCalledWith(expect.objectContaining({title:'打开步骤耗时报告', filters:[{name:'耗时报告', extensions:['json']}]}));
     expect(mocks.timings).toHaveBeenCalledWith('C:\\Reports\\build.json');
     expect(screen.getByRole('columnheader',{name:'自身耗时'})).toBeInTheDocument();

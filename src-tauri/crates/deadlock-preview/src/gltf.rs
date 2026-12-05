@@ -16,6 +16,10 @@ use std::{
 };
 const MAX_INPUT: usize = 512 * 1024 * 1024;
 const MAX_TEXTURE: usize = 32 * 1024 * 1024;
+/// The most pixels one preview texture may have: the build's own limit for
+/// material textures (`deadlock-materials texture_size.rs`, `MAX_PIXELS`), so a
+/// texture of 8192 × 8192 that the build takes is also shown. Keep the two equal.
+const MAX_TEXTURE_PIXELS: u64 = 64 * 1024 * 1024;
 const MAX_JSON: usize = 32 * 1024 * 1024;
 const EXPORTER: &str = include_str!("preview_export.py");
 const SOURCE_HELPERS: &str =
@@ -1988,7 +1992,7 @@ fn validate_image(bytes: &[u8], cancel: &CancellationToken) -> Result<(&'static 
     };
     let reader = image::ImageReader::with_format(Cursor::new(bytes), format);
     let (w, h) = reader.into_dimensions().map_err(err)?;
-    if w == 0 || h == 0 || w > 16384 || h > 16384 || w as u64 * h as u64 > 64_000_000 {
+    if w == 0 || h == 0 || w > 16384 || h > 16384 || w as u64 * h as u64 > MAX_TEXTURE_PIXELS {
         return Err(fail("Preview texture exceeds 64 megapixels"));
     }
     let mut limits = image::Limits::default();

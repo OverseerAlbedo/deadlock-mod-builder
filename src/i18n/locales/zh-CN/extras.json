@@ -212,5 +212,6 @@
   "Other pictures": "其他图片",
   "Map textures": "地图纹理",
   "Another operation is running": "另一个操作正在运行",
+  "The game’s files changed since this hero’s assets were loaded, usually by a game update.": "加载此英雄的资源后，游戏文件已更改，通常是游戏更新所致。",
   "Your replacement model is not prepared yet: prepare it, or untick Include replacement model and textures in Build options to build only the extras": "替换模型尚未准备：请先准备它，或在“构建选项”中取消勾选“包含替换模型和贴图”，只构建附加内容"
 }

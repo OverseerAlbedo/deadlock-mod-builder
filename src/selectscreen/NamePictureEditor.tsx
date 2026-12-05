@@ -12,7 +12,7 @@ import type { ExtraPreviewRequest } from '../extras/models';
 import { useExtraMedia } from '../extras/media';
 import { GradientSlider, type Unit } from '../extras/GradientSlider';
 import { NameAreaControl, useNameAreaState } from './NameArea';
-import { savedNameArea } from './heroNameArea';
+import { TAG_ROW, nameSize, nameSizeMax, savedNameArea, shownArea, sizedName, underName, withNameArea, type FullArea, type NameAreaState } from './heroNameArea';
 
 /** The hero's name picture replaced by the user's SVG (`customization.name_pictures`). Shown only
  * when Rust offers the English name picture as replaceable (the backend's switch). The page
@@ -73,12 +73,24 @@ export function NamePictureEditor({project, update, disabled, entry, active}: {
       </div>}
     </div>
     {row && written && <NameOptions {...answers} layout={nameLayout(row)} disabled={disabled} stage={!areaState?.open}
-      save={layout => write(withNameLayout(savedNamePictures(projectRef.current), layout), true)}/>}
-    <NameAreaControl project={project} update={update} disabled={disabled} state={areaState} picture={row && active && row.enabled !== false ? answers.main.url : undefined}/>
+      grow={areaState?.open && !areaState.reason ? {state: areaState, area: shownArea(savedNameArea(project), areaState.game)} : undefined}
+      save={(layout, area) => {
+        const next = withNamePictureRows(projectRef.current, withNameLayout(savedNamePictures(projectRef.current), layout), true);
+        // The Size past the game's area saves the area with the picture's size, in one step.
+        update(area && areaState ? withNameArea(next, area, areaState.game) : next);
+      }}/>}
+    <NameAreaControl project={project} update={update} disabled={disabled} state={areaState} picture={row && active && row.enabled !== false ? answers.main.url : undefined}
+      shape={shapeOf(answers.main)}/>
   </div>;
 }
 
 type Answer = ReturnType<typeof useExtraMedia>;
+/** The page of a written picture (width, height), when the answer says it. */
+function shapeOf(answer: Answer): [number, number] | undefined {
+  const details = answer.media?.details;
+  const width = Number(details?.width), height = Number(details?.height);
+  return width > 0 && height > 0 ? [width, height] : undefined;
+}
 /** The card's previews: each way at full size in the middle (its small drawing) and the picture as
  * the build writes it (`written`, shown in the replacement box and on the stage). A request equal to
  * another is sent once and shares its answer. */
@@ -99,8 +111,29 @@ const percent: Unit = {
   format: value => `${Math.round(value)}%`,
   parse: text => { const n = Number.parseFloat(text.replace('%', '').trim()); return Number.isFinite(n) ? n : null; },
 };
-/** Layout units of the name area to pixels in the drawing (the game's usual area, 500 × 160, is 300 × 96). */
+/** Layout units of the name area to pixels in the drawing at most (the game's usual area, 500 × 160, is
+ * 300 × 96); a narrower card draws the whole of it smaller. */
 const SCALE = 0.6;
+/** Room round the drawing, and above the area for its label, in layout units. */
+const MARGIN = 20, LABEL = 30;
+
+/** A drawing of the select screen round the name (not the game), in the game's layout units: the
+ * hero's name area with the written picture drawn whole and centred in it, as the game draws the page,
+ * and the tags and ability icons under it at the game's sizes and gaps. */
+function NameStage({url, area, label}: {url: string; area: [number, number]; label: string}) {
+  const width = Math.max(area[0], TAG_ROW) + 2 * MARGIN;
+  const centre = width / 2, top = MARGIN + LABEL, x = centre - area[0] / 2;
+  const {tags, icons, end} = underName(centre, top + area[1]);
+  return <div className="ss-name-stage">
+    <svg role="img" aria-label={label} viewBox={`0 0 ${width} ${end + MARGIN}`} style={{width: `${width * SCALE}px`}}>
+      <rect className="ss-name-area" x={x} y={top} width={area[0]} height={area[1]}/>
+      {url && <image href={url} x={x} y={top} width={area[0]} height={area[1]} preserveAspectRatio="xMidYMid meet"/>}
+      <text className="ss-name-area-label" x={x + area[0]} y={top - 9} textAnchor="end" aria-hidden="true">{label}</text>
+      {tags.map((tag, i) => <rect key={i} className="ss-name-tag" {...tag} rx={3}/>)}
+      {icons.map((icon, i) => <circle key={i} className="ss-name-icon" {...icon}/>)}
+    </svg>
+  </div>;
+}
 
 /** One of the four ways, drawn small: the backend's written picture for it in the area's shape. */
 function Mini({url, area}: {url: string; area: [number, number]}) {
@@ -111,11 +144,14 @@ function Mini({url, area}: {url: string; area: [number, number]}) {
  * place (size and place for Fit and As drawn), and the area drawn in the hero's shape with the
  * picture as the build writes it. The backend writes the picture and reads the area from the
  * game's files; one step per change (none for a choice already made), nothing on open. */
-function NameOptions({main, minis, layout, disabled, save, stage = true}: {
+function NameOptions({main, minis, layout, disabled, save, stage = true, grow}: {
   main: Answer; minis: Record<NameMode, Answer>; layout: FullNameLayout; disabled: boolean;
   /** Draw the area with the picture (the name area's own drawing takes its place when the app applies one). */
   stage?: boolean;
-  save: (layout: FullNameLayout) => void;
+  /** The hero's name area when the app applies it: the Size then goes past 100, growing the area with the picture. */
+  grow?: {state: NameAreaState; area: FullArea};
+  /** Save the way; with an area, the name area too (in the same step). */
+  save: (layout: FullNameLayout, area?: FullArea) => void;
 }) {
   const t = useT();
   // The area and whether the picture can be measured: from the written picture, else from As drawn (always written).
@@ -131,6 +167,20 @@ function NameOptions({main, minis, layout, disabled, save, stage = true}: {
   const set = (change: Partial<FullNameLayout>) => {
     const next = {...shown, ...change};
     if (JSON.stringify(savedNameLayout(next)) !== JSON.stringify(savedNameLayout(shown))) save(next);
+  };
+  // Past the game's area: the Size measured against the game's area, for the picture's own shape (the
+  // way's full-size page: Fit's cropped page, As drawn's whole page), and where the box and limits end it.
+  const picture = sized && grow ? shapeOf(minis[mode]) : undefined;
+  const growing = grow && picture ? {game: grow.state.game, limits: grow.state.limits, area: grow.area, picture} : null;
+  const size = growing ? nameSize(layout.size, growing.area, growing.picture, growing.game) : layout.size;
+  const most = growing ? nameSizeMax(growing.area, growing.picture, growing.game, growing.limits) : 100;
+  const setSize = (value: number) => {
+    if (!growing) { set({size: value}); return; }
+    const out = sizedName(value, growing.area, growing.picture, growing.game, growing.limits);
+    const next = {...shown, size: out.size};
+    const area = growing.area;
+    const same = (Object.keys(area) as (keyof FullArea)[]).every(key => area[key] === out.area[key]);
+    if (same) set({size: out.size}); else save(next, out.area);
   };
   const ways: [NameMode, string, string][] = [
     ['fit', t('Fit'), t('The whole drawing, as large as the area allows')],
@@ -157,10 +207,11 @@ function NameOptions({main, minis, layout, disabled, save, stage = true}: {
     </div>
     <div className="ss-name-sizing">
       <div className="ss-name-size">
-        <GradientSlider label={t('Size')} value={draft ?? layout.size} min={30} max={100} step={1} unit={percent} track="linear-gradient(90deg, hsl(calc(var(--hue) + 4) 10% 20%), hsl(calc(var(--hue) + 4) 8% 48%))" handle="var(--text)"
+        <GradientSlider label={t('Size')} value={draft ?? size} min={30} max={most} step={1} unit={percent} track="linear-gradient(90deg, hsl(calc(var(--hue) + 4) 10% 20%), hsl(calc(var(--hue) + 4) 8% 48%))" handle="var(--text)"
           disabled={disabled || !sized}
-          onDrag={active => { dragging.current = active; if (!active && draft !== null) { set({size: draft}); setDraft(null); } }}
-          onChange={value => { if (dragging.current) setDraft(value); else { setDraft(null); set({size: value}); } }}/>
+          onDrag={active => { dragging.current = active; if (!active && draft !== null) { setSize(draft); setDraft(null); } }}
+          onChange={value => { if (dragging.current) setDraft(value); else { setDraft(null); setSize(value); } }}/>
+        {growing && most > 100 && sized && <small className="hint">{t('Past 100% the name area grows with the picture, up to {width} × {height}: the largest area the game’s box holds where the area is now. Beside the hero badge the game may squeeze the name a little narrower.', sizedName(most, growing.area, growing.picture, growing.game, growing.limits).area)}</small>}
       </div>
       <div className="ss-name-place"><span className="ss-name-place-label" aria-hidden="true">{t('Place')}</span>
         <div className="ss-name-place-grid" role="radiogroup" aria-label={t('Place in the name area')}>
@@ -170,14 +221,7 @@ function NameOptions({main, minis, layout, disabled, save, stage = true}: {
       </div>
     </div>
     {!sized && <p className="hint">{t('Fill and Stretch always cover the whole name area, so Size and Place do not apply.')}</p>}
-    {stage && <div className="ss-name-stage">
-      <div className="ss-name-area" role="img" aria-label={areaName} style={{width: `${Math.round(area[0] * SCALE)}px`, height: `${Math.round(area[1] * SCALE)}px`}}>
-        {main.url && <img src={main.url} alt=""/>}
-        <span className="ss-name-area-label" aria-hidden="true">{areaName}</span>
-      </div>
-      <div className="ss-name-tags" aria-hidden="true">{[0, 1, 2].map(i => <span key={i} className="ss-name-tag"/>)}</div>
-      <div className="ss-name-icons" aria-hidden="true">{[0, 1, 2, 3].map(i => <span key={i} className="ss-name-icon"/>)}</div>
-    </div>}
+    {stage && <NameStage url={main.url} area={area} label={areaName}/>}
     {main.error && <p className="ss-refusal">{main.error}</p>}
     {details && details.area_read === false && <p className="hint">{t('The game’s name area for this hero could not be read, so the usual 500 × 160 is used.')}</p>}
   </div>;

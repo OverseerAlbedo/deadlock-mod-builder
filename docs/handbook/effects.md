@@ -10,8 +10,9 @@ the mod.
 ## Recolor an effect (Simple)
 
 1. On **Extras**, open **Effects**. Keep **Edit colors** chosen at the top.
-2. Pick an effect in the list. Effects are grouped by ability; **Show only**
-   picks **Ability**, **Weapon** or **Hero**.
+2. Pick an effect in the list. Effects are grouped by ability, including the
+   effects the hero's abilities play on the hero; **Show only** picks
+   **Ability**, **Weapon** or **Hero**.
 3. Keep **Simple** chosen under **Editor**.
 4. Click a color preset (**Red**, **Orange**, **Yellow**, **Green**, **Teal**,
    **Blue**, **Neon purple**, **Pink**, **White**), or pick any color under
@@ -57,12 +58,36 @@ When the hero's piece is kept beside your model (a weapon kept by default, or
 a piece with its **Keep** switch on in Mesh mapping), its effects stay where
 they belong and are not offered for hiding.
 
+## Effects on a part the hero has
+
+Some abilities draw their effects on a part of the hero, such as Deadman
+Danny's jetpack: its fire while standing, its thrust while flying, the launch
+while cooling down, the overheat fire and the lockout's smoke and sparks. With
+a replacement model these are hidden in your mod by default. A box above the
+effect list, **Jetpack effects**, shows each of them with its own switch.
+
+- Switch on any effect to keep it as the game has it.
+- **Turn all on** switches every one on; **Turn all off** hides them again.
+
+The selected effect says **Hidden in your mod** while it is off; in Advanced
+its parts say **Hidden**, and the moving preview plays it as your mod has it.
+A project without a replacement model keeps these effects as the game has
+them.
+
 ## Good to know
 
 - Effects marked **Also used** are used in other places too: by other heroes,
   or by this hero's other effects, an item or other game data. Effects marked
   **Every hero** are used by every hero. The effect's details name the users
   under **Also used by**.
+- A part outside the hero's own folders keeps the game's look until you tick
+  it in Advanced. Its note says who else the game uses it for: other heroes,
+  items (an item's effect shows on every hero who buys the item), other game
+  effects, other game data such as a creature's, or that no other user is
+  known.
+- An effect's line on the list counts effects; the number on the **Effects**
+  tab counts the files of **Replace a file**. An effect can carry more than
+  one tag, so the tag numbers can add up to more than the list holds.
 - **Reset effect** takes one effect back; **Reset all…** takes them all back.
 - Up to 256 effects can be changed.
 - **Replace a file** (at the top) replaces a whole compiled effect file

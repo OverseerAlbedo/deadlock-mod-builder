@@ -782,10 +782,12 @@ fn validate_component_receipt(
         // which the receipt names (and the component service checked).
         if let Some(receipt) = receipt {
             let mut rows: BTreeSet<String> = choices.effect_edits.as_deref().unwrap_or_default().iter().filter(|r| r.enabled).map(|r| casefold(&r.target)).collect();
-            // A reload prop's hidden outline (`reload_doors`): built when the game has the effect.
+            // The rows the app adds by itself (`part_effects::default_rows`: a reload prop's hidden
+            // outline, the hidden effects on hero parts): built unless the game lacks the effect.
             let users = rows.len();
-            let door: BTreeSet<String> = deadlock_components::reload_doors::hide_rows(project, deadlock_components::reload_doors::on(), deadlock_components::reload_doors::swap_on()).iter().map(|r| casefold(&r.target)).filter(|t| !rows.contains(t)).collect();
-            let door_built = receipt.effect_edits.trees.iter().filter(|t| door.contains(&casefold(&t.target))).count();
+            let absent: BTreeSet<String> = receipt.effect_edits.absent.iter().map(|t| casefold(t)).collect();
+            let door: BTreeSet<String> = deadlock_components::part_effects::default_rows(project).iter().map(|r| casefold(&r.target)).filter(|t| !rows.contains(t)).collect();
+            let door_built = door.iter().filter(|t| !absent.contains(*t)).count();
             rows.extend(door);
             if receipt.effect_edits.trees.len() != users + door_built || receipt.effect_edits.trees.iter().any(|t| !rows.contains(&casefold(&t.target))) {
                 return Err(invalid(format!("The effect edits changed since this mod was built. {BUILD_AGAIN}")));

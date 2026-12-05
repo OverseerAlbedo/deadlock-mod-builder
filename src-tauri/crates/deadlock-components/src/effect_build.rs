@@ -96,6 +96,11 @@ pub struct EffectEditReceipt {
     pub trees: Vec<EditedTree>,
     /// The packaged files, by path.
     pub entries: Vec<EditedEntry>,
+    /// Effects of the rows the app adds by itself (`part_effects::default_rows`)
+    /// that the game did not have, so the build left their rows out. Absent from
+    /// the JSON when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub absent: Vec<String>,
 }
 impl Default for EffectEditReceipt {
     fn default() -> Self {
@@ -104,7 +109,7 @@ impl Default for EffectEditReceipt {
 }
 impl EffectEditReceipt {
     pub fn empty(hero: &str) -> Self {
-        Self { schema: EFFECT_EDIT_RECEIPT_SCHEMA, policy: crate::effect_edit::EFFECT_EDIT_POLICY.into(), hero_path: hero.into(), trees: vec![], entries: vec![] }
+        Self { schema: EFFECT_EDIT_RECEIPT_SCHEMA, policy: crate::effect_edit::EFFECT_EDIT_POLICY.into(), hero_path: hero.into(), trees: vec![], entries: vec![], absent: vec![] }
     }
     /// The collision notes, for the build summary.
     pub fn notes(&self) -> Vec<String> {
@@ -123,12 +128,29 @@ fn stem(path: &str) -> &str {
 /// project order; `user_files` the casefolded targets of the user's own
 /// replacement files. Reads nothing when `rows` is empty.
 pub fn stage(archive: &Vpk, model: &str, rows: &[EffectEditRow], user_files: &BTreeSet<String>, game: &Path, cancel: &CancellationToken) -> Result<EffectEditReceipt> {
+    stage_with_defaults(archive, model, rows, &BTreeSet::new(), user_files, game, cancel)
+}
+/// `stage`, where the rows whose casefolded targets are in `defaults` are rows
+/// the app adds by itself (`part_effects::default_rows`): one whose effect is
+/// no tree of the hero is left out and named in the receipt's `absent`
+/// instead of stopping the build.
+pub fn stage_with_defaults(
+    archive: &Vpk,
+    model: &str,
+    rows: &[EffectEditRow],
+    defaults: &BTreeSet<String>,
+    user_files: &BTreeSet<String>,
+    game: &Path,
+    cancel: &CancellationToken,
+) -> Result<EffectEditReceipt> {
     let mut receipt = EffectEditReceipt::empty(model);
     if rows.is_empty() {
         return Ok(receipt);
     }
     let (trees, raws, outside) = trees(archive, model, cancel)?;
-    let outputs = plan(Some(archive), rows, user_files, &outside, &trees, &raws, cancel)?;
+    let (rows, absent) = usable(rows, defaults, &trees);
+    receipt.absent = absent;
+    let outputs = plan(Some(archive), &rows, user_files, &outside, &trees, &raws, cancel)?;
     receipt.trees = outputs.0;
     for (path, (tree, bytes, original)) in outputs.1 {
         cancel.check()?;
@@ -136,6 +158,22 @@ pub fn stage(archive: &Vpk, model: &str, rows: &[EffectEditRow], user_files: &BT
         receipt.entries.push(EditedEntry { target: path, tree, original_sha256: sha(&original), output_sha256: sha(&bytes) });
     }
     Ok(receipt)
+}
+
+/// The rows a build plans, and the targets of the default rows (`defaults`,
+/// casefolded) left out because their effect is no tree of the hero.
+fn usable(rows: &[EffectEditRow], defaults: &BTreeSet<String>, trees: &BTreeMap<String, TreeFiles>) -> (Vec<EffectEditRow>, Vec<String>) {
+    let mut absent = vec![];
+    let mut kept = vec![];
+    for row in rows {
+        let key = casefold(&row.target);
+        if defaults.contains(&key) && !trees.contains_key(&key) {
+            absent.push(row.target.clone());
+        } else {
+            kept.push(row.clone());
+        }
+    }
+    (kept, absent)
 }
 
 /// The hero's trees exactly as a build reads them, kept so that rows can be
@@ -285,7 +323,7 @@ fn plan(
                     parts.push(outcome(
                         Outcome::SharedLeftOut,
                         None,
-                        format!("{}: shared with other heroes, so it is left out of the edit of {} (choose it in Advanced to change it)", stem(&path), stem(&tree.top)),
+                        format!("{}: outside the hero's own folders, so it is left out of the edit of {} (choose it in Advanced to change it)", stem(&path), stem(&tree.top)),
                     ));
                     continue;
                 }
@@ -494,7 +532,7 @@ mod tests {
         let outside = BTreeSet::from([SHARED.to_owned()]);
         let (left, files) = plan(archive, &[row(A, turn(90.))], &none, &outside, &trees, &raws, &cancel).unwrap();
         assert_eq!(outcomes(&left[0]), [(A, Outcome::Written), (SHARED, Outcome::SharedLeftOut), (GREY, Outcome::Unchanged)]);
-        assert_eq!(left[0].parts[1].note, "shared: shared with other heroes, so it is left out of the edit of a (choose it in Advanced to change it)");
+        assert_eq!(left[0].parts[1].note, "shared: outside the hero's own folders, so it is left out of the edit of a (choose it in Advanced to change it)");
         assert_eq!(files.keys().collect::<Vec<_>>(), [A]);
         let chosen = TreeEdit { hue: 90., shared: vec!["PARTICLES/shared.vpcf_c".into()], ..Default::default() };
         let (left, files) = plan(archive, &[row(A, chosen.clone())], &none, &outside, &trees, &raws, &cancel).unwrap();
@@ -545,6 +583,66 @@ mod tests {
         let stale = row("particles/gone.vpcf_c", turn(10.));
         let (_, files) = shown_from(archive, &[stale, row(B, turn(180.))], B, &none, &none, &trees, &raws, &cancel).unwrap();
         assert_eq!(files.keys().collect::<Vec<_>>(), [B, SHARED]);
+    }
+
+    /// A made-up group of two effects on a hero part, A and B, whose parts lie outside the
+    /// hero's folders (`outside`): GREY only in A, SHARED in both.
+    fn group() -> crate::part_effects::PartEffectGroup {
+        let effect = |top: &str, parts: &[&str]| crate::part_effects::PartEffect { top: top.into(), label: "x".into(), parts: parts.iter().map(|p| p.to_string()).collect() };
+        crate::part_effects::PartEffectGroup { id: "pack".into(), model: "models/heroes/x/x.vmdl".into(), name: "Pack".into(), effects: vec![effect(A, &[SHARED, GREY]), effect(B, &[SHARED])] }
+    }
+    fn hidden_in(file: &[u8]) -> bool {
+        let root = crate::effect_edit::document(file).unwrap().root;
+        root.get("m_Renderers").unwrap().array().unwrap().iter().all(|r| r.get("m_bDisableOperator").is_some_and(|v| v.kind == Kind::Bool(true)))
+    }
+
+    #[test]
+    fn effects_on_a_hero_part_are_written_hidden_by_default_and_not_at_all_when_turned_on() {
+        let (trees, raws) = world();
+        let cancel = CancellationToken::new();
+        let outside = BTreeSet::from([SHARED.to_owned(), GREY.to_owned()]);
+        let none = BTreeSet::new();
+        let shown = |tops: &[&str]| deadlock_project::part_effects::PartEffects { shown: tops.iter().map(|t| t.to_string()).collect() };
+        let build = |shown: &deadlock_project::part_effects::PartEffects| plan(None, &crate::part_effects::rows(&group(), shown), &none, &outside, &trees, &raws, &cancel).unwrap().1;
+        // Default: every listed part hidden, though outside the hero's folders; the tops are not touched.
+        let files = build(&shown(&[]));
+        assert_eq!(files.keys().collect::<Vec<_>>(), [GREY, SHARED]);
+        assert!(files.values().all(|(_, bytes, _)| hidden_in(bytes)));
+        // Every effect turned on: nothing written.
+        assert!(build(&shown(&[A, B])).is_empty());
+        // A part both effects draw stays hidden while one of them is off.
+        assert_eq!(build(&shown(&[A])).keys().collect::<Vec<_>>(), [SHARED]);
+        assert_eq!(build(&shown(&[B])).keys().collect::<Vec<_>>(), [GREY, SHARED]);
+    }
+
+    #[test]
+    fn a_users_row_of_an_effect_on_a_hero_part_takes_its_hidden_parts_and_their_shared_choice() {
+        let (trees, raws) = world();
+        let cancel = CancellationToken::new();
+        let outside = BTreeSet::from([SHARED.to_owned(), GREY.to_owned()]);
+        let none = BTreeSet::new();
+        let mut rows = vec![row(A, TreeEdit { hue: 90., ..Default::default() })];
+        let left = crate::reload_doors::merge(&mut rows, crate::part_effects::rows(&group(), &Default::default()));
+        assert_eq!(left.iter().map(|r| r.target.as_str()).collect::<Vec<_>>(), [B]);
+        assert_eq!(rows[0].edit.hue, 90.);
+        let (out, files) = plan(None, &[rows, left].concat(), &none, &outside, &trees, &raws, &cancel).unwrap();
+        assert_eq!(outcomes(&out[0]), [(A, Outcome::Written), (SHARED, Outcome::Written), (GREY, Outcome::Written)], "the hidden parts are not left out as shared");
+        assert!(hidden_in(&files[GREY].1) && hidden_in(&files[SHARED].1));
+    }
+
+    #[test]
+    fn a_default_row_whose_effect_is_no_tree_of_the_hero_is_left_out_and_named_but_a_users_row_still_stops() {
+        let (trees, _) = world();
+        let gone = "particles/gone.vpcf_c";
+        let rows = [row(A, TreeEdit { hue: 90., ..Default::default() }), row(&gone.to_uppercase(), TreeEdit::default()), row(B, TreeEdit::default())];
+        let defaults = BTreeSet::from([gone.to_owned(), casefold(B)]);
+        let (kept, absent) = usable(&rows, &defaults, &trees);
+        assert_eq!(kept.iter().map(|r| r.target.as_str()).collect::<Vec<_>>(), [A, B]);
+        assert_eq!(absent, [gone.to_uppercase()]);
+        // Not a default: kept, so the build stops with EFFECT_NOT_IN_GAME as before.
+        let (kept, absent) = usable(&rows, &BTreeSet::new(), &trees);
+        assert_eq!(kept.len(), 3);
+        assert!(absent.is_empty());
     }
 
     #[test]

@@ -91,6 +91,38 @@ pub struct EffectTrees {
     pub trees: Vec<TreeInfo>,
     pub counts: Counts,
     pub warnings: Vec<String>,
+    /// The hero's ability effects that sit on a hero part (`part_effects`),
+    /// by group, only the effects that are trees here. Absent when none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub part_groups: Vec<PartGroupInfo>,
+}
+/// One group of `part_effects` as the page shows it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PartGroupInfo {
+    pub id: String,
+    pub name: String,
+    pub effects: Vec<PartEffectInfo>,
+}
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PartEffectInfo {
+    /// The tree's target (its top), as the page saves it.
+    pub target: String,
+    pub label: String,
+    /// The parts a build hides while the effect is off (`part_effects::rows`).
+    pub parts: Vec<String>,
+}
+/// The groups of `part_effects` for `model`, with the effects among `tops`
+/// (casefolded tree targets); a group with none of them is left out.
+pub fn part_groups(model: &str, tops: &BTreeSet<String>) -> Vec<PartGroupInfo> {
+    crate::part_effects::of(model)
+        .into_iter()
+        .map(|g| PartGroupInfo {
+            id: g.id.clone(),
+            name: g.name.clone(),
+            effects: g.effects.iter().filter(|e| tops.contains(&casefold(&e.top))).map(|e| PartEffectInfo { target: e.top.clone(), label: e.label.clone(), parts: e.parts.clone() }).collect(),
+        })
+        .filter(|g| !g.effects.is_empty())
+        .collect()
 }
 #[derive(Debug, Clone, Serialize)]
 pub struct Sources {
@@ -1493,6 +1525,7 @@ impl HeroEffects {
         let mut groups: Vec<Group> = groups.into_values().collect();
         groups.sort_by(|a, b| (a.order, &a.name).cmp(&(b.order, &b.name)));
         let index = trees.iter().enumerate().map(|(i, t)| (casefold(&t.target), i)).collect();
+        let part_groups = part_groups(model, &trees.iter().map(|t| casefold(&t.target)).collect());
         Ok(Self {
             trees: EffectTrees {
                 schema: EFFECT_TREES_SCHEMA,
@@ -1504,6 +1537,7 @@ impl HeroEffects {
                 trees,
                 counts,
                 warnings,
+                part_groups,
             },
             index,
         })
@@ -1528,7 +1562,7 @@ pub const TREE_UNKNOWN: &str = "This effect is not one of this hero's effects. L
 /// Why a multiplier does not reach a part the user left out.
 pub const USER_LEFT_OUT_REASON: &str = "this part is left out of the edit";
 /// Why a multiplier does not reach a shared part the user did not choose.
-pub const SHARED_LEFT_OUT_REASON: &str = "this part is shared with other heroes and left out unless you choose it";
+pub const SHARED_LEFT_OUT_REASON: &str = "this part lies outside the hero's own folders and is left out unless you choose it";
 pub const PICK_NO_MAIN: &str = "This effect has no color for a picked color to replace (only greys, white or black). Change single colors instead";
 
 /// A group choice: slot order, slot, the bound ability (root) and the record naming the tree.

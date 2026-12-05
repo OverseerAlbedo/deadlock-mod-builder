@@ -43,6 +43,8 @@ export interface Project {
   meshes: Record<string, string | string[]>;
   /** The hero's own pieces kept beside the replacement, as switched on Mesh mapping: render node to piece id to kept (absent when none was switched). */
   mesh_pieces?: Record<string, Record<string, boolean>>;
+  /** The separate parts of your own meshes switched off on Mesh mapping: mesh name to part id to false (absent when none is off). */
+  own_parts?: Record<string, Record<string, boolean>>;
   materials: Record<string, Material>;
   lod_strategy: string;
   ag2_mode: string;
@@ -200,6 +202,9 @@ export interface TagsCheck {
   /** Per hero and mod, what the app's file holds from it: tag words, tag and icon colors, the name area (Rust `shared_tags::Held`). */
   holds: { model: string; hero: string; source: string; words?: boolean; colors?: boolean; area?: boolean }[];
   hidden: string[];
+  /** Loaded files with a lower number that also carry the name's two style files while the app's file holds a name area:
+   * the game reads their copy, so the name area does not show (Rust `TagsCheck::area_lost_to`). */
+  area_lost_to?: string[];
   doubt: string | null;
   /** Loaded mods built by an earlier version of the app, which carry the hero text themselves
    * (their tag words are read back from it); `shows`: their words show in the game now. */
@@ -466,6 +471,9 @@ export interface Customization {
   name_area?: import('./selectscreen/heroNameArea').NameAreaValues;
   /** The hero's reload prop: ONE choice (Rust `deadlock_project::reload_door`); absent = left out. */
   reload_door?: import('./build/reloadDoor').ReloadDoorChoice;
+  /** Extras → Effects: the effects on a part of the hero turned on (Rust `deadlock_project::part_effects`);
+   * absent = every one hidden with a replacement model. Cleared when the hero changes. */
+  part_effects?: { shown?: string[] };
   /** Extras → Map textures: pictures of the map itself (absent unless set; kept when the hero changes). */
   map_textures?: MapTextureRow[];
   [key: string]: unknown;

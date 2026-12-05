@@ -894,7 +894,7 @@ dependencies = [
 
 [[package]]
 name = "deadlock-desktop"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "chrono",
  "deadlock-components",
@@ -971,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "deadlock-pipeline"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "deadlock-cloth",
  "deadlock-cloth-authoring",

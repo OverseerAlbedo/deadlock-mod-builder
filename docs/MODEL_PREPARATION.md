@@ -620,6 +620,37 @@ number of triangles per material as the hero's model. A mod built before on
 such a hero gains the hero's weapon after a new build, and needs that new build
 before it can be installed.
 
+### Your model's separate parts
+
+A model often comes as one mesh that also holds things you may not want in the
+game: a large ornament on the back, a cape, a hat. Analyze finds the parts of
+each of your meshes that are not connected to its main body, and under the part
+of the hero that shows the mesh, **Your model's separate parts** lists them,
+each with a **Keep** switch, on by default. The list is folded, with its count,
+while every part is kept. Pointing at a part lights it in the preview; a part
+switched off is gone from the preview (faint with **Show switched-off parts**),
+and from the previews of Appearance & weapons and Physics & preview.
+
+The parts are found on the prepared model the build compiles, from the mesh
+alone. The piece with the most faces is the main body and gets no row. The
+other connected pieces are joined into one part when one bone holds them still
+(the layers of an ornament fixed to the back) or when they share a material the
+main body does not use and touch each other (the strands of a hairdo). A part
+with fewer than 30 vertices or less than 1% of its mesh's faces gets no row and
+is always kept. A part is named by its materials as your model names them, the
+most used first, with its size; the largest is listed first. The same model
+gives the same parts and names at every Analyze; a saved switch for a part the
+model no longer has is named in Analyze's notes and dropped at the next build.
+
+A build leaves a switched-off part out at every detail level that shows the
+mesh, and the materials and pictures only that part used are not packaged. Its
+faces are cut out of a copy of the prepared model (your prepared file is not
+changed), so its shape keys and bones stay and do no harm. A tested cloth setup
+is made for your whole model: with a part switched off, Analyze stops and asks
+you to switch the part back on or to choose another physics mode. Switching a
+part off or on is a Mesh mapping change: Analyze again before building. A copy
+for another hero keeps your switches.
+
 **Analyze and continue** runs Analyze and goes on to Physics & preview. It is
 the main (coloured) button while the mapping, or anything else Analyze reads,
 changed since the last Analyze; when the analysis is current a click just goes
@@ -651,6 +682,15 @@ model is prepared again; until then Prepare model names these panels in its card
 New models keep every detected group. In projects with automatic motion, groups
 detected for the first time are added, and groups you were shown and left off
 stay off.
+
+**On the game's menu screens.** The bones of your model's moving parts are in no
+animation of the hero; only their cloth moves them. On a menu screen such as the
+hero selection the game lets cloth settle once and then freezes it, which leaves
+the parts behind when a menu animation moves the body. So a build that makes
+motion for moving parts writes the game's own menu scene settings that keep cloth
+moving into the hero's model, for the hero selection and the game's other menu
+scenes, and keeps the other settings a scene has (its camera). The Logs page
+names the number of scenes written.
 
 ### Part types
 
@@ -1129,12 +1169,25 @@ the color strips alone and everything else works.
 
 An effect the game also uses elsewhere says so under **Also used by**: your
 change shows there too.
-Parts of an effect that other heroes also use, such as the default
-bullet-impact debris, keep the game's look unless you tick them in Advanced;
-ticking one changes it for those heroes too.
+Parts of an effect outside the hero's own folders, such as the default
+bullet-impact debris, keep the game's look unless you tick them in Advanced.
+Each says who else the game uses it for (other heroes, items, other game
+effects, other game data) or that no other user is known; ticking one changes it there too.
 When two edited effects share a part, the effect that comes first decides that
 part. **Replace a file** swaps one effect file for your own compiled `.vpcf_c`
 as before, and your own file wins for that part.
+
+### Effects on a part the hero has
+
+The list also holds the effects the hero's own abilities name that no other
+hero's abilities name, such as Deadman Danny's jetpack thrust or overheat. Some
+of them are drawn on a part of the hero (Danny's jetpack); with a replacement
+model these are hidden by default, because the part is usually not there. A box above the list
+(**Jetpack effects**) has a switch for each effect and **Turn all on** /
+**Turn all off** for the group. Only the effects you switch on are saved; a
+project without a replacement model keeps them as the game has them. While an
+effect is off, Advanced shows its parts as **Hidden** and the moving preview
+plays it as your mod has it.
 
 ## Hero pictures
 

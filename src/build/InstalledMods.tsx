@@ -213,7 +213,7 @@ export function InstalledMods({busy = false, expert = true, onOpenProject}: {bus
           disabled={disabled || maps.working} pack={mapPack} setPack={setMapPack}
           reveal={mapsFound ? () => void reveal(mapsFound.path) : undefined} close={() => { setMapPack(false); openItems(null); }}/></li>}
         {shown.map(mod => {
-          const state = stateOf(mod), shared = sharedText(mod), isOpen = open === mod.path, hides = check?.hidden.includes(mod.file);
+          const state = stateOf(mod), shared = sharedText(mod), isOpen = open === mod.path, hides = check?.hidden.includes(mod.file), takesArea = check?.area_lost_to?.includes(mod.file);
           // A file of nothing but files for every hero: the badge says it in place of the words "Every hero".
           const badges = modBadges(mod), onlyEvery = badges.includes('every-hero') && !heroNames(mod).length;
           return <Fragment key={mod.path}><li className={`installed-row${isOpen ? ' open' : ''}`}>
@@ -225,7 +225,8 @@ export function InstalledMods({busy = false, expert = true, onOpenProject}: {bus
               </button> : <small>{t('No label without a readable file')}</small>}
             </div>
             <div className="installed-what"><span>{summary(mod)}</span><small>{fromText(mod)}</small>{shared && <small className="installed-shared">{shared}</small>}
-              {hides && <small className="installed-shared">{t('Its hero text does not show while this app’s hero tags file is installed (both change the same game file; the app’s file comes first).')}</small>}</div>
+              {hides && <small className="installed-shared">{t('Its hero text does not show while this app’s hero tags file is installed (both change the same game file; the app’s file comes first).')}</small>}
+              {takesArea && <small className="installed-shared">{t('It changes the game’s style files for the hero’s name and has a lower number than this app’s hero tags file, so the name area of your mods does not show while it is installed.')}</small>}</div>
             <div className="installed-state">{state.label && <StateLabel tone={state.tone}>{state.label}</StateLabel>}</div>
             <div className="installed-actions">
               {mod.status === 'needs_update' && <button type="button" className="primary" disabled={disabled} onClick={() => void update([mod])} aria-label={t('Update {file}', {file: mod.file})}>{t('Update')}</button>}
@@ -252,7 +253,8 @@ function OwnRow({file, mod, check, open, disabled, toggle}: {file: string; mod: 
     <div className="installed-file"><b className="mono">{file}</b><small>{where}</small></div>
     {/* Named by what it is, as the items file and the map textures file are, with the same own-file chip. */}
     <div className="installed-hero"><b>{t(TAGS_FILE_NAME)}</b><ReachBadge kind="all-mods"/><span className="installed-badge">{t(OWN_FILE)}</span></div>
-    <div className="installed-what"><span>{held.length ? held.map(([kind, holds]) => t(HELD_LINES[kind], {heroes: nameList(heroesOf(holds))})).join(' · ') : t('Nothing from your mods now')}</span><small>{t('Written by this app at every install')}</small></div>
+    <div className="installed-what"><span>{held.length ? held.map(([kind, holds]) => t(HELD_LINES[kind], {heroes: nameList(heroesOf(holds))})).join(' · ') : t('Nothing from your mods now')}</span><small>{t('Written by this app at every install')}</small>
+      {(check?.area_lost_to?.length ?? 0) > 0 && <small className="installed-shared">{t('The name area does not show: {files} has a lower number and also changes the game’s style files for the hero’s name, so the game reads its copy first.', {files: nameList(check?.area_lost_to ?? [])})}</small>}</div>
     <div className="installed-state"><StateLabel tone={state.tone}>{state.label}</StateLabel></div>
     <div className="installed-actions">
       {check?.state === 'in_line' && <button type="button" disabled={disabled} onClick={() => void rebuildHeroTags()}>{tc('hero tags file', 'Rebuild')}</button>}

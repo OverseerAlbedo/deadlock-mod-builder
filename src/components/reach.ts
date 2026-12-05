@@ -59,6 +59,7 @@ export const REACH: readonly ReachRow[] = [
   { control: 'Select screen → Name area', kind: 'name_area', reach: ['all-mods'] },
   { control: 'Extras → Sounds', kind: 'audio', reach: ['hero', 'path-rule'] },
   { control: 'Extras → Effects → an effect edit, an ambient part', kind: 'effect_edits', reach: ['hero', 'proven', 'every-hero'] },
+  { control: 'Extras → Effects → Jetpack effects (effects on a part of the hero)', kind: 'part_effects', reach: ['hero'] },
   { control: 'Extras → Effects → a file replacement', kind: 'effects', reach: ['hero', 'path-rule'] },
   { control: 'Extras → Colors → a hero material', kind: 'hero_materials', reach: ['hero', 'proven'] },
   { control: 'Extras → Objects → an ability object', kind: 'ability_objects', reach: ['hero', 'proven'] },

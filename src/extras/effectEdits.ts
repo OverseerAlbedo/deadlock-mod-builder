@@ -192,7 +192,7 @@ export function advancedText(edit: EffectEdit): string {
   const { excluded, shared, colors, hidden, adjusted } = advancedSettings(edit);
   const parts = [
     excluded ? tp(excluded, { one: "{count} part left out", other: "{count} parts left out" }) : "",
-    shared ? tp(shared, { one: "{count} part shared with other heroes included", other: "{count} parts shared with other heroes included" }) : "",
+    shared ? tp(shared, { one: "{count} part from outside the hero's folders included", other: "{count} parts from outside the hero's folders included" }) : "",
     colors ? tp(colors, { one: "{count} single color changed", other: "{count} single colors changed" }) : "",
     hidden ? tp(hidden, { one: "{count} part hidden", other: "{count} parts hidden" }) : "",
     adjusted ? tp(adjusted, { one: "{count} part has its own settings", other: "{count} parts have their own settings" }) : "",
@@ -212,6 +212,24 @@ export function withPart(edit: EffectEdit, part: Pick<EffectPart, "path" | "outs
   if (!part.outside_hero) return next;
   const rest = (edit.shared ?? []).filter((p) => fold(p) !== fold(part.path));
   return { ...next, shared: on ? [...rest, part.path] : rest };
+}
+/** Who else the game shows a part for, as its data knows it: another hero's or every hero's record
+ * (`heroes`), an item's (`items`), another effect holding it as a child (`other`), another game record such as a
+ * creature's (`data`).
+ * A user reaches the part when it names the part or a part above it. Empty: no other user is known
+ * (the game may still use the file in ways its data does not name). */
+export type PartUser = "heroes" | "items" | "other" | "data";
+export function partUsers(tree: Pick<EffectTree, "parts" | "also_used_by">, part: Pick<EffectPart, "path" | "parent">): PartUser[] {
+  const byPath = new Map(tree.parts.map((p) => [fold(p.path), p]));
+  const line = new Set<string>();
+  for (let at: Pick<EffectPart, "path" | "parent"> | undefined = part; at && !line.has(fold(at.path)); at = at.parent ? byPath.get(fold(at.parent)) : undefined) line.add(fold(at.path));
+  const reaches = (parts: string[]) => parts.some((p) => line.has(fold(p)));
+  const found = new Set<PartUser>();
+  for (const record of tree.also_used_by?.records ?? []) {
+    if (reaches(record.parts)) found.add(record.kind === "hero" || record.kind === "every_hero" ? "heroes" : record.kind === "item" ? "items" : "data");
+  }
+  if ((tree.also_used_by?.effects ?? []).some((e) => reaches(e.parts))) found.add("other");
+  return (["heroes", "items", "other", "data"] as const).filter((u) => found.has(u));
 }
 /** Shared parts of a tree that keep the game's look because nothing ticked them in. */
 export const sharedLeftOut = (tree: EffectTree, edit: EffectEdit) => tree.parts.filter((p) => p.visible && leftOut(edit, p) === "shared");
@@ -416,9 +434,15 @@ export function ownSizeText(tree: EffectTree): string {
   return n === 0 ? "" : n === 1 ? t("the 3D part has its own Size") : tp(n, { one: "the {count} 3D part has its own Size", other: "the {count} 3D parts have their own Size" });
 }
 /** Why a multiplier reaches no part, in plain words (null when it reaches one). */
-export function unreachedReason(key: EffectMultiplier, counts: EffectSiteCounts | undefined): string | null {
+/** `outside`: the tree's drawing parts outside the hero's folders, which the counts leave out, and how many of
+ * them the edit includes (a slider then may reach them; the counts do not say). */
+export function unreachedReason(key: EffectMultiplier, counts: EffectSiteCounts | undefined, outside: { outside: number; included: number } = { outside: 0, included: 0 }): string | null {
   if (counts && counts.parts_reached > 0) return null;
-  if (!counts || counts.visible_parts === 0) return t("This effect draws nothing this could change.");
+  if (!counts || counts.visible_parts === 0) {
+    if (outside.included > 0) return null;
+    if (outside.outside > 0) return t("Its parts lie outside the hero's own folders and are left out; Advanced can include them.");
+    return t("This effect draws nothing this could change.");
+  }
   if (counts.game_input && !counts.no_setting)
     return key === "size" ? t("The game sets its size while the effect plays.") : key === "glow" ? t("The game sets its brightness while the effect plays.") : t("The game sets its opacity while the effect plays.");
   return key === "size"
@@ -545,4 +569,45 @@ export function withAmbientHidden(project: Project, effects: AmbientEffect[], hi
     if (hide) rows = withEnabled(rows, effect.tree.target, true);
   }
   return withRows(project, rows, hide);
+}
+
+/** The effects on a part of the hero the user turned on (`customization.part_effects`, Rust
+ * `deadlock_project::part_effects`); every other one of them is hidden with a replacement model. */
+export function shownPartEffects(project: Project): string[] {
+  return project.customization.part_effects?.shown ?? [];
+}
+/** `project` with `targets` turned on (`shown`) or off, case-blind; only the effects turned on are stored,
+ * and nothing when none is. Extras stay paused or on as they are: the default belongs to the replacement
+ * model, not to the extras. */
+export function withPartEffectsShown(project: Project, targets: string[], shown: boolean): Project {
+  const keys = new Set(targets.map(fold));
+  const before = shownPartEffects(project);
+  const next = [...(shown ? before : before.filter((target) => !keys.has(fold(target))))];
+  if (shown) for (const target of targets) if (!next.some((other) => fold(other) === fold(target))) next.push(target);
+  if (next.length === before.length && next.every((target, index) => target === before[index])) return project;
+  if (next.length) return changeCustomization(project, { part_effects: { shown: next } }, false);
+  const { part_effects: _drop, ...customization } = project.customization;
+  return { ...project, customization: customization as Customization };
+}
+/** Whether a build of `project` adds the hidden rows of effects on hero parts (Rust `model_enabled`). */
+export const partEffectsApply = (project: Project) => !project.customization.enabled || project.customization.model_enabled !== false;
+/** The parts a build of `project` hides for the effect `target` (Rust `part_effects::hide_rows`): its group's
+ * parts while the effect is off with a replacement model, else none. */
+export function partEffectsHidden(project: Project, data: Pick<EffectTrees, "part_groups"> | null | undefined, target: string): string[] {
+  if (!partEffectsApply(project) || shownPartEffects(project).some((s) => fold(s) === fold(target))) return [];
+  for (const group of data?.part_groups ?? []) {
+    const effect = group.effects.find((e) => fold(e.target) === fold(target));
+    if (effect) return effect.parts ?? [];
+  }
+  return [];
+}
+/** `edit` with the default rows' hidden parts merged in as the build merges them (Rust `reload_doors::merge`):
+ * a part the edit sets itself keeps the user's setting; the others are hidden and chosen as shared parts. */
+export function withPartEffectsHidden(edit: EffectEdit, hidden: string[]): EffectEdit {
+  const own = Object.keys(edit.parts ?? {}).map(fold);
+  const add = hidden.filter((p) => !own.includes(fold(p)));
+  if (!add.length) return edit;
+  const shared = [...(edit.shared ?? [])];
+  for (const p of add) if (!shared.some((s) => fold(s) === fold(p))) shared.push(p);
+  return { ...edit, parts: { ...(edit.parts ?? {}), ...Object.fromEntries(add.map((p) => [p, { hidden: true }])) }, shared };
 }

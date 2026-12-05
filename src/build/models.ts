@@ -1,11 +1,17 @@
 import type { Material, ModelSummary, Project } from '../models';
 /** One of the hero's own separable pieces of a render node (Rust deadlock-model Piece): a weapon built into the body mesh is kept by default; a weapon the user's fitted gun stands in for (gun_replaced) is not; a piece held in a hand (held) is kept by default, a fitted gun or not. */
-export interface HeroPiece { id: string; label: string; vertices: number; faces: number; materials: string[]; weapon?: boolean; gun_replaced?: boolean; held?: boolean }
+export interface HeroPiece { id: string; label: string; vertices: number; faces: number; materials: string[]; weapon?: boolean; gun_replaced?: boolean; held?: boolean; on_body?: boolean }
 /** A prop the hero shows only at a reload (Doorman's little door): the render nodes (every detail
  * level) and the hero's own pieces of other nodes that Mesh mapping's choice sets (Rust
  * `reload_doors::Offer`). */
 export interface ReloadDoorOffer { nodes: string[]; pieces: {node: string; id: string}[]; /** Your own object may be chosen (Rust `RELOAD_DOOR_SWAP`); absent while off. */ swap?: boolean }
+/** A separate part of one of your meshes (Rust `own_parts::OwnPart`): pieces not connected to the
+ * mesh's main body, grouped by the bone that holds them or by their own materials nearby. `id` is its
+ * materials' names (stable from one Analyze to the next); `materials` the most used first. */
+export interface OwnPart { id: string; materials: string[]; pieces: number; faces: number; vertices: number }
 export interface InspectionReport {
+  /** The separate parts of your meshes (mesh name to its parts, largest first); absent when there are none. */
+  own_parts?: Record<string, OwnPart[]>;
   /** The reload prop's offer; absent while the app keeps that choice switched off. */
   reload_door?: ReloadDoorOffer;
   /** The movement preview's moving parts, also while mesh mapping is still open. */
@@ -20,7 +26,7 @@ export interface InspectionReport {
   inward_materials?: Record<string,number>;
   secondary_motion?: {preset:string;source_sha256:string;proxy_sha256:string;groups:{source_root:string;root:string;anchor:string;bones:string[];weighted_bones:string[]}[];proxy_positions:number;parts?:{root:string;kind:string;reason:string;roll_locked:boolean;review_recommended:boolean}[];/** Each moving bone's motion values before Fine-tune, for the movement preview. */preview_nodes?:{bone:string;root:string;kind:string;goal:number;drag:number;gravity:number;travel:number;max_travel?:number}[];hair_motion?:{policy:string;shared_profile_groups:string[];custom_profile_groups:string[];review_groups:string[];length_adjusted_groups?:{root:string;strand_length_inches:number;short_hair_limit_inches:number;goal_strength_multiplier:number;scale_reference:string}[];jump_protected_groups?:{root:string;anchor:string;stretch_tethers:boolean}[]};long_skirt?:{policy:string;groups:{root:string}[];links:{bones:[string,string];supporting_render_triangles:number}[];stretch_tethers:boolean;body_collisions_authored:boolean;stability?:{bones:string[];hinges:[string,string,string][];seams?:[string,string][]}};reused_accepted_reference?:boolean}|null;
   project: string; hero_root: string; needs_review: boolean; warnings: string[];
-  model: {meshes:{name:string;filename:string|null;lower_lod:boolean;carried?:boolean;gun_part?:boolean;pieces?:HeroPiece[]}[];lod_groups:number;attachments:number;ag2:unknown[]};
+  model: {meshes:{name:string;filename:string|null;lower_lod:boolean;carried?:boolean;gun_part?:boolean;pieces?:HeroPiece[];gun_pieces?:HeroPiece[]}[];lod_groups:number;attachments:number;ag2:unknown[]};
   dmx: Omit<ModelSummary,'path'>;
   geometry:{meshes:{name:string;vertices:number;polygons:number;triangles:number;corners:number}[];source_triangles:number};
   mappings:Record<string,string|string[]>; project_mappings:Record<string,string|string[]>;

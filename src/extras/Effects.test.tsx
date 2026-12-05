@@ -323,35 +323,71 @@ describe("Extras → Effects", () => {
     expect(screen.getByText("Also part of Weapon · tracer, which was changed first: that effect's edit is used for this part.")).toBeVisible();
   });
 
-  it("leaves parts other heroes use out until they are ticked in Advanced", async () => {
+  it("leaves parts outside the hero's folders out until they are ticked in Advanced, naming who else uses them", async () => {
     await openEffects();
     fireEvent.click(within(screen.getByRole("listbox", { name: "Effects" })).getByRole("option", { name: /Tracer/ }));
     const view = () => within(screen.getByRole("region", { name: "Selected effect" }));
-    expect(view().getByText("Also used by: Default impact (effect). The parts they share with this effect are used by other heroes and stay as the game has them unless you tick them in Advanced.")).toBeVisible();
-    expect(editor().getByText(/^1 part keeps the game's look because other heroes use it too; Advanced can include it./)).toBeVisible();
+    expect(view().getByText("Also used by: Default impact (effect). The parts they share with this effect lie outside the hero's own folders and stay as the game has them unless you tick them in Advanced.")).toBeVisible();
+    expect(editor().getByText(/^1 part keeps the game's look because it lies outside the hero's own folders; Advanced can include it./)).toBeVisible();
     expect(editor().queryByText(/Advanced settings are active/)).toBeNull();
     fireEvent.click(editor().getByRole("radio", { name: "Advanced" }));
     const tick = screen.getByRole("checkbox", { name: "Recolor Impact debris" });
     expect(tick).not.toBeChecked();
-    expect(editor().getAllByText("reaches 1 of 1 part (1 that other heroes use is left out)")).toHaveLength(3);
-    expect(view().getByText("Left out: other heroes use this part too, so it keeps the game's look. Ticking it changes it for them too.")).toBeVisible();
+    expect(editor().getAllByText("reaches 1 of 1 part (1 outside the hero's folders is left out)")).toHaveLength(3);
+    expect(view().getByText("Left out: other game effects use this part too, so it keeps the game's look. Ticking it changes it for them too.")).toBeVisible();
     fireEvent.click(tick);
     // Ticking in changes nothing by itself: kept as a page draft.
     expect(saved().customization.effect_edits).toBeUndefined();
     expect(screen.getByRole("checkbox", { name: "Recolor Impact debris" })).toBeChecked();
-    expect(view().getByText("Included: other heroes use this part too, and your change shows on theirs as well.")).toBeVisible();
-    expect(editor().getAllByText("reaches 1 of 1 part, plus 1 you included that other heroes use")).toHaveLength(3);
+    expect(view().getByText("Included: other game effects use this part too, and your change shows on theirs as well.")).toBeVisible();
+    expect(editor().getAllByText("reaches 1 of 1 part, plus 1 you included from outside the hero's folders")).toHaveLength(3);
     expect(view().getByText("Also used by: Default impact (effect). Your change shows there too.")).toBeVisible();
     typeValue(editor().getByRole("textbox", { name: "Effect size value" }), "150%");
     expect(saved().customization.effect_edits).toEqual([{ target: TRACER, edit: { shared: [DEBRIS], size: 1.5 } }]);
     await waitFor(() => expect(native.effectPreview).toHaveBeenCalledWith(expect.anything(), TRACER, { shared: [DEBRIS], size: 1.5 }, null, null));
     fireEvent.click(editor().getByRole("radio", { name: "Simple" }));
-    expect(editor().getByText("Advanced settings are active: 1 part shared with other heroes included.")).toBeVisible();
-    expect(editor().queryByText(/keeps the game's look because other heroes/)).toBeNull();
+    expect(editor().getByText("Advanced settings are active: 1 part from outside the hero's folders included.")).toBeVisible();
+    expect(editor().queryByText(/keeps the game's look because it lies outside/)).toBeNull();
     // Unticking a hero's own part goes to excluded, as before.
     fireEvent.click(editor().getByRole("radio", { name: "Advanced" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Recolor Tracer" }));
     expect(saved().customization.effect_edits![0].edit).toEqual({ excluded: [TRACER], shared: [DEBRIS], size: 1.5 });
+  });
+
+  it("says no other user is known for a part outside the hero's folders the game's data names nowhere else", async () => {
+    const alone = { ...effectTrees, trees: effectTrees.trees.map((tr) => (tr.target === TRACER ? { ...tr, also_used_by: undefined } : tr)) };
+    native.effectTrees.mockResolvedValue(alone);
+    await openEffects();
+    fireEvent.click(within(screen.getByRole("listbox", { name: "Effects" })).getByRole("option", { name: /Tracer/ }));
+    const view = () => within(screen.getByRole("region", { name: "Selected effect" }));
+    expect(view().getByText("Left out: this part lies outside the hero's own folders, so it keeps the game's look (Advanced can include it).")).toBeVisible();
+    fireEvent.click(editor().getByRole("radio", { name: "Advanced" }));
+    expect(view().getByText("Left out: this part lies outside the hero's own folders, so it keeps the game's look. No other user of it is known; ticking it changes it wherever the game uses it.")).toBeVisible();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Recolor Impact debris" }));
+    expect(view().getByText("Included: this part lies outside the hero's own folders. No other user of it is known; your change shows wherever the game uses it.")).toBeVisible();
+    expect(view().queryByText(/other heroes use this part/)).toBeNull();
+  });
+
+  it("names items as users of a part, with every hero who buys one", async () => {
+    const item = { kind: "item" as const, record: "upgrade_shift", name: "Shift", text: "Shift (item)", parts: [DEBRIS] };
+    const byItem = { ...effectTrees, trees: effectTrees.trees.map((tr) => (tr.target === TRACER ? { ...tr, also_used_by: { records: [item], effects: [], note: "Also used by: Shift (item)" } } : tr)) };
+    native.effectTrees.mockResolvedValue(byItem);
+    await openEffects();
+    fireEvent.click(within(screen.getByRole("listbox", { name: "Effects" })).getByRole("option", { name: /Tracer/ }));
+    fireEvent.click(editor().getByRole("radio", { name: "Advanced" }));
+    const view = within(screen.getByRole("region", { name: "Selected effect" }));
+    expect(view.getByText("Left out: items use this part too, so it keeps the game's look. Ticking it changes it for them too. An item's effect shows on every hero who buys the item.")).toBeVisible();
+  });
+
+  it("says what its numbers count: effects beside the tab's files, and tags that overlap", async () => {
+    await openEffects();
+    // The tab counts the files of Replace a file; the page counts effects, each made of several files.
+    expect(screen.getByRole("tab", { name: /Effects/ })).toHaveTextContent("1");
+    expect(screen.getByText(/2 effects from your game \(1 file on Replace a file\)/)).toBeVisible();
+    // Both effects carry Hero, so the chips add up to more than the list holds.
+    const chips = within(screen.getByRole("group", { name: "Show only" }));
+    expect(chips.getByRole("button", { name: /Hero/ })).toHaveTextContent("2");
+    expect(screen.getByText("An effect can have more than one tag, so these numbers can add up to more than the list holds.")).toBeVisible();
   });
 
   it("filters by tag, search and Changed", async () => {

@@ -30,6 +30,7 @@ export const PART_REASONS = [
   // Notes added after a reason.
   m('{reason}; shared hair movement and twist protection need one non-collapsed chain of at least two weighted bones'),
   m('{reason}; twist protection needs one non-collapsed chain of at least two weighted bones'),
+  m('{reason}; forks into {count} strands, each moving as hair of its own length'),
   m('{reason}; {count} long hanging strip{s} move{v} like streamers'),
   m('{reason}; straight, level tail in the rest pose: it hangs under gravity'),
 ];

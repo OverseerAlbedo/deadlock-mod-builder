@@ -3,9 +3,12 @@
 #![forbid(unsafe_code)]
 pub mod ability_objects;
 pub mod own_arms_build;
+pub mod kept_parts_follow;
+pub mod menu_cloth;
 pub mod own_arms_poses;
 pub mod ambient_effects;
 pub mod built_in;
+pub mod own_parts;
 pub mod carried;
 pub mod hero_meshes;
 pub mod object_cloth;

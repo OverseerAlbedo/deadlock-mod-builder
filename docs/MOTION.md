@@ -265,7 +265,10 @@ selecting a part never changes your project.
     the stretch get thicker).
   - **As drawn**: your own page with its margins, not cropped.
 
-  For Fit and As drawn, **Size** (30 to 100 % of the largest) and **Place**
+  For Fit and As drawn, **Size** (from 30 %; past 100 % the hero's name area
+  grows with the picture, in its shape, up to the largest area the game's box
+  holds, and the **Name area** card below makes the area larger or moves it)
+  and **Place**
   (nine points: a corner, the middle of a side or the centre) draw the picture
   smaller or move it inside the area; Fill and Stretch always cover the whole
   area, so these are greyed out for them. When a picture is drawn smaller or

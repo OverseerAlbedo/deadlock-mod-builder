@@ -669,6 +669,12 @@
   "{kept} of {count} kept beside your meshes": "已在你的网格旁保留 {kept} / {count} 个",
   "The hero’s own pieces in {node}": "{node} 中的英雄自身部件",
   "Keep {piece}": "保留 {piece}",
+  "{kept} of {count} kept": "保留 {kept} / {count} 个",
+  "hangs on the body": "挂在身体上",
+  "Your model’s separate parts": "你的模型中独立的部分",
+  "{mesh}: {kept} of {count} kept": "{mesh}：保留 {kept} / {count} 个",
+  "Separate parts of {mesh}": "{mesh} 中独立的部分",
+  "Keep {part}": "保留 {part}",
   "weapon": "武器",
   "held": "手持",
   "#|{count} faces": {
@@ -866,5 +872,8 @@
   "Another task is running: wait until it finishes.": "另一项任务正在进行：请等它完成。",
   "The hero tags file is not checked yet.": "英雄标签文件尚未检查。",
   "No mod of this app has tag words or colors in force now, so there is nothing to reset.": "目前没有本应用的模组的标签文字或颜色在生效，因此没有可重置的内容。",
-  "The file is missing or was changed: {rebuild} writes it again.": "文件缺失或已被更改：“{rebuild}”会重新写入它。"
+  "The file is missing or was changed: {rebuild} writes it again.": "文件缺失或已被更改：“{rebuild}”会重新写入它。",
+  "It changes the game’s style files for the hero’s name and has a lower number than this app’s hero tags file, so the name area of your mods does not show while it is installed.": "它修改游戏中英雄名称的样式文件，且编号比本应用的英雄标签文件小，因此安装它期间，你的模组的名称区域不会显示。",
+  "The name area does not show: {files} has a lower number and also changes the game’s style files for the hero’s name, so the game reads its copy first.": "名称区域不会显示：{files} 的编号更小，也修改了游戏中英雄名称的样式文件，因此游戏先读取它的版本。",
+  "Jetpack effects": "喷气背包特效"
 }

@@ -140,8 +140,9 @@ pub fn hide_rows(project: &Project, on: bool, swap: bool) -> Vec<EffectEditRow> 
 }
 
 /// Puts `extra` into `rows`: a row of the same effect (case-blind) gets the
-/// hidden parts it has no own settings for; the others are returned, to be
-/// built after the user's rows.
+/// hidden parts it has no own settings for, with the shared-part choice
+/// `extra` makes for them; the others are returned, to be built after the
+/// user's rows.
 pub fn merge(rows: &mut [EffectEditRow], extra: Vec<EffectEditRow>) -> Vec<EffectEditRow> {
     let mut left = vec![];
     for add in extra {
@@ -151,6 +152,10 @@ pub fn merge(rows: &mut [EffectEditRow], extra: Vec<EffectEditRow>) -> Vec<Effec
         };
         for (part, settings) in add.edit.parts {
             if !row.edit.parts.keys().any(|p| casefold(p) == casefold(&part)) {
+                let chosen = add.edit.shared.iter().any(|s| casefold(s) == casefold(&part));
+                if chosen && !row.edit.shared.iter().any(|s| casefold(s) == casefold(&part)) {
+                    row.edit.shared.push(part.clone());
+                }
                 row.edit.parts.insert(part, settings);
             }
         }
@@ -326,8 +331,9 @@ mod tests {
             gun_part: false,
             pieces: pieces
                 .iter()
-                .map(|id| deadlock_model::Piece { id: (*id).into(), label: (*id).into(), vertices: 40, faces: 30, materials: vec![], weapon: false, gun_replaced: false, held: false })
+                .map(|id| deadlock_model::Piece { id: (*id).into(), label: (*id).into(), vertices: 40, faces: 30, materials: vec![], weapon: false, gun_replaced: false, held: false, on_body: false })
                 .collect(),
+            gun_pieces: vec![],
         }
     }
     fn analysis(meshes: Vec<deadlock_model::MeshInfo>) -> deadlock_model::Analysis {

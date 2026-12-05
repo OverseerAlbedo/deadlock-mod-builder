@@ -214,7 +214,10 @@ pub fn chain(sk: &Skeleton, group: &Group) -> Vec<String> {
 }
 /// Weighted joints a small piece hanging off a strand may have (a braid's tie
 /// or ornament) for `trunk` to still find one strand.
-const SIDE_PIECE_BONES: usize = 2;
+pub(crate) const SIDE_PIECE_BONES: usize = 2;
+/// The note on a hair part without one weighted chain (`hair_fork::describe`
+/// replaces it for a fork whose strands move as hair).
+pub(crate) const HAIR_CHAIN_NOTE: &str = "; shared hair movement and twist protection need one non-collapsed chain of at least two weighted bones";
 /// A strand's main chain when small pieces hang off it: one model's braid
 /// `plait__jnt1` carries `L/R_plaitA` and `L/R_plaitB` (one weighted bone each)
 /// along its 29 bones. At each fork the chain continues into the branch with
@@ -677,7 +680,7 @@ pub fn analyze(
         let strand=matches!(kind,Kind::Hair|Kind::Tail);
         if strand&&!supported {
             review=true;
-            reason.push_str(if kind==Kind::Hair {"; shared hair movement and twist protection need one non-collapsed chain of at least two weighted bones"} else {"; twist protection needs one non-collapsed chain of at least two weighted bones"});
+            reason.push_str(if kind==Kind::Hair {HAIR_CHAIN_NOTE} else {"; twist protection needs one non-collapsed chain of at least two weighted bones"});
         }
         let basis=Basis{explicit:explicit.is_some(),by_join:reason==JOINED_PANEL,own_streamer:supported&&slender&&flat,bones:chain.len(),length,
             fallback:typed_by_fallback(explicit.is_some(),kind,&reason),anchor:g.anchor.clone(),group_bones:g.bones.len()};

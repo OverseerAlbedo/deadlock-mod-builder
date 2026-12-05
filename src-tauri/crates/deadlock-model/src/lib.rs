@@ -78,6 +78,11 @@ pub struct MeshInfo {
     /// set at Analyze). Written only when the node has some.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pieces: Vec<Piece>,
+    /// The connected pieces of a gun node the build can keep whole (`deadlock-pipeline
+    /// built_in.rs gun_pieces`, set at Analyze): each kept unless switched off, which
+    /// leaves it out of the node kept whole. Written only when the node has some.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gun_pieces: Vec<Piece>,
 }
 /// One separable piece of a hero's render node: connected faces whose skin
 /// sits on bones of their own (`deadlock-pipeline built_in.rs`).
@@ -102,6 +107,11 @@ pub struct Piece {
     /// hand on a bone that moves with it. Kept by default, a fitted gun or not.
     #[serde(default, skip_serializing_if = "is_false")]
     pub held: bool,
+    /// A piece of a gun node that hangs on the hero's body: one of its own bones
+    /// sits under a bone of the body skin, not through the gun (a hose running to
+    /// the back). Only said on the page; it changes no default.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub on_body: bool,
 }
 impl Piece {
     /// Whether a build keeps it when the project has no choice saved for it.
@@ -144,6 +154,7 @@ pub fn analyze(text: &str) -> Result<Analysis> {
             carried: false,
             gun_part: false,
             pieces: vec![],
+            gun_pieces: vec![],
         });
     }
     if meshes.is_empty() {

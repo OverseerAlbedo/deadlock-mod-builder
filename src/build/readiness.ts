@@ -68,7 +68,7 @@ export function keptAnalysis(project: Project, analyzed: Project | null | undefi
 
 /** The inputs of Analyze's mesh mapping decision (`suggest_mappings`, then the
  * equipment choices): any change means only the next check can tell. */
-const mappingInputs = (p: Project) => [p.meshes, p.lod_strategy, p.auto_map, p.customization.enabled, p.customization.equipment, p.mesh_pieces ?? {}];
+const mappingInputs = (p: Project) => [p.meshes, p.lod_strategy, p.auto_map, p.customization.enabled, p.customization.equipment, p.mesh_pieces ?? {}, p.own_parts ?? {}];
 /** Whether the mesh mapping (or anything else Analyze's mapping decision reads) changed since
  * `analyzed` was analyzed: the same inputs the kept list marks as changed. */
 export const mappingChanged = (project: Project, analyzed: Project) => !same(mappingInputs(project), mappingInputs(analyzed));
