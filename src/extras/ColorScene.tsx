@@ -2,9 +2,12 @@
  * its tint as the material color. Click a part to choose its material; while a color is being
  * picked, a click reads the texture coordinates of the small area under it on the clicked part
  * instead (through a layer of another material just in front of the selected one: colorSample.ts). Pointing at a part reports its
- * material (the list marks the row). A highlighted material, or the pixels a color range
- * selects, pulses in a bright color while the rest dims a little: written into the materials
- * from the render loop (`useFrame`), never through React state per frame. Loaded on demand. */
+ * material (the list marks the row); while a color can be picked it also reports the spot under
+ * the pointer as a pick (`point`): from one ray per frame while the pointer moves and, once it
+ * rests, read exactly as a click reads it. A highlighted material, or the pixels a color range
+ * selects, pulses in a bright color while the rest dims a little (a `soft` highlight is steady
+ * and dims less: what the pointer is on): written into the materials from the render loop
+ * (`useFrame`), never through React state per frame. Loaded on demand. */
 import { Component, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useViewColors, useViewStage } from "../theme/ViewBackdrop";
@@ -12,17 +15,25 @@ import { BufferAttribute, BufferGeometry, Color, DataTexture, DoubleSide, Perspe
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { floatBuffer, indexBuffer, type PreviewScene } from "../preview/packet";
 import type { Rgb } from "./colorAdapter";
-import { DIM, dimLevel, fadeOut, glowLevel, prefersReducedMotion, pulsing } from "./colorGlow";
+import { DIM, dimLevel, FADE_IN, fadeOut, glowLevel, POINT_DIM, pointLevel, prefersReducedMotion, pulsing, STEADY } from "./colorGlow";
 import { choosePick, samplesAround, SHELL_DEPTH_SHARE, type Cast } from "./colorSample";
+import { REST_MS } from "./colorHover";
 import { T } from "../i18n/T";
 // i18n-area: colors
 
-/** `x`, `y`: where the click was in the view (px); `w`: the view's width. `samples`: the
+/** `x`, `y`: where the click was in the view (px); `w`, `h`: the view's size. `samples`: the
  * texture coordinates of the small area around the click on the same part (the click's own
  * first); `behind`: the selected material was picked through a layer of another one in front. */
-export interface ScenePick { id: string; mesh: number; u: number; v: number; x: number; y: number; w: number; samples?: { u: number; v: number }[]; behind?: boolean }
-/** What lights up: a whole material, or what one color range selects in it (`selection`). */
-export interface Highlight { kind: "material" | "selection"; id: string; color: Rgb }
+export interface ScenePick { id: string; mesh: number; u: number; v: number; x: number; y: number; w: number; h?: number; samples?: { u: number; v: number }[]; behind?: boolean }
+/** The spot under the pointer while a color can be picked, as the pick a click there would be.
+ * Without `samples` it was read from one ray (the pointer is moving); with them, as a click
+ * reads it (the pointer rests). */
+export type ScenePoint = ScenePick;
+/** What lights up: a whole material, or what one color range selects in it (`selection`).
+ * `soft`: steady and dimming the rest less (what the pointer is on, before a click). `key`: a
+ * highlight that comes back with the same key after a soft one does not pulse again. `steady`:
+ * the level it keeps after its pulses (the usual one when absent); a change is eased. */
+export interface Highlight { kind: "material" | "selection"; id: string; color: Rgb; soft?: boolean; key?: string; steady?: number }
 export interface ColorSceneProps {
   scene: PreviewScene;
   /** The material id each mesh shows (null: not one of the page's materials). */
@@ -38,6 +49,9 @@ export interface ColorSceneProps {
   pick: (hit: ScenePick) => void;
   /** The material under the pointer (null when it leaves the character). */
   hover?: (id: string | null) => void;
+  /** While a color can be picked: the spot under the pointer (null: off the character, or the
+   * view is being turned). */
+  point?: (spot: ScenePoint | null) => void;
   highlight?: Highlight | null;
   /** The selection map (what the range selects) for a `selection` highlight. */
   selection?: Texture;
@@ -94,7 +108,7 @@ const GAIN = { material: 0.55, selection: 2.2 };
  * would not show an added glow). */
 const TOWARD = 0.65;
 
-function Model({ scene, materialOf, textures, colors, hidden, selected, select, picking, pick, hover, highlight, selection, version }: ColorSceneProps) {
+function Model({ scene, materialOf, textures, colors, hidden, selected, select, picking, pick, hover, point, highlight, selection, version }: ColorSceneProps) {
   const { invalidate, gl, camera } = useThree();
   const geometries = useMemo(() => scene.metadata.meshes.map((mesh) => {
     const geometry = new BufferGeometry();
@@ -114,63 +128,101 @@ function Model({ scene, materialOf, textures, colors, hidden, selected, select, 
 
   // The glow: what is lit, since when, and what fades out after it was let go.
   const materials = useRef<(MeshStandardMaterial | null)[]>([]);
-  const latest = useRef({ colors, selection, materialOf });
-  latest.current = { colors, selection, materialOf };
+  const latest = useRef({ colors, selection, materialOf, selected });
+  latest.current = { colors, selection, materialOf, selected };
   const reduced = useMemo(prefersReducedMotion, []);
-  const glow = useRef<{ lit: Highlight | null; since: number; fading: Highlight | null; fadingSince: number; fadeFrom: number; level: number }>({ lit: null, since: 0, fading: null, fadingSince: 0, fadeFrom: 0, level: 0 });
-  const litKey = highlight ? `${highlight.kind}:${highlight.id}` : "";
+  const glow = useRef<{ lit: Highlight | null; since: number; fading: Highlight | null; fadingSince: number; fadeFrom: number; fadeDim: number; level: number; dim: number; steady: number; pulsed: { key: string; since: number } | null }>({ lit: null, since: 0, fading: null, fadingSince: 0, fadeFrom: 0, fadeDim: 0, level: 0, dim: 0, steady: STEADY, pulsed: null });
+  const keyOf = (lit: Highlight | null | undefined) => (lit ? `${lit.kind}:${lit.id}:${lit.soft ? "soft" : ""}:${lit.key ?? ""}` : "");
+  const litKey = keyOf(highlight);
   useEffect(() => {
     const state = glow.current;
-    const key = state.lit ? `${state.lit.kind}:${state.lit.id}` : "";
+    const key = keyOf(state.lit);
     if (key === litKey) { if (highlight) state.lit = highlight; }
     else {
-      if (state.lit) { state.fading = state.lit; state.fadingSince = now(); state.fadeFrom = state.level; }
+      if (state.lit) { state.fading = state.lit; state.fadingSince = now(); state.fadeFrom = state.level; state.fadeDim = state.dim; }
+      // A highlight with a key that gives way to a soft one and then comes back keeps its time:
+      // it does not pulse again each time the pointer crosses the character.
+      if (state.lit && !state.lit.soft && state.lit.key && highlight?.soft) state.pulsed = { key, since: state.since };
+      const back = highlight && !highlight.soft && state.lit?.soft && state.pulsed?.key === litKey ? state.pulsed.since : null;
+      if (!highlight?.soft) state.pulsed = null;
       state.lit = highlight ?? null;
-      state.since = now();
+      state.since = back ?? now();
+      state.steady = highlight?.steady ?? STEADY;
     }
     invalidate();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by what is lit; its color is read live
-  }, [litKey, highlight?.color.join(), invalidate]);
+  }, [litKey, highlight?.color.join(), highlight?.steady, invalidate]);
   // Pointing at a part: one raycast per animation frame while the pointer moves (not one per
-  // pointer event, and none while a button is held to turn the view).
+  // pointer event, and none while a button is held to turn the view). While a color can be
+  // picked the spot is reported too, and read again as a click reads it once the pointer rests.
   const meshes = useRef<(Mesh | null)[]>([]);
   const hoverRef = useRef(hover);
   hoverRef.current = hover;
-  const hovering = Boolean(hover);
+  const pointRef = useRef(point);
+  pointRef.current = point;
+  const readRef = useRef(readAt);
+  readRef.current = readAt;
+  // Where the button went down, as exactly as the pointer reports it (a click reports whole pixels).
+  const pressedAt = useRef<{ x: number; y: number } | null>(null);
+  const watching = Boolean(hover) || Boolean(point);
   useEffect(() => {
-    if (!hovering) return;
+    if (!watching) return;
     const element = gl.domElement;
-    const ray = new Raycaster();
-    const point = new Vector2();
-    let frame = 0, last: PointerEvent | null = null, current: string | null = null;
-    const run = () => {
-      frame = 0;
+    let frame = 0, rest: ReturnType<typeof setTimeout> | undefined, last: PointerEvent | null = null, current: string | null = null;
+    let pointed = false, pressed: { x: number; y: number } | null = null;
+    const report = (resting: boolean) => {
       if (!last) return;
       const started = performance.now();
-      const box = element.getBoundingClientRect();
-      point.set(((last.clientX - box.left) / box.width) * 2 - 1, -((last.clientY - box.top) / box.height) * 2 + 1);
-      ray.setFromCamera(point, camera);
-      const shown = meshes.current.filter((mesh): mesh is Mesh => Boolean(mesh));
-      const hit = ray.intersectObjects(shown, false)[0];
-      const index = hit ? meshes.current.indexOf(hit.object as Mesh) : -1;
-      const id = index >= 0 ? latest.current.materialOf(index) : null;
+      const spots = Boolean(pointRef.current);
+      const read = readRef.current(last.clientX, last.clientY, resting && spots);
+      // The row marked is the material a click would act on: the nearest part, or (while a color
+      // can be picked) the selected material just behind a layer in front of it.
+      const id = read ? latest.current.materialOf(spots ? read.hit.mesh : read.first.mesh) : null;
       // Development builds only, read by a layout harness: the time one pointing raycast takes.
-      if (import.meta.env.DEV) (globalThis as { __dmbHoverMs?: number[] }).__dmbHoverMs?.push(performance.now() - started);
+      if (import.meta.env.DEV && !resting) (globalThis as { __dmbHoverMs?: number[] }).__dmbHoverMs?.push(performance.now() - started);
       if (id !== current) { current = id; hoverRef.current?.(id); }
+      if (!spots) return;
+      pointed = Boolean(read && id);
+      pointRef.current!(read && id ? { id, mesh: read.hit.mesh, u: read.hit.u, v: read.hit.v, x: read.x, y: read.y, w: read.w, h: read.h, behind: read.behind, ...(read.samples ? { samples: read.samples } : {}) } : null);
+    };
+    const run = () => {
+      frame = 0;
+      clearTimeout(rest);
+      report(false);
+      if (last && pointRef.current) rest = setTimeout(() => report(true), REST_MS);
     };
     const move = (event: PointerEvent) => {
-      if (event.buttons) return;
+      if (event.buttons) {
+        // Turning the view (a press that moved further than a click may): nothing is pointed at meanwhile.
+        if (pointed && pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 5) { pointed = false; clearTimeout(rest); pointRef.current?.(null); }
+        return;
+      }
       last = event;
       if (!frame) frame = requestAnimationFrame(run);
     };
+    const down = (event: PointerEvent) => { pressed = { x: event.clientX, y: event.clientY }; pressedAt.current = pressed; clearTimeout(rest); };
+    // The wheel moves the character under a resting pointer.
+    const wheel = () => { if (last && !frame) frame = requestAnimationFrame(run); };
     const leave = () => {
       last = null;
+      clearTimeout(rest);
       if (current !== null) { current = null; hoverRef.current?.(null); }
+      if (pointed) { pointed = false; pointRef.current?.(null); }
     };
     element.addEventListener("pointermove", move);
+    element.addEventListener("pointerdown", down);
     element.addEventListener("pointerleave", leave);
-    return () => { cancelAnimationFrame(frame); element.removeEventListener("pointermove", move); element.removeEventListener("pointerleave", leave); };
-  }, [gl, camera, hovering]);
+    element.addEventListener("wheel", wheel, { passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(rest);
+      element.removeEventListener("pointermove", move);
+      element.removeEventListener("pointerdown", down);
+      element.removeEventListener("pointerleave", leave);
+      element.removeEventListener("wheel", wheel);
+    };
+  }, [gl, camera, watching]);
+  const caster = useMemo(() => ({ ray: new Raycaster(), point: new Vector2() }), []);
   const scratch = useMemo(() => new Color(), []);
   useFrame(() => {
     const state = glow.current;
@@ -179,9 +231,16 @@ function Model({ scene, materialOf, textures, colors, hidden, selected, select, 
     const on = state.lit ? since(state.since) : 0;
     const off = state.fading ? fadeOut(t - state.fadingSince) : 0;
     if (state.fading && off <= 0) state.fading = null;
-    const level = state.lit ? glowLevel(on, reduced) : 0;
-    const dim = DIM * Math.max(state.lit ? dimLevel(on) : 0, off);
+    const soft = Boolean(state.lit?.soft);
+    // The level kept after the pulses moves toward what the highlight asks for now.
+    const steady = state.lit?.steady ?? STEADY;
+    state.steady = Math.abs(steady - state.steady) < 0.004 ? steady : state.steady + (steady - state.steady) * 0.2;
+    const level = state.lit ? (soft ? pointLevel(on) : glowLevel(on, reduced, state.steady)) : 0;
+    // The rest darkens as far as the light is kept (not at all for a light that goes after its
+    // pulses), and what fades out lets go of the darkening it had.
+    const dim = Math.max(state.lit ? (soft ? POINT_DIM : DIM * Math.min(1, state.steady / STEADY)) * dimLevel(on) : 0, state.fadeDim * off);
     state.level = level;
+    state.dim = dim;
     const shown = state.lit ?? state.fading;
     const strength = state.lit ? level : off * state.fadeFrom;
     materials.current.forEach((material, index) => {
@@ -201,7 +260,7 @@ function Model({ scene, materialOf, textures, colors, hidden, selected, select, 
         material.emissiveIntensity = 0;
       }
     });
-    if ((state.lit && pulsing(on, reduced)) || state.fading) invalidate();
+    if ((state.lit && (soft ? on < FADE_IN : pulsing(on, reduced) || state.steady !== steady)) || state.fading) invalidate();
   });
 
   const min = scene.metadata.bounds.min, max = scene.metadata.bounds.max;
@@ -213,11 +272,16 @@ function Model({ scene, materialOf, textures, colors, hidden, selected, select, 
     if (event.delta > 5) return;
     event.stopPropagation();
     const id = materialOf(index);
-    const where = { x: event.nativeEvent.offsetX, y: event.nativeEvent.offsetY, w: (event.nativeEvent.target as HTMLElement | null)?.clientWidth ?? 0 };
+    const view = event.nativeEvent.target as HTMLElement | null;
+    const where = { x: event.nativeEvent.offsetX, y: event.nativeEvent.offsetY, w: view?.clientWidth ?? 0, h: view?.clientHeight ?? 0 };
     if (picking) {
       // Read the click as it is seen: the selected material through a layer in front of it, and
       // the small area around the click on that same part (rays at click time only).
-      const read = readPick(event.nativeEvent);
+      // A click that did not move is read where the pointer was, to the fraction of a pixel, so
+      // it picks exactly what was lit there.
+      const at = { x: event.nativeEvent.clientX, y: event.nativeEvent.clientY }, down = pressedAt.current;
+      const exact = down && Math.abs(down.x - at.x) < 1 && Math.abs(down.y - at.y) < 1 ? down : at;
+      const read = readAt(exact.x, exact.y, true);
       if (read) {
         const pickedId = materialOf(read.hit.mesh);
         if (pickedId) pick({ id: pickedId, mesh: read.hit.mesh, u: read.hit.u, v: read.hit.v, ...where, samples: read.samples, behind: read.behind });
@@ -228,25 +292,27 @@ function Model({ scene, materialOf, textures, colors, hidden, selected, select, 
     }
     if (id) select(id);
   }
-  function readPick(native: MouseEvent) {
-    const element = gl.domElement;
-    const box = element.getBoundingClientRect();
+  /** What a pick at this point of the window reads: the surface it uses (the selected material
+   * through a layer in front of it), the nearest surface, where the point is in the view and,
+   * with `around`, the texture coordinates of the small area around it on the same part. */
+  function readAt(clientX: number, clientY: number, around: boolean) {
+    const box = gl.domElement.getBoundingClientRect();
     if (!box.width || !box.height) return null;
-    const ray = new Raycaster();
-    const point = new Vector2();
     const shown = meshes.current.filter((mesh): mesh is Mesh => Boolean(mesh));
+    const { ray, point: at } = caster;
     const cast: Cast = (dx, dy) => {
-      point.set(((native.clientX + dx - box.left) / box.width) * 2 - 1, -((native.clientY + dy - box.top) / box.height) * 2 + 1);
-      ray.setFromCamera(point, camera);
+      at.set(((clientX + dx - box.left) / box.width) * 2 - 1, -((clientY + dy - box.top) / box.height) * 2 + 1);
+      ray.setFromCamera(at, camera);
       return ray.intersectObjects(shown, false).flatMap((hit) => {
         const mesh = meshes.current.indexOf(hit.object as Mesh);
         return mesh >= 0 ? [{ mesh, distance: hit.distance, u: hit.uv?.x ?? 0, v: hit.uv?.y ?? 0 }] : [];
       });
     };
     const depth = SHELL_DEPTH_SHARE * Math.max(max[2] - min[2], 0.01);
-    const chosen = choosePick(cast(0, 0), materialOf, selected, depth);
+    const hits = cast(0, 0);
+    const chosen = choosePick(hits, latest.current.materialOf, latest.current.selected, depth);
     if (!chosen) return null;
-    return { ...chosen, samples: samplesAround(cast, chosen.hit, chosen.behind, depth) };
+    return { ...chosen, first: hits[0], x: clientX - box.left, y: clientY - box.top, w: box.width, h: box.height, samples: around ? samplesAround(cast, chosen.hit, chosen.behind, depth) : undefined };
   }
   return (
     <>

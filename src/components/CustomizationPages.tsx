@@ -11,13 +11,13 @@ import { api } from '../api';
 import { FilePathInput } from './FilePathInput';
 import { Disclosure, Section, StateLabel } from './Primitives';
 import { PathValue } from './Paths';
-import { modelEnabled, testedPhysicsEnabled } from '../build/readiness';
+import { modelEnabled, stillMovingParts, testedPhysicsEnabled } from '../build/readiness';
 import type { ProjectInspection } from '../build/models';
 import { includedClothHero, qualifiedIncludedCloth } from '../cloth/includedSetup';
 import { ExtrasWorkspace, type ExtrasProps } from '../extras/ExtrasPage';
 import { changeCustomization, changeSecondaryMotion } from './customization';
 export { changeCustomization } from './customization';
-import { fill, m, mc, tc, useT } from '../i18n';
+import { fill, m, mc, tc, tp, useT } from '../i18n';
 // i18n-area: physics
 
 type Props={catalog?:ComponentCatalog|null;discover?:()=>void;project:Project;update:(project:Project)=>void;disabled:boolean;fail:(title:string,error:unknown)=>void};
@@ -42,7 +42,7 @@ const MODE_NAMES={preserve:m('Preserve original physics'),replacement:m('Replace
  * switching the tab or the physics mode never remounts it and it keeps its Still/Movement state.
  * Inactive tab panels stay mounted (hidden), so what they hold survives a tab switch. Nothing here
  * runs Analyze or loads the movement preview. */
-export function PhysicsPage({project,update,disabled,fail,summary,children,report=null,fresh=false,openPreparation,preview,next,openMapping,lastReport=null,expert=true,tangtangPresets=true,vindictaReference=true}:{/** Opens step 4, Mesh mapping. */openMapping?:()=>void;/** The last model report while it is for this prepared model (also after a slider made it stale): the Fine-tune chips' numbers. */lastReport?:ProjectInspection|null;expert?:boolean;/** Whether this build carries the TangTang presets. */tangtangPresets?:boolean;/** Whether the included Vindicta cloth reference is installed with this build. */vindictaReference?:boolean;report?:ProjectInspection|null;fresh?:boolean;summary:ModelSummary|null;children?:ReactNode;openPreparation?:()=>void;/** The 3D view of the prepared character. */preview?:ReactNode;/** Continue to Build & install. */next?:()=>void}&Props){
+export function PhysicsPage({project,update,disabled,fail,summary,children,report=null,fresh=false,openPreparation,preview,next,openMapping,lastReport=null,expert=true,referencePresets=true,vindictaReference=true}:{/** Opens step 4, Mesh mapping. */openMapping?:()=>void;/** The last model report while it is for this prepared model (also after a slider made it stale): the Fine-tune chips' numbers. */lastReport?:ProjectInspection|null;expert?:boolean;/** Whether this build carries the reference presets. */referencePresets?:boolean;/** Whether the included Vindicta cloth reference is installed with this build. */vindictaReference?:boolean;report?:ProjectInspection|null;fresh?:boolean;summary:ModelSummary|null;children?:ReactNode;openPreparation?:()=>void;/** The 3D view of the prepared character. */preview?:ReactNode;/** Continue to Build & install. */next?:()=>void}&Props){
   const t=useT();
   const physics=project.customization.physics??{},cloth=project.customization.cloth_setup??{},clothing=project.customization.clothing??{};
   const physicsUpdate=(values:Partial<PhysicsChoices>)=>update(changeCustomization(project,{physics:{...physics,...values,hero_path:project.original_model},...(values.enabled?{secondary_motion:{...project.customization.secondary_motion,enabled:false}}:{})}));
@@ -62,7 +62,9 @@ export function PhysicsPage({project,update,disabled,fail,summary,children,repor
   const wanted=Boolean(project.customization.enabled&&physics.enabled),generated=Boolean(project.customization.enabled&&project.customization.secondary_motion?.enabled);
   const includedAvailable=includedClothHero(project)&&vindictaReference, qualified=qualifiedIncludedCloth(project,report,fresh);
   const mode=generated?'automatic':wanted?'replacement':'preserve';
-  const motion:MotionProps={expert,tangtangPresets,project,update:secondaryUpdate,disabled,report,fresh,openPreparation,preparation:values=>update({...project,preparation_options:{...project.preparation_options,...values}})};
+  // Preserve original physics with kept moving parts: the hero's cloth moves none of them (an attention note).
+  const stillParts=mode==='preserve'?stillMovingParts(project):0;
+  const motion:MotionProps={expert,referencePresets,project,update:secondaryUpdate,disabled,report,fresh,openPreparation,preparation:values=>update({...project,preparation_options:{...project.preparation_options,...values}})};
   // Automatic mode opens on Fine-tune, the others on Physics mode; the choice is kept while the page stays mounted.
   const [tab,setTab]=useState<PhysicsTab>(()=>requestedTab??(generated?'finetune':'mode'));
   useEffect(()=>{requestedTab=null;const open=(event:Event)=>{const wanted=(event as CustomEvent<string>).detail;requestedTab=null;if(PHYSICS_TABS.includes(wanted))setTab(wanted as PhysicsTab);};window.addEventListener(PHYSICS_TAB_EVENT,open);return()=>window.removeEventListener(PHYSICS_TAB_EVENT,open);},[]);
@@ -79,7 +81,7 @@ export function PhysicsPage({project,update,disabled,fail,summary,children,repor
   const labels=useMemo<PhysicsLabels|null>(()=>generated?{active:labelsActive,select:picked=>pick.current(picked)}:null,[generated,labelsActive]);
   const words=motionTabWords(motion);
   const replacementState=tested&&physics.source?t('Replacement reference selected'):!modelEnabled(project)?t('Replacement model required'):t('Choose a tested reference');
-  const status=mode==='automatic'?motionStatusLine(motion):mode==='replacement'?replacementState:t('The hero’s own hair and cloth move; your model’s own parts stay still');
+  const status=mode==='automatic'?motionStatusLine(motion):mode==='replacement'?replacementState:stillParts?tp(stillParts,{one:'{count} moving part of your model stays still: the hero’s cloth moves none of it',other:'{count} moving parts of your model stay still: the hero’s cloth moves none of them'}):t('The hero’s own hair and cloth move; your model’s own parts stay still');
   const tabs:StudioTab<PhysicsTab>[]=[
     {id:'mode',label:t('Physics mode'),status:mode==='automatic'?tc('physics mode','Automatic'):mode==='replacement'?tc('physics mode','Replacement'):tc('physics mode','Preserve'),tone:'ok'},
     {id:'finetune',label:t('Fine-tune'),...(generated?words.finetune:{status:t('Automatic only'),tone:'quiet' as const})},
@@ -96,10 +98,11 @@ export function PhysicsPage({project,update,disabled,fail,summary,children,repor
       :fresh&&report&&'dmx' in report&&report.secondary_motion?{tone:'ok' as const,title:t('The last Analyze checked these moving parts'),text:t('Slider changes show in the Movement view right away and are used by the next build. No proxy export or manual file copying is needed.')}
       :{tone:'quiet' as const,title:t('Analyze to check the moving parts'),text:t('Run Analyze, then Build. No proxy export or manual file copying is needed.')})
     :mode==='replacement'?(tested&&physics.source?{tone:'ok' as const,title:t('Tested cloth setup chosen'),text:t('Analyze and Build check it against your model before installing.')}:{tone:'attention' as const,title:t('Choose a tested cloth setup'),text:t('Set it up on the Tested cloth setup tab, or choose another physics mode.')})
+    :stillParts?{tone:'attention' as const,title:tp(stillParts,{one:'Your model has {count} moving part that will not move',other:'Your model has {count} moving parts that will not move'}),text:t('Preserve original physics keeps the hero’s own cloth, which moves only parts on the hero’s cloth joints, none of your model’s. Use Automatic secondary motion to move them.')}
     :{tone:'quiet' as const,title:t('The hero keeps its own hair and cloth movement'),text:t('Nothing to set up here. Your model’s own hair and clothes stay still.')};
   return <StudioFrame label={t('Physics & preview')} className={`physics-studio motion-studio ${generated?'automatic':''}`}>
     <h1 className="sr-only">{t('Physics & preview')}</h1>
-    <StudioTopBar title={project.name||t('Your project')} badge={t(MODE_NAMES[mode])} status={status}>{generated&&<MotionTools {...motion}/>}</StudioTopBar>
+    <StudioTopBar title={project.name||t('Your project')} badge={t(MODE_NAMES[mode])} badgeTone={stillParts?'attention':undefined} status={status}>{generated&&<MotionTools {...motion}/>}</StudioTopBar>
     <StudioTabs label={t('Physics & preview sections')} base={base} tabs={tabs} active={tab} onSelect={setTab}/>
     <div className={`motion-studio-grid ${preview?'':'no-preview'}`}>
       <div className="motion-studio-preview"><PreviewLinkContext.Provider value={previewLink}><PhysicsLabelsContext.Provider value={labels}>{preview}</PhysicsLabelsContext.Provider></PreviewLinkContext.Provider></div>
@@ -107,7 +110,7 @@ export function PhysicsPage({project,update,disabled,fail,summary,children,repor
         <StudioTabPanel base={base} id="mode" active={tab==='mode'}>
           <StudioCard title={t('How should hair, cloth and other parts move?')} sub={t('Choose one. You can change it at any time; the next build uses it.')}>
             <fieldset className="mode-options"><legend className="sr-only">{t('Physics mode')}</legend>
-              <label className={`mode-option ${!wanted&&!generated?'selected':''}`}><input type="radio" name="physics-mode" checked={!wanted&&!generated} disabled={disabled} onChange={preserve}/><span><strong>{t('Preserve original physics')} <small>{t('Default')}</small></strong><span>{t('Keep the hero’s own hair and cloth movement. Your model’s own hair and clothes stay still in this mode.')}</span></span></label>
+              <label className={`mode-option ${!wanted&&!generated?'selected':''}`}><input type="radio" name="physics-mode" checked={!wanted&&!generated} disabled={disabled} onChange={preserve}/><span><strong>{t('Preserve original physics')} <small>{t('Default')}</small></strong><span>{t('Keep the hero’s own hair and cloth movement. The hero’s cloth moves only parts on the hero’s own cloth joints, so your model’s own hair and clothes stay still in this mode.')}</span></span></label>
               <label className={`mode-option ${wanted?'selected':''}`}><input type="radio" name="physics-mode" checked={wanted} disabled={disabled} onChange={()=>physicsUpdate({enabled:true})}/><span><strong>{t('Replacement cloth setup')}</strong><span>{t('Use a tested hair and cloth setup made for your replacement model. Set it up on the Tested cloth setup tab.')}</span></span></label>
               <label className={`mode-option ${generated?'selected':''}`}><input type="radio" name="physics-mode" checked={generated} disabled={disabled} onChange={()=>secondaryUpdate({enabled:true})}/><span><strong>{t('Automatic secondary motion')}</strong><span>{t('Generate movement for the replacement’s preserved hair, ears, tail and clothing bones. Fine-tune and Moving parts apply to this mode.')}</span></span></label>
             </fieldset>
@@ -143,7 +146,7 @@ export function PhysicsPage({project,update,disabled,fail,summary,children,repor
         </StudioTabPanel>
       </div>
     </div>
-    <StudioActionBar tone={action.tone} title={action.title} text={action.text}>{next&&<button type="button" className="primary" onClick={next}>{t('Continue to Build & install')} <span aria-hidden="true">→</span></button>}</StudioActionBar>
+    <StudioActionBar tone={action.tone} title={action.title} text={action.text}>{stillParts>0&&<button type="button" disabled={disabled} onClick={()=>secondaryUpdate({enabled:true})}>{t('Use Automatic secondary motion')}</button>}{next&&<button type="button" className="primary" onClick={next}>{t('Continue to Build & install')} <span aria-hidden="true">→</span></button>}</StudioActionBar>
   </StudioFrame>;
 }
 /** Each row kind's texts (English; shown with `t`): its title, its empty line, its hint and the

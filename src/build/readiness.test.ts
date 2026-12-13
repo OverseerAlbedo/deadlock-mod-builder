@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { inspected, reviewedProject } from './testFixtures';
 import { buildRefused, keptAnalysis, mappingChanged, mappingEdited, modelEnabled, projectReadiness, testedPhysicsEnabled } from './readiness';
-import type { Project } from '../models';
+import { REFERENCE_PRESET, TUNED_HAZE_PRESET, type Project } from '../models';
 import type { InspectionReport } from './models';
 
 // The last Analyze saw the LOD acknowledgement off and one material unconfirmed.
@@ -126,12 +126,25 @@ describe('Readiness is based on current native evidence', () => {
     const free = projectReadiness(reviewedProject, inspected, true, {configured_slot: slot, configured_slot_occupied: false, available_slot: slot});
     expect(free.ready).toBe(true);
     expect(free.rows.find(row => row.key === 'output')?.value).toContain('slot free');
+    // The project's own installed build in its slot is not another mod: the line says the install replaces it.
+    const own = projectReadiness(reviewedProject, inspected, true, {configured_slot: slot, configured_slot_occupied: false, configured_slot_own_install: true, available_slot: slot});
+    expect(own.ready).toBe(true);
+    expect(own.rows.find(row => row.key === 'output')?.value).toContain('slot holds your installed build, will be replaced');
+    expect(own.rows.find(row => row.key === 'output')?.tone).toBe('neutral');
+    // With Install unticked the build replaces nothing: the line only says what the slot holds.
+    const buildOnly = projectReadiness({ ...reviewedProject, install: false }, inspected, true, {configured_slot: slot, configured_slot_occupied: false, configured_slot_own_install: true, available_slot: slot});
+    expect(buildOnly.ready).toBe(true);
+    expect(buildOnly.rows.find(row => row.key === 'output')?.value).toBe(`pak${String(slot).padStart(2, '0')}_dir.vpk · build only · slot holds your installed build`);
+    expect(buildOnly.rows.find(row => row.key === 'output')?.tone).toBe('neutral');
     // A scan of another slot (the project changed slot since) says nothing.
     expect(projectReadiness(reviewedProject, inspected, true, {configured_slot: slot + 1, configured_slot_occupied: true, available_slot: null}).ready).toBe(true);
     // Replace an existing installed VPK (Build's choice) keeps the note but not the block.
     const replacing = projectReadiness(reviewedProject, inspected, true, {configured_slot: slot, configured_slot_occupied: true, available_slot: 7}, true);
     expect(replacing.ready).toBe(true);
     expect(replacing.rows.find(row => row.key === 'output')?.value).toContain('will be replaced');
+    // Replace ticked but Install unticked: a build only replaces nothing, so the line only says the slot is in use.
+    const replaceBuildOnly = projectReadiness({ ...reviewedProject, install: false }, inspected, true, {configured_slot: slot, configured_slot_occupied: true, available_slot: 7}, true);
+    expect(replaceBuildOnly.rows.find(row => row.key === 'output')?.value).toBe(`pak${String(slot).padStart(2, '0')}_dir.vpk · build only · slot in use by another mod`);
   });
   it('shows native blockers and review actions without hiding them behind a ready badge', () => {
     const report = { ...inspected, needs_review: true, unresolved_meshes: ['body'], materials: { 'body.vmat': { mode: 'generate', confirmed: false } }, vertex_preflight: { ...inspected.vertex_preflight, errors: ['Body exceeds vertex limit'] } };
@@ -180,5 +193,45 @@ describe('A physics choice is not a mapping edit', () => {
     expect(mappingChanged(automatic, off)).toBe(true);
     expect(mappingEdited(automatic, off)).toBe(false);
     expect(mappingEdited({ ...off, meshes: { body: ['body', 'face'] } } as Project, off)).toBe(true);
+  });
+});
+
+describe('Setup progress: the replacement model row', () => {
+  const row = (project: Project) => projectReadiness(project, null, false).rows.find(item => item.key === 'model')!;
+  it('asks to prepare a chosen model that is not prepared yet, and to add one only when none is chosen', () => {
+    const chosen = row({ ...reviewedProject, dmx: '', preparation_source: 'C:\\Models\\Sample.fbx' } as Project);
+    expect(chosen.value).toBe('Sample.fbx · prepare it first');
+    expect(chosen.tone).toBe('attention');
+    expect([chosen.page, chosen.action, chosen.section]).toEqual(['prepare', 'Prepare model', undefined]);
+    const none = row({ ...reviewedProject, dmx: '', preparation_source: '' } as Project);
+    expect(none.value).toBe('Add a model');
+    expect([none.page, none.action, none.section]).toEqual(['appearance', 'Add model', 'replacement-model']);
+    const prepared = row({ ...reviewedProject, preparation_source: 'C:\\Models\\Sample.fbx' } as Project);
+    expect(prepared.value).not.toContain('prepare it first');
+    expect(prepared.page).toBe('appearance');
+  });
+});
+
+describe('Setup progress: the physics row with kept moving parts', () => {
+  const row = (project: Project) => projectReadiness(project, null, false).rows.find(item => item.key === 'physics')!;
+  const keptParts = (customization: object) => ({ ...reviewedProject, preparation_options: { ...reviewedProject.preparation_options, preserve_physics_bones: true, physics_roots: ['hair_a', 'skirt_1'] }, customization } as unknown as Project);
+  it('needs attention in Preserve original physics, which moves none of the parts kept at preparation', () => {
+    const preserve = row(keptParts({ enabled: true }));
+    expect(preserve.value).toBe('Preserve original physics · 2 moving parts of your model stay still');
+    expect(preserve.tone).toBe('attention');
+    expect(row(keptParts({ enabled: true, secondary_motion: { enabled: true } })).value).toBe('Automatic secondary motion');
+    // Without kept parts, or with the original model kept, the row is as before.
+    expect(row({ ...reviewedProject, customization: { enabled: true } } as unknown as Project)).toMatchObject({ value: 'Preserve original physics', tone: 'ready' });
+    expect(row(keptParts({ enabled: true, model_enabled: false })).value).toBe('Original physics kept');
+  });
+  it('names either reference preset, and Automatic for a project on Automatic', () => {
+    const motion = (secondary_motion: object) => row({ ...reviewedProject, customization: { enabled: true, secondary_motion: { enabled: true, ...secondary_motion } } } as unknown as Project).value;
+    expect(motion({ preset: REFERENCE_PRESET })).toBe('Reference hair and cloth');
+    expect(motion({ preset: TUNED_HAZE_PRESET })).toBe('Tuned Haze conversion');
+    expect(motion({ preset: 'automatic' })).toBe('Automatic secondary motion');
+    expect(motion({})).toBe('Automatic secondary motion');
+    // With the analysis's moving-part groups checked, the name leads the line.
+    const checked = projectReadiness({ ...reviewedProject, customization: { enabled: true, secondary_motion: { enabled: true, preset: REFERENCE_PRESET } } } as unknown as Project, { ...inspected, secondary_motion: {} } as unknown as InspectionReport, true).rows.find(item => item.key === 'physics')!;
+    expect(checked.value).toBe('Reference hair and cloth · groups checked');
   });
 });

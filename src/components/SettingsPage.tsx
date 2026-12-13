@@ -2,7 +2,7 @@
 import { openFor } from '../dialogs';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import type { FieldCheck, Settings, SetupStatus, SetupTest, ThemePreset } from '../models';
-import { defaultArms, defaultFit } from '../models';
+import { defaultArms, defaultBreastMotion, defaultFit } from '../models';
 import { api, errorHelp, errorText, errorTranslations, isDesktop } from '../api';
 import { Disclosure, ErrorNotice, PageTitle, Section, StateLabel } from './Primitives';
 import { shownBackendMessage, shownHelp } from './Notifications';
@@ -108,7 +108,7 @@ export function AboutBuild({ version }: { version: string }) {
 
 export function SettingsPage({ settings, update, persist, busy, dirty, fail, detect, status, check, onboarding, modelSetup, embedded = false, verify, expert = true, testSetup, go, theme = 'original', chooseTheme, guideShown, setGuideShown, customThemes = [], saveCustomThemes, fields: liftedFields, ignoredNotifications = 0, showIgnoredNotifications, savePreference, chooseLanguage, sectioned = false, section: liftedSection, chooseSection, storage, diagnostics, about, version }: {
   /** Applies and saves the interface language at once (the Language row is shown when given). */ chooseLanguage?: (language: Language) => void;
-  /** Saves Default fit for new models or Load 3D previews automatically at once (shown when given). */ savePreference?: (values: Pick<Settings, 'default_fit_mode' | 'default_arms' | 'auto_previews' | 'theme_effect' | 'theme_effect_strength' | 'theme_effect_motion' | 'theme_gradient' | 'view_backdrop'>) => void;
+  /** Saves Default fit for new models or Load 3D previews automatically at once (shown when given). */ savePreference?: (values: Pick<Settings, 'default_fit_mode' | 'default_arms' | 'default_breast_motion' | 'auto_previews' | 'theme_effect' | 'theme_effect_strength' | 'theme_effect_motion' | 'theme_gradient' | 'view_backdrop'>) => void;
   /** The live field checks when the app runs them (undefined: this page runs its own; null: not read yet). */ fields?: FieldCheck[] | null;
   /** How many sidebar notifications are ignored for good, and how to show them again. */ ignoredNotifications?: number; showIgnoredNotifications?: () => void;
   /** Opens a page from an error's fix button. */ go?: (page: string) => void;
@@ -183,7 +183,13 @@ export function SettingsPage({ settings, update, persist, busy, dirty, fail, det
               <option value="own">{t('Your model’s own arms')}</option>
               <option value="fitted">{t('Arms fitted to the hero')}</option>
             </select></div>
-          <p className="hint">{t('The arms of Preserve source proportions for a model checked for the first time in a project. Your model’s own arms keep its shoulders and arm lengths; where they cannot be made, the arms are fitted to the hero and Prepare model says why. Projects checked before keep their own arms.')}</p></>;
+          <p className="hint">{t('The arms of Preserve source proportions for a model checked for the first time in a project. Your model’s own arms keep its shoulders and arm lengths; where they cannot be made, the arms are fitted to the hero and Prepare model says why. Projects checked before keep their own arms.')}</p>
+          <div className="field"><label htmlFor="settings-default-breast-motion">{t('Breast motion for new models')}</label>
+            <select id="settings-default-breast-motion" disabled={busy} value={defaultBreastMotion(settings) ? 'on' : 'off'} onChange={event => savePreference({default_breast_motion: event.target.value === 'on'})}>
+              <option value="off">{t('Off (default)')}</option>
+              <option value="on">{t('On')}</option>
+            </select></div>
+          <p className="hint">{t('On: a new model starts with Breast motion on when Prepare model finds a chest pair. Off: it starts off. Projects that have the choice keep their own.')}</p></>;
   const autoPreviewsHint = <p className="hint">{t('Prepare model, Appearance & weapons and Physics & preview then load their 3D view by themselves when the page is shown: once per model, and only when nothing else is running. Previews of Blender, FBX and MMD files start Blender, which takes a while on slower PCs. Off: each view loads with its button.')}</p>;
   const ignored = ignoredNotifications > 0 && showIgnoredNotifications && <div className="row"><button disabled={busy} onClick={showIgnoredNotifications}>{t('Show ignored notifications again')}</button><span className="hint">{tp(ignoredNotifications, {one: "One notification is ignored in the sidebar's Notifications.", other: "{count} notifications are ignored in the sidebar's Notifications."})}</span></div>;
   // The notices before changes that reach beyond the hero (ReachNotice), once they were accepted on this PC.

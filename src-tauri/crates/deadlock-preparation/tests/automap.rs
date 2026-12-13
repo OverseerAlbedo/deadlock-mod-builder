@@ -6,7 +6,7 @@ use deadlock_project::PreparationOptions;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 mod common;
-/// The captured TangTang rig (private assets), or `None` when it is not checked out.
+/// The captured reference rig (optional data), or `None` when it is not checked out.
 fn fixture() -> Option<(Vec<Bone>, Vec<String>, Vec<Bone>)> {
     let v: Value = serde_json::from_str(&common::private_text("fixtures/tangtang-rig.json")?).unwrap();
     Some((
@@ -16,7 +16,7 @@ fn fixture() -> Option<(Vec<Bone>, Vec<String>, Vec<Bone>)> {
     ))
 }
 #[test]
-fn tangtang_body_uses_weighted_d_chain_and_common_pelvis_control() {
+fn reference_rig_body_uses_weighted_d_chain_and_common_pelvis_control() {
     let Some((source, weighted, target)) = fixture() else { return };
     let result =
         automap::suggest(&source, &weighted, &target, &PreparationOptions::default()).unwrap();
@@ -77,7 +77,7 @@ fn tangtang_body_uses_weighted_d_chain_and_common_pelvis_control() {
         "Partial auto-map must still block conversion"
     );
     eprintln!(
-        "TangTang: 17 roles, {} mapped weighted bones of {}",
+        "Reference rig: 17 roles, {} mapped weighted bones of {}",
         weighted
             .iter()
             .filter(|n| result.mapping.contains_key(*n))

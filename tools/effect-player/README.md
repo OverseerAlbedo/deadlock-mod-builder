@@ -40,6 +40,14 @@ The helper also mounts, if present, `shaders_pc_dir.vpk` beside it and
 shaders, which particle files reference). It reads `gameinfo.gi` beside the pak for its settings
 only and never mounts the addons folder, so installed mods do not show. Game files are only read.
 
+Each `_dir.vpk` is read into memory when it is mounted and its file closed at once, so a game update
+can replace it while the helper runs (`PackageRelease.cs`). A numbered chunk file (`pak01_NNN.vpk`)
+stays open from the first time the helper reads from it until the helper exits: the library keeps
+it open without delete sharing (others may write it, not rename, replace or delete it) and hands out
+memory-mapped views of it that would end if it were closed. A game update that replaces such a file
+can wait for the helper; the app stops the helper when its effects page is left or the project
+closes.
+
 ### Exit codes
 
 | Code | Meaning |

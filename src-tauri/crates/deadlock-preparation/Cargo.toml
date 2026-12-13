@@ -10,6 +10,9 @@ own-arms-test-overrides = []
 # Test builds only: a test may open the switched-off cloak rules (cloak_rules.rs;
 # never in the app's own build; enabled through the app crate's dev-dependencies).
 cloak-test-switches = []
+# Test builds only: a test may switch the wider moving-part detection off or on
+# (wider_detection.rs; never in the app's own build; enabled through the app crate's dev-dependencies).
+wider-detection-test-switch = []
 [dependencies]
 deadlock-core = { path = "../deadlock-core" }
 deadlock-project = { path = "../deadlock-project" }

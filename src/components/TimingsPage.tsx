@@ -1,7 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { TimingReport, TimingStep } from '../models';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { TimingReport, TimingRun, TimingStep } from '../models';
 import { PageTitle, Status } from './Primitives';
-import { m, t, tc, tp, useLanguage, useT } from '../i18n';
+import { formatDateTime, m, t, tc, tp, useLanguage, useT } from '../i18n';
 import { operationName, stepMatches, stepName, stepReason } from './stepNames';
 import { Timings } from './Timings';
 import { childrenOf, shortDuration, summarize, type Phase, type Piece, type RunSummary } from './timingPhases';
@@ -11,16 +11,47 @@ import './timingsSummary.css';
 /** Step timings shows a run as a summary (the default) or as the full list of every step. App holds the choice,
  * so it stays while the app is open and a new start opens the summary. */
 export type TimingsView = 'summary' | 'full';
-type Props = { report: TimingReport | null; openReport: () => void; busy: boolean; view: TimingsView; onView: (view: TimingsView) => void };
+/** `report`: the latest run (or an opened report file). `runs`: the kept runs of the open project, newest first
+ * (the back end keeps the last 10); `loadRun` reads one. */
+type Props = { report: TimingReport | null; openReport: () => void; busy: boolean; view: TimingsView; onView: (view: TimingsView) => void;
+  runs?: TimingRun[]; loadRun?: (runId: string) => Promise<TimingReport>; onLoadFailure?: (cause: unknown) => void };
+/** A run as the Run picker names it: when it started (local time) and what kind of run it was. */
+const runLabel = (run: { started_utc: string; operation: string }) => t('{time} · {operation}', {time: formatDateTime(run.started_utc), operation: operationName(run.operation)});
 
-export function TimingsPage({ report, openReport, busy, view, onView }: Props) {
+export function TimingsPage({ report, openReport, busy, view, onView, runs = [], loadRun, onLoadFailure }: Props) {
   const t = useT();
+  useLanguage();
+  // An earlier run chosen in the picker; none: the latest run (`report`), which follows a run as it goes.
+  const [chosen, setChosen] = useState<TimingReport | null>(null);
+  const asked = useRef(0);
+  const choose = (runId: string) => {
+    const ask = ++asked.current;
+    if (!runId || !loadRun) { setChosen(null); return; }
+    loadRun(runId).then(found => { if (ask === asked.current) setChosen(found); }).catch(cause => { if (ask === asked.current) onLoadFailure?.(cause); });
+  };
+  // With no latest run (a new start of the app), the project's newest kept run is shown.
+  const newest = runs[0]?.run_id;
+  useEffect(() => { if (!report && !chosen && newest) choose(newest); }, [report, newest]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = chosen ?? report;
+  const open = () => { asked.current++; setChosen(null); openReport(); };
   const views: [TimingsView, string][] = [['summary', m('Summary')], ['full', m('Full list')]];
   const switcher = <div className="segmented timings-view" role="radiogroup" aria-label={t('Step timings view')}>
     {views.map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={view === value} onClick={() => onView(value)}>{t(label)}</button>)}
   </div>;
-  if (view === 'full') return <Timings report={report} openReport={openReport} busy={busy} switcher={switcher} />;
-  return <TimingsSummary report={report} openReport={openReport} busy={busy} switcher={switcher} />;
+  // The latest run first, then the kept runs (an opened report file is not kept: it shows only while it is open).
+  const choices: { value: string; label: string }[] = [];
+  if (report) choices.push({value: '', label: runLabel(report)});
+  for (const run of runs) if (run.run_id !== report?.run_id) choices.push({value: run.run_id, label: runLabel(run)});
+  if (chosen && chosen.run_id !== report?.run_id && !runs.some(run => run.run_id === chosen.run_id)) choices.push({value: chosen.run_id, label: runLabel(chosen)});
+  const value = chosen && chosen.run_id !== report?.run_id ? chosen.run_id : '';
+  const picker = choices.length > 0 && <label className="timings-run">
+    <span className="eyebrow">{t('Run')}</span>
+    <select aria-label={t('Run')} value={value} onChange={event => choose(event.target.value)}>
+      {choices.map(choice => <option key={choice.value || 'latest'} value={choice.value}>{choice.label}</option>)}
+    </select>
+  </label>;
+  if (view === 'full') return <Timings key={shown?.run_id} report={shown} openReport={open} busy={busy} switcher={switcher} picker={picker} />;
+  return <TimingsSummary key={shown?.run_id} report={shown} openReport={open} busy={busy} switcher={switcher} picker={picker} />;
 }
 
 /** A step's name as Summary shows it: a resource path is shortened to its last part. */
@@ -29,17 +60,18 @@ const phaseName = (phase: Phase) => tc('timing phase', phase.name);
 const Dot = ({ phase }: { phase: Phase }) => <i className={`timing-dot timing-phase-${phase.tone}`} aria-hidden="true" />;
 const elapsed = (step: TimingStep) => step.status === 'skipped' ? '—' : t(shortDuration(step.inclusive_ns));
 
-function TimingsSummary({ report, openReport, busy, switcher }: { report: TimingReport | null; openReport: () => void; busy: boolean; switcher: ReactNode }) {
+function TimingsSummary({ report, openReport, busy, switcher, picker }: { report: TimingReport | null; openReport: () => void; busy: boolean; switcher: ReactNode; picker: ReactNode }) {
   const t = useT();
   useLanguage();
   const summary = useMemo(() => report ? summarize(report) : null, [report]);
   const title = <PageTitle eyebrow={t('Performance')} title={t('Step timings')} subtitle={t('See where time is spent, from the full operation to each individual step.')}
     action={<div className="row timings-actions">{switcher}<button className="primary" onClick={openReport} disabled={busy}>{t('Open timing report…')}</button></div>} />;
-  if (!report || !summary) return <>{title}<div className="empty-state"><h2>{t('No timing report open')}</h2><p>{t('Analyze a model or open a saved timing report. Older logs without timing records cannot provide durations for unmeasured steps.')}</p></div></>;
+  if (!report || !summary) return <>{title}{picker}<div className="empty-state"><h2>{t('No timing report open')}</h2><p>{t('Analyze a model or open a saved timing report. Older logs without timing records cannot provide durations for unmeasured steps.')}</p></div></>;
   const soFar = (text: string, going: boolean) => going ? t('{time} so far', {time: text}) : text;
   const skipped = report.steps.filter(step => step.status === 'skipped').length;
   return <>
     {title}
+    {picker}
     <div className="timings-summary">
       <section className="timings-total-card">
         <div>

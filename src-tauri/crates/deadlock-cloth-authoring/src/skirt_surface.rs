@@ -1,6 +1,6 @@
 //! A skirt is an open sheet, not a stack of closed triangular bone cages.
 use crate::{invalid, long_skirt::SkirtGroup, parts::Part, secondary::Group,
-    secondary_auto::{parameters,point,Maps}, surface_geometry::{dot,norm,sub,Surface},Result};
+    secondary_auto::{parameters_with,point,Maps}, surface_geometry::{dot,norm,sub,Surface},Result};
 use deadlock_skeleton::{transforms::BindState,Skeleton};
 use std::collections::BTreeMap;
 
@@ -18,7 +18,7 @@ fn patch(s:&mut Surface,maps:&mut Vec<Maps>,p:[f64;3],width:[f64;3],delta:[f64;3
     [start,start+1,start+2,start+3]
 }
 pub(crate) fn append(s:&mut Surface,group:&Group,part:&Part,slots:&BTreeMap<&str,usize>,lookup:&BTreeMap<&str,usize>,
-    sk:&Skeleton,state:&BindState,choice:Option<&str>,skirt:&SkirtGroup,maps:&mut Vec<Maps>)->Result<()> {
+    sk:&Skeleton,state:&BindState,choice:Option<&str>,skirt:&SkirtGroup,maps:&mut Vec<Maps>,on:crate::cloth_switches::Switches)->Result<()> {
     let pos=|name:&str|std::array::from_fn::<_,3,_>(|r|state.world[lookup[name]][r][3]);
     let mut frames=BTreeMap::<String,[usize;4]>::new();
     let mut directions=BTreeMap::new();
@@ -50,7 +50,7 @@ pub(crate) fn append(s:&mut Surface,group:&Group,part:&Part,slots:&BTreeMap<&str
     let fixed=patch(s,maps,std::array::from_fn(|k|pos(&group.root)[k]-tangent[k]*offset),widths[&group.root],
         tangent.map(|v|v*offset),radius,slots[group.anchor.as_str()],false,[0.,0.,1.,0.,0.,0.,0.,0.]);
     for name in &group.bones {
-        let mut settings=parameters(part.kind,skirt.coordinates[name],name==&group.root,skirt.weighted_height_inches,radius,choice)?;
+        let mut settings=parameters_with(part.kind,skirt.coordinates[name],name==&group.root,skirt.weighted_height_inches,radius,choice,on)?;
         settings[4]=skirt.travel_radius_by_bone[name];settings[6]=1.;
         // A sheet column's own goal, drag and gravity (sheets.rs).
         if let Some(v)=skirt.sheet_values.as_ref().and_then(|m|m.get(name)) {settings[0]=v[0];settings[1]=v[1];settings[3]=v[2];}

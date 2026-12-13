@@ -561,6 +561,9 @@ impl ResourceValidator for BuildGate<'_, '_> {
 /// `colors_folder` the recolored hero textures' folder (with its slash).
 fn is_component_path(path: &str, model_enabled: bool, hero_model: &str, colors_folder: &str) -> bool {
     path.ends_with(".vnmclip_c")
+        // The hero's menu graph of an animation that repeats while the hero is
+        // hovered (a replacement model packages no graph of its own).
+        || path.ends_with(".vnmgraph_c")
         || path.ends_with(".vpcf_c")
         || path.ends_with(".vsnd_c")
         || (path.starts_with("panorama/images/") && path.ends_with(".vtex_c"))
@@ -569,7 +572,10 @@ fn is_component_path(path: &str, model_enabled: bool, hero_model: &str, colors_f
         || (!model_enabled && path.ends_with(".vmat_c"))
         || (!model_enabled && path.starts_with(colors_folder) && path.ends_with(".vtex_c"))
         // Ability objects: the replaced game models and their own files, in both modes.
-        || (path.ends_with(".vmdl_c") && path != hero_model)
+        // Without a replacement model the hero's own model is an extra too: the
+        // game's, carried with its cloth set free on the menu scenes (the
+        // receipt's `animations.models`).
+        || (path.ends_with(".vmdl_c") && (path != hero_model || !model_enabled))
         || deadlock_components::ability_objects::own_file(path)
         // Renamed items: the game's names files (text, the same in both modes).
         || deadlock_components::item_names::is_names_file(path)
@@ -588,8 +594,9 @@ mod component_path_tests {
         let own = "models/dmb_objects/haze_dagger_model_7296bf4f/materials/prepared/a_12345678.vmat_c";
         let own_texture = "models/dmb_objects/haze_dagger_model_7296bf4f/textures/builder/a_png_1.vtex_c";
         let model_material = "models/heroes_staging/haze/materials/prepared/skin_0ae57f18.vmat_c";
+        assert!(!super::is_component_path(hero, true, hero, colors), "the project's own model");
+        assert!(super::is_component_path(hero, false, hero, colors), "the hero's own model, carried by a build that keeps it");
         for model_enabled in [true, false] {
-            assert!(!super::is_component_path(hero, model_enabled, hero, colors), "the project's own model");
             assert!(super::is_component_path(object, model_enabled, hero, colors));
             assert!(super::is_component_path(own, model_enabled, hero, colors));
             assert!(super::is_component_path(own_texture, model_enabled, hero, colors));
@@ -674,6 +681,105 @@ mod component_path_tests {
         off.preparation_options.values.remove("face_follows_hero");
         assert!(super::validate_component_receipt(&off, Some(&receipt), &files).is_err());
         assert!(super::validate_component_receipt(&off, None, &deadlock_vpk::Hashes::default()).is_ok());
+    }
+    #[test]
+    fn a_menu_graph_is_an_extra_bound_to_a_selected_clip() {
+        let hero = "models/heroes_staging/haze/haze.vmdl";
+        let colors = "materials/dmb_hero_colors/";
+        let clip = "models/heroes_staging/haze/clips/ui_hero_select.vnmclip_c";
+        let graph = "animgraphs/animgraph2/hero/hero_ui.vnmgraph+haze.vnmgraph_c";
+        for model_enabled in [true, false] {
+            assert!(super::is_component_path(graph, model_enabled, "models/heroes_staging/haze/haze.vmdl_c", colors));
+        }
+        let receipt = |graphs: serde_json::Value, files: serde_json::Value| -> deadlock_components::service::ComponentReceipt {
+            serde_json::from_value(serde_json::json!({
+                "schema": 1, "hero_path": hero, "model_enabled": false,
+                "icons": {"version": 1, "entries": [], "native_validated": false, "in_game_validated": false},
+                "animations": {"files": [clip, graph], "compile_sources": [], "graphs": graphs, "replacements": [{"target": clip, "source": "taken",
+                    "source_sha256": "a", "original_sha256": "a", "output_sha256": "b", "status": "verified"}]},
+                "effects": {"schema": 1, "kind": "effects", "hero_path": hero, "entries": [], "native_validated": false, "in_game_validated": false},
+                "audio": {"schema": 1, "kind": "audio", "hero_path": hero, "entries": [], "native_validated": false, "in_game_validated": false},
+                "files": files, "original_resources": {}, "prepared_content": "", "clothing": null,
+                "native_validated": false, "in_game_validated": false
+            }))
+            .unwrap()
+        };
+        let entry = |of: &str| serde_json::json!([{"target": graph, "clip": of, "original_sha256": "c", "output_sha256": "d"}]);
+        let mut project = deadlock_project::Project::default();
+        project.original_model = hero.into();
+        project.customization.enabled = Some(true);
+        project.customization.model_enabled = Some(false);
+        project.customization.animations = Some(vec![deadlock_project::customization::ResourceReplacement { enabled: Some(true), target: Some(clip.into()), ..Default::default() }]);
+        let both: deadlock_vpk::Hashes = [(clip.to_owned(), "b".to_owned()), (graph.to_owned(), "d".to_owned())].into_iter().collect();
+        let alone: deadlock_vpk::Hashes = [(clip.to_owned(), "b".to_owned())].into_iter().collect();
+        let with = receipt(entry(clip), serde_json::json!({clip: "b", graph: "d"}));
+        super::validate_component_receipt(&project, Some(&with), &both).unwrap();
+        // The receipt names a graph the package does not hold, or the package holds one the receipt does not name.
+        assert!(super::validate_component_receipt(&project, Some(&with), &alone).is_err());
+        let without = receipt(serde_json::json!([]), serde_json::json!({clip: "b"}));
+        super::validate_component_receipt(&project, Some(&without), &alone).unwrap();
+        assert!(super::validate_component_receipt(&project, Some(&without), &both).is_err());
+        // A graph for a clip that is not one of the project's rows.
+        let stray = receipt(entry("models/heroes_staging/haze/clips/ui_shop.vnmclip_c"), serde_json::json!({clip: "b", graph: "d"}));
+        assert!(super::validate_component_receipt(&project, Some(&stray), &both).is_err());
+    }
+    #[test]
+    fn the_heros_own_model_is_an_extra_of_a_build_that_keeps_it_unless_switched_off() {
+        use deadlock_components::hero_clips;
+        let hero = "models/heroes_staging/haze/haze.vmdl";
+        let model = "models/heroes_staging/haze/haze.vmdl_c";
+        let other = "models/heroes_wip/abrams/abrams.vmdl_c";
+        let clip = "models/heroes_staging/haze/clips/ui_hero_select.vnmclip_c";
+        let receipt = |models: serde_json::Value, files: serde_json::Value, model_enabled: bool| -> deadlock_components::service::ComponentReceipt {
+            let names: Vec<String> = files.as_object().unwrap().keys().cloned().collect();
+            serde_json::from_value(serde_json::json!({
+                "schema": 1, "hero_path": hero, "model_enabled": model_enabled,
+                "icons": {"version": 1, "entries": [], "native_validated": false, "in_game_validated": false},
+                "animations": {"files": names, "compile_sources": [], "carry_model": true, "models": models, "replacements": [{"target": clip, "source": "taken",
+                    "source_sha256": "a", "original_sha256": "a", "output_sha256": "b", "status": "verified"}]},
+                "effects": {"schema": 1, "kind": "effects", "hero_path": hero, "entries": [], "native_validated": false, "in_game_validated": false},
+                "audio": {"schema": 1, "kind": "audio", "hero_path": hero, "entries": [], "native_validated": false, "in_game_validated": false},
+                "files": files, "original_resources": {}, "prepared_content": "", "clothing": null,
+                "native_validated": false, "in_game_validated": false
+            }))
+            .unwrap()
+        };
+        let entry = |target: &str| serde_json::json!([{"target": target, "scenes": 8, "original_sha256": "c", "output_sha256": "d"}]);
+        let mut project = deadlock_project::Project::default();
+        project.original_model = hero.into();
+        project.customization.enabled = Some(true);
+        project.customization.model_enabled = Some(false);
+        project.customization.animations = Some(vec![deadlock_project::customization::ResourceReplacement { enabled: Some(true), target: Some(clip.into()), ..Default::default() }]);
+        let hashes = |names: &[&str]| -> deadlock_vpk::Hashes { names.iter().map(|n| (n.to_string(), if n.ends_with(".vmdl_c") { "d" } else { "b" }.to_owned())).collect() };
+        let (both, alone) = (hashes(&[clip, model]), hashes(&[clip]));
+        let with = receipt(entry(model), serde_json::json!({clip: "b", model: "d"}), false);
+        let without = receipt(serde_json::json!([]), serde_json::json!({clip: "b"}), false);
+        // A version that carries no model refuses a package with one.
+        hero_clips::open_for_test(Some(hero_clips::TakenSwitches { menu_cloth_model: false, ..hero_clips::TAKEN_SWITCHES }));
+        assert!(super::validate_component_receipt(&project, Some(&with), &both).is_err());
+        super::validate_component_receipt(&project, Some(&without), &alone).unwrap();
+        // The app as it is: the hero's own model is one of the build's extras.
+        hero_clips::open_for_test(None);
+        super::validate_component_receipt(&project, Some(&with), &both).unwrap();
+        // The receipt names a model the package does not hold, or the package holds the hero's model and the receipt names none.
+        assert!(super::validate_component_receipt(&project, Some(&with), &alone).is_err());
+        super::validate_component_receipt(&project, Some(&without), &alone).unwrap();
+        assert!(super::validate_component_receipt(&project, Some(&without), &both).is_err());
+        // Switched off in the project, and switched on by name.
+        let mut off = project.clone();
+        off.customization.menu_cloth_model = Some(false);
+        assert!(super::validate_component_receipt(&off, Some(&with), &both).is_err());
+        off.customization.menu_cloth_model = Some(true);
+        super::validate_component_receipt(&off, Some(&with), &both).unwrap();
+        // Another model than the hero's own.
+        let stray = receipt(entry(other), serde_json::json!({clip: "b", other: "d"}), false);
+        assert!(super::validate_component_receipt(&project, Some(&stray), &hashes(&[clip, other])).is_err());
+        // A build with a model of its own never carries the hero's.
+        let mut own = project.clone();
+        own.customization.model_enabled = Some(true);
+        let own_receipt = receipt(entry(model), serde_json::json!({clip: "b", model: "d"}), true);
+        assert!(super::validate_component_receipt(&own, Some(&own_receipt), &both).is_err());
+        hero_clips::open_for_test(None);
     }
     #[test]
     fn hero_text_files_count_as_extras_in_both_modes_and_bind_to_their_rows() {
@@ -829,6 +935,37 @@ fn validate_component_receipt(
                 safety::relative_asset(&texture.target)?;
                 if !selected.insert(casefold(&texture.target)) {
                     return Err(invalid(same_target(&texture.target)));
+                }
+            }
+        }
+        // An animation that repeats while the hero is hovered also packages
+        // the hero's menu graph, a file the receipt names for one of the
+        // selected clips (the component service computes it again from the
+        // rows and the game: `motion::verify_graphs`).
+        if let Some(receipt) = receipt {
+            for entry in &receipt.animations.graphs {
+                if !selected.contains(&casefold(&entry.clip)) {
+                    return Err(invalid(EXTRAS_CHANGED));
+                }
+                safety::relative_asset(&entry.target)?;
+                if !selected.insert(casefold(&entry.target)) {
+                    return Err(invalid(same_target(&entry.target)));
+                }
+            }
+        }
+        // A project that keeps the hero's own model carries that model with its
+        // cloth set free on the menu scenes, a file the receipt names (the
+        // component service writes it again from the game's model:
+        // `motion::verify_models`). Only the hero's own, and not when the
+        // project switched it off.
+        if let Some(receipt) = receipt {
+            for entry in &receipt.animations.models {
+                if !deadlock_components::menu_cloth::carry_wanted(choices) || casefold(&entry.target) != casefold(&deadlock_components::compiled(&project.original_model)?) {
+                    return Err(invalid(EXTRAS_CHANGED));
+                }
+                safety::relative_asset(&entry.target)?;
+                if !selected.insert(casefold(&entry.target)) {
+                    return Err(invalid(same_target(&entry.target)));
                 }
             }
         }

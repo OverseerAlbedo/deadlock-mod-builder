@@ -49,9 +49,13 @@ pub const SCRIPT: &str = "ability_object.py";
 pub const NOT_PREPARED: &str = "This ability object's file is not prepared, or changed since it was prepared. Prepare it again in Extras → Objects";
 pub const UNSUPPORTED_FILE: &str = "An ability object comes from a Blender, FBX, GLB or glTF file";
 
-/// The scripts a packet depends on (the entry and what it imports).
+/// The scripts a packet depends on (the entry and what it imports), and the
+/// surface switches in force: a switch opened or closed prepares the object
+/// again.
 fn scripts_digest() -> String {
     let mut digest = Sha256::new();
+    let surfaces = deadlock_project::source_surfaces::switches();
+    digest.update(format!("surfaces {} {} {}", surfaces.plain_metal, surfaces.two_sided, surfaces.color_alpha).as_bytes());
     for bytes in [
         include_bytes!("../resources/blender/ability_object.py").as_slice(),
         include_bytes!("../resources/blender/material_textures.py"),
@@ -62,6 +66,26 @@ fn scripts_digest() -> String {
         digest.update(Sha256::digest(bytes));
     }
     format!("{:x}", digest.finalize())
+}
+/// The script's job. The surface switches (`deadlock_project::source_surfaces`)
+/// are written only when on, as for a model's preparation; the script takes an
+/// absent one as off.
+#[derive(Serialize)]
+struct Job<'a> {
+    source: String,
+    root: &'a str,
+    packet: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    plain_metal: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    two_sided: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    color_alpha: bool,
+}
+impl<'a> Job<'a> {
+    fn new(source: String, root: &'a str, packet: String, surfaces: deadlock_project::source_surfaces::Switches) -> Self {
+        Self { source, root, packet, plain_metal: surfaces.plain_metal, two_sided: surfaces.two_sided, color_alpha: surfaces.color_alpha }
+    }
 }
 /// The prepared object as Blender wrote it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -174,12 +198,6 @@ pub fn prepare(bridge: &BlenderBridge, source: &Path, folder: &Path, root: &str,
     }
     let staged = source::stage_source_with_cancel(&path_text(&source)?, &folder.join("source"), Some(bridge), cancel)?;
     cancel.check()?;
-    #[derive(Serialize)]
-    struct Job<'a> {
-        source: String,
-        root: &'a str,
-        packet: String,
-    }
     #[derive(Deserialize)]
     struct Reply {
         meshes: usize,
@@ -192,7 +210,7 @@ pub fn prepare(bridge: &BlenderBridge, source: &Path, folder: &Path, root: &str,
     let packet_path = folder.join("packet.json");
     let reply: Reply = bridge.execute_script(
         SCRIPT,
-        &Job { source: path_text(&staged)?, root, packet: path_text(&packet_path)? },
+        &Job::new(path_text(&staged)?, root, path_text(&packet_path)?, deadlock_project::source_surfaces::switches()),
         &folder.join("blender"),
     )?;
     // The script writes textures beside its job; keep them in the object's folder.
@@ -298,6 +316,29 @@ mod tests {
         let script = include_str!("../resources/blender/ability_object.py");
         assert!(script.contains(&format!("VERSION = '{PACKET_VERSION}'")));
         assert!(!script.contains("import worker") && !script.contains("from worker"), "its own entry, never worker.py");
+    }
+    #[test]
+    fn the_job_carries_the_surface_switches_that_are_on_as_a_model_s_preparation_does() {
+        use deadlock_project::source_surfaces::Switches;
+        let job = |surfaces| serde_json::to_value(Job::new("s.fbx".into(), "models/x", "p.json".into(), surfaces)).unwrap();
+        let off = job(Switches::OFF);
+        for key in ["plain_metal", "two_sided", "color_alpha"] {
+            assert!(off.get(key).is_none(), "{key} written while off");
+        }
+        let all = job(Switches::ALL);
+        for key in ["plain_metal", "two_sided", "color_alpha"] {
+            assert_eq!(all[key], serde_json::json!(true), "{key}");
+        }
+        // The app's own set: plain_metal on, so an object from an FBX file keeps no plain Metallic from the file.
+        assert_eq!(job(deadlock_project::source_surfaces::switches())["plain_metal"], serde_json::json!(true));
+        // The script reads them, and marks an imported file's materials for them, as the model's worker does.
+        let script = include_str!("../resources/blender/ability_object.py");
+        let read = script.find("material_textures.set_switches(job)").expect("switches read");
+        let known = script.find("known = material_textures.known_materials(bpy)").expect("materials before the import");
+        let marked = script.find("material_textures.mark_import(bpy, known, suffix)").expect("imported materials marked");
+        let reset = script.find("read_factory_settings").unwrap();
+        assert!(reset < known && known < marked, "materials counted after the reset and marked after the import");
+        assert!(script.find("import_file(job['source'])").unwrap() > read, "switches set before the import");
     }
 
     #[test]

@@ -270,6 +270,9 @@ export interface EffectPartGroup {
   name: string;
   /** `parts`: what a build hides while the effect is off (absent from an older answer). */
   effects: { target: string; label: string; parts?: string[] }[];
+  /** How Mesh mapping keeps the hero's part (Rust `part_effects::KeptBy`): then the effects start shown
+   * (`partGroupKept`). Absent when the table names none. */
+  kept_by?: { node: string; materials: string[] };
 }
 /** A part of one of the hero's ambient effects that hangs from a part of the hero the replacement
  * model removes (Rust `ambient_effects::AmbientPart`; paths casefolded, `….vpcf_c`). */

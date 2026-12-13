@@ -42,6 +42,10 @@ pub const TAKEN_NOT_A_CLIP: &str = "Choose one of this hero's clips to take from
 pub struct TakenClipCheck {
     pub target: String,
     pub refusal: Option<String>,
+    /// Why the hero's own animations cannot be taken for it
+    /// (`hero_clips::own_refusal`); absent when they can.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_refusal: Option<String>,
     #[serde(flatten)]
     pub offer: hero_clips::MenuOffer,
 }
@@ -138,7 +142,8 @@ impl Application {
         let archive = self.clip_archive()?;
         let refusal = hero_clips::target_refusal(&archive, &chosen.row.target)?.map(str::to_string);
         let offer = if refusal.is_some() { hero_clips::MenuOffer::default() } else { hero_clips::menu_offer(&archive, &project.original_model, &chosen.row.target, hero_clips::taken_switches(), &CancellationToken::new())? };
-        Ok(TakenClipCheck { target, refusal, offer })
+        let own_refusal = if refusal.is_some() { None } else { hero_clips::own_refusal(&archive, &project.original_model) };
+        Ok(TakenClipCheck { target, refusal, own_refusal, offer })
     }
 
     /// The source hero's clips for this hero's clip `target`, and its set

@@ -17,8 +17,8 @@ The hero's menu-screen animations are on the
    **Abilities**, **Hits and deaths**, **Emotes and other**. Or type in
    **Search animations…**.
 3. Click a clip. The **Clip player** plays it on your prepared character.
-4. Use **Play**, **Pause**, **Speed** (1×, ½×, ¼×), **Loop** and the time
-   slider. Marks on the time bar are the clip's events, such as sounds and
+4. Use **Play**, **Pause**, **Speed** (1×, ½×, ¼×), **Repeat preview** and the
+   time slider. Marks on the time bar are the clip's events, such as sounds and
    footsteps.
 
 The player needs your prepared model (step 2). Click **Show my character**.
@@ -42,10 +42,11 @@ FBX or glTF).
 1. Under **Animation file**, click **Choose file…**, or **Use my model's own
    file**.
 2. Under **Animation**, pick the animation in the file.
-3. Choose **Part that plays**: all of it, fitted to the clip's length, or a part
-   at its own speed.
-4. Choose **Stay in place** (on: the game moves the hero itself), **Loop**, and
-   which bones follow your animation.
+3. **How it plays**: fit it to the clip's length, or play a part at its own
+   speed. Under the chosen way, **Blend the end into the start** blends the last
+   part of your animation into its start, so a repeat has no jump.
+4. Choose **Stay in place** (on: the game moves the hero itself) and which bones
+   follow your animation.
 5. The app makes the clip with Blender.
 
 The clip keeps the game's length, events and travel, so it always fits.
@@ -54,11 +55,13 @@ The clip keeps the game's length, events and travel, so it always fits.
 
 Take the move from an animation the game already has.
 
-1. **Take it from**: **Another hero**, or the hero's own animations.
-2. Choose the **Hero** and the **Animation**. For another hero, the same move
-   is suggested first.
-3. **Timing**: fit it to the clip's length, or play a part at its own speed.
-4. **Arms and hands**: from the other hero, or the hero's own.
+1. **Animation**: choose whose animation to take, the hero's **own** or
+   another hero's, then the animation. For another hero, the same move is
+   suggested first.
+2. **Arms and hands** (another hero only): from the other hero, or the hero's
+   own.
+3. **How it plays**: fit it to the clip's length, or play a part at its own
+   speed.
 
 It keeps the game's length, events and travel, so it always fits.
 
@@ -70,7 +73,7 @@ or **Both** (yours, with the game's clip as a see-through figure).
 
 ## Good to know
 
-- **Include in build** pauses a replacement.
+- **Include in build**, at the top of the clip's card, pauses a replacement.
 - **Switch all replacements off** and **Remove all replacements…** are in the
   top bar. They do not touch the menu-screen clips.
 - A clip other heroes play too is marked **Also used**, with their names: your

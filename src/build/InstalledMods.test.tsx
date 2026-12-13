@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InstalledMod, TagsCheck, VpkContents } from '../models';
 import { resetHeroTags } from './heroTagsCheck';
 import { InstalledMods } from './InstalledMods';
-import { fromText, heroText, modBadges, sharedText, stateOf, summary } from './installedModsText';
+import { fromText, heroText, modBadges, sharedFact, sharedText, stateOf, summary } from './installedModsText';
 
 const api = vi.hoisted(() => ({ scanInstalledMods: vi.fn(), updateInstalledMods: vi.fn(), setInstalledModLabel: vi.fn(), showInstalledMod: vi.fn(), showProjectFile: vi.fn(), checkHeroTags: vi.fn(), rebuildHeroTags: vi.fn() }));
 const dialog = vi.hoisted(() => ({ ask: vi.fn() }));
@@ -278,6 +278,19 @@ describe('Installed mods: the shared hero tags file', () => {
     expect(within(row('pak01_dir.vpk')).getByText('It changes the game’s style files for the hero’s name and has a lower number than this app’s hero tags file, so the name area of your mods does not show while it is installed.')).toBeVisible();
   });
 
+  it('says when a file of another maker with a lower number carries the hero text, on both rows', async () => {
+    const FRONT: InstalledMod = { ...OTHER, path: `${ADDONS}pak01_dir.vpk`, file: 'pak01_dir.vpk', identity: id(8) };
+    api.checkHeroTags.mockResolvedValue(check({ text_lost_to: ['pak01_dir.vpk'] }));
+    api.scanInstalledMods.mockResolvedValue([FRONT, OWN]);
+    render(<InstalledMods />);
+    fireEvent.click(screen.getByRole('button', { name: 'Check installed mods' }));
+    const list = await screen.findByRole('list', { name: 'Installed mods' });
+    const first = within(within(list).getAllByRole('listitem')[0]);
+    expect(first.getByText('The tag words do not show: pak01_dir.vpk has a lower number and also changes the game’s hero text, so the game reads its copy first.')).toBeVisible();
+    expect(within(row('pak01_dir.vpk')).getByText('It changes the game’s hero text and has a lower number than this app’s hero tags file, so the tag words of your mods do not show while it is installed.')).toBeVisible();
+    expect(screen.queryByText(/The name area does not show/)).toBeNull();
+  });
+
   it('names a stopped install and a missing file, and leaves a switched-off file alone', async () => {
     api.checkHeroTags.mockResolvedValue(check({ state: 'out_of_line', reasons: [{ kind: 'missing_or_changed' }, { kind: 'install_stopped', mods: [{ source: 'Sample mod C', heroes: ['Vindicta'] }] }] }));
     const { unmount } = render(<InstalledMods />);
@@ -336,6 +349,8 @@ describe('Installed mods: the shared hero tags file', () => {
     expect(details.getByText('Tag and icon colors').nextElementSibling).toHaveTextContent(/^BebopColors mod$/);
     expect(details.getByText('Tag words').nextElementSibling).toHaveTextContent(/^HazeWords mod$/);
     expect(details.queryByText('Name area')).toBeNull();
+    // Good to know names what it holds, not only tag words.
+    expect(details.getByText('Several mods can change the tag words and the tag and icon colors; the game would show only one of them. This one file holds the tag words and the tag and icon colors of every mod this app installed, so all of them show.')).toBeVisible();
     // Simple shows no game files.
     expect(details.queryByText(/citadel_hero_tags\.vcss_c/)).toBeNull();
   });
@@ -392,5 +407,41 @@ describe('Installed mods: the reach badges of a mod', () => {
     expect(modBadges(mod({ ability_objects: [object(['Haze'])] }))).toEqual([]);
     expect(modBadges(mod({ every_hero: 1, ability_objects: [object([], true)] }))).toEqual(['every-hero']);
     expect(modBadges(mods[5])).toEqual([]);
+  });
+});
+
+describe('Installed mods: the hero tags file’s first fact', () => {
+  it('names each kind the file holds; the tag words alone keep the plain sentence', () => {
+    const plain = 'Several mods can change hero tags; the game would show only one of them. This one file holds the tag words of every mod this app installed, so all of them show.';
+    expect(sharedFact([])).toBe(plain);
+    expect(sharedFact(['words'])).toBe(plain);
+    expect(sharedFact(['area'])).toBe('Several mods can change the name area; the game would show only one of them. This one file holds the name area of every mod this app installed, so all of them show.');
+    expect(sharedFact(['words', 'colors', 'area'])).toBe('Several mods can change the tag words, the tag and icon colors and the name area; the game would show only one of them. This one file holds the tag words, the tag and icon colors and the name area of every mod this app installed, so all of them show.');
+  });
+});
+
+describe('Installed mods: what the build record of a mod made here says', () => {
+  const cloth: InstalledMod = { ...mods[1], path: `${ADDONS}pak12_dir.vpk`, file: 'pak12_dir.vpk', identity: id(9), status: 'up_to_date',
+    models: [{ path: 'models/heroes_staging/haze/haze.vmdl_c', hero: 'Haze', convention: 'current' }],
+    contents: contents({ files: 6, kinds: { character_model: 1, animation: 4, menu: 1 }, heroes: [{ name: 'Haze', files: 6 }] }),
+    made: { project_id: 'c'.repeat(32), project_name: 'Menu wave', hero: 'Haze', project_file: null, source: 'install' },
+    build: { cloth_models: ['models/heroes_staging/haze/haze.vmdl_c'], old_menu_files: ['animation/graphs/haze/haze_menu.vnmgraph_c'], old_models: ['models/heroes_staging/haze/haze.vmdl_c'] } };
+
+  it('names the hero’s own model carried for its cloth, and says when a game update changed what it carries', async () => {
+    expect(summary(cloth)).toBe('The hero’s own model (to keep its cloth moving) · 4 animations · 1 menu file');
+    expect(fromText(cloth)).toBe('Made here · Menu wave (extras only) · project not on this PC');
+    // Without the record's word, a character model stays a character model.
+    expect(summary({ ...cloth, build: null })).toBe('Character model · 4 animations · 1 menu file');
+    api.scanInstalledMods.mockResolvedValue([cloth]);
+    render(<InstalledMods />);
+    fireEvent.click(screen.getByRole('button', { name: 'Check installed mods' }));
+    await screen.findByRole('list', { name: 'Installed mods' });
+    const line = within(row('pak12_dir.vpk'));
+    expect(line.getByText('A game update changed the hero’s menu file this mod carries: build the mod again and install it.')).toBeVisible();
+    expect(line.getByText('A game update changed the hero’s model this mod carries to keep its cloth moving: build the mod again and install it.')).toBeVisible();
+    fireEvent.click(line.getByRole('button', { name: /Details/ }));
+    const details = within(screen.getByRole('region', { name: 'Details of pak12_dir.vpk' }));
+    expect(details.getByText(/the hero’s own model \(to keep its cloth moving\), 4 animations, 1 menu file · 6 files/)).toBeVisible();
+    expect(details.getByText(/Up to date · A game update changed the hero’s menu file this mod carries/)).toBeVisible();
   });
 });

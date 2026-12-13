@@ -36,7 +36,7 @@ fn every_customization_field_is_in_the_table() {
         clothing: Some(Clothing::default()), physics: Some(Physics::default()), cloth_setup: Some(ClothSetup::default()),
         secondary_motion: Some(SecondaryMotion::default()), appearance: Some(Appearance::default()), equipment: Some(Equipment::default()),
         face: Some(Face::default()), face_layers: Some(FaceLayers::default()), hero_materials: Some(HeroMaterials::default()),
-        effect_edits: Some(vec![]), ability_objects: Some(vec![]), item_names: Some(vec![]), hero_tags: Some(vec![]), name_pictures: Some(vec![]), hero_colors: Some(Default::default()), name_area: Some(Default::default()), reload_door: Some(Default::default()), part_effects: Some(Default::default()), map_textures: Some(vec![]), extensions: Default::default(),
+        effect_edits: Some(vec![]), ability_objects: Some(vec![]), item_names: Some(vec![]), hero_tags: Some(vec![]), name_pictures: Some(vec![]), hero_colors: Some(Default::default()), name_area: Some(Default::default()), reload_door: Some(Default::default()), part_effects: Some(Default::default()), map_textures: Some(vec![]), menu_cloth_model: Some(true), extensions: Default::default(),
     };
     let mut expected = names(CUSTOMIZATION_FIELDS);
     expected.remove("extensions");
@@ -120,6 +120,24 @@ fn carries_the_characters_choices_to_the_new_hero() {
     assert_eq!(p.customization.face_layers, original.customization.face_layers);
     // The first preparation reads the original's report, never the original's outputs.
     assert_eq!(p.copied_report, original.preparation_report);
+}
+
+#[test]
+fn carries_the_smoother_hips_choice_as_stored() {
+    // Ticked, unticked (stored false) and never chosen (a project saved before): the copy has the same.
+    for value in [Some(true), Some(false), None] {
+        let mut original = source();
+        for key in ["fit_hip_helpers", "fit_hip_blend", "fit_hip_push"] {
+            match value {
+                Some(on) => { original.preparation_options.values.insert(key.into(), json!(on)); }
+                None => { original.preparation_options.values.remove(key); }
+            }
+        }
+        let copy = copy_for_hero(&original, "Haze", NEW, None);
+        for key in ["fit_hip_helpers", "fit_hip_blend", "fit_hip_push"] {
+            assert_eq!(copy.project.preparation_options.values.get(key), value.map(|on| json!(on)).as_ref(), "{key}");
+        }
+    }
 }
 
 #[test]
@@ -214,6 +232,11 @@ fn names_and_paths() {
     assert_eq!(copy_name("", "Haze"), "Character Haze");
     assert!(copy_name(&"a".repeat(60), "Seven").len() <= 41);
     assert!(copy_name(&"a".repeat(60), "Seven").ends_with(" Seven"));
+    // Names in any script keep their letters and count characters, not bytes.
+    assert_eq!(copy_name("角色 2", "Haze"), "角色 2 Haze");
+    let long = copy_name(&"角".repeat(60), "Seven");
+    assert_eq!(long.chars().count(), 41);
+    assert!(long.ends_with(" Seven") && deadlock_project::project_name_allowed(&long));
     assert_eq!(moved_material("models/heroes_wip/geist/materials/prepared/a_12345678.vmat", OLD, NEW), "models/heroes_staging/haze/materials/prepared/a_12345678.vmat");
     assert_eq!(moved_material("materials/other.vmat", OLD, NEW), "materials/other.vmat");
 }

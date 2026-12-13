@@ -43,6 +43,21 @@ fn lists() -> &'static Mutex<Option<Lists>> {
 pub struct MotionCatalog {
     pub hero_path: String,
     pub animations: Vec<deadlock_components::service::AnimationDiscovery>,
+    /// The camera of the hero selection screen in the hero's own space, when the game's maps give one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub select_view: Option<deadlock_components::motion::SelectionView>,
+    /// The game holds this hero's cloth still on its menu screens: the hero's own model has cloth (parts the
+    /// game simulates) and does not set it free on every menu scene.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub menu_cloth: bool,
+    /// A build that keeps the hero's own model can then carry that model with its cloth set free on the menu
+    /// screens: the app's switch for it is on, and the game's model takes the setting.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub menu_cloth_carry: bool,
+    /// The app's switch is on, and the setting cannot be written into the hero's model as the game stores it
+    /// now: the page lets a saved choice be switched off.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub menu_cloth_refused: bool,
 }
 fn characters() -> &'static Mutex<Option<Kept<Character>>> {
     static KEPT: OnceLock<Mutex<Option<Kept<Character>>>> = OnceLock::new();
@@ -115,9 +130,15 @@ impl Application {
             let _ = self.append_log("info", line);
         };
         let clips = deadlock_components::motion::catalog(&archive, model, &cancel, log)?;
+        // The hero's own model: whether it has cloth, and whether a build could carry it (read only when a menu animation is listed).
+        let cloth = deadlock_components::motion::menu_cloth_facts(&archive, model, &clips);
         let list = Arc::new(MotionCatalog {
             hero_path: model.to_string(),
             animations: deadlock_components::service::AnimationDiscovery::listed(&archive, model, clips, &cancel),
+            select_view: deadlock_components::motion::selection_view_of(&archive, model),
+            menu_cloth: cloth.held,
+            menu_cloth_carry: cloth.carry,
+            menu_cloth_refused: cloth.refused,
         });
         let _ = self.append_log("info", &format!("Motion: {} clips listed in {:.0} ms", list.animations.len(), started.elapsed().as_secs_f64() * 1000.));
         let mut kept = lists().lock().unwrap_or_else(|e| e.into_inner());

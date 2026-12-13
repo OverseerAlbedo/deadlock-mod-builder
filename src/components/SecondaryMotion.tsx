@@ -1,6 +1,6 @@
 // i18n-area: physics
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import type { JsonValue, Project, SecondaryMotionChoices } from '../models';
+import { isReferencePreset, REFERENCE_PRESET, TUNED_HAZE_PRESET, type JsonValue, type Project, type SecondaryMotionChoices } from '../models';
 import type { ProjectInspection } from '../build/models';
 import { StateLabel } from './Primitives';
 import { SelectField } from './CustomizationPages';
@@ -9,6 +9,7 @@ import { STOPPED_BEFORE_MOVING_PARTS, stoppedBeforeMovingParts, type PreviewActi
 import { changedCount, kindName, KIND_LABELS, listOf, PhysicsPresets, shownPresetMessage, TuningSliders, tunedCount, withTuning, type PresetMessage, type TuningKind } from './MotionTuning';
 import { m, mc, t, tc, tp, useT } from '../i18n';
 import { sentences } from '../build/words';
+import { preparedMotionRoots } from '../build/readiness';
 import { partReasonSentence } from './partReasons';
 import { limitHold } from './travelLimits';
 import { api } from '../api';
@@ -45,10 +46,7 @@ export function tunableKinds(project:Project,report:ProjectInspection|null):Tuni
   if(charmGroups(project,report).some(root=>cfg.part_kinds?.[root]!=='rigid'))found.add('charm');
   return (Object.keys(KIND_LABELS) as TuningKind[]).filter(kind=>found.has(kind));
 }
-export function preparedMotionRoots(project:Project):string[]{
-  const roots=project.preparation_options.physics_roots;
-  return project.preparation_options.preserve_physics_bones===true&&Array.isArray(roots)?roots.filter((r):r is string=>typeof r==='string'):[];
-}
+export { preparedMotionRoots } from '../build/readiness';
 type Movement='automatic'|'balanced'|'stiff'|'soft';
 type Update=(choice:Partial<SecondaryMotionChoices>)=>void;
 /** Moving-part groups that are breasts: by name, by the preparation choice, or by the last Analyze. */
@@ -66,7 +64,7 @@ function carryingGroups(project:Project,report:ProjectInspection|null,named:(roo
   return preparedMotionRoots(project).filter(root=>named(root)&&movesAsOther(analyzed,root,kind));
 }
 const carryingNote=(roots:string[],part:'breast'|'butt')=><div className="breast-motion-control"><p className="hint">{part==='breast'
-  ?t('Breast motion: {roots} carry a longer part (a cape or garment) and move with it, so they do not bounce as breasts. To make them bounce instead, choose Breast as their part type on the Moving parts tab.',{roots:listOf(roots)})
+  ?t('Breast motion: {roots} carry a longer part (a cape or garment) and move with it, so they do not bounce as breasts. To make them bounce instead, choose Breast as their part type on the Moving parts tab; a part typed Breast bounces only while Breast motion is on.',{roots:listOf(roots)})
   :t('Butt motion: {roots} carry a longer part (a cape or garment) and move with it, so they do not bounce as butts. To make them bounce instead, choose Butt as their part type on the Moving parts tab.',{roots:listOf(roots)})}</p></div>;
 /** The on/off switch of a part type (a checkbox with the switch role, so it reads as on/off). */
 function MotionSwitch({label,checked,disabled,onChange}:{label:string;checked:boolean;disabled:boolean;onChange:(on:boolean)=>void}){
@@ -77,8 +75,24 @@ function MotionSwitch({label,checked,disabled,onChange}:{label:string;checked:bo
 function selectedRoots(project:Project){const cfg=project.customization.secondary_motion??{};return cfg.roots??preparedMotionRoots(project);}
 const allMoving=(project:Project,groups:string[])=>{const kinds=project.customization.secondary_motion?.part_kinds??{},selected=selectedRoots(project);return groups.length>0&&groups.every(root=>kinds[root]!=='rigid'&&selected.includes(root));};
 function breastState(project:Project,report:ProjectInspection|null){
-  const groups=breastGroups(project,report);
-  return {groups,on:allMoving(project,groups),wanted:project.preparation_options.breast_motion===true,carrying:carryingGroups(project,report,namedBreast,'breast')};
+  const groups=breastGroups(project,report),wanted=project.preparation_options.breast_motion===true;
+  // With Breast motion off or unset, Analyze holds every part typed Breast still (parts.rs still_breasts).
+  return {groups,on:wanted&&allMoving(project,groups),wanted,carrying:carryingGroups(project,report,namedBreast,'breast')};
+}
+/** Whether the check of the prepared model found a chest pair (`api.chestPairFound`): null while it is read, when the
+ * model was not prepared, or when it cannot be read. */
+function useChestPair(project:Project,load:((project:Project)=>Promise<boolean|null>)|undefined):boolean|null{
+  const [found,setFound]=useState<boolean|null>(null);
+  const roles=JSON.stringify(project.preparation_options.source_roles??{});
+  useEffect(()=>{
+    let current=true;
+    setFound(null);
+    Promise.resolve().then(()=>load?load(project):null).then(value=>{if(current)setFound(typeof value==='boolean'?value:null);},()=>{if(current)setFound(null);});
+    return ()=>{current=false;};
+    // The check's result changes only with the prepared model and its roles.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[project.preparation_report,roles,load]);
+  return found;
 }
 function buttState(project:Project,report:ProjectInspection|null){
   const groups=buttGroups(project,report);
@@ -87,10 +101,14 @@ function buttState(project:Project,report:ProjectInspection|null){
 /** One place to turn breast motion on or off and set its amount. It applies at
  * the next Analyze and Build when the prepared model already has breast bones;
  * otherwise it says what Model preparation needs to do. */
-export function BreastMotion({project,update,preparation,openPreparation,disabled,report}:{project:Project;update:Update;preparation?:(values:Record<string,JsonValue>)=>void;openPreparation?:()=>void;disabled:boolean;report:ProjectInspection|null}){
+export function BreastMotion({project,update,preparation,openPreparation,disabled,report,loadChestPair=api.chestPairFound,loadChestPairMoves=api.chestPairMoves}:{project:Project;update:Update;preparation?:(values:Record<string,JsonValue>)=>void;openPreparation?:()=>void;disabled:boolean;report:ProjectInspection|null;/** Reads whether the check of the prepared model found a chest pair (`api.chestPairFound`). */loadChestPair?:(project:Project)=>Promise<boolean|null>;/** Reads whether that pair would move with Breast motion on (`api.chestPairMoves`). */loadChestPairMoves?:(project:Project)=>Promise<boolean|null>}){
   const t=useT();
   const cfg=project.customization.secondary_motion??{};
   const {groups:breasts,on,wanted,carrying}=breastState(project,report),kinds={...cfg.part_kinds};
+  // Green when the check found a pair (Breast motion on or off), red only when it found none.
+  const checked=useChestPair(project,loadChestPair),found=checked===true||breasts.length>0;
+  // A pair no rule moves (a named pair under a joint of its own): preparing again changes nothing, so the hint says so.
+  const moves=useChestPair(project,loadChestPairMoves),stays=checked===true&&moves===false;
   if(!breasts.length&&carrying.length)return carryingNote(carrying,'breast');
   const amount=(cfg.profiles?.[breasts[0]]??'automatic') as Movement;
   function toggle(enabled:boolean){
@@ -102,10 +120,11 @@ export function BreastMotion({project,update,preparation,openPreparation,disable
   }
   return <div className="breast-motion-control">
     <MotionSwitch label={t('Breast motion')} checked={on||(!breasts.length&&wanted)} disabled={disabled} onChange={toggle}/>
+    {(found||checked===false)&&<p className={`chest-pair-notice ${found?'found':'none'}`}>{found?t('Chest pair found'):t('No chest pair found')}</p>}
     {breasts.length>0?<>
       <p className="hint">{on?t('On for {roots}. Applies at the next Analyze and Build; no conversion needed.',{roots:listOf(breasts)}):t('Off: {roots} follow the chest without bouncing.',{roots:listOf(breasts)})}</p>
       {on&&<SelectField label={t('Breast movement')} value={amount} values={[["automatic",t('Automatic bounce')],["soft",t('More movement')],["stiff",t('Stiffer')]]} onChange={value=>update({profiles:{...cfg.profiles,...Object.fromEntries(breasts.map(root=>[root,value as Movement]))}})} disabled={disabled}/>}
-    </>:<p className="hint">{wanted?t('The prepared model has no breast bones that can move yet. On Prepare model, inspect again (breast bones are added where the chest has breasts), then click Prepare model again.'):t('Turn on to give the breasts a soft bounce. Prepare model then keeps or adds breast bones the next time you click Prepare model.')}{wanted&&openPreparation&&<> <button type="button" className="tertiary" disabled={disabled} onClick={openPreparation}>{t('Open Prepare model')}</button></>}</p>}
+    </>:<p className="hint">{wanted?stays?t('The chest pair that was found is not a part that can move, so Breast motion changes nothing for this model.'):t('The prepared model has no breast bones that can move yet. On Prepare model, inspect again (breast bones are added where the chest has breasts), then click Prepare model again.'):t('Turn on to give the breasts a soft bounce. Prepare model then keeps or adds breast bones the next time you click Prepare model.')}{wanted&&!stays&&openPreparation&&<> <button type="button" className="tertiary" disabled={disabled} onClick={openPreparation}>{t('Open Prepare model')}</button></>}</p>}
   </div>;
 }
 /** Moving-part groups that are butts: by name, by the preparation choice, or by the last Analyze. */
@@ -278,12 +297,12 @@ function FineTune({project,update,disabled,report,preparation,openPreparation,ch
 }
 
 /** What every piece of the Automatic motion controls takes. */
-export type MotionProps={expert?:boolean;/** Whether this build carries the TangTang presets (private data); otherwise only Automatic is offered. */tangtangPresets?:boolean;project:Project;update:Update;disabled:boolean;report:ProjectInspection|null;fresh:boolean;preparation?:(values:Record<string,JsonValue>)=>void;openPreparation?:()=>void};
+export type MotionProps={expert?:boolean;/** Whether this build carries the reference presets (optional data); otherwise only Automatic is offered. */referencePresets?:boolean;project:Project;update:Update;disabled:boolean;report:ProjectInspection|null;fresh:boolean;preparation?:(values:Record<string,JsonValue>)=>void;openPreparation?:()=>void};
 
 /** The state the pieces share, from the project and the last Analyze. */
 function motionState({project,report,fresh}:MotionProps){
   const cfg=project.customization.secondary_motion??{},roots=preparedMotionRoots(project);
-  const selected=cfg.roots??roots,reference=cfg.preset==='tangtang_reference',tang=reference||cfg.preset==='tangtang_r2';
+  const selected=cfg.roots??roots,reference=cfg.preset===REFERENCE_PRESET,refPreset=isReferencePreset(cfg.preset);
   const checked=fresh&&report&&'dmx' in report?report.secondary_motion:null;
   const waitingForMapping=fresh&&report&&'dmx' in report&&!checked&&report.unresolved_meshes.length>0;
   // Kept moving-part bones only in meshes left out of the build (issue #5).
@@ -292,43 +311,43 @@ function motionState({project,report,fresh}:MotionProps){
   // The preparation showed its detected groups and there were none: nothing in the rig can move.
   const offered=project.preparation_options.physics_offered;
   const nothingDetected=Array.isArray(offered)&&offered.length===0;
-  const presetHint=reference?t('Accepted back streamers: flexible along their length, with anti-twist, damping and travel limits. Hair, ears, white cloth and tail keep their accepted tuning. Analyze fits the preset to compatible TangTang conversions, including Preserve source proportions.'):tang?t('Uses the exact R2 setup: accepted hair and tail, stiffer top ears, more movement in the back strips. Analyze fits the preset to compatible TangTang conversions.'):t('Build creates and compiles motion for the physics groups kept during model preparation. Body joints are excluded. Hair, streamers, tails, ears, long skirts, cloth and optional breast motion receive separate defaults. Halos, hats and hairpins stay rigid. Hair, tail and streamer chains receive automatic twist protection.');
-  return {cfg,roots,selected,tang,checked,waiting,nothingDetected,presetHint,fineTune:!tang&&roots.length>0,tuned:tunedCount(cfg),rep:fresh?report:null};
+  const presetHint=reference?t('Accepted back streamers: flexible along their length, with anti-twist, damping and travel limits. Hair, ears, white cloth and tail keep their accepted tuning. Analyze fits the preset to compatible conversions of the reference model, including Preserve source proportions.'):refPreset?t('Uses the exact tuned setup: accepted hair and tail, stiffer top ears, more movement in the back strips. Analyze fits the preset to compatible conversions of the reference model.'):t('Build creates and compiles motion for the physics groups kept during model preparation. Body joints are excluded. Hair, streamers, tails, ears, long skirts, cloth and optional breast motion receive separate defaults. Halos, hats and hairpins stay rigid. Hair, tail and streamer chains receive automatic twist protection.');
+  return {cfg,roots,selected,refPreset,checked,waiting,nothingDetected,presetHint,fineTune:!refPreset&&roots.length>0,tuned:tunedCount(cfg),rep:fresh?report:null};
 }
 const emptyText=(nothingDetected:boolean)=>nothingDetected?t('No moving parts were found in your model’s rig. Automatic secondary motion moves the hair, cloth and tail bones a model already has; clothes weighted only to body bones cannot move.'):t('No prepared physics groups are saved. On the Moving parts tab of Prepare model, turn on Keep existing physics bones (rig only), then click Prepare model again.');
 const groupCount=(n:number)=>tp(n,{one:'{count} group',other:'{count} groups'});
 
 /** The top bar's status line in Automatic mode: what the last Analyze recorded, or what is missing. */
 export function motionStatusLine(props:MotionProps):string{
-  const {roots,selected,tang,checked,waiting,nothingDetected}=motionState(props);
+  const {roots,selected,refPreset,checked,waiting,nothingDetected}=motionState(props);
   if(!roots.length)return nothingDetected?t('No moving parts found in your model’s rig'):t('No prepared physics groups saved');
-  if(!checked)return `${tp(tang?roots.length:selected.length,{one:'{count} group selected',other:'{count} groups selected'})} · ${waiting}`;
+  if(!checked)return `${tp(refPreset?roots.length:selected.length,{one:'{count} group selected',other:'{count} groups selected'})} · ${waiting}`;
   const bones=checked.preview_nodes?.length??0,kinds=new Set((checked.parts??checked.preview_nodes??[]).map(part=>part.kind).filter(kind=>kind!=='rigid')).size;
   return [groupCount(checked.groups.length),bones?tp(bones,{one:'{count} moving bone',other:'{count} moving bones'}):'',kinds?tp(kinds,{one:'{count} part type',other:'{count} part types'}):'',t('recorded by the last Analyze')].filter(Boolean).join(' · ');
 }
 /** The status words of the Fine-tune and Moving parts tabs in Automatic mode. */
 export function motionTabWords(props:MotionProps){
-  const {roots,tang,fineTune,tuned}=motionState(props);
+  const {roots,refPreset,fineTune,tuned}=motionState(props);
   return {
-    finetune:fineTune?(tuned?{status:tp(tuned,{one:'{count} changed',other:'{count} changed'}),tone:'changed' as const}:{status:t('all automatic'),tone:'quiet' as const}):tang?{status:t('preset'),tone:'quiet' as const}:{status:t('no parts'),tone:'attention' as const},
-    parts:fineTune?{status:groupCount(roots.length),tone:'quiet' as const}:tang?{status:t('preset'),tone:'quiet' as const}:{status:t('none kept'),tone:'attention' as const},
+    finetune:fineTune?(tuned?{status:tp(tuned,{one:'{count} changed',other:'{count} changed'}),tone:'changed' as const}:{status:t('all automatic'),tone:'quiet' as const}):refPreset?{status:t('preset'),tone:'quiet' as const}:{status:t('no parts'),tone:'attention' as const},
+    parts:fineTune?{status:groupCount(roots.length),tone:'quiet' as const}:refPreset?{status:t('preset'),tone:'quiet' as const}:{status:t('none kept'),tone:'attention' as const},
   };
 }
 
 /** The preset choice, saved presets, the changed count and Reset all (the page's top bar). */
 export function MotionTools(props:MotionProps){
   const t=useT();
-  const {update,disabled,expert=true,tangtangPresets=true}=props;
-  const {cfg,tang,fineTune,tuned}=motionState(props);
-  const tangOptions:[string,string][]=[["tangtang_reference",m('TangTang — reference hair and cloth')],["tangtang_r2",m('TangTang R2 — accepted Haze conversion')]];
-  // A build without the private TangTang data lists only Automatic; a project saved with a preset still shows its choice so the note below can explain it.
-  const presetOptions:[string,string][]=[["automatic",t('Automatic — match movement to each part')],...(tangtangPresets?tangOptions.map(([key,text]):[string,string]=>[key,t(text)]):tangOptions.filter(([key])=>key===cfg.preset).map(([key,text]):[string,string]=>[key,t('{name} (not included in this build)',{name:t(text)})]))];
+  const {update,disabled,expert=true,referencePresets=true}=props;
+  const {cfg,refPreset,fineTune,tuned}=motionState(props);
+  const referenceOptions:[string,string][]=[[REFERENCE_PRESET,m('Reference hair and cloth')],[TUNED_HAZE_PRESET,m('Tuned Haze conversion')]];
+  // A build without the optional reference data lists only Automatic; a project saved with a preset still shows its choice so the note below can explain it.
+  const presetOptions:[string,string][]=[["automatic",t('Automatic — match movement to each part')],...(referencePresets?referenceOptions.map(([key,text]):[string,string]=>[key,t(text)]):referenceOptions.filter(([key])=>key===cfg.preset).map(([key,text]):[string,string]=>[key,t('{name} (not included in this build)',{name:t(text)})]))];
   const [confirming,setConfirming]=useState(false);
   // Kept as English with its values (or the backend's words) and drawn translated, so it follows a change of language.
   const [presetMessage,setPresetMessage]=useState<PresetMessage|null>(null);
   const presetId=useId();
   return <div className="motion-tools">
-    {(expert||tang)&&<span className="motion-preset-select" title={t('Secondary motion preset')}><label htmlFor={presetId}>{t('Preset')}</label><select id={presetId} aria-label={t('Secondary motion preset')} className="compact" value={cfg.preset??'automatic'} disabled={disabled} onChange={event=>update({preset:event.target.value as SecondaryMotionChoices['preset']})}>{presetOptions.map(([key,text])=><option value={key} key={key}>{text}</option>)}</select></span>}
+    {(expert||refPreset)&&<span className="motion-preset-select" title={t('Secondary motion preset')}><label htmlFor={presetId}>{t('Preset')}</label><select id={presetId} aria-label={t('Secondary motion preset')} className="compact" value={cfg.preset??'automatic'} disabled={disabled} onChange={event=>update({preset:event.target.value as SecondaryMotionChoices['preset']})}>{presetOptions.map(([key,text])=><option value={key} key={key}>{text}</option>)}</select></span>}
     {fineTune&&<PhysicsPresets cfg={cfg} update={update} disabled={disabled} report={setPresetMessage}/>}
     {fineTune&&<span className={`tune-count ${tuned?'':'quiet'}`} title={tuned?tp(tuned,{one:'{count} setting changed from automatic',other:'{count} settings changed from automatic'}):t('Every slider is at automatic')}>{tuned?tp(tuned,{one:'{count} changed',other:'{count} changed'}):t('All automatic')}</span>}
     {fineTune&&tuned>0&&!confirming&&<button type="button" className="tertiary compact" disabled={disabled} onClick={()=>setConfirming(true)}>{t('Reset all…')}</button>}
@@ -365,14 +384,14 @@ export const previewHintShown=(state:PreviewState|null)=>Boolean(state&&(!state.
 /** The Fine-tune tab: part-type chips, the chosen type's switch and sliders, and their notes. */
 export function MotionFineTune({chosen,choose,previewHint,lastReport=null,...props}:MotionProps&{chosen?:TuningKind|null;choose?:(kind:TuningKind)=>void;/** The line about the preview (PreviewHint), right above the sliders. */previewHint?:ReactNode;/** The last model report, also when a slider made it stale: only the chips' numbers read it. */lastReport?:ProjectInspection|null}){
   const t=useT();
-  const {project,update,disabled,preparation,openPreparation,tangtangPresets=true}=props;
-  const {roots,tang,nothingDetected,presetHint,fineTune,rep}=motionState(props);
+  const {project,update,disabled,preparation,openPreparation,referencePresets=true}=props;
+  const {roots,refPreset,nothingDetected,presetHint,fineTune,rep}=motionState(props);
   const counts=partCounts(lastReport??rep);
   return <div className="motion-studio-controls">
     <h3 className="motion-studio-label">{t('Fine-tune movement')}</h3>
-    {tang&&<>{!tangtangPresets&&<p className="hint">{t('This copy of the app was built without the TangTang presets. Choose Automatic; Analyze stops with that message otherwise.')}</p>}<p className="hint">{presetHint}</p><p className="hint">{t('The fine-tune sliders, the motion switches and the Moving parts tab apply to the Automatic preset only.')}</p></>}
+    {refPreset&&<>{!referencePresets&&<p className="hint">{t('This copy of the app was built without the reference presets. Choose Automatic; Analyze stops with that message otherwise.')}</p>}<p className="hint">{presetHint}</p><p className="hint">{t('The fine-tune sliders, the motion switches and the Moving parts tab apply to the Automatic preset only.')}</p></>}
     {roots.length===0&&<p role="status" className="motion-empty">{emptyText(nothingDetected)}</p>}
-    {!tang&&roots.length===0&&<><BreastMotion project={project} update={update} preparation={preparation} openPreparation={openPreparation} disabled={disabled} report={rep}/><ButtMotion project={project} update={update} preparation={preparation} openPreparation={openPreparation} disabled={disabled} report={rep}/></>}
+    {!refPreset&&roots.length===0&&<><BreastMotion project={project} update={update} preparation={preparation} openPreparation={openPreparation} disabled={disabled} report={rep}/><ButtMotion project={project} update={update} preparation={preparation} openPreparation={openPreparation} disabled={disabled} report={rep}/></>}
     {fineTune&&<>
       <p className="hint tune-common">{counts?t('The number is how many parts of that type your model had at the last Analyze. Types without a number are not in it; their values are kept for any model that has them.'):t('Every part type is listed. After the next Analyze, each type your model has shows how many parts it has.')}</p>
       {previewHint}
@@ -426,7 +445,7 @@ export function MovingParts({highlight,previewHint,loadBones=api.movingPartBones
  * type and its reason still show from it (a bone ticked out, a slider moved). */lastReport?:ProjectInspection|null;/** The line about the preview (PreviewHint), above the list. */previewHint?:ReactNode;/** Reads the bones of each kept part from the saved preparation (`api.movingPartBones`). */loadBones?:(project:Project)=>Promise<PartBones[]>}){
   const t=useT();
   const {project,update,disabled}=props;
-  const {cfg,roots,selected,tang,checked,nothingDetected,fineTune}=motionState(props);
+  const {cfg,roots,selected,refPreset,checked,nothingDetected,fineTune}=motionState(props);
   const [filter,setFilter]=useState<Filter>('all');
   const [query,setQuery]=useState('');
   const [marked,setMarked]=useState<string|null>(null);
@@ -471,7 +490,7 @@ export function MovingParts({highlight,previewHint,loadBones=api.movingPartBones
   const springSources=[...new Set(springs.map(s=>s.source==='vrm'?'VRM':'MMD'))];
   const springSource=springSources.length>1?t('{first} and {next}',{first:springSources[0],next:springSources[1]}):springSources[0]??'';
   const hairMotion=checked?.hair_motion,longSkirt=checked?.long_skirt;
-  if(!fineTune)return <div className="moving-parts"><p className="hint">{tang?t('The Moving parts tab applies to the Automatic preset only.'):nothingDetected?t('Nothing to list: your model’s rig has no hair, cloth or tail bones that can move.'):t('Nothing to list yet: the prepared model keeps no moving parts. See the Fine-tune tab for what to do.')}</p></div>;
+  if(!fineTune)return <div className="moving-parts"><p className="hint">{refPreset?t('The Moving parts tab applies to the Automatic preset only.'):nothingDetected?t('Nothing to list: your model’s rig has no hair, cloth or tail bones that can move.'):t('Nothing to list yet: the prepared model keeps no moving parts. See the Fine-tune tab for what to do.')}</p></div>;
   return <div className="moving-parts">
     <p className="studio-card-sub">{t('Choose which parts move and how. The app picks a type and a movement for each part; change one when it guessed wrong.')}</p>
     {previewHint}
@@ -509,7 +528,7 @@ export function MovingParts({highlight,previewHint,loadBones=api.movingPartBones
 export function MotionStatus(props:MotionProps){
   const t=useT();
   const {expert=true}=props;
-  const {roots,tang,checked,presetHint,rep}=motionState(props);
+  const {roots,refPreset,checked,presetHint,rep}=motionState(props);
   const protectedCount=checked?.parts?.filter(p=>p.roll_locked).length??0;
   const hairMotion=checked?.hair_motion,longSkirt=checked?.long_skirt;
   const detected=checked?.parts?t('Detected: {parts}.',{parts:Object.entries(checked.parts.reduce<Record<string,number>>((counts,p)=>({...counts,[p.kind]:(counts[p.kind]??0)+1}),{})).map(([kind,n])=>tp(n,{other:'{count} {kind}'},{kind:partKindWord(kind)})).join(' · ')}):'';
@@ -526,7 +545,7 @@ export function MotionStatus(props:MotionProps){
       {longSkirt&&<p role="status">{tp(longSkirt.groups.length,{one:'Long-skirt support: {count} group with mesh-verified panel connections, stretch resistance and bounded movement.',other:'Long-skirt support: {count} groups with mesh-verified panel connections, stretch resistance and bounded movement.'})}</p>}
     </div>:stoppedBeforeMovingParts(rep,props.project)?<p className="studio-note">{t(STOPPED_BEFORE_MOVING_PARTS)}</p>:<p className="studio-note">{t('Nothing recorded for this version of the project yet: Analyze checks the moving parts (Analyze and continue on step 4, Mesh mapping).')}</p>}
     <p className="studio-note">{t('The movement preview swings what Analyze recorded; nothing is analyzed when this page opens.')}</p>
-    {expert&&!tang&&<p className="hint">{presetHint}</p>}
-    <p className="hint">{sentences(t('This mode replaces the original hero’s cloth simulation. Skeleton, animations and rigid-body physics are retained.'),tang?t('Body collision for the new moving parts is not added.'):t('Body colliders on the legs, arms, hips, neck and head (those your rig allows, measured by Analyze) keep the new moving parts out of the body.'))}</p>
+    {expert&&!refPreset&&<p className="hint">{presetHint}</p>}
+    <p className="hint">{sentences(t('This mode replaces the original hero’s cloth simulation. Skeleton, animations and rigid-body physics are retained.'),refPreset?t('Body collision for the new moving parts is not added.'):t('Body colliders on the legs, arms, hips, neck and head (those your rig allows, measured by Analyze) keep the new moving parts out of the body.'))}</p>
   </div>;
 }

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../models';
-import { defaultArms, defaultFit } from '../models';
+import { defaultArms, defaultBreastMotion, defaultFit } from '../models';
 vi.mock('@tauri-apps/plugin-dialog', () => ({open: vi.fn()}));
 vi.mock('@tauri-apps/plugin-opener', () => ({openUrl: vi.fn()}));
 import { SettingsPage } from './SettingsPage';
@@ -48,5 +48,22 @@ describe('Appearance preferences in Settings', () => {
     expect(screen.getByLabelText('Arms for new models')).toHaveValue('fitted');
     expect(screen.getByLabelText('Arms for new models')).toBeDisabled();
     expect([defaultArms(saved), defaultArms({default_arms: 'fitted'}), defaultArms({default_arms: 'other'}), defaultArms(null)]).toEqual(['own', 'fitted', 'own', 'own']);
+  });
+  it('offers Breast motion for new models beside the arms: off unless on is saved, saved at once either way', () => {
+    const savePreference = vi.fn(), update = vi.fn();
+    const {unmount} = render(<SettingsPage {...props} update={update} settings={saved} savePreference={savePreference}/>);
+    const breasts = screen.getByLabelText('Breast motion for new models');
+    expect(breasts).toHaveValue('off');
+    expect((Array.from((breasts as HTMLSelectElement).options)).map(option => option.textContent)).toEqual(['Off (default)', 'On']);
+    expect(screen.getByText(/a new model starts with Breast motion on when Prepare model finds a chest pair/)).toBeVisible();
+    fireEvent.change(breasts, {target: {value: 'on'}});
+    expect(savePreference).toHaveBeenLastCalledWith({default_breast_motion: true});
+    unmount();
+    render(<SettingsPage {...props} update={update} settings={{...saved, default_breast_motion: true}} savePreference={savePreference}/>);
+    expect(screen.getByLabelText('Breast motion for new models')).toHaveValue('on');
+    fireEvent.change(screen.getByLabelText('Breast motion for new models'), {target: {value: 'off'}});
+    expect(savePreference).toHaveBeenLastCalledWith({default_breast_motion: false});
+    expect(update).not.toHaveBeenCalled();
+    expect([defaultBreastMotion(saved), defaultBreastMotion({default_breast_motion: true}), defaultBreastMotion({default_breast_motion: false}), defaultBreastMotion(null)]).toEqual([false, true, false, false]);
   });
 });

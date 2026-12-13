@@ -1,5 +1,5 @@
 // i18n-area: motion
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { m, mc, t, tc, tp, useT } from '../i18n';
 import { T } from '../i18n/T';
@@ -13,7 +13,7 @@ import { NewestQueue, isDropped } from './madeQueue';
 import { heroModel, latestTakenStart, takenOf, takenRow, takenSetRows, takenSetUnchanged, withTaken, type TakenChange } from './takenRows';
 import { MenuStrip, MomentField } from './MenuStrip';
 import { TAKEN_SUPERSEDED, type MenuPlace, type SourceClip, type SourceHero, type TakenClipCheck, type TakenReport, type TakenSources, type TakenWay } from './takenTypes';
-import { armsWords, clipSections, heldPoseWords, initials, isOneFrame, ownSource, setWords, takenLines, timingWords } from './takenWords';
+import { armsWords, chosenWords, clipSections, heldPoseWords, initials, isOneFrame, ownSource, setWords, takenLayout, takenLines } from './takenWords';
 import { GROUPS } from './motionCatalog';
 import { leadCut, showMotionReason } from './reasonTexts';
 
@@ -29,20 +29,20 @@ export function forgetTakenState() { pendingHeroes.clear(); heroLists.clear(); s
 const fold = (value: string) => value.replace(/\\/g, '/').toLowerCase();
 /** A model path compared case-blind, `.vmdl` or `.vmdl_c` alike. */
 const model = (value: string) => fold(value).replace(/_c$/, '');
-/** The pending choice "Another hero" before a hero is picked (the saved row is the hero's own). */
-const ANOTHER = '\u0000another';
 
 export const TAKEN_INTRO = (hero: string) => t('Take the move from an animation already in the game: one of {hero}’s own, or another hero’s. {hero}’s length, events and travel stay the game’s, so it always fits.', { hero });
 export const SAME_MOVE_LINE = (hero: string) => t('The same move as {hero}’s: suggested first.', { hero });
 /** The ways a taken animation plays on a menu screen, in the card's order (shown only as offered). */
 export const WAYS: readonly (readonly [TakenWay, string])[] = [['once', m('Play once, then stop at the end')], ['hold', m('Hold one moment')], ['loop', m('Loop')]];
-/** Why Play once and Loop are not offered on a menu clip: a pose the game stores as one frame, or
- * an animation of the shop that also plays on the hero selection screen (the backend's rules). */
-export const ONE_FRAME_WAYS = m('The game stores this menu pose as a single frame, so a taken animation cannot play on it once or in a loop yet.');
+/** Why no way of its own length is offered on a menu clip: an animation of the shop that also plays on
+ * the hero selection screen (the backend's rules). A pose the game stores as one frame is offered them too. */
 export const NO_SHARED_WAY = m('The game plays this animation in the shop, where it repeats it, and on the hero selection screen, where it plays it once: no one way suits both, so it plays as the game plays it.');
 /** The places the game plays a menu clip on, in the player's words. */
-const PLACES: Record<MenuPlace, string> = { hover: m('While the hero is hovered on the hero selection screen'), click: m('The moment the hero is picked'), shop: m('In the shop during a match') };
-const TIMING = [['stretched', m('Fit it to this animation’s length')], ['own_speed', m('Play a part at its own speed')]] as const;
+export const PLACES: Record<MenuPlace, string> = { hover: m('While the hero is hovered on the hero selection screen'), click: m('The moment the hero is picked'), shop: m('In the shop during a match') };
+/** The same ways in the order of the card's list. */
+export const WAY_LIST = (['once', 'loop', 'hold'] as const).map(way => WAYS.find(([id]) => id === way)!);
+/** Without a way the clip keeps the game's length: the whole animation fitted to it, or a part at its own speed. */
+export const FIT = m('Fit it to this animation’s length'), PART = m('Play a part at its own speed');
 /** The kinds of the hero's own animations, in the list's order: the menu screens, then the Motion
  * page's groups (English; shown with `tc('clip group', title)`). */
 const KINDS: readonly { id: string; title: string }[] = [{ id: 'menu', title: mc('clip group', 'Menu screens') }, ...GROUPS];
@@ -72,13 +72,14 @@ function useRead<Value>(key: string, store: Map<string, Value>, read: () => Prom
   return { ...current, loading: Boolean(key) && !current.value && !current.error };
 }
 
-/** "A game animation" in the clip's card: where it is taken from (another hero, or this hero's own
- * animations), the hero, its animation, the timing, the arms and hands (another hero only), the set,
- * and what the app makes (only from the engine's report). Opening this panel asks whether the clip
- * can be taken and the hero list (lease-free, no Blender); choosing a hero or the hero's own
- * animations asks for the clips and writes NOTHING; choosing an animation writes the row (one step);
- * each later option is one step; "Take all" writes every row of the set in one step. */
-export function TakeClip({ project, entry, entries, heroName, row, disabled, write, writeRows, remove, useCompiled, fail, named, scrub }: {
+/** "A game animation" in the clip's card: whose animation (this hero's own, or another hero's) and
+ * which, the arms and hands (another hero only), the set, how it plays as one list (the game's
+ * length filled or a part of it, or a way of its own length on a menu screen), and what the app
+ * makes (only from the engine's report). Opening this panel asks whether the clip can be taken and
+ * the hero list (lease-free, no Blender); choosing a hero or the hero's own animations asks for the
+ * clips and writes NOTHING; choosing an animation writes the row (one step); each later option is
+ * one step; "Take all" writes every row of the set in one step. */
+export function TakeClip({ project, entry, entries, heroName, row, disabled, write, writeRows, remove, useCompiled, fail, named, scrub, after, link }: {
   project: Project; entry: AnimationEntry; entries: AnimationEntry[]; heroName: string; row: ResourceReplacement | null; disabled: boolean;
   /** Write the clip's row as one step; returns the project written, or null when it could not be. */
   write: (row: ResourceReplacement) => Project | null;
@@ -89,6 +90,10 @@ export function TakeClip({ project, entry, entries, heroName, row, disabled, wri
   named?: (name: string) => void;
   /** Stops the player at a second of the replacement (the strip of a way). */
   scrub?: (seconds: number) => void;
+  /** The card's own note shown under this panel's content, above its last line. */
+  after?: ReactNode;
+  /** The card's way on (Build & install), at the end of the panel's last line. */
+  link?: ReactNode;
 }) {
   const t = useT();
   useGameNames();
@@ -99,19 +104,20 @@ export function TakeClip({ project, entry, entries, heroName, row, disabled, wri
   const check = useRead(`${project.original_model}|${fold(target)}`, checks, () => api.takenClipCheck(projectRef.current, target));
   const refusal = check.value?.refusal ?? null;
   const open = Boolean(check.value && !refusal);
+  // The hero's own animations cannot be carried onto its clips (its skeleton lacks the body): its entry is greyed with why.
+  const ownRefusal = check.value?.own_refusal ?? null;
   const heroes = useRead(open ? fold(project.original_model) : '', heroLists, () => api.takenClipHeroes(projectRef.current));
   const pendingKey = `${project.id}|${fold(target)}`;
   const [picked, setPending] = useState(() => pendingHeroes.get(pendingKey) ?? '');
   const isOwn = (path: string) => Boolean(path) && model(path) === model(project.original_model);
   const savedOwn = Boolean(saved && isOwn(saved.hero));
-  // A hero picked that the saved row now names (Take all, undo or redo wrote it) is no longer
-  // pending, nor is "Another hero" once the saved row is another hero's.
-  const pending = picked === ANOTHER ? (savedOwn ? ANOTHER : '') : picked && !(saved && model(saved.hero) === model(picked)) ? picked : '';
-  const hero = pending === ANOTHER ? '' : pending || saved?.hero || '';
-  // The source is this hero's own animations (the switch "Take it from").
+  // A hero picked that the saved row now names (Take all, undo or redo wrote it) is no longer pending.
+  const pending = picked && !(saved && model(saved.hero) === model(picked)) ? picked : '';
+  const hero = pending || saved?.hero || '';
+  // The source is this hero's own animations (the first entry of the hero list).
   const own = isOwn(hero);
   const sources = useRead(open && hero ? `${project.original_model}|${fold(target)}|${fold(hero)}` : '', sourceLists, () => api.takenClipSources(projectRef.current, target, hero));
-  const heroInfo: SourceHero | null = own ? { hero, name: heroName, usable: true } : heroes.value?.find(h => fold(h.hero) === fold(hero)) ?? null;
+  const heroInfo: SourceHero | null = own ? { hero, name: heroName, usable: !ownRefusal, reason: ownRefusal ?? undefined } : heroes.value?.find(h => fold(h.hero) === fold(hero)) ?? null;
   const [kind, setKind] = useState('all');
 
   // The report of the saved row (no Blender, no lease), asked again only when `taken` changes.
@@ -144,13 +150,9 @@ export function TakeClip({ project, entry, entries, heroName, row, disabled, wri
     if (saved && model(saved.hero) === model(info.hero)) { pendingHeroes.delete(pendingKey); setPending(''); }
     else { pendingHeroes.set(pendingKey, info.hero); setPending(info.hero); }
   }
-  /** The switch "Take it from": another hero (none picked yet unless the saved row is one), or this hero's own animations. */
-  function takeFrom(fromOwn: boolean) {
-    // The hero's model as a row saves it (the project names its hero by the compiled model).
-    if (fromOwn) { pickHero({ hero: heroModel(project.original_model), name: heroName, usable: true }); return; }
-    if (own && savedOwn) { pendingHeroes.set(pendingKey, ANOTHER); setPending(ANOTHER); }
-    else if (own) { pendingHeroes.delete(pendingKey); setPending(''); }
-  }
+  /** This hero's own animations, by the hero's model as a row saves it (the project names its hero by
+   * the compiled model). It needs no answer of the hero list. */
+  const pickOwn = () => pickHero({ hero: heroModel(project.original_model), name: heroName, usable: !ownRefusal });
   function pickClip(clip: SourceClip) {
     if (disabled || !clip.usable || !hero) return;
     // The same choice again writes nothing, unless the row still names the compiled model (an
@@ -178,12 +180,17 @@ export function TakeClip({ project, entry, entries, heroName, row, disabled, wri
   }
 
   const intro = <p className="hint made-intro">{TAKEN_INTRO(heroName)}</p>;
-  if (check.error) return <div className="made-panel">{intro}<p className="hint" role="status">{t('Whether this clip can be replaced with a game animation could not be checked here: {reason}', { reason: check.error })}</p></div>;
-  if (!check.value) return <div className="made-panel">{intro}<p className="hint" role="status">{t('Checking whether this clip can be replaced with a game animation…')}</p></div>;
-  if (refusal) return <div className="made-panel">
+  /** The card's note, then the panel's last line: what is saved (with Remove) and the way on. */
+  const end = (savedLine: ReactNode) => <>
+    {after}
+    {(savedLine || link) && <div className="clip-foot">{savedLine}<span className="clip-foot-grow"/>{link}</div>}
+  </>;
+  if (check.error) return <div className="made-panel taken-panel">{intro}<p className="hint" role="status">{t('Whether this clip can be replaced with a game animation could not be checked here: {reason}', { reason: check.error })}</p>{end(null)}</div>;
+  if (!check.value) return <div className="made-panel taken-panel">{intro}<p className="hint" role="status">{t('Checking whether this clip can be replaced with a game animation…')}</p>{end(null)}</div>;
+  if (refusal) return <div className="made-panel taken-panel">
     <div className="made-plain" role="note"><Lead text={refusal}/></div>
     <div className="made-actions"><button type="button" onClick={useCompiled}>{t('Use a compiled clip file instead')}</button></div>
-    {saved && <p className="hint made-saved">{t('A clip taken from a game animation is saved for this clip.')} <button type="button" className="tertiary" disabled={disabled} onClick={remove}>{t('Remove')}</button></p>}
+    {end(saved && <p className="clip-foot-saved">{t('A clip taken from a game animation is saved for this clip.')} <button type="button" className="tertiary" disabled={disabled} onClick={remove}>{t('Remove')}</button></p>)}
   </div>;
 
   const stretched = saved?.timing !== 'own_speed';
@@ -191,11 +198,11 @@ export function TakeClip({ project, entry, entries, heroName, row, disabled, wri
   // Where the game plays the clip: the check's places, else the catalog's (sent with the entry).
   const entryPlaces = (entry as AnimationEntry & { menu_places?: MenuPlace[] }).menu_places ?? [];
   const places = check.value.places?.length ? check.value.places : entryPlaces;
-  const wayNote = !places.length ? null
-    : places.includes('shop') && places.some(place => place !== 'shop') && !offeredWays.length ? NO_SHARED_WAY
-      : isOneFrame(entry.frames) && !offeredWays.includes('once') && !offeredWays.includes('loop') ? ONE_FRAME_WAYS : null;
-  const wayLine = (way: TakenWay) => way === 'once' ? t('The whole animation plays at its own speed, then the last pose stays.')
-    : way === 'hold' ? t('One moment of the animation is held still.') : t('The whole animation plays at its own speed, again and again.');
+  const wayNote = places.includes('shop') && places.some(place => place !== 'shop') && !offeredWays.length ? NO_SHARED_WAY : null;
+  const oneFrame = isOneFrame(entry.frames);
+  // The ways of the clip's own length are listed where one is offered, or one is saved.
+  const hasWays = offeredWays.length > 0 || Boolean(saved?.way);
+  const ownLabel = t('{hero}’s own', { hero: heroName });
   const set = sources.value?.set;
   const setUsable = set ? set.members.filter(m => m.usable && m.target && m.clip).length : 0;
   const setText = set ? setWords(set, entries) : null;
@@ -240,113 +247,60 @@ export function TakeClip({ project, entry, entries, heroName, row, disabled, wri
       </ul>
     </>;
   };
+  const lines = saved && shown ? takenLines(shown, heroName, stretched, savedOwnName, saved.way ? { way: saved.way, at: saved.hold_seconds } : undefined) : [];
+  const gets = saved && shown ? takenLayout(lines, shown, heroName, savedOwnName, saved.way) : null;
+  const gameLength = t('{value} s', { value: entry.duration.toFixed(2) });
   return <div className="made-panel taken-panel">
-    {intro}
+    {!saved && intro}
     {row && !saved && <p className="hint">{row.made ? t('Your clip made from your animation stays in use until you choose an animation here.') : t('Your compiled clip file stays in use until you choose an animation here.')}</p>}
-    <div className="made-kv">
-      <span className="made-key">{t('Take it from')}</span>
-      <div className="made-value">
-        <span className="studio-view-group made-seg" role="group" aria-label={t('Take it from')}>
-          <button type="button" aria-pressed={!own} disabled={disabled} onClick={() => takeFrom(false)}>{t('Another hero')}</button>
-          <button type="button" aria-pressed={own} disabled={disabled} onClick={() => takeFrom(true)}>{t('{hero}’s own animations', { hero: heroName })}</button>
+    <p className="taken-lab">{tc('made clip', 'Animation')} <small>{t('from the game: {hero}’s own or another hero’s', { hero: heroName })}</small></p>
+    <div className="taken-two">
+      <Picker label={t('Hero')} search={t('Search heroes…')} disabled={disabled} empty={!hero} button={hero
+        ? <><Mark name={own ? heroName : otherName || hero}/><span className="taken-picker-text"><strong>{own ? ownLabel : otherName || hero}</strong></span></>
+        : <span className="taken-picker-text muted">{t('Choose a hero…')}</span>}>
+        {(query, close) => <ul className="taken-list" role="listbox" aria-label={t('Heroes')}>
+          {(!query.trim() || heroMatches(heroName, query)) && <Option selected={own} disabled={Boolean(ownRefusal)} pick={() => { pickOwn(); close(); }} label={ownLabel}>
+            <Mark name={heroName}/>
+            <span className="taken-option-text"><strong>{ownLabel}</strong>{ownRefusal && <small>{showMotionReason(ownRefusal)}</small>}</span>
+          </Option>}
+          {heroes.error ? <li role="presentation"><p className="hint" role="status">{t('The heroes could not be read: {reason}', { reason: heroes.error })}</p></li>
+            : !heroes.value ? <li role="presentation"><p className="hint" role="status">{t('Loading the heroes…')}</p></li>
+              : heroes.value.filter(h => heroMatches(h.name, query)).map(h =>
+                <Option key={h.hero} selected={fold(h.hero) === fold(hero)} disabled={!h.usable} pick={() => { pickHero(h); close(); }} label={shownHero(h.name)}>
+                  <Mark name={shownHero(h.name)}/>
+                  <span className="taken-option-text"><strong><ShownHeroLabel label={h.name}/></strong>{h.reason && <small>{showMotionReason(h.reason)}</small>}</span>
+                </Option>)}
+        </ul>}
+      </Picker>
+      {sources.error ? <p className="made-line attention" role="status">{sources.error}</p>
+        : <Picker label={tc('made clip', 'Animation')} disabled={disabled || !sources.value} empty={!chosenClip} search={own ? tp(ownClips.length, { one: 'Search {hero}’s {count} animation…', other: 'Search {hero}’s {count} animations…' }, { hero: heroName }) : otherName ? t('Search {hero}’s animations…', { hero: otherName }) : t('Search the hero’s animations…')} button={chosenClip
+          ? <span className="taken-picker-text"><strong>{shownClipName(chosenClip.name)}</strong><span className="muted"> · {t('{value} s', { value: chosenClip.seconds.toFixed(2) })}</span></span>
+          : <span className="taken-picker-text muted">{sources.loading ? otherName ? t('Loading {hero}’s animations…', { hero: otherName }) : t('Loading the hero’s animations…') : t('Choose an animation…')}</span>}>
+          {(query, close) => !sources.value ? <p className="hint" role="status">{t('Loading the animations…')}</p>
+            : own ? ownList(query, close)
+            : <ul className="taken-list" role="listbox" aria-label={t('{hero}’s animations', { hero: otherName || t('The hero') })}>
+              {clipSections(sources.value.clips, query).map(section => <li key={section.title} role="presentation" className="taken-section">
+                <span className="taken-sep" aria-hidden="true">{tc('taken section', section.title)}</span>
+                <ul role="group" aria-label={tc('taken section', section.title)}>
+                  {section.clips.map(c => clipOption(c, close))}
+                </ul>
+              </li>)}
+            </ul>}
+        </Picker>}
+    </div>
+    {!own && heroInfo && !heroInfo.usable && <p className="made-line attention" role="status">{heroInfo.reason && showMotionReason(heroInfo.reason)}</p>}
+    {!own && chosenClip?.rank === 0 && <p className="made-line ok taken-same"><span aria-hidden="true">✓ </span>{SAME_MOVE_LINE(heroName)}</p>}
+    {pending && saved && <p className="hint taken-pending">{t('Your saved clip from {source} stays in use until you choose an animation of {hero}.', { source: savedSource, hero: otherName || t('this hero') })} <button type="button" className="tertiary" onClick={() => { pendingHeroes.delete(pendingKey); setPending(''); }}>{t('Keep the saved hero')}</button></p>}
+    {saved && !pending && !own && <>
+      <div className="taken-inline">
+        <span className="taken-inline-key">{t('Arms and hands')}</span>
+        <span className="studio-view-group taken-eq" role="group" aria-label={t('Arms and hands')}>
+          <button type="button" aria-pressed={(saved.arms ?? 'source') === 'source'} disabled={disabled} onClick={() => option({ arms: 'source' })}>{t('From {hero}', { hero: otherName || t('the other hero') })}</button>
+          <button type="button" aria-pressed={saved.arms === 'own'} disabled={disabled} onClick={() => option({ arms: 'own' })}>{t('Keep {hero}’s own', { hero: heroName })}</button>
         </span>
       </div>
-      {!own && <>
-      <span className="made-key" id={`taken-hero-${target}`}>{t('Hero')}</span>
-      <div className="made-value">
-        <Picker label={t('Hero')} search={t('Search heroes…')} disabled={disabled} empty={!hero} button={hero
-          ? <><Mark name={otherName || hero}/><span className="taken-picker-text"><strong>{otherName || hero}</strong></span></>
-          : <span className="taken-picker-text muted">{heroes.loading ? t('Loading the heroes…') : t('Choose a hero…')}</span>}>
-          {(query, close) => heroes.error ? <p className="hint" role="status">{t('The heroes could not be read: {reason}', { reason: heroes.error })}</p>
-            : !heroes.value ? <p className="hint" role="status">{t('Loading the heroes…')}</p>
-              : <ul className="taken-list" role="listbox" aria-label={t('Heroes')}>
-                {heroes.value.filter(h => heroMatches(h.name, query)).map(h =>
-                  <Option key={h.hero} selected={fold(h.hero) === fold(hero)} disabled={!h.usable} pick={() => { pickHero(h); close(); }} label={shownHero(h.name)}>
-                    <Mark name={shownHero(h.name)}/>
-                    <span className="taken-option-text"><strong><ShownHeroLabel label={h.name}/></strong>{h.reason && <small>{showMotionReason(h.reason)}</small>}</span>
-                  </Option>)}
-              </ul>}
-        </Picker>
-        {heroInfo && !heroInfo.usable && <p className="made-line attention" role="status">{heroInfo.reason && showMotionReason(heroInfo.reason)}</p>}
-        {pending === ANOTHER && saved && <p className="hint">{t('Your saved clip stays in use until you choose another hero’s animation.')}</p>}
-      </div>
-      </>}
-      {hero && <>
-        <span className="made-key">{tc('made clip', 'Animation')}</span>
-        <div className="made-value">
-          {sources.error ? <p className="made-line attention" role="status">{sources.error}</p>
-            : <Picker label={tc('made clip', 'Animation')} disabled={disabled || !sources.value} empty={!chosenClip} search={own ? tp(ownClips.length, { one: 'Search {hero}’s {count} animation…', other: 'Search {hero}’s {count} animations…' }, { hero: heroName }) : otherName ? t('Search {hero}’s animations…', { hero: otherName }) : t('Search the hero’s animations…')} button={chosenClip
-              ? <><span className="taken-picker-text"><strong>{shownClipName(chosenClip.name)}</strong><span className="muted"> · {t('{value} s', { value: chosenClip.seconds.toFixed(2) })} · {tp(chosenClip.frames, { one: '{count} frame', other: '{count} frames' })}</span></span>{!own && chosenClip.rank === 0 && <SameTag/>}</>
-              : <span className="taken-picker-text muted">{sources.loading ? otherName ? t('Loading {hero}’s animations…', { hero: otherName }) : t('Loading the hero’s animations…') : t('Choose an animation…')}</span>}>
-              {(query, close) => !sources.value ? <p className="hint" role="status">{t('Loading the animations…')}</p>
-                : own ? ownList(query, close)
-                : <ul className="taken-list" role="listbox" aria-label={t('{hero}’s animations', { hero: otherName || t('The hero') })}>
-                  {clipSections(sources.value.clips, query).map(section => <li key={section.title} role="presentation" className="taken-section">
-                    <span className="taken-sep" aria-hidden="true">{tc('taken section', section.title)}</span>
-                    <ul role="group" aria-label={tc('taken section', section.title)}>
-                      {section.clips.map(c => clipOption(c, close))}
-                    </ul>
-                  </li>)}
-                </ul>}
-            </Picker>}
-          {!own && chosenClip?.rank === 0 && <p className="made-line ok"><span aria-hidden="true">✓ </span>{SAME_MOVE_LINE(heroName)}</p>}
-          {pending && saved && <p className="hint">{t('Your saved clip from {source} stays in use until you choose an animation of {hero}.', { source: savedSource, hero: otherName || t('this hero') })} <button type="button" className="tertiary" onClick={() => { pendingHeroes.delete(pendingKey); setPending(''); }}>{t('Keep the saved hero')}</button></p>}
-        </div>
-      </>}
-      {saved && !pending && <>
-        {(offeredWays.length > 0 || saved.way) && <>
-        <span className="made-key">{t('How it plays')}</span>
-        <div className="made-value">
-          <span className="studio-view-group made-seg" role="group" aria-label={t('How it plays')}>
-            <button type="button" aria-pressed={!saved.way} disabled={disabled} onClick={() => option({ way: null })}>{t('As the game plays it')}</button>
-            {WAYS.filter(([way]) => offeredWays.includes(way)).map(([way, label]) => <button key={way} type="button" aria-pressed={saved.way === way} disabled={disabled}
-              onClick={() => saved.way !== way && option({ way })}>{t(label)}</button>)}
-          </span>
-          <p className="hint">{[...(check.value.places ?? []).map(place => t(PLACES[place])), ...(saved.way ? [wayLine(saved.way)] : [])].join(' · ')}</p>
-          {wayNote && <p className="hint">{t(wayNote)}</p>}
-          {saved.way && chosenClip && <MenuStrip length={chosenClip.seconds} game={entry.duration} held={saved.way === 'hold' ? saved.hold_seconds ?? 0 : null} hero={heroName} places={check.value.places ?? []} scrub={scrub}/>}
-          {saved.way === 'hold' && <MomentField key={String(saved.hold_seconds ?? 0)} value={saved.hold_seconds ?? 0} length={chosenClip?.seconds ?? null} disabled={disabled} commit={value => option({ hold_seconds: value })}/>}
-        </div>
-        {((check.value.turn && (saved.way === 'once' || saved.way === 'hold')) || saved.turn === 'camera') && <>
-        <span className="made-key">{t('Turn')}</span>
-        <div className="made-value">
-          <span className="studio-view-group made-seg" role="group" aria-label={t('Turn')}>
-            <button type="button" aria-pressed={saved.turn !== 'camera'} disabled={disabled} onClick={() => option({ turn: null })}>{t('As the animation is made')}</button>
-            <button type="button" aria-pressed={saved.turn === 'camera'} disabled={disabled} onClick={() => option({ turn: 'camera' })}>{t('Towards the camera')}</button>
-          </span>
-          <p className="hint">{saved.turn === 'camera' ? t('Turned so the chest faces the camera of the hero selection screen.') : t('Not turned: {hero} faces the way the animation faces.', { hero: heroName })}</p>
-          {saved.turn === 'camera' && typeof shown?.made.held_pose?.turned_degrees === 'number' && <TopDown turned={shown.made.held_pose.turned_degrees}/>}
-        </div>
-        </>}
-        </>}
-        {!(offeredWays.length > 0 || saved.way) && wayNote && <>
-        <span className="made-key">{t('How it plays')}</span>
-        <div className="made-value"><p className="hint">{t(wayNote)}</p></div>
-        </>}
-        {!saved.way && <>
-        <span className="made-key">{t('Timing')}</span>
-        {isOneFrame(entry.frames) ? <div className="made-value"><p className="hint taken-held">{heldPoseWords(otherName || t('the other hero'), heroName, savedOwnName)}</p></div> : <div className="made-value">
-          <span className="studio-view-group made-seg" role="group" aria-label={t('Timing')}>
-            {TIMING.map(([value, label]) => <button key={value} type="button" aria-pressed={(saved.timing ?? 'stretched') === value} disabled={disabled}
-              onClick={() => option(value === 'stretched' ? { timing: 'stretched', start_seconds: null } : { timing: 'own_speed' })}>{t(label)}</button>)}
-          </span>
-          {!stretched && <StartField key={`${saved.start_seconds ?? 0}`} value={saved.start_seconds ?? 0} latest={shown ? latestTakenStart(shown.made.action_seconds, shown.made.clip_seconds) : null} disabled={disabled}
-            commit={value => option({ start_seconds: value })}/>}
-          {shown && <p className="hint">{timingWords(shown, heroName, stretched, savedOwnName)}</p>}
-        </div>}
-        </>}
-        {!own && <>
-        <span className="made-key">{t('Arms and hands')}</span>
-        <div className="made-value">
-          <span className="studio-view-group made-seg" role="group" aria-label={t('Arms and hands')}>
-            <button type="button" aria-pressed={(saved.arms ?? 'source') === 'source'} disabled={disabled} onClick={() => option({ arms: 'source' })}>{t('From {hero}', { hero: otherName || t('the other hero') })}</button>
-            <button type="button" aria-pressed={saved.arms === 'own'} disabled={disabled} onClick={() => option({ arms: 'own' })}>{t('Keep {hero}’s own', { hero: heroName })}</button>
-          </span>
-          <p className="hint">{armsWords(otherName || t('The other hero'), heroName)}</p>
-        </div>
-        </>}
-      </>}
-    </div>
+      <p className="hint taken-dim">{armsWords(otherName || t('The other hero'), heroName)}</p>
+    </>}
     {set && setText && !own && heroInfo?.usable && <div className="made-plain taken-set">
       <span>{setUsable < set.members.length
         ? <T text="<strong>{lead}</strong> ({members}). {usable}" values={{ lead: setText.lead, members: setText.members, usable: tp(setUsable, { one: '{count} of them can be taken from {hero}.', other: '{count} of them can be taken from {hero}.' }, { hero: otherName }) }}/>
@@ -356,18 +310,91 @@ export function TakeClip({ project, entry, entries, heroName, row, disabled, wri
         : <button type="button" disabled={disabled} onClick={takeAll}>{tp(setUsable, { one: 'Take all {count} from {hero}', other: 'Take all {count} from {hero}' }, { hero: otherName })}</button>)}
     </div>}
     {saved && !pending && <>
-      {current?.error && <p className="made-line attention" role="status">{current.error}</p>}
-      <h4>{t('What you get')}</h4>
-      {shown ? <ul className="made-makes" aria-label={t('What you get')}>
-        {takenLines(shown, heroName, stretched, savedOwnName, saved.way ? { way: saved.way, at: saved.hold_seconds } : undefined).map(line => <li key={line.id} className={line.mark}>
-          <span className="made-mark" aria-hidden="true">{line.mark === 'note' ? '·' : '✓'}</span>
-          <span className="made-text">{line.text}</span>
-          {line.side ? <span className="made-side">{line.side}</span> : <span/>}
-        </li>)}
-      </ul> : current?.loading ? <p className="hint" role="status">{t('Reading what the app makes…')}</p> : null}
-      <p className="hint made-saved">{savedOwnName !== undefined ? t('Taken from {source}.', { source: ownSource(heroName, savedOwnName) }) : t('Taken from {hero}.', { hero: shown?.source_name ? shownHero(shown.source_name) : otherName })} <button type="button" className="tertiary" disabled={disabled} onClick={remove}>{t('Remove')}</button></p>
+      <div className="clip-sect">
+        <h4>{t('How it plays')}</h4>
+        {places.length > 0 && <p className="hint taken-dim">{places.map(place => t(PLACES[place])).join(' · ')}</p>}
+        {wayNote && <p className="hint">{t(wayNote)}</p>}
+        {oneFrame && !hasWays
+          ? <p className="hint taken-held">{heldPoseWords(otherName || t('the other hero'), heroName, savedOwnName)}</p>
+          : <div className="taken-ways" role="group" aria-label={t('How it plays')}>
+            {hasWays && <p className="taken-way-group">{t('As the game plays it ({length})', { length: gameLength })}</p>}
+            {oneFrame
+              ? <Way id="game" title={t('As the game plays it')} line={heldPoseWords(otherName || t('the other hero'), heroName, savedOwnName)} chosen={!saved.way} disabled={disabled} choose={() => option({ way: null })}/>
+              : <>
+                <Way id="fit" title={t(FIT)} line={chosenWords(shown, heroName, true)} chosen={!saved.way && stretched} disabled={disabled} choose={() => option({ way: null, timing: 'stretched', start_seconds: null })}/>
+                <Way id="part" title={t(PART)} line={chosenWords(shown, heroName, false)} chosen={!saved.way && !stretched} disabled={disabled} choose={() => option({ way: null, timing: 'own_speed' })}>
+                  <StartField key={`${saved.start_seconds ?? 0}`} value={saved.start_seconds ?? 0} latest={shown ? latestTakenStart(shown.made.action_seconds, shown.made.clip_seconds) : null} disabled={disabled}
+                    commit={value => option({ start_seconds: value })}/>
+                </Way>
+              </>}
+            {hasWays && <>
+              <p className="taken-way-group">{chosenClip ? t('At its own length ({length}), on the menu screens', { length: t('{value} s', { value: chosenClip.seconds.toFixed(2) }) }) : t('At its own length, on the menu screens')}</p>
+              {WAY_LIST.filter(([way]) => offeredWays.includes(way)).map(([way, label]) =>
+                <Way key={way} id={way} title={t(label)} line={chosenWords(shown, heroName, true, way)} chosen={saved.way === way} disabled={disabled} choose={() => saved.way !== way && option({ way })}>
+                  {chosenClip && <MenuStrip length={chosenClip.seconds} game={entry.duration} held={way === 'hold' ? saved.hold_seconds ?? 0 : null} repeats={way === 'loop'} hero={heroName} places={check.value?.places ?? []} scrub={scrub}/>}
+                  {way === 'hold' && <MomentField key={String(saved.hold_seconds ?? 0)} value={saved.hold_seconds ?? 0} length={chosenClip?.seconds ?? null} disabled={disabled} commit={value => option({ hold_seconds: value })}/>}
+                </Way>)}
+            </>}
+          </div>}
+        {((check.value.turn && Boolean(saved.way)) || saved.turn === 'camera') && <div className="taken-inline">
+          <span className="taken-inline-key">{t('Turn')}</span>
+          <span className="studio-view-group taken-eq" role="group" aria-label={t('Turn')}>
+            <button type="button" aria-pressed={saved.turn !== 'camera'} disabled={disabled} onClick={() => option({ turn: null })}>{t('As the animation is made')}</button>
+            <button type="button" aria-pressed={saved.turn === 'camera'} disabled={disabled} onClick={() => option({ turn: 'camera' })}>{t('Towards the camera')}</button>
+          </span>
+        </div>}
+      </div>
+      <div className="clip-sect">
+        <h4>{t('What you get')}</h4>
+        {current?.error && <p className="made-line attention" role="status">{current.error}</p>}
+        {gets ? <ul className="taken-gets" aria-label={t('What you get')}>
+          {gets.chips.map(chip => <li key={chip.id} className="taken-chip" title={chip.full}><span aria-hidden="true">✓</span>{chip.text}</li>)}
+          {gets.notes.map((line, index) => <li key={`${line.id}-${index}`} className={`taken-note${line.warn ? ' warn' : line.mark === 'note' ? '' : ' ok'}`}>
+            <span className="taken-note-mark" aria-hidden="true">{line.warn ? '!' : line.mark === 'note' ? '·' : '✓'}</span>
+            <span className="made-text">{line.text}</span>
+          </li>)}
+          <li className="taken-bones"><details className="clip-fold">
+            <summary><span>{t('Bones')}</span> <small>{gets.bonesLead}</small></summary>
+            <ul>{gets.bones.map(line => <li key={line.id}>{line.text}</li>)}</ul>
+          </details></li>
+        </ul> : current?.loading ? <p className="hint" role="status">{t('Reading what the app makes…')}</p> : null}
+      </div>
     </>}
+    {end(saved && !pending && <p className="clip-foot-saved">{savedOwnName !== undefined ? t('Taken from {source}.', { source: ownSource(heroName, savedOwnName) }) : t('Taken from {hero}.', { hero: shown?.source_name ? shownHero(shown.source_name) : otherName })} <button type="button" className="tertiary" disabled={disabled} onClick={remove}>{t('Remove')}</button></p>)}
   </div>;
+}
+
+/** One way of the list "How it plays": its small drawing, its name and, while it is the chosen one,
+ * its one sentence and its own controls. Choosing the chosen one again writes nothing. The sentence is
+ * the button's description while the way is chosen; its name stays the title. */
+export function Way({ id, title, line, chosen, disabled, choose, children }: {
+  id: GlyphKind; title: string; line: string | null; chosen: boolean; disabled: boolean; choose: () => void; children?: ReactNode;
+}) {
+  const extra = chosen && children;
+  const lineId = useId();
+  const shownLine = chosen && line;
+  return <div className={`taken-way${chosen ? ' on' : ''}`}>
+    <button type="button" aria-label={title} aria-describedby={shownLine ? lineId : undefined} aria-pressed={chosen} disabled={disabled} onClick={choose}>
+      <Glyph kind={id}/>
+      <span className="taken-way-text"><span className="taken-way-title">{title}</span>{shownLine && <span id={lineId} className="taken-way-line">{line}</span>}</span>
+      <span className="taken-way-dot" aria-hidden="true"/>
+    </button>
+    {extra && <div className="taken-way-extra">{extra}</div>}
+  </div>;
+}
+export type GlyphKind = 'game' | 'fit' | 'part' | TakenWay;
+/** The small drawing of a way: the frame is the game's length, the filled part the animation. */
+function Glyph({ kind }: { kind: GlyphKind }) {
+  const frame = <rect className="taken-glyph-frame" x="1" y="6" width="54" height="10" rx="3"/>;
+  const fill = (x: number, width: number) => <rect className="taken-glyph-fill" x={x} y="6" width={width} height="10" rx="3"/>;
+  return <svg className="taken-glyph" width="58" height="24" viewBox="0 -2 58 26" aria-hidden="true">
+    {kind === 'game' && <>{frame}{fill(1, 12)}</>}
+    {kind === 'fit' && <>{frame}{fill(1, 12)}<path className="taken-glyph-line" d="M52 2 L18 2 M22 -1 L17 2 L22 5"/></>}
+    {kind === 'part' && <>{frame}{fill(17, 12)}</>}
+    {kind === 'once' && <>{fill(1, 54)}<rect className="taken-glyph-end" x="50" y="3" width="3" height="16" rx="1"/></>}
+    {kind === 'loop' && <>{fill(1, 54)}<path className="taken-glyph-line" d="M40 2 H12 M16 -1 L11 2 L16 5"/><path className="taken-glyph-line" d="M12 20 H42 M38 17 L43 20 L38 23"/></>}
+    {kind === 'hold' && <>{frame}<rect className="taken-glyph-fill" x="20" y="2" width="3" height="18" rx="1"/></>}
+  </svg>;
 }
 
 /** The reason in the language shown, its first sentence in bold, the rest plain. */
@@ -408,18 +435,6 @@ function Option({ selected, disabled, pick, label, children }: { selected: boole
   const choose = () => { if (!disabled) pick(); };
   return <li role="option" aria-label={label} aria-selected={selected} aria-disabled={disabled} tabIndex={disabled ? -1 : 0} className={`taken-option${selected ? ' selected' : ''}${disabled ? ' refused' : ''}`}
     onClick={choose} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); choose(); } }}>{children}</li>;
-}
-/** Seen from above: the camera at the bottom, the chest's direction once turned towards it (solid)
- * and as the animation is made (dashed), from the turn the engine reported. */
-function TopDown({ turned }: { turned: number }) {
-  const arrow = (degrees: number) => { const r = (degrees * Math.PI) / 180; return { x: 40 + 22 * Math.sin(r), y: 34 + 22 * Math.cos(r) }; };
-  const made = arrow(-turned), now = arrow(0);
-  return <svg className="taken-topdown" width="80" height="80" viewBox="0 0 80 80" role="img" aria-label={t('Seen from above: the camera below, the chest turned towards it')}>
-    <circle cx="40" cy="34" r="9" fill="none" stroke="currentColor" strokeOpacity="0.5"/>
-    <line x1="40" y1="34" x2={made.x} y2={made.y} stroke="currentColor" strokeOpacity="0.5" strokeDasharray="3 3"/>
-    <line x1="40" y1="34" x2={now.x} y2={now.y} stroke="currentColor" strokeWidth="2"/>
-    <rect x="34" y="70" width="12" height="8" rx="2" fill="currentColor"/>
-  </svg>;
 }
 /** The start of the part that plays, in seconds: written once, on Enter or when the field is left. */
 function StartField({ value, latest, disabled, commit }: { value: number; latest: number | null; disabled: boolean; commit: (value: number) => void }) {

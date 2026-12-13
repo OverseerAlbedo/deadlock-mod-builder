@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import gameFixture from '../../src-tauri/crates/deadlock-cloth-authoring/tests/fixtures/preview-cloth-game-values.json';
 import nodeFixture from '../../src-tauri/crates/deadlock-cloth-authoring/tests/fixtures/preview-cloth-node-values.json';
-import { effectiveTuning, gameValues, nodeValues, validPacket, type ClothNodeMotion, type ClothPacket } from './clothPacket';
+import { effectiveTuning, gameValues, nodeValues, pulls, validPacket, type ClothNodeMotion, type ClothPacket } from './clothPacket';
 import type { Tuning } from './motion';
 
 describe('cloth packet values', () => {
@@ -23,6 +23,14 @@ describe('cloth packet values', () => {
       const v = nodeValues(motion, motion.kind ? effective[motion.kind] : undefined);
       for (const key of ['attraction', 'damping', 'gravity', 'travel'] as const) expect(v[key], `${key} ${JSON.stringify(c.motion)} ${JSON.stringify(c.tuning)}`).toBeCloseTo(c.expected[key], 9);
     }
+  });
+  it('splits the pulls of a goal with goal damping as the compiler does', () => {
+    // goal 0.0799 with goal damping 0.3595 compiles to a position pull of 0.060 and a force pull of 0.006.
+    const p = pulls(.0799, .3595);
+    expect(p.vertex).toBeCloseTo(.06, 5);
+    expect(p.force).toBeCloseTo(.006, 5);
+    expect(pulls(.5, 0)).toEqual({vertex: .2, force: .2});
+    expect(nodeValues({kind: 'cloth', goal: .0799, drag: 0, gravity: 3, travel: 4, goal_damping: .3595}).attraction).toBeCloseTo(.06, 5);
   });
   it('keeps a held root at the held travel whatever Swing range says, and leaves untuned kinds alone', () => {
     const held: ClothNodeMotion = {kind: 'hair', goal: 1, drag: 0, gravity: 0, travel: .2, caps: [{cap: 'held'}]};

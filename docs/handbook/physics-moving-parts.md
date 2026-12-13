@@ -48,7 +48,7 @@ ignores it.
 | **Cloth** | skirt panels, coat tails, short cloth |
 | **Long skirt** | long skirts, and capes and cloaks that hang from the chest |
 | **Accessory** | small things that dangle |
-| **Breast (gentle spring)** | breast bones |
+| **Breast (gentle spring)** | breast bones; they move only with **Breast motion** on (Fine-tune), and stay still while it is off |
 | **Butt (small bounce)** | butt bones |
 | **Charm (light swing)** | charms on the gun |
 | **Rigid — follows its bone** | parts that should not swing at all |

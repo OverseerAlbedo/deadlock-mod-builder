@@ -13,6 +13,7 @@ import { FilePathInput } from '../components/FilePathInput';
 import { type Hand, type PreparationAnalysis, type PreparationOptions, type Vec3, type WeaponCandidate, type WeaponChoice, type WeaponFit, type WeaponPreview } from './models';
 import { adjusted, adjustments, fittedHands, gunName, handGun, ownGunName, heroGun, leftMode, nudge, previewShapes, replaceable, sameObjects as same, withAdjustments, yourGuns, type HeroGun, type Nudge } from './gun';
 import { SeparateGun, type SeparateGunProps } from './SeparateGun';
+import { gunFitNote } from './preparedNotes';
 import '../studio/studio.css';
 import '../studio/studioChoices.css';
 import './prepParts.css';
@@ -204,8 +205,8 @@ export function WeaponPanel({project,analysis,options,change,busy,operate,reinsp
       </div>
     </section>
   </div>;
-  // The fit's notes come from the preview (Rust); only their prefixes are the app's.
-  const notes=[...(shown?.value?.fit.notes??[]),...(shown?.value?.fit.source.notes??[]).map(n=>t('Your gun: {note}',{note:n})),...(shown?.value?.fit.target.notes??[]).map(n=>t('Original: {note}',{note:n}))];
+  // The fit's notes come from the preview (Rust); the ones of GUN_FIT_NOTES are shown in the interface language.
+  const notes=[...(shown?.value?.fit.notes??[]).map(gunFitNote),...(shown?.value?.fit.source.notes??[]).map(n=>t('Your gun: {note}',{note:gunFitNote(n)})),...(shown?.value?.fit.target.notes??[]).map(n=>t('Original: {note}',{note:gunFitNote(n)}))];
   const unavailable=kind==='unreadable'?t("Not available: {hero}'s gun could not be read.",{hero}):kind==='separate'?t("Not available: {hero}'s model has no gun mesh of its own.",{hero}):kind==='in_body'?t("Not available: {hero}'s gun is part of {hero}'s body mesh.",{hero}):t('Not available: the original gun was not found.');
   return <section className={`prep-gun ${fitting?'with-fit':''}`} aria-labelledby={headingId}><div className="prep-gun-grid">
     {fitView}

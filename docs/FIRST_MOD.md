@@ -110,7 +110,7 @@ default wherever it is offered. The handbook's
 
 When you open a project prepared by an earlier version, Prepare model may show
 the card "Your model was prepared with an earlier version of the app." Your
-model still builds as it is; **Prepare again** uses what the app does better
+model still builds as it is; **Prepare model again** uses what the app does better
 now.
 
 ## Step 3: Appearance & weapons

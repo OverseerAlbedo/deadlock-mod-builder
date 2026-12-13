@@ -9,8 +9,8 @@ import { ProjectHistory } from '../history/projectHistory';
 import { MotionPage } from './MotionPage';
 import { forgetClipPackets } from './ClipPlayer';
 import { AUTHORED_UNTRIED } from './ClipCard';
-import { LIST_FAILED, MAKE_AGAIN, MAKE_FAILED, forgetMadeState } from './MakeClip';
-import { ADDITIVE, MADE_SUPERSEDED, NEEDS_PREPARED, NOT_MADE, SKELETON_ADVICE, SKELETON_DIFFERS, SOURCE_MISSING, type ActionList, type MadeReport } from './makeTypes';
+import { LIST_FAILED, MAKE_AGAIN, MAKE_FAILED, ONLY_ANIMATION_LINE, forgetMadeState } from './MakeClip';
+import { ADDITIVE, MADE_SUPERSEDED, NEEDS_PREPARED, NOT_MADE, ONLY_ANIMATION_FILES, SKELETON_ADVICE, SKELETON_DIFFERS, SOURCE_MISSING, type ActionList, type MadeReport } from './makeTypes';
 import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 
 const native = vi.hoisted(() => ({
@@ -206,7 +206,7 @@ describe('Make it from my animation', () => {
     expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'all' });
     fireEvent.click(within(card()).getByRole('switch', { name: 'Stay in place' }));
     expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', in_place: false, bones: 'all' });
-    fireEvent.click(within(card()).getByRole('switch', { name: 'Loop' }));
+    fireEvent.click(within(card()).getByRole('switch', { name: 'Blend the end into the start' }));
     expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', loop_blend_seconds: 0.25, in_place: false, bones: 'all' });
     expect(card()).toHaveTextContent('Before the blend, its last frame is 12° and 0.4 in away from its first.');
     await waitFor(() => expect(native.madeClipReport).toHaveBeenLastCalledWith(expect.anything(), target('stand_idle'), expect.objectContaining({ made: { action: 'Wave', mode: 'as_it_looks', loop_blend_seconds: 0.25, in_place: false, bones: 'all' } })));
@@ -216,12 +216,36 @@ describe('Make it from my animation', () => {
     await waitFor(() => expect(native.makeClip).toHaveBeenCalledTimes(1));
     expect(events).toEqual(['write', 'write', 'write', 'write', `operate:${MAKE_FAILED}`]);
   });
-  it('offers no way to play on a menu screen while the app offers none, as today', async () => {
+  it('offers no way to play on a menu screen while the app offers none: How it plays lists the game’s length only, without a heading', async () => {
     await open(<Page initial={withRows([madeRow()])}/>);
     await within(card()).findByRole('list', { name: 'What the app makes' });
-    expect(within(card()).queryByRole('group', { name: 'How it plays' })).toBeNull();
-    expect(within(card()).getByRole('group', { name: 'Part that plays' })).toBeInTheDocument();
+    const ways = within(card()).getByRole('group', { name: 'How it plays' });
+    expect(within(ways).getAllByRole('button').map(b => b.getAttribute('aria-label'))).toEqual(['Fit it to this animation’s length', 'Play a part at its own speed']);
+    expect(within(ways).getByRole('button', { name: 'Fit it to this animation’s length' })).toHaveAttribute('aria-pressed', 'true');
+    // The chosen way says what it means in one sentence and holds its own controls.
+    expect(within(ways).getByRole('button', { name: 'Fit it to this animation’s length' })).toHaveTextContent('Your 2.83 s animation plays 1.5 times as fast to fit it.');
+    // A screen reader hears the sentence too: it is the chosen way's description, the name stays the title.
+    expect(within(ways).getByRole('button', { name: 'Fit it to this animation’s length' })).toHaveAccessibleDescription('The game fixes this clip’s length at 1.83 s. Your 2.83 s animation plays 1.5 times as fast to fit it.');
+    expect(within(ways).getByRole('button', { name: 'Play a part at its own speed' })).toHaveAccessibleDescription('');
+    expect(within(ways).getByRole('switch', { name: 'Blend the end into the start' })).not.toBeChecked();
+    expect(ways).not.toHaveTextContent('As the game plays it');
+    expect(ways).not.toHaveTextContent('At its own length');
     expect(within(card()).queryByRole('group', { name: 'Height of your pose' })).toBeNull();
+    // A part at its own speed is one write, with its strip in its own box.
+    events.length = 0;
+    fireEvent.click(within(ways).getByRole('button', { name: 'Play a part at its own speed' }));
+    expect(events).toEqual(['write']);
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', part_start_seconds: 0, bones: 'keyed' });
+    expect(within(ways).getByRole('button', { name: 'Play a part at its own speed' })).toHaveAccessibleDescription('The game fixes this clip’s length at 1.83 s. Your animation plays at its own speed, from 0.00 s to 2.83 s.');
+    expect(within(ways).getByRole('button', { name: 'Fit it to this animation’s length' })).toHaveAccessibleDescription('');
+    expect(within(ways).getByRole('slider', { name: 'Where the part starts' })).toBeInTheDocument();
+    // Choosing the chosen way again writes nothing.
+    fireEvent.click(within(ways).getByRole('button', { name: 'Play a part at its own speed' }));
+    expect(events).toEqual(['write']);
+    fireEvent.click(within(ways).getByRole('button', { name: 'Fit it to this animation’s length' }));
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'keyed' });
+    expect(within(ways).queryByRole('slider', { name: 'Where the part starts' })).toBeNull();
+    expect(native.makeClip).not.toHaveBeenCalled();
   });
   it('sets the height of a held menu pose where the app offers it: the head or the feet, then higher or lower', async () => {
     native.madeClipCheck.mockImplementation(async (_p: Project, t: string) => ({ target: t, refusal: null, fit_error: null, pose_height: true }));
@@ -293,11 +317,14 @@ describe('Make it from my animation', () => {
     await open(<Page initial={withRows([madeRow()])}/>);
     await within(card()).findByRole('list', { name: 'What the app makes' });
     const ways = within(card()).getByRole('group', { name: 'How it plays' });
-    expect(within(ways).getAllByRole('button').map(b => b.textContent)).toEqual(['As the game plays it', 'Play once, then stop at the end', 'Hold one moment']);
+    expect(within(ways).getAllByRole('button').map(b => b.getAttribute('aria-label'))).toEqual(['Fit it to this animation’s length', 'Play a part at its own speed', 'Play once, then stop at the end', 'Hold one moment']);
+    expect([...ways.querySelectorAll('.taken-way-group')].map(p => p.textContent)).toEqual(['As the game plays it (1.83 s)', 'At its own length (2.83 s), on the menu screens']);
+    expect(card()).toHaveTextContent('While the hero is hovered on the hero selection screen');
     fireEvent.click(within(ways).getByRole('button', { name: 'Play once, then stop at the end' }));
     expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'keyed', way: 'once' });
-    expect(within(card()).queryByRole('group', { name: 'Part that plays' })).toBeNull();
-    expect(within(card()).queryByRole('switch', { name: 'Loop' })).toBeNull();
+    expect(within(ways).getByRole('button', { name: 'Play once, then stop at the end' })).toHaveTextContent('The whole animation, then the last pose stays.');
+    expect(within(card()).queryByRole('slider', { name: 'Where the part starts' })).toBeNull();
+    expect(within(card()).queryByRole('switch', { name: 'Blend the end into the start' })).toBeNull();
     expect(within(card()).getByRole('slider', { name: 'Where in the animation (seconds)' })).toBeInTheDocument();
     expect(card()).toHaveTextContent('While the hero is hovered the game plays it once and keeps the last pose: it never loops there.');
     fireEvent.click(within(card()).getByRole('button', { name: 'Hold one moment' }));
@@ -306,8 +333,38 @@ describe('Make it from my animation', () => {
     fireEvent.change(moment, { target: { value: '0.5' } });
     fireEvent.pointerUp(moment);
     expect(saved().customization.animations?.[0].made).toMatchObject({ way: 'hold', hold_seconds: 0.5 });
-    fireEvent.click(within(card()).getByRole('button', { name: 'As the game plays it' }));
+    // Leaving a way for a part at its own speed is one write.
+    events.length = 0;
+    fireEvent.click(within(card()).getByRole('button', { name: 'Play a part at its own speed' }));
+    expect(events).toEqual(['write']);
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', part_start_seconds: 0, bones: 'keyed' });
+    fireEvent.click(within(card()).getByRole('button', { name: 'Hold one moment' }));
+    fireEvent.click(within(card()).getByRole('button', { name: 'Fit it to this animation’s length' }));
     expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'keyed' });
+    expect(native.makeClip).not.toHaveBeenCalled();
+  });
+  it('the way Loop and the switch that blends the end into the start are two things with two names', async () => {
+    native.madeClipCheck.mockImplementation(async (_p: Project, t: string) => ({ target: t, refusal: null, fit_error: null, places: ['hover'], ways: ['loop', 'once', 'hold'] }));
+    await open(<Page initial={withRows([madeRow({ loop_blend_seconds: 0.3 })])}/>);
+    await within(card()).findByRole('list', { name: 'What the app makes' });
+    const ways = within(card()).getByRole('group', { name: 'How it plays' });
+    // The card's order: once, loop, hold.
+    expect(within(ways).getAllByRole('button').map(b => b.getAttribute('aria-label'))).toEqual(['Fit it to this animation’s length', 'Play a part at its own speed', 'Play once, then stop at the end', 'Loop', 'Hold one moment']);
+    expect(within(card()).queryByRole('switch', { name: 'Loop' })).toBeNull();
+    events.length = 0;
+    fireEvent.click(within(ways).getByRole('button', { name: 'Loop' }));
+    expect(events).toEqual(['write']);
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', loop_blend_seconds: 0.3, bones: 'keyed', way: 'loop' });
+    const blend = within(ways).getByRole('switch', { name: 'Blend the end into the start' });
+    expect(blend).toBeChecked();
+    expect(within(ways).getByRole('slider', { name: 'Blend length' })).toHaveValue('0.3');
+    expect(card()).toHaveTextContent('The last 0.30 s blends into the start, so the loop has no jump.');
+    expect(card()).toHaveTextContent('While the hero is hovered it plays again and again.');
+    fireEvent.click(blend);
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'keyed', way: 'loop' });
+    // Once and Hold have no blend.
+    fireEvent.click(within(ways).getByRole('button', { name: 'Hold one moment' }));
+    expect(within(card()).queryByRole('switch', { name: 'Blend the end into the start' })).toBeNull();
     expect(native.makeClip).not.toHaveBeenCalled();
   });
   it('a drag of the part’s start is one undo step', async () => {
@@ -325,7 +382,7 @@ describe('Make it from my animation', () => {
       const step = history.nextUndo()!;
       expect(step.before.customization.animations).toEqual(beforeDrag.customization.animations);
       expect(step.after.customization.animations?.[0].made?.part_start_seconds).toBe(0.8);
-      expect(within(card()).getByRole('button', { name: 'A part at its own speed' })).toHaveAttribute('aria-pressed', 'true');
+      expect(within(card()).getByRole('button', { name: 'Play a part at its own speed' })).toHaveAttribute('aria-pressed', 'true');
       expect(card()).toHaveTextContent('Starts at 0.80 s of 2.83 s');
     } finally { now.mockRestore(); }
   });
@@ -335,7 +392,7 @@ describe('Make it from my animation', () => {
     await open(<Page initial={withRows([madeRow()])}/>);
     await waitFor(() => expect(native.madeClipReport).toHaveBeenCalledTimes(1));
     fireEvent.click(within(card()).getByRole('switch', { name: 'Stay in place' }));
-    fireEvent.click(within(card()).getByRole('switch', { name: 'Loop' }));
+    fireEvent.click(within(card()).getByRole('switch', { name: 'Blend the end into the start' }));
     // One running, the newest waiting: nothing else was sent.
     expect(native.madeClipReport).toHaveBeenCalledTimes(1);
     await act(async () => { answers[0]({ ...REPORT, follow: ['old'] }); });
@@ -424,5 +481,11 @@ describe('Make it from my animation', () => {
     fireEvent.change(select, { target: { value: 'Walk' } });
     await waitFor(() => expect(native.makeClip).toHaveBeenCalledTimes(1));
     expect(saved().customization.animations?.[0].made).toEqual({ action: 'Walk', mode: 'as_it_looks', bones: 'all' });
+  });
+});
+
+describe('Make it from my animation: a file that holds no animation', () => {
+  it('is refused with the back end\'s own sentence', () => {
+    expect(ONLY_ANIMATION_LINE).toBe(`${ONLY_ANIMATION_FILES}.`);
   });
 });

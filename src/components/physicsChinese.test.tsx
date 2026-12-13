@@ -98,4 +98,12 @@ describe('Physics & preview in Chinese', () => {
     expect(screen.getByRole('tab', {name: /^活动部件/})).toHaveAttribute('aria-selected', 'true');
     expect(within(screen.getByLabelText('tail_1 的部件类型')).getByRole('option', {name: '自动·尾巴'})).toBeInTheDocument();
   });
+  it('says in Chinese that Preserve original physics moves none of the kept moving parts', () => {
+    render(<Harness project={{...start, dmx: 'model.dmx', customization: {enabled: true}} as unknown as Project}/>);
+    expect(screen.getByText('你模型的 2 个活动部件保持静止：英雄的布料不会带动其中任何一个')).toBeInTheDocument();
+    expect(document.querySelector('.studio-action-bar')).toHaveTextContent('你的模型有 2 个活动部件不会摆动');
+    expect(screen.getByRole('radio', {name: /英雄的布料只带动英雄自己布料关节上的部件/})).toBeChecked();
+    fireEvent.click(within(document.querySelector('.studio-action-bar') as HTMLElement).getByRole('button', {name: '使用自动物理摆动'}));
+    expect(saved().customization.secondary_motion?.enabled).toBe(true);
+  });
 });

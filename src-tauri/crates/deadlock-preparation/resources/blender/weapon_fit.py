@@ -357,13 +357,17 @@ def separate_bone_parts(bpy, meshes, rigs, plan):
     """Before the gun plan is applied: a planned gun object that is not in the
     scene but names a bone with a gun inside a body mesh (`bone_parts`) is made
     by moving those vertices into a new object of that name. Returns the
-    meshes with the new objects added."""
+    meshes with the new objects added, and the names of the objects whose
+    faces all went into a gun: those are removed from the scene and the list,
+    since an object with no faces exports nothing and has no material slot
+    left (GitHub #14)."""
     if not plan or not rigs:
-        return meshes
+        return meshes, []
     rig = rigs[0]
     wanted = {name for hand in hands(plan) for name in hand.get('objects', [])}
     wanted |= {name for objects in plan.get('drop', []) for name in objects}
     present = {m.name for m in meshes}
+    emptied = []
     for name in sorted(wanted - present):
         bone = rig.data.bones.get(name)
         if bone is None or name in bpy.data.objects:
@@ -372,16 +376,26 @@ def separate_bone_parts(bpy, meshes, rigs, plan):
                           {b.name for b in _subtree(bone)})
         if sum(int(mask.sum()) for mask in masks.values()) < BONE_PART_VERTICES:
             continue
+        had_faces = {obj.name for obj in meshes if obj.name in masks and len(obj.data.polygons)}
         parts = [_separate(bpy, obj, masks[obj.name]) for obj in meshes if obj.name in masks]
+        # An object the plan names keeps its place (the gun plan needs it).
+        gone = [obj for obj in meshes if obj.name in had_faces and obj.name not in wanted and not len(obj.data.polygons)]
+        for obj in gone:
+            emptied.append(obj.name)
+            meshes = [m for m in meshes if m is not obj]
+            bpy.data.objects.remove(obj, do_unlink=True)
         if len(parts) > 1:
             with bpy.context.temp_override(active_object=parts[0], object=parts[0], selected_objects=parts,
                                            selected_editable_objects=parts, view_layer=bpy.context.view_layer):
                 bpy.ops.object.join()
+            # A part with vertices but no faces (a vertex of another object weighted wholly to the
+            # gun) joins in as an empty slot no face uses: the gun keeps only the slots its faces use.
+            _drop_slots(parts[0], None)
         part = parts[0]
         part.name = name
         part.data.name = name
         meshes = meshes + [part]
-    return meshes
+    return meshes, emptied
 
 
 def _separate(bpy, obj, mask):

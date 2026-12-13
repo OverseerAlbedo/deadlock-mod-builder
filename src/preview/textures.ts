@@ -6,12 +6,15 @@
  * tears) that are switched off are not drawn; shown ones are alpha-blended over the face. */
 import { useEffect, useRef, useState } from 'react';
 import { CanvasTexture, SRGBColorSpace, Texture } from 'three';
-import { api } from '../api';
+import { api, basename } from '../api';
 import { withoutTranslations } from '../errorDetails';
 import type { Project } from '../models';
 import { adjustPixels } from './colorAdjust';
 import { recolorPixels, withDefaults, type ColorRange } from '../extras/heroColorRanges';
+import { alphaKind, SOURCE_SURFACES } from './sourceSurfaces';
 import { m, t } from '../i18n';
+import type { Message } from '../components/Notifications';
+import { sentences } from '../build/words';
 // i18n-area: preview
 
 /** A material's colour edit (Appearance → Surface changes, Extras → Colors): its enabled colour
@@ -25,6 +28,30 @@ export const NO_TEXTURES = m('No assigned color images could be loaded. Assign a
 /** A texture state's message as shown: this file's own sentence translated, the loaders' error
  * messages (one line per failed image) as they come. */
 export const shownTextureMessage = (message: string) => message === NO_TEXTURES ? t(NO_TEXTURES) : message;
+/** A picture the preview could not load: the material, the picture's file name, and the loader's own words
+ * (a backend error written out as JSON, or a decoder's message) for the details only. */
+export interface TextureFailure { material: string; picture: string; reason: string }
+/** A backend error as the details of a picture the preview could not load show it: without its translations and
+ * without its help. Help is chosen by the error's words, and those of a file that is not a picture lead to the
+ * help for a replacement picture in Extras (`troubleshooting.rs`), which does not fit a material's picture; the
+ * Notifications row already opens Appearance & weapons, where that picture is chosen. */
+export function previewFailureReason(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  const shown = withoutTranslations(error);
+  if (typeof shown !== 'object' || shown === null || Array.isArray(shown) || !('help' in shown)) return JSON.stringify(shown);
+  const { help: _help, ...rest } = shown as Record<string, unknown>;
+  return JSON.stringify(rest);
+}
+export const PICTURE_NOT_LOADED = m('The picture {picture} of {material} could not be loaded.');
+/** A failure's material as the Materials list of Appearance & weapons names it, where its picture is chosen: the
+ * file name of its `.vmat` (the whole path stays in the details). */
+export const failureMaterial = (failure: TextureFailure) => basename(failure.material);
+/** The short line shown for a failure (Notifications and the note under the view), translated where it is drawn. */
+export const failureLine = (failure: TextureFailure): Message => ({text: PICTURE_NOT_LOADED, values: {picture: failure.picture, material: failureMaterial(failure)}});
+/** The loader's own line for a failure, shown only behind Details: "material: reason". */
+export const failureDetail = (failure: TextureFailure) => `${failure.material}: ${failure.reason}`;
+/** The note under a view for a texture state: the short lines of the failures, or the state's own sentence. */
+export const shownTextureNote = (message: string, failures: TextureFailure[]) => failures.length ? sentences(...failures.map(failure => t(PICTURE_NOT_LOADED, {picture: failure.picture, material: failureMaterial(failure)}))) : shownTextureMessage(message);
 
 /** The colour edit for each material (Surface changes rows: colour ranges, hue, saturation,
  * brightness); only rows that are on and that change something. The last row for a material wins. */
@@ -84,16 +111,21 @@ export const decodeTexture: DecodeTexture = async (bytes, edit) => {
     image.src = url;
     await image.decode();
     let texture: Texture;
-    if (edit) {
+    // With `color_alpha` on, the picture's pixels also tell how its alpha is drawn (sourceSurfaces.ts).
+    const alpha = SOURCE_SURFACES.color_alpha;
+    if (edit || alpha) {
       const canvas = document.createElement('canvas');
       canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
       const context = canvas.getContext('2d', {willReadFrequently: true});
       if (!context) throw new Error('The colour edit could not be drawn.');
       context.drawImage(image, 0, 0);
       const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
-      applyTextureEdit(pixels.data, edit);
-      context.putImageData(pixels, 0, 0);
+      if (edit) {
+        applyTextureEdit(pixels.data, edit);
+        context.putImageData(pixels, 0, 0);
+      }
       texture = new CanvasTexture(canvas);
+      if (alpha) texture.userData.alphaKind = alphaKind(pixels.data);
     } else {
       texture = new Texture(image);
     }
@@ -104,7 +136,17 @@ export const decodeTexture: DecodeTexture = async (bytes, edit) => {
   } finally { URL.revokeObjectURL(url); }
 };
 
-export interface LoadedTextures { textures: Record<string, Texture>; failures: string[] }
+export interface LoadedTextures { textures: Record<string, Texture>; failures: TextureFailure[] }
+type FailureListener = (failures: TextureFailure[]) => void;
+const failureListeners = new Set<FailureListener>();
+/** Called with the pictures that failed to load each time a refresh of the
+ * preview's textures ends with failures, in any view; returns the way to stop listening. The app puts
+ * them in Notifications, where they stay until dismissed (the hint under the view is replaced by the
+ * next load). */
+export function onTextureFailures(listener: FailureListener): () => void {
+  failureListeners.add(listener);
+  return () => { failureListeners.delete(listener); };
+}
 type Stamp = string | null;
 const stampText = (stamp: {len: number; modified_ms: number} | null | undefined): Stamp => stamp ? `${stamp.len}:${stamp.modified_ms}` : null;
 
@@ -162,7 +204,7 @@ export async function refreshTextures(project: string, requests: TextureRequest[
   const epoch = store.epoch;
   let stamps: Stamp[] | null = null;
   try { stamps = (await api.fileStamps(requests.map(request => request.path))).map(stampText); } catch { stamps = null; }
-  const textures: Record<string, Texture> = {}, failures: string[] = [];
+  const textures: Record<string, Texture> = {}, failures: TextureFailure[] = [];
   for (const [i, request] of requests.entries()) {
     if (stale() || epoch !== store.epoch) return null;
     const key = requestKey(request), entry = store.entry(key);
@@ -173,16 +215,19 @@ export async function refreshTextures(project: string, requests: TextureRequest[
     } catch (error) {
       if (epoch !== store.epoch) return null;
       store.drop(key);
-      failures.push(`${request.material}: ${error instanceof Error ? error.message : JSON.stringify(withoutTranslations(error))}`);
+      failures.push({material: request.material, picture: basename(request.path), reason: previewFailureReason(error)});
     }
   }
   if (stale() || epoch !== store.epoch) return null;
   store.retain(new Set(requests.map(requestKey)));
+  if (failures.length) failureListeners.forEach(listener => listener(failures));
   return {textures, failures};
 }
 
-export type TextureState = {status: 'idle' | 'loading' | 'ready' | 'failed'; textures: Record<string, Texture>; message: string};
-const IDLE: TextureState = {status: 'idle', textures: {}, message: ''};
+/** A view's textures; `message` is the loaders' own lines of the failures (for Details) or NO_TEXTURES, and is
+ * drawn with `shownTextureNote(message, failures)`. */
+export type TextureState = {status: 'idle' | 'loading' | 'ready' | 'failed'; textures: Record<string, Texture>; message: string; failures: TextureFailure[]};
+const IDLE: TextureState = {status: 'idle', textures: {}, message: '', failures: []};
 const sameTextures = (a: Record<string, Texture>, b: Record<string, Texture>) => { const keys = Object.keys(a); return keys.length === Object.keys(b).length && keys.every(key => a[key] === b[key]); };
 /** The textures for the shown character from the shared store: stored ones at once (first frame),
  * then the file stamps are checked in the background and only changed images load again. Runs
@@ -192,22 +237,22 @@ export function usePreviewTextures(project: Project, materials: string[], enable
   const signature = JSON.stringify(requests);
   const [state, setState] = useState<TextureState>(() => {
     const cached = store.cached(project.id, requests);
-    return Object.keys(cached).length ? {status: 'ready', textures: cached, message: ''} : IDLE;
+    return Object.keys(cached).length ? {status: 'ready', textures: cached, message: '', failures: []} : IDLE;
   });
   const generation = useRef(0);
   useEffect(() => {
     if (!enabled) return;
     const version = ++generation.current;
     const stale = () => version !== generation.current;
-    if (!requests.length) { setState({status: 'failed', textures: {}, message: NO_TEXTURES}); return; }
+    if (!requests.length) { setState({status: 'failed', textures: {}, message: NO_TEXTURES, failures: []}); return; }
     const cached = store.cached(project.id, requests);
     const shown = Object.keys(cached).length > 0;
-    setState(current => shown ? (current.status === 'ready' && sameTextures(current.textures, cached) ? current : {status: 'ready', textures: cached, message: current.message}) : current.status === 'loading' ? current : {...current, status: 'loading'});
+    setState(current => shown ? (current.status === 'ready' && sameTextures(current.textures, cached) ? current : {status: 'ready', textures: cached, message: current.message, failures: current.failures}) : current.status === 'loading' ? current : {...current, status: 'loading'});
     void refreshTextures(project.id, requests, decode, stale, store).then(result => {
       if (!result || stale()) return;
       const loaded = Object.keys(result.textures).length > 0;
-      const message = result.failures.join('\n') || (loaded ? '' : NO_TEXTURES);
-      setState(current => current.status === (loaded ? 'ready' : 'failed') && current.message === message && sameTextures(current.textures, result.textures) ? current : {status: loaded ? 'ready' : 'failed', textures: result.textures, message});
+      const message = result.failures.map(failureDetail).join('\n') || (loaded ? '' : NO_TEXTURES);
+      setState(current => current.status === (loaded ? 'ready' : 'failed') && current.message === message && sameTextures(current.textures, result.textures) ? current : {status: loaded ? 'ready' : 'failed', textures: result.textures, message, failures: result.failures});
     });
     return () => { generation.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the requests

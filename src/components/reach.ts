@@ -52,6 +52,7 @@ export const REACH: readonly ReachRow[] = [
   { control: 'Prepare model → in-game expression', kind: 'face', reach: ['hero'] },
   { control: 'Prepare model → face layers', kind: 'face_layers', reach: ['hero'] },
   { control: 'Motion → a clip; Select screen → Menu animations', kind: 'animations', reach: ['hero', 'proven'] },
+  { control: 'Select screen → Menu animations → keep the hero’s cloth moving on the menu screens (the mod carries the hero’s model)', kind: 'menu_cloth_model', reach: ['hero'] },
   { control: 'Select screen → Name picture', kind: 'name_pictures', reach: ['hero'] },
   { control: 'Select screen → Roster picture, Ability pictures; Extras → Icons', kind: 'icons', reach: ['hero', 'path-rule'] },
   { control: 'Select screen → Hero tags', kind: 'hero_tags', reach: ['all-mods'] },

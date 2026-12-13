@@ -423,6 +423,11 @@ impl PackageService<'_> {
         if crate::map_package::holds_own_map(&target) {
             return Err(invalid(crate::map_package::MAP_NUMBER));
         }
+        // A taken slot stops the install before anything is written (the copy checks again for a race):
+        // saved values would otherwise stand for an install that never happened.
+        if !overwrite && target.exists() {
+            return Err(slot_taken(&target));
+        }
         // The hero tag values reach the app before addons is touched: a failure stops the install here.
         step(self.clock, "Save hero tag values", None, || {
             let identity = deadlock_components::vpk_contents::identity(archive.entries.values());
@@ -465,6 +470,16 @@ fn require_single_file(archive: &Vpk) -> Result<()> {
         Ok(())
     }
 }
+/// The files the game's own copy of `relative` names (casefolded, compiled
+/// names); none when the game has no such file or it does not read.
+fn own_references(original: Option<&Vpk>, relative: &str) -> BTreeSet<String> {
+    let Some(raw) = original.and_then(|vpk| vpk.entries.get(&deadlock_core::text::casefold(relative)).and_then(|entry| vpk.read(&entry.path).ok())) else { return BTreeSet::new() };
+    deadlock_vpk::resource_references(&raw)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|reference| deadlock_core::text::casefold(&if reference.ends_with("_c") { reference } else { format!("{reference}_c") }))
+        .collect()
+}
 pub fn validate_dependencies(
     root: &Path,
     files: &Hashes,
@@ -496,6 +511,11 @@ pub fn validate_dependencies(
         if raw.len() as u64 > deadlock_vpk::MAX_READ_BYTES {
             return Err(CoreError::inner("checking the compiled files", "Compiled resource grew beyond validation limit."));
         }
+        // A menu graph in the mod is the game's own graph with one value
+        // changed and keeps the game's list of files. A game graph may name a
+        // clip the game does not ship: a name the game's own copy of the graph
+        // has too is the game's loose end, not asked of the mod.
+        let own = if deadlock_core::text::casefold(relative).ends_with(".vnmgraph_c") { own_references(original, relative) } else { BTreeSet::new() };
         for reference in deadlock_vpk::resource_references(&raw).map_err(vpk_error)? {
             let path = if reference.ends_with("_c") {
                 reference
@@ -503,7 +523,7 @@ pub fn validate_dependencies(
                 format!("{reference}_c")
             };
             let key = deadlock_core::text::casefold(&path);
-            if !keys.contains(&key) && !original.is_some_and(|vpk| deadlock_components::provided(vpk, engine.as_ref(), &key)) {
+            if !keys.contains(&key) && !own.contains(&key) && !original.is_some_and(|vpk| deadlock_components::provided(vpk, engine.as_ref(), &key)) {
                 return Err(invalid(format!(
                     "The mod needs {path}, which is neither in the mod nor in the game (a Deadlock update may have removed it). {}",
                     crate::build::BUILD_AGAIN
@@ -512,6 +532,16 @@ pub fn validate_dependencies(
         }
     }
     Ok(())
+}
+
+/// The slot's file is there and replacing it is not allowed (also given by the
+/// app's before-copy check when the slot changed during a build).
+pub fn slot_taken(target: &Path) -> CoreError {
+    invalid(format!(
+        "{} is already in {}, and replacing it is not allowed. On Build & install, click Choose free slot, or switch on Replace an existing installed VPK at the selected slot (under Replace existing output), then try again.",
+        target.file_name().unwrap_or_default().to_string_lossy(),
+        target.parent().unwrap_or(target).display()
+    ))
 }
 
 /// An independently hashed copy is committed atomically. Without overwrite
@@ -580,11 +610,7 @@ pub(crate) fn publish_copy(
     deadlock_vpk::check_unlinked_path(target, true).map_err(vpk_error)?;
     if target.exists() {
         if !overwrite {
-            return Err(invalid(format!(
-                "{} is already in {}, and replacing it is not allowed. On Build & install, click Choose free slot, or switch on Replace an existing installed VPK at the selected slot (under Replace existing output), then try again.",
-                target.file_name().unwrap_or_default().to_string_lossy(),
-                parent.display()
-            )));
+            return Err(slot_taken(target));
         }
         let name = target
             .file_name()
@@ -644,6 +670,62 @@ mod cleanup_tests {
             assert_eq!(output.exists(), !clean);
             assert_eq!(temp.path().join("pending_token_000.vpk").exists(), !clean);
         }
+    }
+}
+
+/// A menu graph in a mod may keep a name the game's own copy of the graph has.
+#[cfg(test)]
+mod graph_dependency_tests {
+    use super::*;
+    /// A compiled file with only a reference table naming `names`.
+    fn naming(names: &[&str]) -> Vec<u8> {
+        let table = deadlock_components::texture_recolor::reference_table(&names.iter().enumerate().map(|(n, x)| (n as u64 + 1, (*x).to_owned())).collect::<Vec<_>>());
+        let mut out = vec![0u8; 16 + 12];
+        out[4..6].copy_from_slice(&12u16.to_le_bytes());
+        out[8..12].copy_from_slice(&8u32.to_le_bytes());
+        out[12..16].copy_from_slice(&1u32.to_le_bytes());
+        out.resize((out.len() + 15) & !15, 0);
+        let start = out.len();
+        out.extend_from_slice(&table);
+        out[16..20].copy_from_slice(b"RERL");
+        out[20..24].copy_from_slice(&((start - 20) as u32).to_le_bytes());
+        out[24..28].copy_from_slice(&(table.len() as u32).to_le_bytes());
+        let size = out.len() as u32;
+        out[..4].copy_from_slice(&size.to_le_bytes());
+        out
+    }
+    #[test]
+    fn a_menu_graph_keeps_a_name_the_game_s_own_copy_has_and_nothing_else_does() {
+        let temp = tempfile::tempdir().unwrap();
+        let cancel = CancellationToken::new();
+        let (graph, model, kept, gone) = ("animgraphs/hero/menu.vnmgraph_c", "models/x/x.vmdl_c", "models/x/clips/kept.vnmclip", "models/x/clips/gone.vnmclip");
+        // The game: a graph and a model that both name a clip the game does not ship.
+        let game_folder = temp.path().join("game");
+        let write = |folder: &Path, name: &str, bytes: &[u8]| {
+            let place = folder.join(name);
+            fs::create_dir_all(place.parent().unwrap()).unwrap();
+            fs::write(place, bytes).unwrap();
+        };
+        write(&game_folder, graph, &naming(&[kept, gone]));
+        write(&game_folder, model, &naming(&[kept, gone]));
+        write(&game_folder, &format!("{kept}_c"), b"clip");
+        let archive = temp.path().join("pak02_dir.vpk");
+        deadlock_vpk::write_vpk(&game_folder, &[graph.to_owned(), model.to_owned(), format!("{kept}_c")], &archive, None, 2, &mut || Ok(())).unwrap();
+        let game = Vpk::open(&archive).unwrap();
+        let check = |name: &str, bytes: &[u8]| {
+            let root = temp.path().join(format!("mod-{}", uuid::Uuid::new_v4().simple()));
+            write(&root, name, bytes);
+            let files: Hashes = [(name.to_owned(), "a".to_owned())].into_iter().collect();
+            validate_dependencies(&root, &files, Some(&game), &cancel)
+        };
+        // The game's own names: fine for the graph.
+        check(graph, &naming(&[kept, gone])).unwrap();
+        // A name the game's copy does not have is still asked of the mod.
+        let message = check(graph, &naming(&[kept, "models/x/clips/new.vnmclip"])).unwrap_err().to_string();
+        assert!(message.contains("models/x/clips/new.vnmclip_c") && message.contains("neither in the mod nor in the game"), "{message}");
+        // Another kind of file gets no such allowance, and neither does a graph the game does not have.
+        assert!(check(model, &naming(&[kept, gone])).is_err());
+        assert!(check("animgraphs/hero/other.vnmgraph_c", &naming(&[kept, gone])).is_err());
     }
 }
 

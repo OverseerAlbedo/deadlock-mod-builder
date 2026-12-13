@@ -62,8 +62,6 @@ import {
   OBJECT_SCALE_MIN,
   OBJECT_SOURCE_SUFFIXES,
   OBJECT_UNSUPPORTED_FILE,
-  OBJECTS_NO_GAME,
-  SCENERY_NOTE,
   type ObjectCatalog,
   type ObjectFit,
   type ObjectPreparation,
@@ -77,6 +75,8 @@ import type { ObjectMotion } from "./ObjectScene";
 import { MovingPanel, ObjectPlayer, STILL_LINE, type PlayerPlays } from "./ObjectMoving";
 import type { ObjectClip, ObjectFollow } from "./objectTypes";
 import { showKeptItem } from "./objectKindTexts";
+import { sentences } from "../build/words";
+import { preparedNote } from "../preparation/preparedNotes";
 const fold = (value: string) => value.toLowerCase();
 /** What the view moves: your fitted model, or the game's object (no file chosen; or a file not
  * prepared yet, or your model at rest). */
@@ -463,7 +463,7 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
             empty={
               !canLoad && !catalog ? (
                 <div className="objects-empty">
-                  <p>{OBJECTS_NO_GAME}.</p>
+                  <p>{t(NO_GAME_LINE)}</p>
                   {openSetup && <button type="button" className="extra-secondary" onClick={openSetup}>{t("Open Settings")}</button>}
                 </div>
               ) : loadState === "loading" && !catalog ? (
@@ -718,6 +718,9 @@ export const FIRST_KIND_KEPT: string[] = [m("When it appears, how it moves and w
 const keptText = (text: string) => ((FIRST_KIND_KEPT as readonly string[]).includes(text) ? t(text) : showKeptItem(text));
 /** The badge of an object the game's data names for other live heroes (reach table, `ability_objects`). */
 const OBJECT_BADGE = rowBadge("ability_objects", "proven");
+/** `SCENERY_NOTE` and `OBJECTS_NO_GAME` (the back end's title) as the page draws them (objectRows.test.ts keeps them equal). */
+export const SCENERY_LINE = m("This model is part of the game's scenery. If the map uses it too, your object shows there as well.");
+export const NO_GAME_LINE = m("Choose the current Deadlock pak01_dir.vpk in Settings to see the hero's ability objects.");
 /** The card's line under the badge. */
 const ALSO_USED_BY = m("Also used by: {names}.");
 /** What stays the game's: the engine's list for a kind a switch opened (an object an effect draws
@@ -798,7 +801,7 @@ function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, 
           <p className="objects-note">{t("{kind}.", { kind: kindText(entry) })}</p>
         </div>
       )}
-      {entry && !offered && scenery && <p className="objects-plain" role="note">{SCENERY_NOTE}</p>}
+      {entry && !offered && scenery && <p className="objects-plain" role="note">{t(SCENERY_LINE)}</p>}
       {offered && (
         <>
           <h3>{t("Your object")}</h3>
@@ -819,11 +822,10 @@ function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, 
           )}
           {!preparing && prepared && row?.source && (
             <p className="objects-note">
-              {t("Prepared: {meshes}, {triangles}.", {
+              {sentences(t("Prepared: {meshes}, {triangles}.", {
                 meshes: tp(prepared.counts.meshes, { one: "{count} mesh", other: "{count} meshes" }),
                 triangles: tp(prepared.counts.triangles, { one: "{count} triangle", other: "{count} triangles" }),
-              })}
-              {prepared.warnings.length > 0 && ` ${prepared.warnings.join(" ")}`}
+              }), ...prepared.warnings.map(preparedNote))}
             </p>
           )}
           {row && (frameOffer || row.with_frame) && (
@@ -931,7 +933,7 @@ function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, 
               <strong>{t(ALSO_USED_BY, { names: listText(entry!.also_used_by) })}</strong>
             </p>
           )}
-          {scenery && <p className="objects-plain" role="note">{SCENERY_NOTE}</p>}
+          {scenery && <p className="objects-plain" role="note">{t(SCENERY_LINE)}</p>}
           {entry!.kind?.moving && item?.saved?.source && (
             <MovingPanel entry={entry!} follow={item.saved.follow} view={answer?.view.moving} clips={clips} setFollow={setFollow} />
           )}

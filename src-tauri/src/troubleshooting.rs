@@ -133,6 +133,38 @@ const RULES: &[Rule] = &[
         cause: "A file the build had made changed before the compiler finished, so the result could not be trusted.",
         steps: &["Close programs that sync or back up the workspace folder, or choose a Workspace folder outside them in Settings.", "Click Build mod again and wait until it ends."],
         action: Some(("Open Build & install", "build")) },
+    // deadlock-materials source_surfaces.rs: surfaces from the model's file (two_sided, color_alpha).
+    Rule { any: &["material source missing for its surface from the model's file"], all: &[],
+        cause: "The build writes each material's file, then adds what the model's own file says about its surfaces (drawn from both sides, or see-through where its colour picture is clear). The material file the message names was gone by then: another program removed or moved files in the build's folder while the mod was being built.",
+        steps: &["Close programs that sync or back up the workspace folder, or choose a Workspace folder outside them in Settings.", "Click Build mod again and wait until it ends."],
+        action: Some(("Open Build & install", "build")) },
+    // texture_size.rs: a material's picture that cannot be decoded. The message names the build's own copy of it.
+    Rule { any: &["cannot prepare texture"], all: &["error decoding"],
+        cause: "A picture chosen for a material cannot be read as a picture: the file is damaged, or it is not a picture although its name ends like one. The message names the build's own copy of the picture, not your file.",
+        steps: &["Open Appearance & weapons → Materials and find the material whose picture file is damaged or not a picture.", "Choose another picture for that material.", "Build again."],
+        action: Some(("Open Appearance & weapons", "appearance")) },
+    Rule { any: &["a colour picture cannot be read for its transparency"], all: &[],
+        cause: "The model's own file draws this material see-through where its colour picture is clear, so the build reads that picture's transparency, and the picture could not be read: the file is damaged, is of a kind the build does not read (it reads PNG, JPEG, TGA, TIFF and EXR), or holds another kind of picture than its name says. The message names the material and the picture, then the reader's words.",
+        steps: &["Open the picture in an image editor and save a copy of it as PNG, then open Appearance & weapons → Materials and choose the copy as the Base color of the material the message names.", "Build again."],
+        action: Some(("Open Appearance & weapons", "appearance")) },
+    Rule { any: &["a transparency mask cannot be written"], all: &[],
+        cause: "From a colour picture's transparency the build writes a grey picture beside it, and it could not: a file of that name was already in the build's folder (the message names it), or the grey picture could not be made.",
+        steps: &["Click Build mod again and wait until it ends.", "If it keeps happening, open Logs, copy the lines around the failure and send them with the technical details below."],
+        action: Some(("Open Build & install", "build")) },
+    // deadlock-materials face_layers.rs: face layers (blush, tears) hidden or shown at build. Before
+    // the rule of a replacement picture in Extras, which "the image format could not be determined" would match.
+    Rule { any: &["material source missing for a face layer"], all: &[],
+        cause: "The build writes each material's file, then hides each face layer (blush, tears) or shows it as chosen in Appearance & weapons → Face → Face details. The material file of the face layer the message names was gone by then: another program removed or moved files in the build's folder while the mod was being built.",
+        steps: &["Close programs that sync or back up the workspace folder, or choose a Workspace folder outside them in Settings.", "Click Build mod again and wait until it ends."],
+        action: Some(("Open Build & install", "build")) },
+    Rule { any: &["face layer image cannot be read"], all: &[],
+        cause: "A face layer you show (Appearance & weapons → Face → Face details) is drawn with soft edges from its colour picture's transparency, so the build reads that picture, and it could not be read: the file is damaged, or it is not a picture the build can read. The message names the picture, then the reader's words.",
+        steps: &["Open the face layer's colour picture in an image editor and save a copy of it as PNG, then open Appearance & weapons → Materials and choose the copy as the Base color of the face layer's material.", "Or hide that face layer in Appearance & weapons → Face → Face details.", "Build again."],
+        action: Some(("Open Appearance & weapons", "appearance")) },
+    Rule { any: &["face layer mask cannot be written"], all: &[],
+        cause: "For a face layer you show, the build makes a grey picture from its colour picture's transparency, and it could not make it.",
+        steps: &["Click Build mod again and wait until it ends.", "If it keeps happening, open Logs, copy the lines around the failure and send them with the technical details below."],
+        action: Some(("Open Build & install", "build")) },
     Rule { any: &["a replacement on the motion page that is switched on"], all: &[],
         cause: "A clip on the Motion page is switched on but has no game clip chosen for it to replace, so the build does not know where it goes.",
         steps: &["On the Motion page, find the clip the message names and choose the game clip it replaces, or switch it off.", "Build again."],
@@ -330,9 +362,14 @@ const RULES: &[Rule] = &[
         cause: "The app joins each gun's parts into one mesh, and the joined mesh did not have the points and faces the parts had together. The app stopped instead of using a changed gun.",
         steps: &["Open Prepare model → Gun and turn off Join each gun's parts into one mesh.", "Click Prepare model again."],
         action: Some(("Open Prepare model", "prepare")) },
-    Rule { any: &["not included in this build"], all: &["tangtang"],
-        cause: "This copy of the app was built without the TangTang presets.",
-        steps: &["Open Physics & preview → Automatic motion and choose Automatic — match movement to each part.", "Click Analyze project again. Automatic authors the movement from your model; the TangTang presets only ever applied to the accepted Haze conversion."],
+    Rule { any: &["reference presets are not included in this build"], all: &[],
+        cause: "This copy of the app was built without the reference presets.",
+        steps: &["Open Physics & preview → Automatic motion and choose Automatic — match movement to each part.", "Click Analyze project again. Automatic authors the movement from your model; the reference presets only ever applied to the accepted Haze conversion."],
+        action: Some(("Open Physics & preview", "physics")) },
+    // secondary.rs: a reference preset chosen for a project of another hero.
+    Rule { any: &["reference presets require the haze conversion"], all: &[],
+        cause: "The motion preset chosen on Physics & preview was made for one conversion, of Haze, and cannot be used on this hero.",
+        steps: &["Open Physics & preview → Automatic motion and choose Automatic — match movement to each part.", "Click Analyze project again."],
         action: Some(("Open Physics & preview", "physics")) },
     Rule { any: &["another operation is running"], all: &[],
         cause: "Another task was still running when you clicked.",
@@ -1011,6 +1048,10 @@ const RULES: &[Rule] = &[
         cause: "The clip is taken from a hero or a clip this game does not have (a game update may have renamed or removed it).",
         steps: &["Open Motion and select the clip named in the message.", "Under How the replacement is made, choose another hero and one of its clips, or another way to replace the clip.", "Build again."],
         action: Some(("Open Motion", "motion")) },
+    Rule { any: &["own animations cannot be carried onto its clips"], all: &[],
+        cause: "The hero's own skeleton lacks body bones a clip is carried on (the message names them), so none of its own animations can be taken for its clips. Some heroes are built differently, for example a body without the usual spine.",
+        steps: &["On the Motion page, take the clip from another hero (the hero list marks the heroes whose body cannot be carried over), or replace it with a compiled clip file."],
+        action: Some(("Open Motion", "motion")) },
     Rule { any: &["do not share the body a clip is carried on"], all: &[],
         cause: "The two heroes' skeletons do not share the body bones a clip is carried on (the message names what is missing or hangs differently). Some heroes are built differently, for example a rider on a mount or a body without the usual spine.",
         steps: &["On the Motion page, take the clip from another hero: the hero list marks the heroes whose body cannot be carried over."],
@@ -1039,8 +1080,8 @@ const RULES: &[Rule] = &[
         cause: "Only the hero selection screen, while the hero is hovered, has a camera the app can read, so only an animation the game plays there can be turned towards it. This clip plays elsewhere.",
         steps: &["Open Motion and select the clip named in the message.", "Under Turn, choose As the animation is made.", "Build again."],
         action: Some(("Open Motion", "motion")) },
-    Rule { any: &["is turned towards the camera only when it plays once or holds one moment"], all: &[],
-        cause: "A turn towards the camera is saved for a taken animation that does not play once or hold one moment on a menu screen, for example after the way it plays was changed in the project file.",
+    Rule { any: &["is turned towards the camera only when it plays once, plays in a loop or holds one moment"], all: &[],
+        cause: "A turn towards the camera is saved for a taken animation that does not play once, play in a loop or hold one moment on a menu screen, for example after the way it plays was changed in the project file.",
         steps: &["Open Motion and select the clip named in the message.", "Choose how the taken animation plays again, or choose As the animation is made under Turn.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["cannot yet play a taken animation in a loop, once, or held at one moment"], all: &[],
@@ -1055,6 +1096,27 @@ const RULES: &[Rule] = &[
         cause: "The hero selection screen plays its animation one time (while the hero is hovered, and at the moment the hero is picked) and keeps the last pose, so it never repeats a taken animation.",
         steps: &["Open Motion and select the clip named in the message.", "Choose to play the taken animation once.", "Build again."],
         action: Some(("Open Motion", "motion")) },
+    // An animation that repeats while the hero is hovered (hero_clips.rs
+    // TakenSwitches::hover_loop; the hero's menu graph, motion.rs looped_on_hover).
+    Rule { any: &["the app cannot make a taken animation repeat"], all: &[],
+        cause: "At the moment the hero is picked, the hero selection screen plays its animation one time and then the game's own animation goes on. The app can make an animation repeat only while the hero is hovered.",
+        steps: &["Open Motion and select the clip named in the message.", "Choose to play the taken animation once.", "Build again."],
+        action: Some(("Open Motion", "motion")) },
+    Rule { any: &["the app cannot make this animation repeat while the hero is hovered"], all: &[],
+        cause: "To repeat an animation while the hero is hovered, the app changes one value in a copy of the hero's menu file from the game. In this hero's file it did not find the one place it knows how to change, for example after a game update changed the hero's menu screens.",
+        steps: &["Open Motion and select the clip named in the message.", "Choose to play the animation once.", "Build again."],
+        action: Some(("Open Motion", "motion")) },
+    Rule { any: &["the hero's menu file changed in the game since this build"], all: &[],
+        cause: "The mod makes an animation repeat while the hero is hovered, and for that it carries a copy of the hero's menu file from the game. A game update changed that file since the build, or the copy in the build is not the one the app writes.",
+        steps: &["Open Build & install and build again.", "Install the new build."],
+        action: Some(("Open Build & install", "build")) },
+    // The hero's own model carried for its cloth on the menu screens (menu_cloth.rs
+    // model_with_live_cloth; hero_clips.rs TakenSwitches::menu_cloth_model). A model
+    // the app cannot write the setting into stops no build, so it has no rule.
+    Rule { any: &["the hero's model changed in the game since this build"], all: &[],
+        cause: "The mod carries a copy of the hero's own model from the game, so that the hero's cloth keeps moving on the menu screens. A game update changed that model since the build, the choice was switched on or off since then, or the copy in the build is not the one the app writes.",
+        steps: &["Open Build & install and build again.", "Install the new build."],
+        action: Some(("Open Build & install", "build")) },
     Rule { any: &["so a taken animation cannot play once and stop there"], all: &[],
         cause: "The shop repeats the hero's animation for as long as it is shown, so a taken animation there cannot stop at its end.",
         steps: &["Open Motion and select the clip named in the message.", "Choose to play the taken animation in a loop.", "Build again."],
@@ -1400,6 +1462,12 @@ const RULES: &[Rule] = &[
         steps: &["Open Prepare model → Moving parts and tick the groups that should move under Detected groups (Keep all detected groups ticks every one).", "Click Prepare model again.", "Click Analyze project on Build & install, then build.",
             "For a mod without added motion, choose Preserve original physics on Physics & preview instead: it keeps only the hero's own hair and cloth."],
         action: Some(("Open Prepare model", "prepare")) },
+    // secondary.rs only_held_breasts: every kept part is a chest part held still by Breast motion being off.
+    Rule { any: &["breast motion is off for this project"], all: &[],
+        cause: "While Breast motion is off a chest part stays still, and every moving part this project keeps is a chest part, so automatic secondary motion has nothing left to move.",
+        steps: &["To let the chest parts move: open Prepare model → Moving parts, turn on Breast motion, click Prepare model again, then click Analyze project on Build & install.",
+            "For a mod without added motion, choose Preserve original physics on Physics & preview instead: it keeps only the hero's own hair and cloth."],
+        action: Some(("Open Prepare model", "prepare")) },
     Rule { any: &["list of moving parts twice"], all: &[],
         cause: "The project names one moving part twice, which the app itself never writes (for example after the project file was edited by hand).",
         steps: &["Open Prepare model → Moving parts, untick the group the message names and tick it again.", "Click Prepare model again, then click Analyze project on Build & install.", "If the message comes back, send the Copy for support text and the saved log (Logs → Save complete log…)."],
@@ -1506,6 +1574,11 @@ const RULES: &[Rule] = &[
         cause: "The tested cloth reference is the hero's own game model (or carries its cloth). Replacement cloth setup needs a hair and cloth setup compiled and tested for your replacement model; the game's own models fail its checks.",
         steps: &["Open Physics & preview and choose Preserve original physics to keep the hero's own hair and cloth.", "Or choose Automatic secondary motion to make your model's own hair and clothes move.", "Analyze project again, then build."],
         action: Some(("Open Physics & preview", "physics")) },
+    // deadlock-cloth sheet_frames::AXES_TOO_PARALLEL, named by secondary::named_fabric_failure.
+    Rule { any: &["fabric surface axes are too nearly parallel"], all: &[],
+        cause: "A long garment part (a skirt or coat moved as one sheet of cloth) bends so sharply at one joint that the cloth’s width there runs almost along its length, so the build cannot turn the cloth with the fabric at that joint. The message names the joint and its moving part as Physics & preview → Moving parts lists them.",
+        steps: &["Open Physics & preview → Moving parts and find the part the message names; the joint is in that part’s list of bones.", "Set that part’s Part type to Rigid, or untick it, then click Analyze project on Build & install and build again. If the message then names the part beside it, do the same there.", "Other moving parts keep their motion."],
+        action: Some(("Open Physics & preview", "physics")) },
     Rule { any: &["cloth proxy face", "fabric fold constraint", "native secondary fitting is incomplete", "cloth validation"], all: &[],
         cause: "The motion setup for one or more moving parts could not be built.",
         steps: &["Open Physics & preview and find the parts named in the message.", "Set their part type to Rigid (or switch them off), then Analyze again.", "Build again. Other moving parts keep their motion."],
@@ -1533,6 +1606,11 @@ const RULES: &[Rule] = &[
         cause: "Source 2 Viewer could not read a game file, usually after a Deadlock update.",
         steps: &["Download the latest Source 2 Viewer CLI (Settings → Get programs) and replace the old Source2Viewer-CLI.exe.", "Check for a newer version of this app.", "Build again."],
         action: Some(("Open Settings", "settings")) },
+    // deadlock-project PROJECT_NAME_RULE: almost every action checks the project first.
+    Rule { any: &["project name must start with a letter or a number"], all: &[],
+        cause: "The project name is empty, longer than 41 characters, does not start with a letter or a number, or holds a character a file name cannot have. Letters and numbers of any language are fine.",
+        steps: &["Open Character & model and change Project name: start it with a letter or a number, keep it to 41 characters and leave out \\ / : * ? \" < > |.", "Save the project, then try again."],
+        action: Some(("Open Character & model", "project")) },
     Rule { any: &["choose a workspace"], all: &[],
         cause: "No workspace folder is set.",
         steps: &["In Settings, click Detect tools to use the default workspace, or choose a folder.", "Click Save settings."],
@@ -2260,6 +2338,7 @@ mod tests {
             (format!("A moving part does not hang from one of the hero's bones: Hair_02 (hangs from Hair_01). A moving part must start at the body. {again} it on its Moving parts tab and prepare the model once more."), "does not fit the prepared model"),
             (format!("2 moving parts reach one of the hero's own bones: Hair_01 (reaches head), Tail_01 (reaches pelvis). The hero's bones cannot be part of a moving part. {again} them on its Moving parts tab and prepare the model once more."), "does not fit the prepared model"),
             ("No mesh is skinned to the moving part Hair_01, so automatic motion has nothing to move there. Untick it on the Moving parts tab of Prepare model, then click Prepare model again.".to_string(), "no mesh that follows them"),
+            ("Breast motion is off for this project, and every moving part it keeps is a chest part, which stays still while Breast motion is off, so automatic secondary motion has nothing to move. Turn on Breast motion on the Moving parts tab of Prepare model and click Prepare model again, or choose Preserve original physics on Physics & preview.".to_string(), "every moving part this project keeps is a chest part"),
         ] {
             let help = help("validation", &format!("Integrity check failed: {message}"), "").unwrap();
             assert!(help.cause.contains(cause), "{message}: {}", help.cause);
@@ -2625,7 +2704,9 @@ mod tests {
     #[test]
     fn real_failures_point_to_the_page_that_fixes_them() {
         for (message, expected) in [
-            ("The TangTang presets are not included in this build. Choose Automatic for the movement.", "physics"),
+            ("The reference presets are not included in this build. Choose Automatic for the movement.", "physics"),
+            ("The reference presets require the Haze conversion. Use Automatic for another hero.", "physics"),
+            ("Build failed: Cannot prepare texture models/heroes_wip/x/textures/builder/2a09f359f07fc774.png: Format error decoding Png: Invalid PNG signature.", "appearance"),
             // The fix is choosing Reduced CSDK 13, in Settings.
             ("Compiler startup schema mismatch (ParticleFloatType_t). This happens before VMDL loading", "settings"),
             (r"Model compiler is missing: \\?\C:\Deadlockmoddingtools\Reduced_CSDK_12\game\bin_cs2\win64\resourcecompiler.exe.", "settings"),
@@ -3169,6 +3250,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             ("TAKEN_NO_SOURCE_HERO", taken::NO_SOURCE_HERO),
             ("TAKEN_NO_SOURCE_CLIP", taken::NO_SOURCE_CLIP),
             ("TAKEN_BODY_NOT_CARRIED", taken::BODY_NOT_CARRIED),
+            ("TAKEN_OWN_BODY_NOT_CARRIED", taken::OWN_BODY_NOT_CARRIED),
             ("TAKEN_SOURCE_UNREADABLE", taken::SOURCE_UNREADABLE),
             ("TAKEN_PART_TOO_LONG", taken::PART_TOO_LONG),
             ("TAKEN_GAME_CHANGED", taken::GAME_CHANGED),
@@ -3185,6 +3267,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             ("TAKEN_WAYS_OFF", taken::WAYS_OFF),
             ("TAKEN_WAY_NOT_MENU", taken::WAY_NOT_MENU),
             ("TAKEN_WAY_LOOP_HELD", taken::WAY_LOOP_HELD),
+            ("TAKEN_WAY_LOOP_PICKED", taken::WAY_LOOP_PICKED),
             ("TAKEN_WAY_ONCE_LOOPING", taken::WAY_ONCE_LOOPING),
             ("TAKEN_WAY_HOLD_NOT_OFFERED", taken::WAY_HOLD_NOT_OFFERED),
             ("TAKEN_WAY_NO_SHARED", taken::WAY_NO_SHARED),
@@ -3223,6 +3306,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             (wrap(&format!("{}: models/heroes_wip/abrams/clips/gone.vnmclip_c", taken::NO_SOURCE_CLIP)), "choose another hero", "motion"),
             (wrap(&format!("{} (Baba has no spine_0, spine_1, neck_0, head).", taken::BODY_NOT_CARRIED)), "hero list", "motion"),
             (wrap(&format!("{} (spine_0 hangs from pelvis on Haze and from collar on Other).", taken::BODY_NOT_CARRIED)), "hero list", "motion"),
+            (wrap(&format!("{} (Sample has no pelvis, spine_1, spine_2).", taken::OWN_BODY_NOT_CARRIED)), "compiled clip file", "motion"),
             (wrap(&format!("{}: Unsupported compressed animation layout", taken::SOURCE_UNREADABLE)), "Logs", "motion"),
             (wrap(&format!("{} (from 0.900 s this clip needs 1.033 s, the other hero's clip has 1.533 s)", taken::PART_TOO_LONG)), "stretched", "motion"),
             (wrap(taken::GAME_CHANGED), "build again", "build"),
@@ -3237,6 +3321,11 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             (wrap(taken::WAYS_OFF), "remove the choice", "motion"),
             (wrap(taken::WAY_NOT_MENU), "fits the game's length", "motion"),
             (wrap(taken::WAY_LOOP_HELD), "play the taken animation once", "motion"),
+            (wrap(taken::WAY_LOOP_PICKED), "play the taken animation once", "motion"),
+            (wrap(deadlock_components::motion::HOVER_LOOP_NO_STATE), "play the animation once", "motion"),
+            (wrap(deadlock_components::motion::HOVER_LOOP_CHANGED), "build again", "build"),
+
+            (wrap(deadlock_components::menu_cloth::MODEL_CHANGED), "build again", "build"),
             (wrap(taken::WAY_ONCE_LOOPING), "play the taken animation in a loop", "motion"),
             (wrap(taken::WAY_HOLD_NOT_OFFERED), "play the taken animation once (at the moment the hero is picked)", "motion"),
             (wrap(taken::WAY_NO_SHARED), "fits the game's length", "motion"),
@@ -4151,6 +4240,8 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             deadlock_components::motion::UNSUPPORTED_SOURCE, deadlock_components::effect_trees::TREE_UNKNOWN, deadlock_components::ability_objects::NOT_OFFERED,
             deadlock_preparation::clip_making::ONLY_ANIMATION_FILES, deadlock_preparation::clip_making::NOT_MADE, deadlock_preparation::clip_making::SOURCE_MISSING,
             deadlock_preparation::ability_object::UNSUPPORTED_FILE, deadlock_preparation::ability_object::NOT_PREPARED,
+            // Prepare, Analyze and Build show the project's own refusal as the title.
+            deadlock_project::PROJECT_NAME_RULE,
             // Chosen in `From<CoreError>` (app.rs).
             "Operation cancelled", "Resource compiler failed", "External tool failed", "Validation failed", "Operation could not be completed",
         ]
@@ -4176,6 +4267,49 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         }
         assert!(titles.len() > 200, "the titles were not found: {}", titles.len());
         titles
+    }
+    /// A material's picture that is not a picture: the texture step's own message, as Build mod shows it.
+    #[test]
+    fn a_material_picture_that_cannot_be_read_opens_the_materials() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("not_a_picture.png"), "plain text, not a picture").unwrap();
+        std::fs::write(temp.path().join("m.vmat"), "TextureColor1 \"not_a_picture.png\"").unwrap();
+        let failure = deadlock_materials::normalize_staged_textures(temp.path(), &["m.vmat".into()], &deadlock_core::CancellationToken::new()).unwrap_err();
+        let message = failure.to_string();
+        assert!(message.contains("Cannot prepare texture not_a_picture.png: Format error decoding Png"), "{message}");
+        for text in [message.clone(), format!("Build failed: {message}")] {
+            let help = help("validation", &text, "").unwrap_or_else(|| panic!("no help for {text}"));
+            assert!(help.cause.starts_with("A picture chosen for a material cannot be read as a picture"), "{text}: {help:?}");
+            assert!(help.steps.iter().any(|s| s.contains("Appearance & weapons → Materials")), "{help:?}");
+            assert!(help.steps.iter().any(|s| s.contains("Choose another picture")), "{help:?}");
+            assert_eq!(help.action.as_ref().map(|a| a.page.as_str()), Some("appearance"));
+        }
+        let found = help("validation", &message, "").unwrap();
+        let zh = translations(&message, Some(&found));
+        assert!(zh.get(CHINESE).and_then(|s| s.help.as_ref()).is_some_and(|h| h.cause.contains("图片") && h.steps.iter().all(|s| !s.is_ascii())), "{zh:?}");
+        // The step's other stops are not about a picture that cannot be read.
+        for other in ["Cannot prepare texture a.png: power-of-two conversion exceeds the bounded texture memory budget; reduce its resolution",
+                      "Cannot prepare texture a.png: staged texture changed during conversion"] {
+            assert!(!help("validation", other, "").is_some_and(|h| h.cause.starts_with("A picture chosen")), "{other}");
+        }
+    }
+    /// A reference preset on another hero's project: Analyze's stop in secondary.rs.
+    #[test]
+    fn a_reference_preset_on_another_hero_says_to_choose_automatic() {
+        let message = "The reference presets require the Haze conversion. Use Automatic for another hero.";
+        assert!(include_str!("../crates/deadlock-cloth-authoring/src/secondary.rs").contains(message), "secondary.rs words the stop otherwise");
+        for text in [message.to_string(), format!("Analyze failed: {message}")] {
+            let help = help("validation", &text, "").unwrap_or_else(|| panic!("no help for {text}"));
+            assert!(help.cause.contains("was made for one conversion") && help.cause.contains("cannot be used on this hero"), "{help:?}");
+            assert!(help.steps[0].contains("choose Automatic"), "{help:?}");
+            assert_eq!(help.steps.last().map(String::as_str), Some("Click Analyze project again."));
+            assert_eq!(help.action.as_ref().map(|a| a.page.as_str()), Some("physics"));
+            let zh = translations(&text, Some(&help));
+            assert!(zh.get(CHINESE).and_then(|s| s.help.as_ref()).is_some_and(|h| h.cause.contains("这位英雄") && h.steps.len() == 2), "{zh:?}");
+        }
+        // A copy built without the presets keeps its own help.
+        let missing = help("validation", "The reference presets are not included in this build. Choose Automatic for the movement.", "").unwrap();
+        assert!(missing.cause.starts_with("This copy of the app was built without the reference presets"), "{missing:?}");
     }
     /// A mod over one mod file's 2 GiB: the messages as the build makes them, before
     /// compiling, before packing, and the VPK writer's own last guard.
@@ -4270,5 +4404,74 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         let own_cause = Help { cause: "The mesh body has 70000 vertices.".into(), steps: vec!["Try again.".into()], action: None };
         assert_eq!(translations("", Some(&own_cause))[CHINESE].help, Some(Help { cause: own_cause.cause.clone(), steps: vec![in_chinese("Try again.").unwrap().into()], action: None }));
         assert!(translations("", Some(&Help { cause: own_cause.cause.clone(), steps: vec![], action: None })).is_empty());
+    }
+    /// A long garment's joint too sharply bent for the cloth is named with its part, and its help says where.
+    #[test]
+    fn a_too_flat_garment_joint_has_its_own_help() {
+        let message = "Cloth validation: Fabric surface axes are too nearly parallel: 飘带A_2_0 (moving part 飘带A_2)";
+        let shown = help("validation", message, "").unwrap();
+        assert!(shown.cause.starts_with("A long garment part"), "{shown:?}");
+        assert_eq!(shown.action.as_ref().unwrap().page, "physics");
+        assert!(translations(message, Some(&shown))[CHINESE].help.as_ref().unwrap().cause.contains("活动部件"));
+    }
+    /// The three refusals of the surfaces from the model's file each have their own help, in Chinese too.
+    #[test]
+    fn surfaces_from_the_model_s_file_have_their_own_help() {
+        let material = "models/heroes_staging/test/materials/prepared/veil.vmat";
+        let picture = "models/heroes_staging/test/textures/builder/0123456789abcdef.tga";
+        for (message, cause, page) in [
+            (format!("Material source missing for its surface from the model's file: {material}"), "The build writes each material's file", "build"),
+            (format!("A colour picture cannot be read for its transparency ({material}: {picture}): The image format could not be determined"), "The model's own file draws this material", "appearance"),
+            (format!("A transparency mask cannot be written ({picture}): a file named models/heroes_staging/test/textures/builder/0123456789abcdef_tga_dmb_alpha.png is already there"), "From a colour picture's transparency", "build"),
+        ] {
+            let shown = help("validation", &message, "").unwrap();
+            assert!(shown.cause.starts_with(cause), "{message}: {shown:?}");
+            assert_eq!(shown.action.as_ref().unwrap().page, page);
+            let chinese = translations(&message, Some(&shown))[CHINESE].help.clone().unwrap();
+            assert_ne!(chinese.cause, shown.cause, "{message}");
+            for (english, translated) in shown.steps.iter().zip(&chinese.steps) {
+                assert_ne!(english, translated, "{message}");
+            }
+        }
+    }
+    /// The three refusals of a face layer at build each have their own help, in Chinese too; a picture
+    /// whose format could not be determined is not sent to the replacement pictures of Extras.
+    #[test]
+    fn face_layers_have_their_own_help() {
+        let material = "models/heroes_staging/test/materials/prepared/blush.vmat";
+        let picture = "models/heroes_staging/test/textures/builder/0123456789abcdef.tga";
+        for (message, cause, page) in [
+            (format!("Material source missing for a face layer: {material}"), "The build writes each material's file, then hides each face layer", "build"),
+            (format!("Face layer image cannot be read ({picture}): The image format could not be determined"), "A face layer you show", "appearance"),
+            ("Face layer mask cannot be written: An I/O error occurred".to_string(), "For a face layer you show", "build"),
+        ] {
+            let shown = help("validation", &message, "").unwrap();
+            assert!(shown.cause.starts_with(cause), "{message}: {shown:?}");
+            assert!(!shown.cause.contains("Extras"), "{message}: {shown:?}");
+            assert_eq!(shown.action.as_ref().unwrap().page, page);
+            let chinese = translations(&message, Some(&shown))[CHINESE].help.clone().unwrap();
+            assert_ne!(chinese.cause, shown.cause, "{message}");
+            assert_eq!(chinese.steps.len(), shown.steps.len(), "{message}");
+            for (english, translated) in shown.steps.iter().zip(&chinese.steps) {
+                assert_ne!(english, translated, "{message}");
+            }
+        }
+    }
+    /// A refused project name sends the user to Project name, whether the refusal is the details of
+    /// Save or the title of Prepare, Analyze or Build; both read in Chinese.
+    #[test]
+    fn a_refused_project_name_has_help_and_chinese() {
+        use crate::app::{AppError, Application};
+        let folder = tempfile::tempdir().unwrap();
+        let application = Application::new(folder.path().join("state")).unwrap();
+        let mut project = deadlock_project::Project::default();
+        project.name = "角色/2".into();
+        let saved = application.save_project(&folder.path().join("p.dmb.json"), project).unwrap_err();
+        assert!(saved.details.contains(deadlock_project::PROJECT_NAME_RULE), "{saved:?}");
+        assert_eq!(saved.help.as_ref().and_then(|h| h.action.as_ref()).map(|a| a.page.as_str()), Some("project"));
+        assert!(saved.translations[CHINESE].help.as_ref().unwrap().cause.contains("任何语言的字母和数字"));
+        let titled = AppError::from(deadlock_core::CoreError::Integrity(deadlock_project::PROJECT_NAME_RULE.into()));
+        assert_eq!(titled.help.as_ref().and_then(|h| h.action.as_ref()).map(|a| a.page.as_str()), Some("project"));
+        assert!(titled.translations[CHINESE].message.as_deref().unwrap().starts_with("项目名称必须以字母或数字开头"));
     }
 }

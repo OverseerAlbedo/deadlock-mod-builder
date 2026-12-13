@@ -90,14 +90,14 @@ Native and game-file tests marked `#[ignore]` require separately supplied inputs
 
 ## Optional data
 
-The TangTang presets, the two compiled Vindicta cloth references (`physics-references/*/…vmdl_c`) and some test data are optional. They are read from a `private-assets/` folder at the repository root (ignored by git), or from the folder `DMB_PRIVATE_ASSETS` names:
+The two reference motion presets (Reference hair and cloth, Tuned Haze conversion), the two compiled Vindicta cloth references (`physics-references/*/…vmdl_c`) and some test data are optional. They are read from a `private-assets/` folder at the repository root (ignored by git), or from the folder `DMB_PRIVATE_ASSETS` names:
 
 ```powershell
 cargo clean --manifest-path src-tauri/Cargo.toml -p deadlock-cloth-authoring   # after adding the folder to an existing checkout
 node scripts/sync-private-assets.mjs   # copies the Vindicta references into physics-references/ (build-windows.ps1 does this itself)
 ```
 
-Without the folder everything builds and tests. The Physics page then offers only Automatic movement and hides the included Vindicta reference, and a project saved with a TangTang preset fails Analyze with "not included in this build". Tests that need the data print a `skipped:` note on stderr and pass; run them with `-- --nocapture` to see the notes. The workflows (`windows.yml` and the Release workflow) build without the folder, so their builds and published releases never contain the optional data.
+Without the folder everything builds and tests. The Physics page then offers only Automatic movement and hides the included Vindicta reference, and a project saved with one of the reference presets fails Analyze with "not included in this build". Tests that need the data print a `skipped:` note on stderr and pass; run them with `-- --nocapture` to see the notes. The workflows (`windows.yml` and the Release workflow) build without the folder, so their builds and published releases never contain the optional data.
 
 ## Runtime resources
 
@@ -113,14 +113,14 @@ Without the SDK a local build goes on without the player, and effect previews sh
 
 ## End-to-end build of a project copy
 
-`src-tauri/tests/e2e_build.rs` takes one saved project through the app's own pipeline (optionally Prepare again, then Analyze and Build) to check a toolset change, for example compiling models with Reduced CSDK 13 instead of the downloaded model toolset. It is ignored by default and reads only environment variables:
+`src-tauri/tests/e2e_build.rs` takes one saved project through the app's own pipeline (optionally Prepare model again, then Analyze and Build) to check a toolset change, for example compiling models with Reduced CSDK 13 instead of the downloaded model toolset. It is ignored by default and reads only environment variables:
 
 ```powershell
 $env:DMB_E2E_SETTINGS = "$env:APPDATA\com.deadlockmodbuilder.migration\settings.json"   # only read
 $env:DMB_E2E_PROJECT  = 'C:\Path\To\Project.dmb.json'                                  # only read
 $env:DMB_E2E_SCRATCH  = 'C:\Temp\e2e\run-1'                                            # new or empty
 $env:DMB_E2E_OVERRIDES = '{"cswin":"","cswin_resourcecompiler":"","model_game":"","model_backend":"auto"}'  # optional
-$env:DMB_E2E_PREPARE  = '1'   # optional: Prepare again first (needed after a game update changed the hero)
+$env:DMB_E2E_PREPARE  = '1'   # optional: Prepare model again first (needed after a game update changed the hero)
 cargo test --manifest-path src-tauri/Cargo.toml --locked --test e2e_build -- --ignored --nocapture
 ```
 

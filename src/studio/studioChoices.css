@@ -3,6 +3,9 @@
 .studio-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
 .studio-chips .studio-chip { display: inline-flex; align-items: baseline; gap: 7px; min-height: 32px; padding: 5px 12px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 .studio-chips .studio-chip small { color: var(--secondary); font-size: 11.5px; font-weight: 500; }
+/* A chip never grows past its strip: in a narrow window or with large text its choice wraps inside it. */
+.studio-chips .studio-chip { max-width: 100%; }
+.studio-chips .studio-chip small { min-width: 0; white-space: normal; overflow-wrap: break-word; }
 .studio-chips .studio-chip:hover:not(:disabled) { background: var(--hover); }
 .studio-chips .studio-chip[aria-selected=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
 .studio-chips .studio-chip[aria-selected=true] small { color: var(--accent-strong); }

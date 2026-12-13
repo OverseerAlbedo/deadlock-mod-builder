@@ -77,6 +77,8 @@
   "3D renderer unavailable": "3D 渲染器不可用",
   "Model validation and building remain separate from preview rendering.": "模型验证和构建与预览渲染是分开的。",
   "No assigned color images could be loaded. Assign a PNG or JPEG color texture first.": "无法加载任何已分配的颜色图片。请先分配 PNG 或 JPEG 颜色贴图。",
+  "The picture {picture} of {material} could not be loaded.": "{material} 的图片 {picture} 未能加载。",
+  "Details": "详情",
   "3D preview could not render": "无法渲染 3D 预览",
   "Bind / rest pose · grid at the game’s floor": "绑定 / 静止姿势 · 网格位于游戏地面",
   "Bind / rest pose": "绑定 / 静止姿势",

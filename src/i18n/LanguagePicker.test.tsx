@@ -38,12 +38,13 @@ describe('the hints beside the language', () => {
     for (const view of [<LanguageRow key="row" choose={vi.fn()} disabled={false}/>, <LanguageCard key="card" choose={vi.fn()} disabled={false}/>]) {
       const text = hints(render(view).container);
       for (const name of ['build log', 'Technical details', 'Copy for support']) expect(text).toContain(name);
-      expect(text).not.toMatch(/Error messages/i);
+      // Not "Error messages stay in English": only the first line of some of them does.
+      expect(text).not.toMatch(/(^|[.:]\s*)error messages/i);
     }
   });
 
   it('name the kinds of names and notes that stay English, and the names never translated', () => {
     const text = hints(render(<LanguageCard choose={vi.fn()} disabled={false}/>).container);
-    for (const kind of ['The first line of an error message', 'clip, sound and object names', 'game names in the Sounds group headings and in a few notes (where else an effect is used, for example)', 'a few notes from checks and steps', 'File, bone and material names are never translated.']) expect(text).toContain(kind);
+    for (const kind of ['The first line of some error messages', 'clip, sound and object names', 'game names in the Sounds group headings and in a few notes (where else an effect is used, for example)', 'a few notes from checks and steps', 'File, bone and material names are never translated.']) expect(text).toContain(kind);
   });
 });

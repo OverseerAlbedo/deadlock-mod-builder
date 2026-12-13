@@ -536,6 +536,10 @@ fn targets(receipt: &ComponentReceipt) -> Result<Vec<String>> {
                 .iter()
                 .map(|e| e.target.clone()),
         )
+        // The hero's menu graph of a row that repeats while the hero is hovered.
+        .chain(receipt.animations.graphs.iter().map(|e| e.target.clone()))
+        // The hero's own model, carried with its cloth set free on the menu scenes.
+        .chain(receipt.animations.models.iter().map(|e| e.target.clone()))
         .chain(receipt.effects.entries.iter().map(|e| e.target.clone()))
         .chain(receipt.audio.entries.iter().map(|e| e.target.clone()))
         .chain(receipt.materials.entries.iter().map(|e| e.target.clone()))
@@ -609,6 +613,8 @@ fn original_hashes(receipt: &ComponentReceipt) -> Result<Hashes> {
                 .iter()
                 .map(|e| (&e.target, &e.original_sha256)),
         )
+        .chain(receipt.animations.graphs.iter().map(|e| (&e.target, &e.original_sha256)))
+        .chain(receipt.animations.models.iter().map(|e| (&e.target, &e.original_sha256)))
         .chain(
             receipt
                 .effects
@@ -797,6 +803,10 @@ fn verify_outputs(
         }
     }
     let engine = crate::engine_archive(&archive.path);
+    // The hero's menu graph keeps the game's own list of files, block for block
+    // (`motion::verify_graphs` compares the whole file below), and a game graph
+    // may name a clip the game does not ship: the game's loose end, not the mod's.
+    let graph_keys: BTreeSet<String> = receipt.animations.graphs.iter().map(|e| casefold(&e.target)).collect();
     for target in &targets {
         cancel.check()?;
         let raw = read_file(&safety::inside(game, target)?)?;
@@ -807,6 +817,9 @@ fn verify_outputs(
         }
         // A names or heroes text file is text, not a compiled resource: it names nothing.
         if crate::item_names::is_names_file(target) || crate::hero_tags::is_packaged_file(target) {
+            continue;
+        }
+        if graph_keys.contains(&casefold(target)) {
             continue;
         }
         for dependency in resource_references(&raw).map_err(fail)? {
@@ -821,6 +834,8 @@ fn verify_outputs(
     icons::verify_compiled(&mut receipt.icons, game, cancel)?;
     icons::verify_compiled(&mut receipt.item_icons, game, cancel)?;
     motion::verify_compiled(archive, &receipt.animations, game, cancel)?;
+    motion::verify_graphs(archive, &receipt.hero_path, &receipt.animations, game, cancel)?;
+    motion::verify_models(archive, &receipt.hero_path, &receipt.animations, !receipt.model_enabled, game, cancel)?;
     resources::verify_compiled(archive, &receipt.effects, game, cancel)?;
     resources::verify_compiled(archive, &receipt.audio, game, cancel)?;
     materials::verify_compiled(archive, &receipt.materials, game, cancel)?;
@@ -1169,6 +1184,14 @@ impl<'a> ComponentService<'a> {
                     })?;
                     animations.files.extend(face.iter().map(|e| e.target.clone()));
                     animations.replacements.extend(face);
+                }
+                // A project that keeps the hero's own model: that model with its cloth
+                // set free on the menu scenes, for a menu animation replaced by one that
+                // moves the body (unless the project switched it off).
+                if crate::menu_cloth::carry_wanted(&project.customization) && !animations.replacements.is_empty() {
+                    self.clock.measure("Keep the hero's cloth moving on the menu screens", Some(span.id()), |_| {
+                        motion::stage_model(archive, &project.original_model, &mut animations, true, game, self.cancel, false)
+                    })?;
                 }
                 let effects =
                     self.clock
@@ -1569,7 +1592,7 @@ result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.an
         current_game: &Vpk,
     ) -> Result<()> {
         verify_audio_choices(project, receipt)?;
-        self.clock.measure("Validate installed character components",None,|_|{let selected=selection(project)?;let mut wanted=selected.targets();/* Recolored hero textures are named by the receipt, whose choices verify_audio_choices bound to the project. */wanted.extend(materials::packaged_textures(&receipt.materials).iter().map(|p|casefold(p)));/* Edited effect parts are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.effect_edits.entries.iter().map(|e|casefold(&e.target)));/* Ability objects' own files are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.ability_objects.own_files().iter().map(|p|casefold(p)));/* Item names files are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.item_names.packaged().iter().map(|p|casefold(p)));/* Heroes text files likewise (rows bound by verify_audio_choices). */wanted.extend(receipt.hero_tags.packaged().iter().map(|p|casefold(p)));/* The name picture's twin for other languages is named by the receipt (rows bound by verify_audio_choices). */wanted.extend(receipt.name_pictures.packaged().iter().map(|p|casefold(p)));if wanted!=receipt.files.keys().map(|p|casefold(p)).collect()||casefold(&compiled(&project.original_model)?)!=casefold(&compiled(&receipt.hero_path)?)||receipt.model_enabled!=project.customization.model_enabled(){return Err(fail("Character extras changed since this VPK was built. Rebuild before installing."));}if !receipt.model_enabled&&candidate.entries.keys().cloned().collect::<BTreeSet<_>>()!=wanted{return Err(fail("An asset-only VPK must contain exactly its reviewed character extras."));}let root=self.root(project)?.join(format!("install-customization-{}",uuid::Uuid::new_v4().simple()));deadlock_vpk::check_unlinked_path(&root,true).map_err(fail)?;fs::create_dir_all(&root).map_err(fail)?;let _owner=OwnedMounts{paths:vec![root.clone()],executor:None};for(path,hash)in &receipt.files{self.cancel.check()?;let raw=read(candidate,path)?;if sha(&raw)!=*hash{return Err(fail("Character component package hash differs from its build receipt."));}safety::atomic_write(&safety::inside(&root,path)?,raw)?;}verify_snapshot(current_game,receipt,&root,self.cancel)})
+        self.clock.measure("Validate installed character components",None,|_|{let selected=selection(project)?;let mut wanted=selected.targets();/* Recolored hero textures are named by the receipt, whose choices verify_audio_choices bound to the project. */wanted.extend(materials::packaged_textures(&receipt.materials).iter().map(|p|casefold(p)));/* Edited effect parts are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.effect_edits.entries.iter().map(|e|casefold(&e.target)));/* Ability objects' own files are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.ability_objects.own_files().iter().map(|p|casefold(p)));/* Item names files are named by the receipt, whose rows verify_audio_choices bound to the project. */wanted.extend(receipt.item_names.packaged().iter().map(|p|casefold(p)));/* Heroes text files likewise (rows bound by verify_audio_choices). */wanted.extend(receipt.hero_tags.packaged().iter().map(|p|casefold(p)));/* The menu graph of an animation that repeats while the hero is hovered is named by the receipt; verify_outputs computes it again from the rows and the game (motion::verify_graphs). */wanted.extend(receipt.animations.graphs.iter().map(|g|casefold(&g.target)));/* The hero's own model, carried for its cloth on the menu scenes, is named by the receipt; verify_outputs writes it again from the game's model (motion::verify_models), and the choice is compared below. */wanted.extend(receipt.animations.models.iter().map(|m|casefold(&m.target)));/* The name picture's twin for other languages is named by the receipt (rows bound by verify_audio_choices). */wanted.extend(receipt.name_pictures.packaged().iter().map(|p|casefold(p)));if wanted!=receipt.files.keys().map(|p|casefold(p)).collect()||casefold(&compiled(&project.original_model)?)!=casefold(&compiled(&receipt.hero_path)?)||receipt.model_enabled!=project.customization.model_enabled(){return Err(fail("Character extras changed since this VPK was built. Rebuild before installing."));}/* The hero's own model for its cloth: what a build of this project would carry now against what the receipt names (motion::carries_model), not a flag against a choice, so a package from a version that carried no model installs whenever a build would hold the same today. */if motion::carries_model(current_game,&project.original_model,&receipt.animations.replacements,crate::menu_cloth::carry_wanted(&project.customization),self.cancel)?==receipt.animations.models.is_empty(){return Err(fail("Character extras changed since this VPK was built. Rebuild before installing."));}if !receipt.model_enabled&&candidate.entries.keys().cloned().collect::<BTreeSet<_>>()!=wanted{return Err(fail("An asset-only VPK must contain exactly its reviewed character extras."));}let root=self.root(project)?.join(format!("install-customization-{}",uuid::Uuid::new_v4().simple()));deadlock_vpk::check_unlinked_path(&root,true).map_err(fail)?;fs::create_dir_all(&root).map_err(fail)?;let _owner=OwnedMounts{paths:vec![root.clone()],executor:None};for(path,hash)in &receipt.files{self.cancel.check()?;let raw=read(candidate,path)?;if sha(&raw)!=*hash{return Err(fail("Character component package hash differs from its build receipt."));}safety::atomic_write(&safety::inside(&root,path)?,raw)?;}verify_snapshot(current_game,receipt,&root,self.cancel)})
     }
 }
 
@@ -1601,7 +1624,7 @@ mod default_effect_rows_tests {
         let shown = project(&tops);
         let built_hidden = receipt(&chosen(&hidden).unwrap().built_effect_rows(|_| true), &[]);
         let built_shown = receipt(&chosen(&shown).unwrap().built_effect_rows(|_| true), &[]);
-        assert_eq!(built_hidden.trees.len(), 5);
+        assert_eq!(built_hidden.trees.len(), tops.len(), "one row for each effect of the group");
         assert!(built_shown.trees.is_empty());
         // The same choice: no new build.
         assert!(effect_rows_match(&chosen(&hidden).unwrap(), &built_hidden));

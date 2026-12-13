@@ -372,7 +372,7 @@ pub fn review_issues(
 /// `review_issues` with the conversion's gun plan (`service::weapon_plan`), so the
 /// kept moving parts are counted as the conversion keeps them: those on a gun
 /// that is left out leave with it. `motion_roots`: the Physics page's own saved
-/// selection (`customization.secondary_motion.roots`, not for a TangTang preset),
+/// selection (`customization.secondary_motion.roots`, not for a reference preset),
 /// so the group limit counts what Analyze would move
 /// (`secondary_bones::moving_groups`).
 #[allow(clippy::too_many_arguments)]

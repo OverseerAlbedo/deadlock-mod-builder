@@ -146,7 +146,7 @@ describe('Prepare model → Shape keys: Choose an expression (static)',()=>{
     expect(screen.getByText('Choices changed. Check again.')).toBeVisible();
     expect(screen.queryByText('No problems found.')).toBeNull();
     fireEvent.click(screen.getByRole('tab',{name:/Fit & review/}));
-    fireEvent.click(screen.getByRole('button',{name:'Prepare again'}));
+    fireEvent.click(screen.getByRole('button',{name:'Prepare model again'}));
     await vi.waitFor(()=>expect(native.preparationConvert).toHaveBeenCalledTimes(2));
     expect(native.preparationConvert.mock.calls.at(-1)![0].customization.face.weights).toEqual({'Face/Smile':.9});
     // A new preparation, not a correction of the last one (a correction keeps the expression it was made with).

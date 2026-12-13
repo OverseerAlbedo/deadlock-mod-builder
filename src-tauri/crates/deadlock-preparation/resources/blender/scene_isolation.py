@@ -523,7 +523,7 @@ def _ensure_materials(bpy, obj, receipt):
                 slot.link = 'DATA'
                 index = slot.slot_index
                 obj.data.materials[index] = placeholder
-    receipt.note(obj.name + ' had empty material slots; a placeholder material was assigned. Pick its look in Appearance.')
+    receipt.note(obj.name + ' had empty material slots; a placeholder material was assigned. Pick its look in Appearance & weapons.')
 
 
 def _remove_rigid_body(bpy, obj):

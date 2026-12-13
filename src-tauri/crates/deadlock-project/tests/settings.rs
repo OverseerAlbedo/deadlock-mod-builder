@@ -89,11 +89,31 @@ fn arms_for_new_models_default_to_the_models_own_arms_and_survive_a_save() {
     assert_eq!(deadlock_project::DEFAULT_ARMS, ["own", "fitted"]);
 }
 
+/// Settings → General → Breast motion for new models: off unless on is saved; a
+/// settings file from before the choice has none and means off.
+#[test]
+fn breast_motion_for_new_models_is_off_unless_saved_on_and_survives_a_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    fs::write(&path, r#"{"workspace":"C:/Work","default_arms":"fitted"}"#).unwrap();
+    assert!(!Settings::load(&path).unwrap().default_breast_motion);
+    assert!(!Settings::default().default_breast_motion);
+    let on = Settings { default_breast_motion: true, ..Default::default() };
+    on.save(&path).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["default_breast_motion"], true);
+    assert!(Settings::load(&path).unwrap().default_breast_motion);
+    let off = Settings { default_breast_motion: false, ..Default::default() };
+    off.save(&path).unwrap();
+    assert!(!Settings::load(&path).unwrap().default_breast_motion);
+}
+
 /// A settings file as 0.14.6 wrote it (every field it had, a custom theme and
 /// a chosen language): every value loads, and a save writes the same values
 /// back, so nothing chosen there is lost or changed by the update. 0.14.6 had
 /// no Arms for new models: it reads as the model's own arms ("own", the new
-/// default); it had no theme layer or 3D view backdrop either. Those are the
+/// default); it had no theme layer, 3D view backdrop or Breast motion for new
+/// models (off) either. Those are the
 /// fields a save adds, each with its default.
 #[test]
 fn a_settings_file_of_0_14_6_loads_and_saves_back_unchanged() {
@@ -122,8 +142,8 @@ fn a_settings_file_of_0_14_6_loads_and_saves_back_unchanged() {
     let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     let mut expected = earlier.clone();
     expected["default_arms"] = serde_json::json!("own");
-    // The layer behind the pages and the 3D view backdrop came later as well: their defaults are added.
-    for (key, value) in [("theme_effect", serde_json::json!(true)), ("theme_effect_strength", serde_json::json!("quiet")), ("theme_effect_motion", serde_json::json!(true)), ("theme_gradient", serde_json::json!(true)), ("view_backdrop", serde_json::json!(""))] {
+    // The layer behind the pages, the 3D view backdrop and Breast motion for new models came later as well: their defaults are added.
+    for (key, value) in [("default_breast_motion", serde_json::json!(false)), ("theme_effect", serde_json::json!(true)), ("theme_effect_strength", serde_json::json!("quiet")), ("theme_effect_motion", serde_json::json!(true)), ("theme_gradient", serde_json::json!(true)), ("view_backdrop", serde_json::json!(""))] {
         expected[key] = value;
     }
     assert_eq!(saved, expected, "the same fields with the same values, and the own arms and the theme layer defaults added");

@@ -150,7 +150,7 @@ pub fn selected(skel: &Skeleton) -> Result<Vec<usize>> {
             skel.names
                 .iter()
                 .position(|s| s == n)
-                .ok_or_else(|| format!("TangTang test bone missing: {n}").into())
+                .ok_or_else(|| format!("Reference test bone missing: {n}").into())
         })
         .collect::<Result<Vec<_>>>()?;
     for (j, &index) in indices.iter().enumerate() {

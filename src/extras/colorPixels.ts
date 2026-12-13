@@ -85,6 +85,31 @@ export function selectionPixels(target: SelectionTarget, data: Uint8ClampedArray
   for (let i = 0; i < data.length; i += 4) { const weight = select(target, data, i, outWidth); if (weight > 0) sum += weight; }
   return sum;
 }
+/** Turns a selection map into an outline, in place: a band along the border of what is selected
+ * (weight of a half or more beside less) keeps the light, full on the border and `OUTLINE_SECOND`
+ * one pixel further in, and the rest of the inside gets `inner` (0–1). A light through this map
+ * draws the edge of the selection and leaves its own color showing. The map repeats like the
+ * texture, so its own border is no edge. */
+export const OUTLINE_SECOND = 0.7;
+export function outlineSelection(data: Uint8ClampedArray, width: number, height: number, inner: number) {
+  const count = width * height;
+  // 0: not selected; 1: selected; 2: on the border; 3: beside the border.
+  const kind = new Uint8Array(count);
+  for (let i = 0; i < count; i++) kind[i] = data[i * 4] >= 128 ? 1 : 0;
+  const beside = (x: number, y: number, what: number) => {
+    const row = y * width;
+    return kind[row + ((x + width - 1) % width)] === what || kind[row + ((x + 1) % width)] === what
+      || kind[((y + height - 1) % height) * width + x] === what || kind[((y + 1) % height) * width + x] === what;
+  };
+  const border: number[] = [];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (kind[y * width + x] === 1 && beside(x, y, 0)) border.push(y * width + x);
+  for (const i of border) kind[i] = 2;
+  const second: number[] = [];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (kind[y * width + x] === 1 && beside(x, y, 2)) second.push(y * width + x);
+  for (const i of second) kind[i] = 3;
+  const values = [0, Math.round(Math.min(1, Math.max(0, inner)) * 255), 255, Math.round(OUTLINE_SECOND * 255)];
+  for (let i = 0; i < count; i++) data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = values[kind[i]];
+}
 /** The recipe applied to RGBA pixels in place. With `selection`, what that range selects is
  * written to `selection.out` in the same pass over the pixels (the recolor reads the same
  * original color), for the selection glow while a range is dragged. */

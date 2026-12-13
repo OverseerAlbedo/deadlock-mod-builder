@@ -3,7 +3,7 @@
  * filtered, counted and folded. Nothing here writes a row. */
 // i18n-area: motion
 import type { AnimationEntry, ClipGroup, ComponentCatalog } from '../components/AssetCatalog';
-import { mc, t } from '../i18n';
+import { m, mc, t } from '../i18n';
 import type { Project, ResourceReplacement } from '../models';
 import type { FitReport } from './motionTypes';
 
@@ -48,6 +48,17 @@ export interface MotionList {
 export type ClipScope = 'motion' | 'menu';
 export const inScope = (entry: AnimationEntry, scope: ClipScope) => (scope === 'menu') === Boolean(entry.menu_screen);
 
+/** Menu clips the menu graph names but the game is not known to show on any screen (by file name,
+ * case-blind): the Select screen lists one only while a saved row replaces it, with `UNSHOWN_MENU_LINE`.
+ * They stay among the animations a clip can be taken from. */
+export const UNSHOWN_MENU_CLIPS: readonly string[] = ['ui_main_menu', 'ui_matchmaking'];
+export const UNSHOWN_MENU_LINE = m('The game is not known to show this animation on any screen.');
+export const unshownMenuClip = (entry: Pick<AnimationEntry, 'label'>) => UNSHOWN_MENU_CLIPS.includes((entry.label ?? '').toLowerCase());
+/** Whether the Select screen leaves this menu clip out: one of `UNSHOWN_MENU_CLIPS` without a saved
+ * row the list shows (a row with a file or a taken animation). */
+export const leftOffMenu = (entry: Pick<AnimationEntry, 'label' | 'target'>, rows: readonly ResourceReplacement[]) =>
+  unshownMenuClip(entry) && !rows.some(row => Boolean(row.source || row.taken) && fold(row.target ?? '') === fold(entry.target));
+
 /** The list for a catalog (null: not loaded, every saved row is "other"). */
 export function motionList(catalog: ComponentCatalog | null, rows: ResourceReplacement[], scope: ClipScope = 'motion'): MotionList {
   if (!catalog) return {items: [], folded: [], others: rows.map((_, i) => i)};
@@ -70,6 +81,7 @@ export function motionList(catalog: ComponentCatalog | null, rows: ResourceRepla
     // A derived copy is not a row of its own (its parent's card names it), unless a row targets it.
     if (entry.derived_from && byTarget.has(fold(entry.derived_from)) && !row) continue;
     if (!inScope(entry, scope)) continue;
+    if (scope === 'menu' && !row && unshownMenuClip(entry)) continue;
     const item: ClipItem = {entry, row, index, derived: derived.get(key) ?? null, unnamed: !entry.graph_named};
     if (item.unnamed && !row) folded.push(item); else items.push(item);
   }

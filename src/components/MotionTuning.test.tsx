@@ -116,11 +116,40 @@ describe('Fine-tune movement', () => {
   });
   it('lists every part type, unmarked, before the model is analyzed', () => {
     mocks.physicsPresets.mockResolvedValue([]);
-    render(<SecondaryMotion project={motion(['胸上2.L', 'hair_a'], {}, {physics_kinds: {'胸上2.L': 'breast'}})} update={vi.fn()} disabled={false} report={null} fresh={false}/>);
+    render(<SecondaryMotion project={motion(['胸上2.L', 'hair_a'], {}, {physics_kinds: {'胸上2.L': 'breast'}, breast_motion: true})} update={vi.fn()} disabled={false} report={null} fresh={false}/>);
     expect(tabs()).toEqual(['Hair', 'Streamers and ribbons', 'Tails', 'Ears', 'Cloth', 'Long skirts', 'Accessories', 'Breasts', 'Butt', 'Gun charms']);
     fireEvent.click(chip('Breasts'));
     expect(screen.getByRole('group', {name: 'Fine-tune Breasts'})).toBeInTheDocument();
     expect(screen.getByText(/Every part type is listed\. After the next Analyze/)).toBeInTheDocument();
+  });
+  it('gives a long skirt the four sliders at automatic, stored under its own type and reset alone', () => {
+    mocks.physicsPresets.mockResolvedValue([]);
+    const update = vi.fn();
+    const report = {...inspected, secondary_motion: {preset: 'automatic', source_sha256: 's', proxy_sha256: 'p', proxy_positions: 18, groups: [], parts: [
+      {root: 'skirt_front', kind: 'long_skirt', reason: 'Long panels', roll_locked: false, review_recommended: false},
+      {root: 'skirt_back', kind: 'long_skirt', reason: 'Long panels', roll_locked: false, review_recommended: false},
+      {root: 'cape', kind: 'cloth', reason: 'Named cloth', roll_locked: false, review_recommended: false}]}} as unknown as typeof inspected;
+    const project = (tuning?: SecondaryMotionChoices['tuning']) => motion(['skirt_front', 'skirt_back', 'cape'], tuning ? {tuning} : {});
+    const {rerender} = render(<SecondaryMotion project={project()} update={update} disabled={false} report={report} fresh/>);
+    expect(chip('Long skirts')).toHaveAccessibleName('Long skirts, 2 parts in your model');
+    fireEvent.click(chip('Long skirts'));
+    const sliders = within(screen.getByRole('group', {name: 'Fine-tune Long skirts'}));
+    // The same four settings as Cloth, each starting at automatic over the same −100% to +100%.
+    for (const setting of ['stiffness', 'damping', 'gravity', 'swing range']) {
+      const slider = sliders.getByLabelText(`Long skirts ${setting}`);
+      expect(slider).toHaveValue('0');
+      expect(slider).toHaveAttribute('min', '-100');
+      expect(slider).toHaveAttribute('max', '100');
+      expect(slider).toHaveAttribute('aria-valuetext', 'Automatic');
+    }
+    expect(sliders.getAllByDisplayValue('Auto')).toHaveLength(4);
+    fireEvent.change(sliders.getByLabelText('Long skirts swing range'), {target: {value: '40'}});
+    expect(update).toHaveBeenLastCalledWith({tuning: {long_skirt: {swing: .4}}});
+    rerender(<SecondaryMotion project={project({long_skirt: {swing: .4}, cloth: {damping: .2}})} update={update} disabled={false} report={report} fresh/>);
+    expect(chip('Long skirts')).toHaveAccessibleName('Long skirts, 1 changed, 2 parts in your model');
+    fireEvent.click(chip('Long skirts'));
+    fireEvent.click(within(screen.getByRole('tabpanel')).getByRole('button', {name: 'Reset long skirts'}));
+    expect(update).toHaveBeenLastCalledWith({tuning: {cloth: {damping: .2}}});
   });
   it('moves between part types with the arrow keys, Home and End', () => {
     mocks.physicsPresets.mockResolvedValue([]);
@@ -193,13 +222,13 @@ describe('Fine-tune movement', () => {
     expect(screen.getByLabelText('Butt motion')).toBeChecked();
     expect(screen.getByLabelText('Butt swing range')).toBeEnabled();
   });
-  it('shows only the preset explanation for a TangTang preset', () => {
+  it('shows only the preset explanation for a reference preset', () => {
     mocks.physicsPresets.mockResolvedValue([]);
     render(<SecondaryMotion project={motion(['hair_a'], {preset: 'tangtang_r2'})} update={vi.fn()} disabled={false} report={null} fresh={false}/>);
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryByRole('slider')).toBeNull();
     expect(screen.queryByLabelText('Part type for hair_a')).toBeNull();
-    expect(screen.getByText(/exact R2 setup/)).toBeInTheDocument();
+    expect(screen.getByText(/exact tuned setup/)).toBeInTheDocument();
   });
   it('shows the no-moving-parts message in place of the chips, keeping the breast switch', () => {
     mocks.physicsPresets.mockResolvedValue([]);

@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 #[test]
 fn messages_name_the_labels_the_page_shows() {
     let page = include_str!("../../../../src/preparation/pageNames.ts");
-    for label in [page_names::PREPARE_MODEL, page_names::KEEP_PHYSICS_BONES, page_names::MESH_MAPPING_STEP, page_names::MOVING_PARTS_TAB, page_names::JOINT_MATCHES_TAB, page_names::GUN_TAB, page_names::REFRESH_MATCHES, page_names::REFRESH_THE_MATCHES, page_names::USE_DETECTED_GROUPS, page_names::LOAD_AND_CHECK, page_names::FIT_REVIEW_TAB, page_names::SHAPE_KEYS_TAB, page_names::FEET_GROUP, page_names::FEET_ON_THE_FLOOR] {
+    for label in [page_names::PREPARE_MODEL, page_names::PREPARE_MODEL_AGAIN, page_names::KEEP_PHYSICS_BONES, page_names::MESH_MAPPING_STEP, page_names::MOVING_PARTS_TAB, page_names::JOINT_MATCHES_TAB, page_names::GUN_TAB, page_names::REFRESH_MATCHES, page_names::REFRESH_THE_MATCHES, page_names::USE_DETECTED_GROUPS, page_names::LOAD_AND_CHECK, page_names::FIT_REVIEW_TAB, page_names::SHAPE_KEYS_TAB, page_names::FEET_GROUP, page_names::FEET_ON_THE_FLOOR] {
         assert!(page.contains(&format!("'{label}'")), "pageNames.ts has no label {label}");
     }
     assert!(page.contains(&format!("shapes:m('{}')", page_names::SHAPE_KEYS_TAB)), "pageNames.ts has no Shape keys tab");
@@ -43,6 +43,8 @@ fn messages_name_the_labels_the_page_shows() {
     assert!(fit.contains(&format!("label={{t('{}')}}", page_names::FEET_ON_THE_FLOOR)), "FitPanel.tsx has no {} cards", page_names::FEET_ON_THE_FLOOR);
     // The issue kinds the page offers a one-click fix for.
     let models = include_str!("../../../../src/preparation/models.ts");
+    // The earlier-version card's button reads as the one on Fit & review.
+    assert!(models.contains(&format!("prepare:m('{}')", page_names::PREPARE_MODEL_AGAIN)), "models.ts names another earlier-version button");
     let kinds = format!("export type IssueKind='{}'|'{}'|'{}';", following::STALE_KIND, secondary_bones::STALE_GROUPS_KIND, deadlock_preparation::leg_chains::ARM_TWINS_KIND);
     assert!(models.contains(&kinds), "models.ts has no {kinds}");
     let groups = secondary_bones::stale_groups_message();

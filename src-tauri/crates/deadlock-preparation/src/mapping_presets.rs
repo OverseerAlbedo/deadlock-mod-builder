@@ -90,6 +90,9 @@ pub fn capture(analysis: &Analysis, options: &PreparationOptions) -> Result<Pres
         "face_bones",
         "fit_floor",
         "fit_leg_joints",
+        "fit_hip_helpers",
+        "fit_hip_blend",
+        "fit_hip_push",
         "arm_skinning",
     ] {
         if let Some(value) = options.values.get(name) {
@@ -102,7 +105,30 @@ pub fn capture(analysis: &Analysis, options: &PreparationOptions) -> Result<Pres
         options: choices,
     })
 }
+/// The line shown when a preset that held a Feet on the floor way which can
+/// no longer be chosen is loaded; the project keeps its own way
+/// (`Restored::feet_way_changed`).
+pub const FEET_WAY_CHANGED: &str = "Saved mapping for this rig pair loaded. It was saved with Move the whole character up or down and the legs on the hero's joints, which can no longer be chosen; this project keeps its own Feet on the floor choice. Review the model before conversion.";
+
+/// A preset's choices as `restore` gives them, and whether its Feet on the
+/// floor way was left out.
+#[derive(Debug)]
+pub struct Restored {
+    pub options: PreparationOptions,
+    /// The preset held Move the whole character up or down with the legs on
+    /// the hero's joints (`fitting::earlier_on_joints_floor`), which version
+    /// 0.14.6 saved and `fitting::mode` no longer takes: its `fit_floor` is
+    /// left out, so the default Feet on the floor way is used
+    /// (`fitting::floor_in_use`), and every other choice is loaded as saved.
+    pub feet_way_changed: bool,
+}
+
 pub fn restore(preset: Preset, fingerprint: &str) -> Result<PreparationOptions> {
+    restore_noted(preset, fingerprint).map(|restored| restored.options)
+}
+
+/// As `restore`, and says whether the Feet on the floor way was changed.
+pub fn restore_noted(preset: Preset, fingerprint: &str) -> Result<Restored> {
     if preset.policy != POLICY || preset.fingerprint != fingerprint {
         return Err(invalid(
             "Saved mapping belongs to a different rig or mapping version.",
@@ -128,16 +154,26 @@ pub fn restore(preset: Preset, fingerprint: &str) -> Result<PreparationOptions> 
         "face_bones",
         "fit_floor",
         "fit_leg_joints",
+        "fit_hip_helpers",
+        "fit_hip_blend",
+        "fit_hip_push",
         "arm_skinning",
     ] {
         if let Some(value) = preset.options.values.get(name) {
             options.values.insert(name.into(), value.clone());
         }
     }
+    let feet_way_changed = crate::fitting::earlier_on_joints_floor(&options);
+    if feet_way_changed {
+        options.values.remove("fit_floor");
+    }
     crate::fitting::mode(&options)?;
     options.values.insert("reviewed".into(), false.into());
     options
         .values
         .insert("follow_motion_reviewed".into(), false.into());
-    Ok(options)
+    Ok(Restored {
+        options,
+        feet_way_changed,
+    })
 }

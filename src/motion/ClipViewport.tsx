@@ -7,6 +7,7 @@ import { floatBuffer, indexBuffer, type PreviewScene } from '../preview/packet';
 import { PreviewBoundary } from '../preview/PreviewBoundary';
 import { packetLength, sampleClip } from './clipPacket';
 import type { ClipPacket } from './motionTypes';
+import { GAME_ASPECT, GAME_FADE, GAME_SHIFT, HERO_GRID, verticalFov, type SelectView } from './selectView';
 import { useT } from '../i18n';
 import { useViewColors, useViewStage } from '../theme/ViewBackdrop';
 
@@ -115,41 +116,68 @@ function Clock({clock}: {clock: MutableRefObject<PlayerClock>}) {
   return null;
 }
 
-function Camera({scene}: {scene: PreviewScene}) {
+/** The free view's field of view (up and down, degrees). */
+const FREE_FOV = 35;
+
+function Camera({scene, view}: {scene: PreviewScene; view: SelectView | null}) {
   const {camera, gl, invalidate} = useThree();
   useEffect(() => {
+    if (view) {
+      // The hero selection screen's own camera, fixed: where the game's map puts it, the scene a
+      // little right of the middle as the game's layout draws it.
+      camera.up.set(...view.up);
+      camera.position.set(...view.position);
+      camera.lookAt(new Vector3(...view.position).add(new Vector3(...view.forward)));
+      if (camera instanceof PerspectiveCamera) {
+        camera.fov = verticalFov(view.fov); camera.near = view.near; camera.far = view.far;
+        camera.setViewOffset(GAME_ASPECT, 1, -GAME_SHIFT * GAME_ASPECT, 0, GAME_ASPECT, 1);
+      }
+      invalidate();
+      return () => { if (camera instanceof PerspectiveCamera) camera.clearViewOffset(); };
+    }
     const {min, max} = scene.metadata.bounds;
     const center = new Vector3(...min).add(new Vector3(...max)).multiplyScalar(.5);
     const radius = Math.max(new Vector3(...max).distanceTo(new Vector3(...min)) * .5, .01) * 1.15;
     camera.up.set(0, 0, 1);
     camera.position.copy(center).add(new Vector3(radius * 1.7, -radius * 2.2, radius * .4));
-    if (camera instanceof PerspectiveCamera) { camera.near = radius / 1000; camera.far = radius * 100; camera.updateProjectionMatrix(); }
+    if (camera instanceof PerspectiveCamera) { camera.fov = FREE_FOV; camera.near = radius / 1000; camera.far = radius * 100; camera.updateProjectionMatrix(); }
     const controls = new OrbitControls(camera, gl.domElement);
     controls.target.copy(center); controls.update(); invalidate();
     return () => controls.dispose();
-  }, [scene, camera, gl, invalidate]);
+  }, [scene, view, camera, gl, invalidate]);
   return null;
 }
 
 /** The prepared character playing one clip, with the game's clip as a see-through second figure in
- * Both. The clip plays in place (root motion is not applied). */
-export default function ClipViewport({scene, main, ghost, clock}: {scene: PreviewScene; main: ClipPacket; ghost: ClipPacket | null; clock: MutableRefObject<PlayerClock>}) {
+ * Both. The clip plays in place (root motion is not applied). With `gameView` the picture is the
+ * hero selection screen's: its camera, a 16:9 frame, the game's fade on the left and the place of
+ * the hero grid marked; the view cannot be turned then. */
+export default function ClipViewport({scene, main, ghost, clock, gameView = null}: {scene: PreviewScene; main: ClipPacket; ghost: ClipPacket | null; clock: MutableRefObject<PlayerClock>; gameView?: SelectView | null}) {
   const t = useT(), view = useViewColors(), stage = useViewStage();
   const geometries = useGeometry(scene);
   const {min, max} = scene.metadata.bounds;
   const center = new Vector3(...min).add(new Vector3(...max)).multiplyScalar(.5);
   const span = Math.max(new Vector3(...max).distanceTo(new Vector3(...min)), .01);
   const floor = Math.min(min[2], 0);
-  return <PreviewBoundary><div className="clip-canvas" data-testid="clip-canvas" {...stage}>
-    <Canvas frameloop="always" camera={{fov: 35}} dpr={[1, 1.5]} fallback={<div className="empty-state">{t('A WebGL 2 capable graphics driver is required for this preview.')}</div>}>
+  // The backdrop fills the whole card in the free view, and only the screen's frame in the game view.
+  const {style: backdrop, ...look} = stage;
+  const share = (value: number) => `${(value * 100).toFixed(2)}%`;
+  return <PreviewBoundary><div className={gameView ? 'clip-canvas game-view' : 'clip-canvas'} data-testid="clip-canvas" {...look} style={gameView ? undefined : backdrop}>
+    <div className="clip-frame" style={gameView ? backdrop : undefined}>
+    <Canvas frameloop="always" camera={{fov: FREE_FOV}} dpr={[1, 1.5]} fallback={<div className="empty-state">{t('A WebGL 2 capable graphics driver is required for this preview.')}</div>}>
       <hemisphereLight args={['#f4f7f9', view.ground, 1.4]}/>
       <directionalLight position={[60, -40, 120]} intensity={1.8}/>
       <directionalLight position={[-60, 50, 40]} intensity={.5}/>
-      <Camera scene={scene}/>
+      <Camera scene={scene} view={gameView}/>
       <Clock clock={clock}/>
       <Figure scene={scene} geometries={geometries} packet={main} ghost={false} clock={clock}/>
       {ghost && <Figure scene={scene} geometries={geometries} packet={ghost} ghost clock={clock}/>}
-      <gridHelper args={[span * 3, 30, view.grid[0], view.grid[1]]} position={[center.x, center.y, floor]} rotation={[Math.PI / 2, 0, 0]}/>
+      {/* The selection screen shows no floor, and its camera sees the hero's floor tilted. */}
+      {!gameView && <gridHelper args={[span * 3, 30, view.grid[0], view.grid[1]]} position={[center.x, center.y, floor]} rotation={[Math.PI / 2, 0, 0]}/>}
     </Canvas>
+    {gameView && <div className="clip-frame-marks" aria-hidden="true" style={{background: `linear-gradient(90deg, ${view.edge} 0%, transparent ${share(GAME_FADE)})`}}>
+      <span className="clip-frame-grid" style={{left: share(HERO_GRID.left), top: share(HERO_GRID.top), width: share(HERO_GRID.width), height: share(HERO_GRID.height)}}>{t('Hero grid')}</span>
+    </div>}
+    </div>
   </div></PreviewBoundary>;
 }

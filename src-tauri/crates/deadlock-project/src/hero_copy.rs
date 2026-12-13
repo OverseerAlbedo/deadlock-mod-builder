@@ -125,6 +125,8 @@ pub const CUSTOMIZATION_FIELDS: &[(&str, Carry)] = &[
     ("part_effects", Dropped),
     // Map textures are the same for every hero.
     ("map_textures", Carried),
+    // Asked for because of the old hero’s menu animations and cloth.
+    ("menu_cloth_model", Dropped),
     ("extensions", Dropped),
 ];
 
@@ -162,6 +164,10 @@ pub const PREPARATION_KEYS: &[(&str, Carry)] = &[
     ("face_mouth_shape", Dropped),
     ("fit_floor", Carried),
     ("fit_leg_joints", Carried),
+    // Smoother hips: the three hip fixes are the model's, not the hero's.
+    ("fit_hip_helpers", Carried),
+    ("fit_hip_blend", Carried),
+    ("fit_hip_push", Carried),
     ("arm_skinning", Carried),
     ("influence_limit", Carried),
     ("target_roles", Remade),
@@ -209,20 +215,21 @@ pub fn moved_material(path: &str, from_model: &str, to_model: &str) -> String {
     }
 }
 
-/// A project name with the hero in it: letters, numbers, spaces and underscores, at most 41.
+/// A project name with the hero in it: letters and numbers of any script, spaces and
+/// underscores, at most `PROJECT_NAME_MAX` characters.
 pub fn copy_name(name: &str, hero: &str) -> String {
     let clean = |text: &str| -> String {
-        let mapped: String = text.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == ' ' { c } else { ' ' }).collect();
+        let mapped: String = text.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == ' ' { c } else { ' ' }).collect();
         mapped.split_whitespace().collect::<Vec<_>>().join(" ")
     };
     let hero = clean(hero);
     let hero = if hero.is_empty() { "copy".to_owned() } else { hero };
     let mut base = clean(name);
-    if !base.starts_with(|c: char| c.is_ascii_alphabetic()) { base = format!("Character {base}").trim().to_owned(); }
-    let room = 41usize.saturating_sub(hero.len() + 1).max(1);
+    if !base.starts_with(char::is_alphanumeric) { base = format!("Character {base}").trim().to_owned(); }
+    let room = crate::PROJECT_NAME_MAX.saturating_sub(hero.chars().count() + 1).max(1);
     let base: String = base.chars().take(room).collect::<String>().trim_end().to_owned();
     let joined = format!("{base} {hero}");
-    joined.chars().take(41).collect::<String>().trim_end().to_owned()
+    joined.chars().take(crate::PROJECT_NAME_MAX).collect::<String>().trim_end().to_owned()
 }
 
 fn plural(count: usize, one: &str, many: &str) -> String {
@@ -257,7 +264,7 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
     let Customization {
         schema: customization_schema, enabled, model_enabled, hero_path: _, icons, item_icons,
         animations, effects, audio, clothing, physics, cloth_setup, secondary_motion, appearance,
-        equipment, face, face_layers, hero_materials, effect_edits, ability_objects, item_names, hero_tags, name_pictures, hero_colors, name_area, reload_door: _, part_effects: _, map_textures, extensions,
+        equipment, face, face_layers, hero_materials, effect_edits, ability_objects, item_names, hero_tags, name_pictures, hero_colors, name_area, reload_door: _, part_effects: _, map_textures, menu_cloth_model: _, extensions,
     } = customization;
     let mut report = CopyReport { from_hero: if from_hero.is_empty() { "the original hero".into() } else { from_hero.clone() }, ..Default::default() };
     let carried = |report: &mut CopyReport, text: String| report.carried.push(text);
@@ -278,7 +285,7 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
     if roles > 0 { carried(&mut report, format!("Body roles on your model's bones ({roles})")); }
     let parts = entries(&preparation_options, "physics_roots");
     if parts > 0 { carried(&mut report, format!("Moving parts ({})", plural(parts, "group", "groups"))); }
-    if ["fit_mode", "fit_floor", "fit_leg_joints", "fit_arm_joints", "fit_finger_curl", "fit_finger_joints", "fit_foot_turn", "fit_own_arms", "arm_skinning", "shape_key_mode"].iter().any(|k| options.values.contains_key(*k)) {
+    if ["fit_mode", "fit_floor", "fit_leg_joints", "fit_arm_joints", "fit_finger_curl", "fit_finger_joints", "fit_foot_turn", "fit_own_arms", "fit_hip_helpers", "fit_hip_blend", "fit_hip_push", "arm_skinning", "shape_key_mode"].iter().any(|k| options.values.contains_key(*k)) {
         carried(&mut report, "Fit and shape key choices".into());
     }
     if options.values.contains_key("scene") { carried(&mut report, "Scene object choices".into()); }

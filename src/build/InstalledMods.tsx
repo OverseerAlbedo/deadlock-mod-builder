@@ -8,7 +8,7 @@ import { Section, StateLabel } from '../components/Primitives';
 import {
   contentsOf, contentsText, fromText, heroNames, heroText, hasItems, isOther, kindName, KIND_ORDER, matchesHero, matchesMade, matchesSearch,
   megabytes, readableStem, sharedText, stateOf, summary, type HeroFilter, type MadeFilter,
-  AREA_FILES, HELD_LINES, HELD_TITLES, OWN_FILE, OWN_FILES, TAGS_FILE_NAME, heldKinds, heroesOf, modBadges,
+  AREA_FILES, HELD_LINES, HELD_TITLES, OWN_FILE, OWN_FILES, TAGS_FILE_NAME, heldKinds, heroesOf, modBadges, rebuildLines, sharedFact,
 } from './installedModsText';
 import { tc, tp, useT } from '../i18n';
 import { T } from '../i18n/T';
@@ -213,7 +213,7 @@ export function InstalledMods({busy = false, expert = true, onOpenProject}: {bus
           disabled={disabled || maps.working} pack={mapPack} setPack={setMapPack}
           reveal={mapsFound ? () => void reveal(mapsFound.path) : undefined} close={() => { setMapPack(false); openItems(null); }}/></li>}
         {shown.map(mod => {
-          const state = stateOf(mod), shared = sharedText(mod), isOpen = open === mod.path, hides = check?.hidden.includes(mod.file), takesArea = check?.area_lost_to?.includes(mod.file);
+          const state = stateOf(mod), shared = sharedText(mod), isOpen = open === mod.path, hides = check?.hidden.includes(mod.file), takesArea = check?.area_lost_to?.includes(mod.file), takesText = check?.text_lost_to?.includes(mod.file);
           // A file of nothing but files for every hero: the badge says it in place of the words "Every hero".
           const badges = modBadges(mod), onlyEvery = badges.includes('every-hero') && !heroNames(mod).length;
           return <Fragment key={mod.path}><li className={`installed-row${isOpen ? ' open' : ''}`}>
@@ -226,7 +226,9 @@ export function InstalledMods({busy = false, expert = true, onOpenProject}: {bus
             </div>
             <div className="installed-what"><span>{summary(mod)}</span><small>{fromText(mod)}</small>{shared && <small className="installed-shared">{shared}</small>}
               {hides && <small className="installed-shared">{t('Its hero text does not show while this app’s hero tags file is installed (both change the same game file; the app’s file comes first).')}</small>}
-              {takesArea && <small className="installed-shared">{t('It changes the game’s style files for the hero’s name and has a lower number than this app’s hero tags file, so the name area of your mods does not show while it is installed.')}</small>}</div>
+              {takesArea && <small className="installed-shared">{t('It changes the game’s style files for the hero’s name and has a lower number than this app’s hero tags file, so the name area of your mods does not show while it is installed.')}</small>}
+              {rebuildLines(mod).map(line => <small key={line} className="installed-shared">{line}</small>)}
+              {takesText && <small className="installed-shared">{t('It changes the game’s hero text and has a lower number than this app’s hero tags file, so the tag words of your mods do not show while it is installed.')}</small>}</div>
             <div className="installed-state">{state.label && <StateLabel tone={state.tone}>{state.label}</StateLabel>}</div>
             <div className="installed-actions">
               {mod.status === 'needs_update' && <button type="button" className="primary" disabled={disabled} onClick={() => void update([mod])} aria-label={t('Update {file}', {file: mod.file})}>{t('Update')}</button>}
@@ -254,6 +256,7 @@ function OwnRow({file, mod, check, open, disabled, toggle}: {file: string; mod: 
     {/* Named by what it is, as the items file and the map textures file are, with the same own-file chip. */}
     <div className="installed-hero"><b>{t(TAGS_FILE_NAME)}</b><ReachBadge kind="all-mods"/><span className="installed-badge">{t(OWN_FILE)}</span></div>
     <div className="installed-what"><span>{held.length ? held.map(([kind, holds]) => t(HELD_LINES[kind], {heroes: nameList(heroesOf(holds))})).join(' · ') : t('Nothing from your mods now')}</span><small>{t('Written by this app at every install')}</small>
+      {(check?.text_lost_to?.length ?? 0) > 0 && <small className="installed-shared">{t('The tag words do not show: {files} has a lower number and also changes the game’s hero text, so the game reads its copy first.', {files: nameList(check?.text_lost_to ?? [])})}</small>}
       {(check?.area_lost_to?.length ?? 0) > 0 && <small className="installed-shared">{t('The name area does not show: {files} has a lower number and also changes the game’s style files for the hero’s name, so the game reads its copy first.', {files: nameList(check?.area_lost_to ?? [])})}</small>}</div>
     <div className="installed-state"><StateLabel tone={state.tone}>{state.label}</StateLabel></div>
     <div className="installed-actions">
@@ -291,7 +294,7 @@ function OwnDetails({file, check, expert, detailsRef, disabled = false, reveal, 
       {expert && <><dt>{t('Game files')}</dt><dd className="mono">{OWN_FILES.concat(held.some(([kind]) => kind === 'area') ? AREA_FILES : []).join(' · ')}</dd></>}
       <dt>{t('Number')}</dt><dd>{t('{file}: the lowest free number, so the game reads it before any other mod that changes hero text.', {file})}</dd>
       <dt>{t('Good to know')}</dt><dd><ul className="own-facts">
-        <li>{t('Several mods can change hero tags; the game would show only one of them. This one file holds the tag words of every mod this app installed, so all of them show.')}</li>
+        <li>{sharedFact(held.map(([kind]) => kind))}</li>
         <li>{off ? t('While it is switched off, the app does not write it, not even at an install.') : t('The app writes it again at every install. Rebuild writes it now, from your installed mods and the game’s current text.')}</li>
         <li>{t('No Update: it holds no hero model. Deleting it by hand is harmless: your tag words stop showing until the next install or Rebuild writes it again.')}</li>
       </ul></dd>
@@ -335,7 +338,7 @@ function Details({mod, refs, draft, setDraft, labelState, save, reset, reveal, r
         : made
         ? built
         : t('Not made by this app, or installed by it before it kept a record of installs')}</dd>
-      <dt>{tc('column', 'State')}</dt><dd>{stateOf(mod).label}{mod.note && ` · ${mod.note}`}</dd>
+      <dt>{tc('column', 'State')}</dt><dd>{stateOf(mod).label}{mod.note && ` · ${mod.note}`}{rebuildLines(mod).map(line => ` · ${line}`).join('')}</dd>
       <dt><label htmlFor="installed-label-input">{t('Your label')}</label></dt><dd className="installed-label-field">
         {mod.identity ? <>
           <input id="installed-label-input" ref={refs.label} value={draft} maxLength={80} placeholder={t('For example: main skin')} onChange={event => setDraft(event.target.value)}

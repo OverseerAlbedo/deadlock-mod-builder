@@ -71,7 +71,7 @@ export function TagColors({project, update, disabled}: {project: Project; update
             </div>
           </div>
           {open === k && settable && <div className="ss-color-picker">
-            <ColorPicker label={label} value={shown} original={game ?? UNKNOWN_GAME} originalLabel={t('Game')} changed={Boolean(mine)} disabled={disabled} quick={false}
+            <ColorPicker label={label} value={shown} original={game ?? UNKNOWN_GAME} originalLabel={t('Game')} changed={Boolean(mine)} disabled={disabled} quick={false} square
               onChange={color => update(withTagColor(project, k, toHex(color)))} onReset={() => update(withTagColor(project, k, null))}/>
           </div>}
         </div>;

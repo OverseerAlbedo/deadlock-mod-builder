@@ -2,7 +2,7 @@
 import { useId, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import { m, t, tp, useT } from '../../i18n';
 import type { DefaultArms, Project } from '../../models';
-import { floorFor, FLOOR_HELP, LEGS_ON_HERO_JOINTS, LEG_JOINT_CHOICES, LEG_JOINT_HELP, nextSentence, ownArmsBlocked, ownArmsExtremeHero, ownArmsFallbackLine, type FLOOR_CHOICES, type FloorFit, type LegJointFit, type FaceReach, type OwnArmsSummary, type PreparationAnalysis, type PreparationOptions, type PreparationResult } from '../models';
+import { floorFor, FLOOR_HELP, HIP_FIX_KEYS, LEGS_ON_HERO_JOINTS, LEG_JOINT_CHOICES, LEG_JOINT_HELP, nextSentence, ownArmsBlocked, ownArmsExtremeHero, ownArmsFallbackLine, type FLOOR_CHOICES, type FloorFit, type LegJointFit, type FaceReach, type OwnArmsSummary, type PreparationAnalysis, type PreparationOptions, type PreparationResult } from '../models';
 import { Check } from '../../components/CustomizationPages';
 import { NumberField } from '../../components/MaterialEditor';
 import { StudioCard } from '../../studio/Studio';
@@ -10,6 +10,7 @@ import { StudioChipPanel, StudioChips, StudioOptionCards, type StudioChip, type 
 import { PrepIcon } from '../PreparationChrome';
 import { BUTTON_NAMES } from '../pageNames';
 import { faceChipDetail, FacePanel, faceRowsUsed } from './FacePanel';
+import { hipsChipWord, SmootherHips } from './SmootherHips';
 
 /** The groups of Fit & review, one open at a time (Face in the game: rigged models only). The
  * shape keys have their own tab (`ShapeKeysPanel`). */
@@ -49,9 +50,10 @@ const LEG_WORDS:Record<LegJointFit,string>={pelvis:m('Pelvis bone'),joints:m('He
  * show their current choice and open their group beside the viewer, option cards where the app had
  * drop-downs (each keeps the drop-down's name as a radio group), the last conversion's leg
  * measurements, what Prepare model confirms, Save mapping preset and the repeat actions. */
-export function FitPanel({hero,weaponOnly,options,busy,changeOptions,floorChoices,floor,floorDefaultWay,setFloorReset,legsOnJoints,floorConflict,floorReset,preserving,legJoints,changeLegJoints,legMeasured,analysis,expert,followingCount,reviewed,project,savePreset,savedPreset,presetKey:key,result,review,prepareModel,group,setGroup,defaultFit='preserve_proportions',defaultArms='own',changeFace,faceReach}:{
+export function FitPanel({hero,weaponOnly,options,busy,changeOptions,floorChoices,floor,floorDefaultWay,setFloorReset,legsOnJoints,floorConflict,floorReset,preserving,legJoints,changeLegJoints,legMeasured,kneesAway=null,analysis,expert,followingCount,reviewed,project,savePreset,savedPreset,presetKey:key,result,review,prepareModel,group,setGroup,defaultFit='preserve_proportions',defaultArms='own',changeFace,faceReach}:{
   /** Settings → Default fit for new models: the Model fitting card that carries the "default" badge. */defaultFit?:FitMode;
-  /** Settings → Arms for new models: the Arms row that carries the "default" badge. */defaultArms?:ArmsChoice;hero:string;weaponOnly:boolean;options:PreparationOptions;busy:boolean;changeOptions:(values:Partial<PreparationOptions>)=>void;floorChoices:typeof FLOOR_CHOICES;/** The Feet on the floor way in use: the stored one, or the default when none was chosen. */floor:FloorFit;/** The way used when none is chosen (`floorDefault`). */floorDefaultWay:FloorFit;setFloorReset:Dispatch<SetStateAction<boolean>>;legsOnJoints:boolean;floorConflict:boolean;floorReset:boolean;preserving:boolean;legJoints:NonNullable<PreparationOptions['fit_leg_joints']>;changeLegJoints:(value:string)=>void;legMeasured:string|null;analysis:PreparationAnalysis;expert:boolean;followingCount:number;reviewed:boolean;project:Project;savePreset:()=>Promise<void>;savedPreset:string;/** The current choices' key (the page's `key`). */presetKey:string;result:PreparationResult|null;review:()=>Promise<void>;prepareModel:()=>Promise<void>;
+  /** Settings → Arms for new models: the Arms row that carries the "default" badge. */defaultArms?:ArmsChoice;hero:string;weaponOnly:boolean;options:PreparationOptions;busy:boolean;changeOptions:(values:Partial<PreparationOptions>)=>void;floorChoices:typeof FLOOR_CHOICES;/** The Feet on the floor way in use: the stored one, or the default when none was chosen. */floor:FloorFit;/** The way used when none is chosen (`floorDefault`). */floorDefaultWay:FloorFit;setFloorReset:Dispatch<SetStateAction<boolean>>;legsOnJoints:boolean;floorConflict:boolean;floorReset:boolean;preserving:boolean;legJoints:NonNullable<PreparationOptions['fit_leg_joints']>;changeLegJoints:(value:string)=>void;legMeasured:string|null;
+  /** The last conversion's knees, when far enough from the hero's to suggest Leg joints "joints" (`kneeSuggestion`). */kneesAway?:{inches:number;share:number}|null;analysis:PreparationAnalysis;expert:boolean;followingCount:number;reviewed:boolean;project:Project;savePreset:()=>Promise<void>;savedPreset:string;/** The current choices' key (the page's `key`). */presetKey:string;result:PreparationResult|null;review:()=>Promise<void>;prepareModel:()=>Promise<void>;
   /** The open group (the page keeps it, so Open section can choose it); null = the default. */group:FitGroup|null;setGroup:(group:FitGroup)=>void;
   /** Face in the game: stores its choices and refreshes the joint matches. */changeFace?:(values:Partial<PreparationOptions>)=>void;
   /** Where the last conversion put the model's eyes (kept until the next conversion, so a change of
@@ -74,11 +76,14 @@ export function FitPanel({hero,weaponOnly,options,busy,changeOptions,floorChoice
   const fallbackReason=(options.fit_own_arms!==false?blocked:null)??converted;
   // Turn the feet toward the hero's measures the model's own foot skin: rigged sources only.
   const rigged=project.model_input_mode!=='unrigged_humanoid';
+  // The Legs chip shows the Leg joints choice and, for a model with its own skeleton, Smoother hips (on, partly, off).
+  const legWord=preserving?LEG_WORDS[legJoints]?t(LEG_WORDS[legJoints]):legJoints:null;
+  const legsDetail=rigged?[legWord,t(hipsChipWord(options))].filter(Boolean).join(' · '):legWord??t('Not used');
   const chips:StudioChip<FitGroup>[]=[
     ...(!weaponOnly?[
       {id:'proportions' as const,label:t('Proportions'),detail:!preserve?t('Match hero'):ownArms?t('Preserve, own arms'):t('Preserve, arms fitted')},
       {id:'feet' as const,label:t('Feet'),detail:FLOOR_WORDS[floor]?t(FLOOR_WORDS[floor]):floor,tone:floorConflict?'attention' as const:undefined},
-      {id:'legs' as const,label:t('Legs'),detail:preserving?LEG_WORDS[legJoints]?t(LEG_WORDS[legJoints]):legJoints:t('Not used'),tone:preserving?undefined:'quiet' as const},
+      {id:'legs' as const,label:t('Legs'),detail:legsDetail,tone:preserving||(rigged&&HIP_FIX_KEYS.every(key=>options[key]===true))?undefined:'quiet' as const},
       {id:'arms' as const,label:t('Arms & hands'),detail:arms==='smooth_twist'?t('Smooth twist'):t('Your weights')},
     ]:[]),
     ...(!weaponOnly&&project.model_input_mode==='rigged_humanoid'&&changeFace?[{id:'face' as const,label:t('Face in the game'),detail:faceChipDetail(options,faceReach),tone:Object.values(faceRowsUsed(options,faceReach)).some(Boolean)?undefined:'quiet' as const}]:[]),
@@ -152,6 +157,8 @@ export function FitPanel({hero,weaponOnly,options,busy,changeOptions,floorChoice
             <p className="studio-note prep-fit-sub">{nextSentence(t('For knees that stretch in deep bends.'),conversion)}</p>
             <StudioOptionCards label={t('Leg joints')} name={`${base}-legs`} options={legOptions} value={legJoints} disabled={busy} onChange={changeLegJoints}/>
           </>:<p className="studio-note prep-fit-sub">{t('Leg joints is offered only with Model fitting → Preserve source proportions (under Proportions). Match hero proportions places the legs on the hero’s joints by itself.')}</p>}
+          {/* With either fit: the push-out helper comes only with the model's own arm or ankle bones (own arms, or Shorten the shins in use). */}
+          <SmootherHips options={options} busy={busy} rigged={rigged} ownBones={ownArms||(preserving&&floor==='shins'&&!floorConflict)} ownArms={t(ARMS_TITLES.own)} shins={t(FLOOR_TITLES.shins)} changeOptions={changeOptions}/>
         </>}
         {open==='arms'&&<>
           <h4 className="prep-fit-heading">{t('Arm skinning')}</h4>
@@ -170,6 +177,7 @@ export function FitPanel({hero,weaponOnly,options,busy,changeOptions,floorChoice
     </StudioCard>}
     {(legMeasured||ownArmsLine)&&<StudioCard className="prep-last-conversion" title={t('Last conversion')} actions={<small className="studio-note">{t('measured after the fit')}</small>}>
       {legMeasured&&<p className="prep-fit-measured" role="status" aria-label={t('Leg joints measured')}>{legMeasured}</p>}
+      {kneesAway&&<div className="prep-check-suggestion" role="note"><p>{t('Your model’s knees sit {knee} in from the hero’s knee joints ({percent}% of the hero’s height), so they can fold when the knees bend deeply, as in a jump. “{choice}” puts the knees on the hero’s joints. Then prepare the model again.',{knee:kneesAway.inches.toFixed(1),percent:(kneesAway.share*100).toFixed(1),choice:t(LEG_TITLES.joints)})}</p><div className="row"><button disabled={busy} onClick={()=>{setGroup('legs');changeLegJoints('joints');}}>{t('Choose “{choice}”',{choice:t(LEG_TITLES.joints)})}</button></div></div>}
       {ownArmsLine&&<p className="prep-fit-measured" role="status" aria-label={t('Own arms made')}>{ownArmsLine}</p>}
     </StudioCard>}
     <StudioCard className="prep-confirmations" title={t('What Prepare model confirms')}>

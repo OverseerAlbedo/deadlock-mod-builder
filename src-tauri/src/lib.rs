@@ -34,6 +34,7 @@ pub mod reset_questions;
 pub mod setup_test;
 pub mod sound_edit;
 pub mod taken_clips;
+pub mod timing_runs;
 pub mod troubleshooting;
 pub mod vpk_slots;
 pub mod workflows;

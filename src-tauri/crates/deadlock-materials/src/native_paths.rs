@@ -61,7 +61,7 @@ fn too_long(material: &str, path: &Path, length: usize) -> String {
         .and_then(|(_, file)| file.strip_suffix(".vmat")?.rsplit_once('_'))
         .map_or(0, |(name, _)| name.chars().count());
     let fix = if readable >= PREPARED_NAME_CHARS + over {
-        "Prepare the model again (step 2, Prepare again): this version gives materials shorter names, and your material choices are kept."
+        "Prepare the model again (step 2, Prepare model again): this version gives materials shorter names, and your material choices are kept."
     } else {
         "Move the Community SDK folder to a shorter path (for example C:\\CSDK13) and choose it again in Settings, or give the material a shorter name in Blender and prepare the model again."
     };

@@ -4,7 +4,7 @@ import reference from '../src-tauri/crates/deadlock-project/tests/fixtures/refer
 import type { AnalysisResult, Project, Settings, TimingReport } from './models';
 
 const mocks = vi.hoisted(() => ({
-  sessionRecovery:vi.fn(),dismissRecovery:vi.fn(),restoreAutosave:vi.fn(),autosaveProject:vi.fn(),clearAutosaves:vi.fn(),testSetup:vi.fn(),prebuildWarnings:vi.fn(),checkSettingFields:vi.fn(),heroProportions:vi.fn(),operationDurations:vi.fn(),buildProject:vi.fn(),  inspectProject:vi.fn(),analyzeMaterials:vi.fn(),importSourcePackage:vi.fn(),detectSettings:vi.fn(),setupStatus:vi.fn(),settings:vi.fn(),saveSettings:vi.fn(),newProject:vi.fn(),openProject:vi.fn(),preparationEarlierLegWay:vi.fn(),saveProject:vi.fn(),analyze:vi.fn(),cancel:vi.fn(),latestTimings:vi.fn(),timings:vi.fn(),logs:vi.fn(),logText:vi.fn(),saveLog:vi.fn(),
+  sessionRecovery:vi.fn(),dismissRecovery:vi.fn(),restoreAutosave:vi.fn(),autosaveProject:vi.fn(),clearAutosaves:vi.fn(),testSetup:vi.fn(),prebuildWarnings:vi.fn(),checkSettingFields:vi.fn(),heroProportions:vi.fn(),operationDurations:vi.fn(),buildProject:vi.fn(),  inspectProject:vi.fn(),analyzeMaterials:vi.fn(),importSourcePackage:vi.fn(),detectSettings:vi.fn(),setupStatus:vi.fn(),settings:vi.fn(),saveSettings:vi.fn(),newProject:vi.fn(),openProject:vi.fn(),preparationEarlierLegWay:vi.fn(),saveProject:vi.fn(),saveProjectAs:vi.fn(),analyze:vi.fn(),cancel:vi.fn(),latestTimings:vi.fn(),timings:vi.fn(),logs:vi.fn(),logText:vi.fn(),saveLog:vi.fn(),
   invoke:vi.fn(),setTheme:vi.fn(),open:vi.fn(),save:vi.fn(),ask:vi.fn(),drop:vi.fn(),close:vi.fn(),desktop:true,
   discoverExtras:vi.fn(),preview:vi.fn(),previewExtra:vi.fn(),validateAssetPath:vi.fn(),scanInstalledMods:vi.fn(),checkHeroTags:vi.fn(),rebuildHeroTags:vi.fn(),
 }));
@@ -20,6 +20,7 @@ import { App, AUTOSAVE_MS } from './App';
 import { inspected, reviewedProject } from './build/testFixtures';
 import { version as APP_VERSION } from '../package.json';
 import { resetHeroTags } from './build/heroTagsCheck';
+import { refreshTextures, TextureStore } from './preview/textures';
 
 const draft = reference.cases[0].expected as unknown as Project;
 const settings: Settings = {steam:'',deadlock:'',pak:'',csdk:'',resourcecompiler:'',cswin:'',cswin_resourcecompiler:'',model_backend:'auto',model_game:'',model_format:'auto',optional_cs2:'',source2viewer:'',vpk_tool:'',vpk_backend:'builtin',ag2_adapter:'',workspace:'',last_project:'',blender:''};
@@ -44,12 +45,24 @@ describe('Connected desktop workspace', () => {
     mocks.openProject.mockResolvedValue({path:'C:\\Projects\\original.dmb.json',project:stored});
     mocks.save.mockResolvedValue('C:\\Projects\\copy.dmb.json');
     mocks.saveProject.mockImplementation(async (path,project) => ({path,project}));
+    // To another file the backend saves a copy with its own id, to be prepared again.
+    mocks.saveProjectAs.mockImplementation(async (path,project) => ({document:{path,project:{...project,id:'c'.repeat(32)}},copy:true,prepare_again:true}));
     render(<App/>);await screen.findByLabelText('Project name');
     fireEvent.click(screen.getByRole('button',{name:'Open…'}));
     await screen.findByDisplayValue('Existing Project');
     fireEvent.click(screen.getByRole('button',{name:'Save as…'}));
-    await waitFor(()=>expect(mocks.saveProject).toHaveBeenCalledWith('C:\\Projects\\copy.dmb.json',stored));
+    await waitFor(()=>expect(mocks.saveProjectAs).toHaveBeenCalledWith('C:\\Projects\\copy.dmb.json',stored,'C:\\Projects\\original.dmb.json'));
+    expect(mocks.saveProject).not.toHaveBeenCalled();
     expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({defaultPath:'C:\\Projects\\original.dmb.json'}));
+    expect(await screen.findByText('Saved as a copy. Prepare the model again for it, and its ability objects, reload door and clips made from your animation, if any.')).toBeInTheDocument();
+    // The first project's autosaves go too: its unsaved changes are in the copy.
+    expect(mocks.clearAutosaves).toHaveBeenCalledWith('c'.repeat(32));
+    expect(mocks.clearAutosaves).toHaveBeenCalledWith(stored.id);
+    // Save of the copy is a plain save to its own file.
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Save'})).toBeEnabled());
+    fireEvent.click(screen.getByRole('button',{name:'Save'}));
+    await waitFor(()=>expect(mocks.saveProject).toHaveBeenCalledWith('C:\\Projects\\copy.dmb.json',expect.objectContaining({id:'c'.repeat(32)})));
+    expect(mocks.saveProjectAs).toHaveBeenCalledOnce();
     await waitFor(()=>expect(screen.getByRole('button',{name:'New'})).toBeEnabled());
     fireEvent.change(screen.getByLabelText('Project name'),{target:{value:'Unsaved changes'}});
     mocks.ask.mockResolvedValueOnce(false);
@@ -62,6 +75,15 @@ describe('Connected desktop workspace', () => {
     await waitFor(()=>expect(mocks.newProject).toHaveBeenCalledTimes(2));
     await waitFor(()=>expect(screen.getByLabelText('Project name')).toHaveValue(draft.name));
     expect(screen.getByRole('heading',{name:'Character & model'})).toBeInTheDocument();
+  });
+  it('saves a project never saved before with Save as as a plain first save', async () => {
+    mocks.save.mockResolvedValue('C:\\Projects\\first.dmb.json');
+    mocks.saveProject.mockImplementation(async (path,project) => ({path,project}));
+    render(<App/>);await screen.findByLabelText('Project name');
+    fireEvent.click(screen.getByRole('button',{name:'Save as…'}));
+    await waitFor(()=>expect(mocks.saveProject).toHaveBeenCalledWith('C:\\Projects\\first.dmb.json',expect.objectContaining({id:draft.id})));
+    expect(mocks.saveProjectAs).not.toHaveBeenCalled();
+    expect(await screen.findByText('Project saved')).toBeInTheDocument();
   });
   it('retains all saved project fields while editing the name and saving', async () => {
     const stored = structuredClone(reference.cases[1].expected) as unknown as Project;
@@ -77,6 +99,20 @@ describe('Connected desktop workspace', () => {
     fireEvent.click(screen.getByRole('button',{name:'Save'}));
     await waitFor(() => expect(mocks.saveProject).toHaveBeenCalledOnce());
     expect(mocks.saveProject.mock.calls[0]).toEqual(['C:\\Projects\\existing.json',{...stored,name:'Vindicta Balanced'}]);
+    expect(await screen.findByRole('status')).toHaveTextContent('Project saved');
+  });
+  it('saves a project named in Chinese under that name and suggests it as the file name', async () => {
+    mocks.save.mockResolvedValue('C:\\Projects\\角色 2.dmb.json');
+    mocks.saveProject.mockImplementation(async (path,project) => ({path,project}));
+    render(<App />);
+    await screen.findByLabelText('Project name');
+    expect(screen.getByText('Start with a letter or a number, in any language. Up to 41 characters, none that a file name cannot hold, such as / : * ?')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Project name'),{target:{value:'角色 2'}});
+    fireEvent.click(screen.getByRole('button',{name:'Save'}));
+    await waitFor(() => expect(mocks.saveProject).toHaveBeenCalledOnce());
+    // The suggestion is the name, in the last folder used when there is one.
+    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({defaultPath:expect.stringMatching(/(^|[\\/])角色 2\.dmb\.json$/)}));
+    expect(mocks.saveProject.mock.calls[0]).toEqual(['C:\\Projects\\角色 2.dmb.json',{...draft,name:'角色 2'}]);
     expect(await screen.findByRole('status')).toHaveTextContent('Project saved');
   });
   it('routes native browse and drop through identical Rust analysis and exposes measured timings', async () => {
@@ -696,6 +732,26 @@ describe('Sidebar notifications', () => {
     expect(inList().queryByRole('button',{name:'Clear'})).toBeNull();
     // With empty settings the sidebar names none of the older tools.
     expect(document.querySelector('aside.sidebar')!.textContent).not.toMatch(/CSDK 12|Counter-Strike|DepotDownloader|Set up model compiler/);
+  });
+  it('keeps a picture the 3D preview could not load until it is dismissed, once while it is listed', async () => {
+    render(<App/>);await screen.findByLabelText('Project name');
+    // The mocked back end has no picture reader: the picture fails to load.
+    const failing = () => act(async () => { await refreshTextures('p1', [{material:'body',path:'C:\\Models\\body.tga',edit:null}], undefined, undefined, new TextureStore()); });
+    await failing();
+    const row = await waitFor(()=>inList().getByRole('button',{name:/Pictures did not load in the 3D preview/}));
+    expect(row.textContent).toContain('Warning');
+    fireEvent.click(row);
+    // A short line naming the picture; the loader's own words only behind Details.
+    expect(inList().getByText('The picture body.tga of body could not be loaded.')).toBeInTheDocument();
+    const details = inList().getByText('Details').closest('details')!;
+    expect(details).not.toHaveAttribute('open');
+    expect(details.textContent).toMatch(/^Detailsbody: /);
+    expect(inList().getByRole('button',{name:'Open Appearance & weapons'})).toBeInTheDocument();
+    await failing();
+    expect(inList().getAllByRole('button',{name:/Pictures did not load in the 3D preview/})).toHaveLength(1);
+    // Nothing takes it away but its own Dismiss.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    expect(inList().getByRole('button',{name:/Pictures did not load in the 3D preview/})).toBeInTheDocument();
   });
   it('shows the section in Simple mode too', async () => {
     localStorage.setItem('dmb.uiMode','simple');

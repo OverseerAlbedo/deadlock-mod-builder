@@ -51,6 +51,17 @@ pub struct InstalledProject {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub maps: Option<String>,
 }
+/// What every install of an operation does right before its copy into addons:
+/// the slot is checked again when only this project's own installed build let
+/// it be replaced (`vpk_slots::check_seen_slot`), then the hero tag values are
+/// kept in the app's record (`values`). An error stops the install with the
+/// folder and the record untouched.
+pub(crate) fn before_copy_hook(values: std::path::PathBuf) -> std::rc::Rc<deadlock_pipeline::shared_package::BeforeCopy> {
+    std::rc::Rc::new(move |call| {
+        crate::vpk_slots::check_seen_slot()?;
+        crate::shared_tags::record(&values, call)
+    })
+}
 impl Application {
     fn with_pipeline<T>(
         &self,
@@ -74,10 +85,8 @@ impl Application {
                     reader_root: &reader,
                 },
             };
-            // Every install keeps its hero tag values in the app's record before the copy.
-            let values = self.state_directory.join(crate::shared_tags::VALUES_FILE);
-            let hook: std::rc::Rc<deadlock_pipeline::shared_package::BeforeCopy> =
-                std::rc::Rc::new(move |call| crate::shared_tags::record(&values, call));
+            let _seen = crate::vpk_slots::SeenSlotScope::new();
+            let hook = before_copy_hook(self.state_directory.join(crate::shared_tags::VALUES_FILE));
             deadlock_pipeline::shared_package::with_before_copy(hook, || work(&service))
         })
         .map(|(value, _)| value)
@@ -207,6 +216,10 @@ impl Application {
                         .save(&path)
                         .map_err(|e| deadlock_core::CoreError::Integrity(e.to_string()))
                 })?;
+            // The page sends only the Replace choice; this project's own installed
+            // build in the slot is read again here (`replaces_install`) and checked
+            // again right before the copy (`before_copy_hook`).
+            let overwrite_install = self.replaces_install(&project, overwrite_install, service.model.cancel);
             let result = service.build(&mut project, overwrite_output, overwrite_install)?;
             service
                 .model
@@ -251,6 +264,7 @@ impl Application {
         overwrite: bool,
     ) -> Result<InstalledProject> {
         self.with_pipeline("Install verified package", |service| {
+            let overwrite = self.replaces_install(&project, overwrite, service.model.cancel);
             let installed = service
                 .install(&mut project, path, overwrite)
                 .map_err(AppError::from)?;

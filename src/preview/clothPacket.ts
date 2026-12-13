@@ -12,8 +12,9 @@ export const CLOTH_PACKET_VERSION = 2;
 
 /** A travel cap applied after Fine-tune: exactly the held-root travel, or at most `inches`. */
 export type ClothCap = {cap: 'held'} | {cap: 'at_most'; inches: number};
-/** A simulated node's authored values before Fine-tune (gravity as a scale, travel in inches). */
-export interface ClothNodeMotion {kind?: string | null; goal: number; drag: number; gravity: number; travel: number; caps?: ClothCap[]; preview_node?: number; attachment?: number}
+/** A simulated node's authored values before Fine-tune (gravity as a scale, travel in inches);
+ * `goal_damping` (when above 0) splits the force pull below the position pull ({@link pulls}). */
+export interface ClothNodeMotion {kind?: string | null; goal: number; drag: number; gravity: number; travel: number; caps?: ClothCap[]; preview_node?: number; attachment?: number; goal_damping?: number}
 /** `bind`: x, y, z, scale, qx, qy, qz, qw in model space. */
 export interface ClothBone {name: string; bind: number[]}
 export interface ClothRods {a: number[]; b: number[]; min: number[]; max: number[]; weight0: number[]}
@@ -64,6 +65,14 @@ export function gameValues(goal: number, drag: number, gravity: number, travel: 
   return {attraction: g * g / (1 + g * g), damping: GAME_DAMPING * Math.fround(drag), gravity: Math.fround(gravity * GAME_GRAVITY), travel: t >= MIN_TRAVEL ? t : 0};
 }
 
+/** The compiler's position (vertex) and force pulls of a goal with goal damping,
+ * with the inputs rounded to float32 as the proxy stores them. */
+export function pulls(goal: number, goalDamping: number): {vertex: number; force: number} {
+  const g = Math.fround(goal), d = Math.fround(goalDamping);
+  const k = g * g, c = 2 * g * d;
+  return {vertex: (k + c) / (1 + k + c), force: k / (1 + k + c)};
+}
+
 /** A node's game values from its authored values, the Fine-tune of its part type
  * (undefined when that type has no non-zero setting: then nothing is tuned), its
  * caps and its attachment limit, in the build's order. */
@@ -73,6 +82,8 @@ export function nodeValues(m: ClothNodeMotion, tuning?: Tuning): GameValues {
   let travel = v.travel;
   for (const cap of m.caps ?? []) travel = cap.cap === 'held' ? HELD_ROOT_TRAVEL : capTravel(travel, cap.inches);
   const out = gameValues(v.goal, v.drag, v.gravity, travel);
+  // The preview moves each node by its position pull.
+  if ((m.goal_damping ?? 0) > 0) out.attraction = pulls(v.goal, m.goal_damping as number).vertex;
   if (m.attachment !== undefined && m.attachment !== null) {
     out.attraction = Math.max(out.attraction, ATTACHMENT_ATTRACTION);
     out.damping = Math.max(out.damping, ATTACHMENT_DAMPING);

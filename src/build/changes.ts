@@ -16,9 +16,12 @@ const TOP: Record<string, string> = {
   hero_name: m('Hero name'), allow_unskinned: m('Allow unskinned'), auto_split: m('Auto split'), split_target: m('Split target'),
   auto_map: m('Auto map'), generate_materials: m('Generate materials'), auto_decompile: m('Auto decompile'),
   preparation_blend: m('Preparation blend'), source_root: m('Source root'), mesh_template: m('Mesh template'),
+  model_input_mode: m('Preparation mode'), imported_source: m('Imported source'), original_compiled: m('Original compiled model'),
+  source_overlay: m('Source overlay'), material_mapping: m('Material mapping'), material_remap: m('Material mapping'), skeleton_reference: m('Skeleton reference'),
 };
 const PREPARATION: Record<string, string> = {
-  fit_mode: m('Model fitting'), fit_arm_joints: m('Model fitting'), fit_own_arms: m('Model fitting'), fit_finger_curl: m('Finger bend'), fit_finger_joints: m('Finger joints'), fit_foot_turn: m('Foot direction'), fit_floor: m('Feet on the floor'), fit_leg_joints: m('Leg joints'), arm_skinning: m('Arm skinning'),
+  fit_mode: m('Model fitting'), fit_arm_joints: m('Model fitting'), fit_own_arms: m('Model fitting'), fit_finger_curl: m('Finger bend'), fit_finger_joints: m('Finger joints'), fit_foot_turn: m('Foot direction'), fit_floor: m('Feet on the floor'), fit_leg_joints: m('Leg joints'),
+  fit_hip_helpers: m('Smoother hips'), fit_hip_blend: m('Smoother hips'), fit_hip_push: m('Smoother hips'), arm_skinning: m('Arm skinning'),
   weapon: m('Gun choice'), weapon_source: m('Gun file'), physics_roots: m('Moving parts kept'), physics_kinds: m('Moving part types'),
   breast_motion: m('Breast bones'), butt_motion: m('Butt bones'), mapping: m('Joint matches'), mapping_anchors: m('Joint matches'),
   source_roles: m('Joint matches'), target_roles: m('Joint matches'), scene: m('Scene objects'), shape_key_mode: m('Shape keys'),
@@ -31,11 +34,18 @@ const CUSTOMIZATION: Record<string, string> = {
   face_layers: m('Face layers'), hero_materials: m('Hero materials'), effect_edits: m('Effect edits'), ability_objects: m('Ability objects'), reload_door: m('Reload door'),
   // The name of the box its switches sit in on Extras → Effects (the one group of `part_effects.json`).
   part_effects: m('Jetpack effects'),
+  // The switch on a menu animation's card (Select screen → Menu animations).
+  menu_cloth_model: m('Cloth on the menu screens'),
 };
 /** Bookkeeping that changes on every save or analysis, never a reason the mod looks different. */
-const IGNORED = new Set(['schema', 'id', 'name', 'preparation_report', 'expected_dmx_sha256', 'reviewed', 'physics_offered', 'review_lods']);
+/** `copied_report` is read once by a copy's first preparation and cleared by it. */
+const IGNORED = new Set(['schema', 'id', 'name', 'preparation_report', 'expected_dmx_sha256', 'reviewed', 'physics_offered', 'review_lods', 'copied_report']);
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** The Smoother hips choices: only `true` is on; an unticked box (`false`) and none stored (a project saved before)
+ * are the same choice (Rust `fitting::hip_fixes`). */
+const HIP_FIXES = new Set(['fit_hip_helpers', 'fit_hip_blend', 'fit_hip_push']);
+const preparationValue = (key: string, value: unknown) => HIP_FIXES.has(key) ? value === true : value;
 const humanize = (name: string) => name.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
 
 /** Material assignments without what Analyze computes (Rust `MaterialChoices::remove_computed`:
@@ -68,7 +78,7 @@ export function changesSince(before: Project, now: Project): string[] {
     const a = (before as unknown as Record<string, unknown>)[k], b = (now as unknown as Record<string, unknown>)[k];
     if (same(a, b)) continue;
     if (k === 'preparation_options') {
-      for (const p of keys(a as object, b as object)) if (!same((a as Record<string, unknown>)?.[p], (b as Record<string, unknown>)?.[p])) add(PREPARATION[p] ?? m('Preparation choices'));
+      for (const p of keys(a as object, b as object)) if (!same(preparationValue(p, (a as Record<string, unknown>)?.[p]), preparationValue(p, (b as Record<string, unknown>)?.[p]))) add(PREPARATION[p] ?? m('Preparation choices'));
     } else if (k === 'materials') {
       if (!same(materialChoices(a), materialChoices(b))) add(TOP.materials);
     } else if (k === 'customization') {

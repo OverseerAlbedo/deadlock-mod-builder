@@ -34,6 +34,7 @@ pub mod fbx_images;
 pub mod texture_names;
 pub mod secondary_bones;
 pub mod cloak_rules;
+pub mod wider_detection;
 pub mod sheets;
 pub mod structure;
 pub mod weapon;

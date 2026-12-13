@@ -198,3 +198,23 @@ describe('Reset all to default… of the hero tags file', () => {
     });
   });
 });
+
+describe('Rebuild of the hero tags file', () => {
+  it('reads the list again by itself: a file the rebuild removed leaves no row reading up to date', async () => {
+    render(<InstalledMods/>);
+    fireEvent.click(screen.getByRole('button', { name: 'Check installed mods' }));
+    const list = await screen.findByRole('list', { name: 'Installed mods' });
+    const row = (await within(list).findByText('The app’s hero tags file')).closest('li') as HTMLElement;
+    const scans = api.scanInstalledMods.mock.calls.length;
+    api.rebuildHeroTags.mockImplementation(async () => {
+      api.scanInstalledMods.mockResolvedValue([MOD]);
+      api.checkHeroTags.mockResolvedValue(check({ state: 'none', file: null, holds: [], in_force: 0 }));
+      return 'Hero tags: no installed mod sets tag words or colors now, so the app’s shared package was removed.';
+    });
+    fireEvent.click(await within(row).findByRole('button', { name: 'Rebuild' }));
+    await waitFor(() => expect(api.rebuildHeroTags).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(api.scanInstalledMods.mock.calls.length).toBe(scans + 1));
+    await waitFor(() => expect(screen.queryByText('The app’s hero tags file')).toBeNull());
+    expect(screen.queryByText('Up to date')).toBeNull();
+  });
+});

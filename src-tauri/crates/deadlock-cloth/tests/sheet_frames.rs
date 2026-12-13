@@ -11,7 +11,9 @@ fn value(v:serde_json::Value)->Value {Value::new(match v {
 })}
 fn number(v:&Value)->f64 {match v.kind {Kind::F32(n)=>n as f64,Kind::F64(n)=>n,Kind::I64(n)=>n as f64,_=>panic!()}}
 fn integer(v:&Value)->usize {v.integer().unwrap() as usize}
-fn fixture()->(Value,Plan) {
+fn fixture()->(Value,Plan) {fixture_with(|_|{})}
+/** The fixture with its points moved by `adjust` before the rods are measured. */
+fn fixture_with(adjust:impl Fn(&mut Vec<Vec<f64>>))->(Value,Plan) {
     let names=["a0","a1","a2","b0","b1","b2"].map(str::to_owned);
     let mut positions=Vec::new();let mut parents=Vec::new();let mut edges=Vec::new();
     for col in 0..2 {for row in 0..3 {
@@ -24,6 +26,7 @@ fn fixture()->(Value,Plan) {
         if row>0 {edges.extend([[at-2,at],[at-1,at+1],[at-1,at]]);}
         if col>0 {edges.extend([[at-11,at],[at-9,at+2],[at-9,at]]);}
     }}
+    adjust(&mut positions);
     let mut rods=Vec::new();
     for [a,b] in edges {
         let distance=(0..3).map(|i|(positions[a][i]-positions[b][i]).powi(2)).sum::<f64>().sqrt();
@@ -66,6 +69,55 @@ fn angle(a:[[f64;3];3],b:[[f64;3];3])->f64 {
     (((0..3).flat_map(|r|(0..3).map(move|c|a[r][c]*b[r][c])).sum::<f64>()-1.)*0.5).clamp(-1.,1.).acos().to_degrees()
 }
 
+#[test]
+fn a_frame_whose_width_runs_along_its_length_is_refused_by_name() {
+    // The first point of b0 (the far end of a0's width) moved straight below a0's own point.
+    let (fe,plan)=fixture_with(|p|p[12]=vec![-0.2,0.,-0.9,1.,0.,0.,0.,1.]);
+    let error=sheet_stability::apply_with(&fe,&plan,false).unwrap_err().to_string();
+    assert_eq!(error,format!("Cloth validation: {}: a0",deadlock_cloth::generated::sheet_frames::AXES_TOO_PARALLEL));
+}
+/// The fixture with b0's first point (the far end of a0's width) moved so the
+/// width runs 25 degrees from a0's length on the fit points.
+fn too_parallel_at_a0(p:&mut Vec<Vec<f64>>) {
+    let (s,c)=25_f64.to_radians().sin_cos();
+    p[12]=vec![-0.2+2.*s,0.,-2.*c,1.,0.,0.,0.,1.];
+}
+fn base_row(fe:&Value,bone:usize)->&Value {&fe.get("m_NodeBases").unwrap().array().unwrap()[bone]}
+#[test]
+fn with_the_switch_a_frame_too_parallel_on_its_fit_points_keeps_its_own_fit_and_is_named() {
+    use deadlock_cloth::generated::sheet_frames;
+    assert!(sheet_frames::SWITCH,"on in this version");
+    let (fe,plan)=fixture_with(too_parallel_at_a0);
+    // Switched off: the build stops, naming the joint.
+    let error=sheet_stability::apply_with(&fe,&plan,false).unwrap_err().to_string();
+    assert_eq!(error,format!("Cloth validation: {}: a0",sheet_frames::AXES_TOO_PARALLEL));
+    // Switched on (the app): the joint keeps the compiler's own fit, every other frame is fitted.
+    let (out,proof)=sheet_stability::apply(&fe,&plan).unwrap();
+    assert!(out.canonical_eq(&sheet_stability::apply_with(&fe,&plan,true).unwrap().0));
+    assert_eq!(proof.skipped_frames,["a0"]);
+    assert_eq!(proof.surface_frames.iter().map(|f|f.bone.as_str()).collect::<Vec<_>>(),["a1","a2","b0","b1","b2"]);
+    assert!(base_row(&out,0).canonical_eq(base_row(&fe,0)));
+    assert!(!base_row(&out,1).canonical_eq(base_row(&fe,1)));
+    // The same as the build without that frame.
+    let mut without=plan.clone();without.frames.retain(|f|f.bone!="a0");
+    let (expected,_)=sheet_stability::apply_with(&fe,&without,false).unwrap();
+    assert!(out.canonical_eq(&expected));
+    // A model where every frame fits builds the same either way, and lists no joint.
+    let (fe,plan)=fixture();
+    let (on,proof)=sheet_stability::apply_with(&fe,&plan,true).unwrap();
+    assert!(proof.skipped_frames.is_empty() && on.canonical_eq(&sheet_stability::apply_with(&fe,&plan,false).unwrap().0));
+    assert!(!serde_json::to_string(&proof).unwrap().contains("skipped_frames"));
+}
+#[test]
+fn with_the_switch_a_hanging_frame_that_borrows_a_skipped_width_keeps_its_own_fit_too() {
+    // a2 hangs off to the side and borrows a0's width, which is skipped.
+    let (fe,mut plan)=fixture_with(|p|{too_parallel_at_a0(p);p[8]=vec![-1.,0.,-2.,1.,0.,0.,0.,1.];});
+    plan.frames[2]=Frame{bone:"a2".into(),along:["a1".into(),"a2".into()],across:["a0".into(),"b0".into()],width_of:Some("a0".into())};
+    let (out,proof)=sheet_stability::apply_with(&fe,&plan,true).unwrap();
+    assert_eq!(proof.skipped_frames,["a0","a2"]);
+    assert!(proof.surface_frames.iter().all(|f|f.bone!="a2" && f.hang_turn.is_none()));
+    assert!(base_row(&out,2).canonical_eq(base_row(&fe,2)));
+}
 #[test]
 fn surface_fits_reject_local_patch_roll_but_follow_real_garment_motion() {
     let (fe,plan)=fixture();let (out,proof)=sheet_stability::apply(&fe,&plan).unwrap();
@@ -211,4 +263,51 @@ fn captured_compiled_garment_preserves_every_other_physics_and_render_record() {
     if let Ok(path)=std::env::var("DMB_SURFACE_OUTPUT") {fs::write(path,&output).unwrap();}
     if let Ok(path)=std::env::var("DMB_SURFACE_AUDIT") {fs::write(path,serde_json::to_vec_pretty(&report).unwrap()).unwrap();}
     println!("{changed} surface fits; rest rotation residual {max_residual}; other native fields and render blocks preserved");
+}
+/// The fixture with no native rod between its two columns: only the seams'
+/// rods, which the fabric pass adds, join them.
+fn split_columns(fe:&Value)->Value {
+    let mut fe=fe.clone();
+    let rods=fe.get("m_Rods").unwrap().array().unwrap().to_vec();
+    let simd=fe.get("m_SimdRods").unwrap().array().unwrap().to_vec();
+    let keep=rods.iter().map(|r|{let n=r.get("nNode").unwrap().array().unwrap();(integer(&n[0])<12)==(integer(&n[1])<12)}).collect::<Vec<_>>();
+    let pick=|v:Vec<Value>|Value::new(Kind::Array(v.into_iter().zip(&keep).filter(|(_,k)|**k).map(|(v,_)|v).collect()));
+    let (rods,simd)=(pick(rods),pick(simd));
+    match &mut fe.kind {Kind::Object(o)=>{for (k,v) in o.iter_mut() {if k=="m_Rods"{*v=rods.clone();} if k=="m_SimdRods"{*v=simd.clone();}}},_=>panic!()}
+    fe
+}
+fn bases(fe:&Value)->&Value {fe.get("m_NodeBases").unwrap()}
+#[test]
+fn a_seamed_frame_may_cross_a_seam_only_the_fabric_pass_joins() {
+    let (whole,plan)=fixture();
+    let fe=split_columns(&whole);
+    // As a plain frame the width crosses fabric no native rod joins: refused.
+    assert!(sheet_stability::apply(&fe,&plan).unwrap_err().to_string().contains("disconnected native fabric"));
+    // As seamed frames they are fitted, as the plain frames are on the joined model.
+    let mut seamed=plan.clone();seamed.seamed_frames=std::mem::take(&mut seamed.frames);
+    let (out,proof)=sheet_stability::apply(&fe,&seamed).unwrap();
+    assert!(proof.skipped_seamed_frames.is_empty() && proof.skipped_frames.is_empty());
+    assert_eq!(proof.surface_frames.len(),6);
+    let (expected,_)=sheet_stability::apply(&whole,&plan).unwrap();
+    assert!(bases(&out).canonical_eq(bases(&expected)));
+    // None planned: the proof names none.
+    assert!(!serde_json::to_string(&sheet_stability::apply(&whole,&plan).unwrap().1).unwrap().contains("skipped_seamed_frames"));
+}
+#[test]
+fn a_seamed_frame_that_does_not_hold_keeps_its_own_fit_and_never_refuses_the_model() {
+    // a0's width runs along its length: as a plain frame the model is refused,
+    // as a seamed frame a0 keeps the compiler's fit and is named.
+    let (fe,plan)=fixture_with(too_parallel_at_a0);
+    let mut seamed=plan.clone();seamed.seamed_frames=std::mem::take(&mut seamed.frames);
+    let (out,proof)=sheet_stability::apply(&fe,&seamed).unwrap();
+    assert_eq!(proof.skipped_seamed_frames,["a0"]);
+    assert!(base_row(&out,0).canonical_eq(base_row(&fe,0)));
+    assert_eq!(proof.surface_frames.len(),5);
+    // A joint a plain frame already turns, or one the model lacks, is named and left alone.
+    let (fe,mut plan)=fixture();
+    let (expected,_)=sheet_stability::apply(&fe,&plan).unwrap();
+    plan.seamed_frames=vec![plan.frames[0].clone(),Frame{bone:"missing".into(),along:["missing".into(),"a1".into()],across:["a0".into(),"b0".into()],width_of:None}];
+    let (out,proof)=sheet_stability::apply(&fe,&plan).unwrap();
+    assert_eq!(proof.skipped_seamed_frames,["a0","missing"]);
+    assert!(out.canonical_eq(&expected));
 }

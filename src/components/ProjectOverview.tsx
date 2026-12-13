@@ -89,7 +89,7 @@ export function ProjectOverview({ document, report, fresh, disabled, update, sel
         }}/>
         <span className="hint">{t('Only if your gun is in a separate file. A file with two guns gives one for each hand.')}</span></>}
       </div>
-      <div className="overview-name"><Field label={t('Project name')} value={project.name} disabled={disabled} onChange={name => update({...project,name})} hint={t('Start with a letter. Up to 41 letters, numbers, spaces or underscores.')}/><span className="muted">{document.path?t('Project saved on this computer'):t('New project · not saved yet')}</span>
+      <div className="overview-name"><Field label={t('Project name')} value={project.name} disabled={disabled} onChange={name => update({...project,name})} hint={t('Start with a letter or a number, in any language. Up to 41 characters, none that a file name cannot hold, such as / : * ?')}/><span className="muted">{document.path?t('Project saved on this computer'):t('New project · not saved yet')}</span>
         <details className="preset-menu"><summary>{t('Customization presets')}</summary><p className="hint">{t('Reuse saved customization choices.')}</p><div className="row"><button disabled={disabled} onClick={loadOutfit}>{t('Load preset…')}</button><button disabled={disabled} onClick={saveOutfit}>{t('Save preset…')}</button></div></details></div>
     </section>
     <section className="next-step" aria-label={t('Next step')}><div><span className="eyebrow">{t('Next step')}</span><p>{t(next.text)}</p></div><button className="primary" disabled={disabled || (next.section === 'your-model' && !chooseModel)} onClick={()=>next.section === 'your-model' && chooseModel ? chooseModel() : navigate(next.page,next.section)}>{t(next.action)}</button></section>

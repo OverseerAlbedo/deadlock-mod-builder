@@ -8,7 +8,7 @@ import type { ComponentCatalog } from '../components/AssetCatalog';
 import { changeCustomization } from '../components/customization';
 import { StudioFrame, StudioTopBar } from '../studio/Studio';
 import { useClipEditor, useMotionCatalog, type ClipEditorProps } from '../motion/useClipEditor';
-import { clipState, motionList, seconds, STATE_WORDS, type ClipItem } from '../motion/motionCatalog';
+import { clipState, motionList, seconds, STATE_WORDS, UNSHOWN_MENU_LINE, unshownMenuClip, type ClipItem } from '../motion/motionCatalog';
 import { madeOf } from '../motion/madeRows';
 import { takenOf } from '../motion/takenRows';
 import { ReplacementEditor } from '../extras/ExtrasPage';
@@ -167,7 +167,7 @@ export function SelectScreenPage(props: SelectScreenPageProps) {
             </button>
           </li>; })}
         </ol>
-        <p className="hint">{t('Stay in Extras → Icons: the background picture behind the hero and the stat icons. The menu animations also show on the main menu, matchmaking, hero info and shop screens.')}</p>
+        <p className="hint">{t('Stay in Extras → Icons: the background picture behind the hero and the stat icons. The menu animations show while the hero is hovered on the hero selection screen, at the moment the hero is picked there, and in the shop during a match.')}</p>
       </div>
     </section>
     <div className="motion-grid" ref={sections} data-section="pose" onFocusCapture={() => setPart('pose')} onPointerDownCapture={() => setPart('pose')}>
@@ -181,6 +181,7 @@ export function SelectScreenPage(props: SelectScreenPageProps) {
                 <span className="ss-row-title"><span className="ss-row-name" title={shownClipName(clip.entry.name)}>{shownClipName(clip.entry.name)}</span>{state !== 'original' && <span className={`clip-row-badge ${state}`}>{tc('clip state', STATE_WORDS[state])}</span>}</span>
                 <span className="ss-row-now">{t(nowWords(clip))}</span>
                 <span className="mono ss-row-clip">{clip.entry.label} · {clip.entry.frames <= 1 ? t('a held pose, 1 frame') : clip.entry.menu_screen === 'held' ? t('held after {length}', {length: seconds(clip.entry.duration)}) : seconds(clip.entry.duration)}</span>
+                {unshownMenuClip(clip.entry) && <span className="ss-row-now ss-row-unshown">{t(UNSHOWN_MENU_LINE)}</span>}
               </span>
             </button></li>; })}
         </ul>}

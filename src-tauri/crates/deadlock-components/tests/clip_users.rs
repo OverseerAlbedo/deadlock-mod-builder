@@ -24,6 +24,27 @@ fn a_clip_is_also_used_by_a_hero_whose_graph_names_it_on_the_same_skeleton() {
     assert_eq!(users["models/heroes_staging/a/clip/run.vnmclip_c"], vec!["Hero B".to_string()]);
 }
 
+/// The installed game (`DMB_PAK`): how many of each roster hero's listed clips another hero
+/// plays (`also_used_by`), and how many lie outside the hero's own folders.
+#[test]
+#[ignore = "needs the game (DMB_PAK)"]
+fn the_game_s_clips_other_heroes_play_are_counted() {
+    let Some(pak) = std::env::var("DMB_PAK").ok().filter(|v| !v.is_empty()) else { return };
+    let archive = deadlock_vpk::Vpk::open(std::path::Path::new(&pak)).unwrap();
+    let cancel = deadlock_components::CancellationToken::new();
+    let (mut used, mut outside, mut listed) = (0, 0, 0);
+    for hero in deadlock_components::heroes::roster().unwrap() {
+        let Ok(clips) = motion::catalog(&archive, &hero.path, &cancel, |_| {}) else { continue };
+        let tokens = deadlock_components::heroes::tokens(&hero.path).unwrap();
+        let rows = deadlock_components::service::AnimationDiscovery::listed(&archive, &hero.path, clips, &cancel);
+        let shared: Vec<_> = rows.iter().filter(|r| !r.also_used_by.is_empty()).map(|r| format!("{} ({})", r.row.label, r.also_used_by.join(", "))).collect();
+        let foreign: Vec<_> = rows.iter().filter(|r| !deadlock_components::heroes::owned(&r.row.target, &tokens)).map(|r| r.row.target.clone()).collect();
+        println!("{}: {} clips, {} also used: {shared:?}; {} outside its folders: {foreign:?}", hero.name, rows.len(), shared.len(), foreign.len());
+        (used, outside, listed) = (used + shared.len(), outside + foreign.len(), listed + rows.len());
+    }
+    println!("{listed} clips listed; {used} also used by another hero; {outside} outside the hero's own folders");
+}
+
 #[test]
 fn no_other_hero_means_no_users() {
     let own = set(&["s.vnmskel"]);

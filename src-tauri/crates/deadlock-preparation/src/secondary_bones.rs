@@ -150,6 +150,19 @@ pub fn named_butt(name:&str)->bool {
 fn named_secondary(name:&str)->bool {
     let n=name.to_lowercase();HINTS.iter().any(|s|n.contains(s)) || n.split(|c:char|!c.is_alphanumeric()).any(|s|["ear","ears"].contains(&s)) || charm_named(name)
 }
+/// Named as a moving part by the words of the wider detection
+/// (`wider_detection::HINTS`, anywhere in the name). Same as
+/// secondary_bones.py wider_named.
+pub fn wider_named(name:&str)->bool {
+    let n=name.to_lowercase();crate::wider_detection::HINTS.iter().any(|h|n.contains(h))
+}
+/// Named as a collarbone (`wider_detection::COLLARBONE_HINTS`; ASCII words as
+/// whole name parts, or anywhere from six letters). Same as secondary_bones.py
+/// collarbone_named.
+pub fn collarbone_named(name:&str)->bool {
+    let words=tokens(name);let n=name.to_lowercase();
+    crate::wider_detection::COLLARBONE_HINTS.iter().any(|h|if h.is_ascii(){words.iter().any(|w|w==h)||(h.len()>=6&&n.contains(h))}else{n.contains(h)})
+}
 /// A closed loop (halo, crown band, hat brim): the single chain that contains the
 /// bone, from below its body anchor, ends close to where it starts.
 fn ring_chain(bone:&Bone,names:&BTreeMap<&str,&Bone>,children:&BTreeMap<&str,Vec<&str>>,roles:&BTreeMap<String,String>)->bool {
@@ -235,9 +248,9 @@ fn mirrored_pairs<'a>(options:&[&'a Bone],names:&BTreeMap<&str,&'a Bone>,childre
 /// Butt bones: short weighted children of a torso bone named as a butt, or a
 /// mirrored pair low on the hips that is not in front of the body. They move
 /// only with butt motion on, with their own gentle bounce.
-fn butt_roots<'a>(source:&'a [Bone],names:&BTreeMap<&str,&'a Bone>,children:&BTreeMap<&str,Vec<&str>>,weighted:&BTreeSet<&str>,roles:&BTreeMap<String,String>)->BTreeSet<&'a str> {
+fn butt_roots<'a>(source:&'a [Bone],names:&BTreeMap<&str,&'a Bone>,children:&BTreeMap<&str,Vec<&str>>,weighted:&BTreeSet<&str>,roles:&BTreeMap<String,String>,wider:bool)->BTreeSet<&'a str> {
     let Some((options,torso,pelvis,high))=body_pair_options(source,names,children,weighted,roles) else {return BTreeSet::new();};
-    let breasts=breast_roots(source,names,children,weighted,roles);
+    let breasts=breast_roots(source,names,children,weighted,roles,wider);
     let mut output:BTreeSet<&str>=options.iter().filter(|b|named_butt(&b.name)).map(|b|b.name.as_str()).collect();
     let hips=pelvis+0.25*(high-pelvis);
     output.extend(mirrored_pairs(&options,names,children,roles,torso,|forward,z|forward<=0.02*torso&&z<=hips&&z>=pelvis-0.25*torso));
@@ -308,32 +321,182 @@ fn sided_chest_pairs<'a>(source:&'a [Bone],names:&BTreeMap<&str,&'a Bone>,childr
 /// upper torso, or a mirrored pair named Chest_L / Chest_R on the upper chest (`sided_chest_pairs`; never on the pelvis,
 /// never a butt). `sided`: false leaves out the Chest_L / Chest_R pairs (the rule as it was before them, which decides
 /// breast bone generation for a project that already uses generated breast bones; see `generation_breast_bones`).
-fn breast_roots_with<'a>(source:&'a [Bone],names:&BTreeMap<&str,&'a Bone>,children:&BTreeMap<&str,Vec<&str>>,weighted:&BTreeSet<&str>,roles:&BTreeMap<String,String>,sided:bool)->BTreeSet<&'a str> {
+/// `wider`: the wider detection's breast rule (`wider_detection`): breasts
+/// carried by a joint (`breast_hubs`) count, while bones named as collarbones
+/// and unnamed pairs above those joints do not.
+fn breast_roots_with<'a>(source:&'a [Bone],names:&BTreeMap<&str,&'a Bone>,children:&BTreeMap<&str,Vec<&str>>,weighted:&BTreeSet<&str>,roles:&BTreeMap<String,String>,sided:bool,wider:bool)->BTreeSet<&'a str> {
     let Some((options,torso,pelvis,high))=body_pair_options(source,names,children,weighted,roles) else {return BTreeSet::new();};
     let floor=breast_floor(names,roles,pelvis,high);
     let mut output:BTreeSet<&str>=options.iter().filter(|b|named_breast(&b.name)).map(|b|b.name.as_str()).collect();
     output.extend(branched_breasts(source,names,children,weighted,roles,torso));
-    let above=upper_options(&options,roles);
-    output.extend(mirrored_pairs(&above,names,children,roles,torso,|forward,z|forward>=0.02*torso&&z>floor&&z<high));
+    let above:Vec<&Bone>=upper_options(&options,roles).into_iter().filter(|b|!(wider&&collarbone_named(&b.name))).collect();
+    let mut pairs=mirrored_pairs(&above,names,children,roles,torso,|forward,z|forward>=0.02*torso&&z>floor&&z<high);
+    if wider {
+        let hubs=breast_hubs(source,names,children,weighted,roles,torso,floor,high);
+        if let Some(top)=hubs.iter().map(|n|names[n].position[2]).reduce(f64::max) {
+            pairs.retain(|n|names[n].position[2]<=top);
+            pairs.extend(hubs);
+        }
+    }
+    output.extend(pairs);
     if sided {output.extend(sided_chest_pairs(source,names,children,weighted,roles));}
     output
 }
-fn breast_roots<'a>(source:&'a [Bone],names:&BTreeMap<&str,&'a Bone>,children:&BTreeMap<&str,Vec<&str>>,weighted:&BTreeSet<&str>,roles:&BTreeMap<String,String>)->BTreeSet<&'a str> {
-    breast_roots_with(source,names,children,weighted,roles,true)
+fn breast_roots<'a>(source:&'a [Bone],names:&BTreeMap<&str,&'a Bone>,children:&BTreeMap<&str,Vec<&str>>,weighted:&BTreeSet<&str>,roles:&BTreeMap<String,String>,wider:bool)->BTreeSet<&'a str> {
+    breast_roots_with(source,names,children,weighted,roles,true,wider)
+}
+/// Breast pieces by name wherever they hang (also below a joint that is no
+/// torso bone, as a rig's 左胸 under a joint of its own): a bone named as a
+/// breast (`named_breast`), no role, whose parent is no bone named as a breast
+/// (a role may be; a breast's own tip is part of that breast), and whose whole
+/// branch is as compact as a branched breast's (`NAMED_BREAST_BONES`, `NAMED_BREAST_REACH`, no role, every bone
+/// below it named with a breast word and not as another part). A breast bone
+/// that carries anything else (a cape, a garment) is no breast piece: it moves
+/// with that part. Same as secondary_bones.py named_breast_pieces.
+fn named_breast_pieces<'a>(source:&'a [Bone],names:&BTreeMap<&str,&'a Bone>,children:&BTreeMap<&str,Vec<&str>>,roles:&BTreeMap<String,String>)->BTreeSet<&'a str> {
+    let role_names:BTreeSet<&str>=roles.values().map(String::as_str).collect();
+    let distance=|a:&[f64;3],b:&[f64;3]|(0..3).map(|k|(a[k]-b[k]).powi(2)).sum::<f64>().sqrt();
+    let (Some(pelvis),Some(head))=(roles.get("pelvis").and_then(|n|names.get(n.as_str())),roles.get("head").and_then(|n|names.get(n.as_str()))) else {return BTreeSet::new();};
+    let torso=distance(&pelvis.position,&head.position);
+    if torso<=1e-6 {return BTreeSet::new();}
+    let compact=|bone:&Bone|{
+        let mut branch=vec![bone.name.as_str()];let mut at=0;
+        while at<branch.len() {if branch.len()>NAMED_BREAST_BONES {return false;}branch.extend(children.get(branch[at]).into_iter().flatten().copied());at+=1;}
+        branch.iter().all(|n|!role_names.contains(n)&&names.get(n).is_some_and(|b|distance(&b.position,&bone.position)<=NAMED_BREAST_REACH*torso))
+            && branch[1..].iter().all(|n|breast_word(n)&&!named_secondary(n)&&!rigid_named(n)&&!named_butt(n))
+    };
+    source.iter().filter(|b|!role_names.contains(b.name.as_str())&&named_breast(&b.name)&&!b.parent.as_deref().is_some_and(|p|named_breast(p)&&!role_names.contains(p))&&compact(b)).map(|b|b.name.as_str()).collect()
+}
+/// The bones that stay on the chest while breast motion is off or unset: every
+/// root a breast rule takes (`breast_roots` with and without the wider
+/// detection, so a pair that only one of them takes counts, and
+/// `named_breast_pieces`), every bone below one, and every other bone (no
+/// role) whose weighted bones below it, itself included, are all such bones (a
+/// joint the breasts hang from). None of them is a moving part then, not even
+/// with the rig's own physics; a pair inside another moving part (a garment, a
+/// joint with skin of its own) moves with that part. Same as secondary_bones.py still_breasts and
+/// secondary-bones.ts stillBreasts.
+fn still_breasts<'a>(source:&'a [Bone],names:&BTreeMap<&str,&'a Bone>,children:&BTreeMap<&str,Vec<&str>>,weighted:&BTreeSet<&str>,roles:&BTreeMap<String,String>)->BTreeSet<&'a str> {
+    let mut pending:Vec<&str>=breast_roots(source,names,children,weighted,roles,false).into_iter()
+        .chain(breast_roots(source,names,children,weighted,roles,true))
+        .chain(named_breast_pieces(source,names,children,roles)).collect();
+    let mut out=BTreeSet::new();
+    while let Some(n)=pending.pop() {
+        if out.len()>4096||!out.insert(n) {continue;}
+        pending.extend(children.get(n).into_iter().flatten().copied());
+    }
+    let mut out:BTreeSet<&'a str>=out.into_iter().filter_map(|n|names.get(n).map(|b|b.name.as_str())).collect();
+    if out.is_empty() {return out;}
+    let role_names:BTreeSet<&str>=roles.values().map(String::as_str).collect();
+    let mut joints=vec![];
+    for bone in source.iter().filter(|b|!role_names.contains(b.name.as_str())&&!out.contains(b.name.as_str())) {
+        let (mut pending,mut seen,mut used,mut only)=(vec![bone.name.as_str()],BTreeSet::new(),0usize,true);
+        while let Some(n)=pending.pop() {
+            if seen.len()>4096||!seen.insert(n) {continue;}
+            if weighted.contains(n) {used+=1;only&=out.contains(n);}
+            if !only {break;}
+            pending.extend(children.get(n).into_iter().flatten().copied());
+        }
+        if only&&used>0 {joints.push(bone.name.as_str());}
+    }
+    out.extend(joints);
+    out
+}
+/// The chest pair the check reports (the notices beside Breast motion): the
+/// breast bones (`breast_roots` with the wider detection as switched) and the
+/// breast pieces by name (`named_breast_pieces`), sorted. Same as
+/// secondary_bones.py chest_pair_bones and secondary-bones.ts chestPairBones.
+pub fn chest_pair_bones(source: &[Bone], weighted: &[String], source_roles: &BTreeMap<String,String>) -> Vec<String> {
+    let names: BTreeMap<_,_> = source.iter().map(|b| (b.name.as_str(),b)).collect();
+    let mut children=BTreeMap::<&str,Vec<&str>>::new();
+    for bone in source{if let Some(parent)=bone.parent.as_deref(){children.entry(parent).or_default().push(&bone.name);}}
+    let weighted:BTreeSet<&str>=weighted.iter().map(String::as_str).collect();
+    let mut found=breast_roots(source,&names,&children,&weighted,source_roles,crate::wider_detection::switched_on());
+    found.extend(named_breast_pieces(source,&names,&children,source_roles));
+    found.into_iter().map(str::to_owned).collect()
+}
+/// `still_breasts`: the bones no moving part may hold while breast motion is
+/// off or unset (the roots of every breast rule and the bones below them), sorted.
+pub fn still_breast_bones(source: &[Bone], weighted: &[String], source_roles: &BTreeMap<String,String>) -> Vec<String> {
+    let names: BTreeMap<_,_> = source.iter().map(|b| (b.name.as_str(),b)).collect();
+    let mut children=BTreeMap::<&str,Vec<&str>>::new();
+    for bone in source{if let Some(parent)=bone.parent.as_deref(){children.entry(parent).or_default().push(&bone.name);}}
+    let weighted:BTreeSet<&str>=weighted.iter().map(String::as_str).collect();
+    still_breasts(source,&names,&children,&weighted,source_roles).into_iter().map(str::to_owned).collect()
+}
+/// Breasts carried by a joint (the wider detection): non-role children of a
+/// torso bone above the pelvis, weighted or not, with at least two children,
+/// whose branch has at most `NAMED_BREAST_BONES` bones, all within
+/// `NAMED_BREAST_REACH` torso lengths, at least two of them weighted, none a
+/// role, named as another part or as a collarbone, or with rigid bodies; a
+/// mirrored pair of them whose weighted bones lie, on average, in front of
+/// their torso bone by 0.02 torso lengths, between the breast floor and the
+/// neck (placed as in `mirrored_pairs`, by that average). Same as
+/// secondary_bones.py breast_hubs.
+fn breast_hubs<'a>(source:&'a [Bone],names:&BTreeMap<&str,&'a Bone>,children:&BTreeMap<&str,Vec<&str>>,weighted:&BTreeSet<&str>,roles:&BTreeMap<String,String>,torso:f64,floor:f64,high:f64)->BTreeSet<&'a str> {
+    let role_names:BTreeSet<&str>=roles.values().map(String::as_str).collect();
+    let pelvis=roles.get("pelvis").map(String::as_str);
+    let parents:Vec<&str>=torso_chain(names,roles).into_iter().filter(|n|Some(*n)!=pelvis).collect();
+    let distance=|a:&[f64;3],b:&[f64;3]|(0..3).map(|k|(a[k]-b[k]).powi(2)).sum::<f64>().sqrt();
+    let bodies=|b:&Bone|b.details.get("physics").is_some_and(|p|["dynamic_bodies","kinematic_bodies"].iter().any(|k|p[k].as_array().is_some_and(|a|!a.is_empty())));
+    let branch=|root:&str|->Vec<String>{
+        let mut out=vec![root.to_owned()];let mut at=0;
+        while at<out.len()&&out.len()<=NAMED_BREAST_BONES {let next:Vec<String>=children.get(out[at].as_str()).into_iter().flatten().map(|c|c.to_string()).collect();out.extend(next);at+=1;}
+        out
+    };
+    let mut centres:Vec<(&'a Bone,[f64;3])>=vec![];
+    for b in source {
+        if !b.parent.as_deref().is_some_and(|p|parents.contains(&p))||role_names.contains(b.name.as_str())||children.get(b.name.as_str()).is_none_or(|c|c.len()<2) {continue;}
+        let all=branch(&b.name);
+        let used:Vec<&Bone>=all.iter().filter(|n|weighted.contains(n.as_str())).filter_map(|n|names.get(n.as_str()).copied()).collect();
+        if all.len()>NAMED_BREAST_BONES||used.len()<2||!all.iter().all(|n|names.get(n.as_str()).is_some_and(|x|!role_names.contains(n.as_str())&&!named_secondary(n)&&!wider_named(n)
+            &&!rigid_named(n)&&!named_butt(n)&&!collarbone_named(n)&&!bodies(x)&&distance(&x.position,&b.position)<=NAMED_BREAST_REACH*torso)) {continue;}
+        let centre=std::array::from_fn(|k|used.iter().map(|x|x.position[k]).sum::<f64>()/used.len() as f64);
+        centres.push((b,centre));
+    }
+    let forward=facing(names,children,roles);let lateral=[-forward[1],forward[0]];
+    let place=|b:&Bone,c:&[f64;3]|{let p=names[b.parent.as_deref().unwrap()].position;let d=[c[0]-p[0],c[1]-p[1]];
+        (d[0]*forward[0]+d[1]*forward[1],d[0]*lateral[0]+d[1]*lateral[1],c[2])};
+    let mut output=BTreeSet::new();
+    for (a,ca) in &centres {
+        let (fa,la,za)=place(a,ca);
+        let partners=centres.iter().filter(|(b,cb)|b.name!=a.name&&b.parent==a.parent&&{
+            let (fb,lb,zb)=place(b,cb);
+            fa.min(fb)>=0.02*torso&&za>floor&&za<high&&zb>floor&&zb<high&&(fa-fb).abs()<=0.03*torso&&(za-zb).abs()<=0.03*torso
+                &&la*lb<0.&&(la+lb).abs()<=0.04*torso&&(la-lb).abs()>=0.06*torso&&(la-lb).abs()<=0.5*torso
+        }).count();
+        if partners==1 {output.insert(a.name.as_str());}
+    }
+    output
 }
 /// Unnamed hanging parts (sashes, streamers, chains named in another language):
 /// a non-role chain of at least three weighted bones attached directly to the
 /// pelvis, spine, chest, neck or head that spans a quarter of the torso.
 /// Limb chains (fingers, toes) never qualify because they hang off hands and feet.
-fn hanging_chain(bone:&Bone,names:&BTreeMap<&str,&Bone>,children:&BTreeMap<&str,Vec<&str>>,weighted:&BTreeSet<&str>,source_roles:&BTreeMap<String,String>)->bool {
+/// `wider`: the wider detection (`wider_detection`, `hanging_line`,
+/// `limb_piece`): also on an arm or leg joint, with short side pieces or
+/// several chains from one shared joint.
+fn hanging_chain<'a>(bone:&'a Bone,names:&BTreeMap<&'a str,&'a Bone>,children:&BTreeMap<&'a str,Vec<&'a str>>,weighted:&BTreeSet<&str>,source_roles:&BTreeMap<String,String>,wider:bool)->bool {
     let roles:BTreeSet<&str>=source_roles.values().map(String::as_str).collect();
     if roles.contains(bone.name.as_str()) {return false;}
     let Some(parent)=bone.parent.as_deref() else {return false;};
-    if !["pelvis","spine","chest","neck","head"].iter().any(|r|source_roles.get(*r).is_some_and(|n|n==parent)) {return false;}
+    let is=|r:&str|source_roles.get(r).is_some_and(|n|n==parent);
+    let body=["pelvis","spine","chest","neck","head"].iter().any(|r|is(r));
+    let limb=if wider&&!body {crate::wider_detection::LIMB_LINES.iter().find(|(r,_,_)|is(r))} else {None};
+    if !body&&limb.is_none() {return false;}
     let (Some(pelvis),Some(head))=(source_roles.get("pelvis").and_then(|n|names.get(n.as_str())),source_roles.get("head").and_then(|n|names.get(n.as_str()))) else {return false;};
     let distance=|a:&[f64;3],b:&[f64;3]|(0..3).map(|k|(a[k]-b[k]).powi(2)).sum::<f64>().sqrt();
     let torso=distance(&pelvis.position,&head.position);
     if torso<=1e-6 {return false;}
+    if wider {
+        let Some(line)=hanging_line(bone.name.as_str(),names,children,&roles,torso,true) else {return false;};
+        let mut branch=vec![bone.name.as_str()];let mut at=0;
+        while at<branch.len()&&branch.len()<=512 {branch.extend(children.get(branch[at]).into_iter().flatten().copied());at+=1;}
+        let chain:Vec<&Bone>=line.iter().map(|n|names[n]).collect();
+        if !(chain.len()>=3&&chain.iter().filter(|b|weighted.contains(b.name.as_str())).count()>=3&&!branch.iter().any(|n|roles.contains(n))
+            &&distance(&chain[0].position,&chain[chain.len()-1].position)>=0.25*torso) {return false;}
+        return limb.is_none_or(|l|limb_piece(&chain,&branch,*l,names,source_roles));
+    }
     let mut chain=vec![bone];
     let mut cursor=bone.name.as_str();
     while let Some(next)=children.get(cursor) {
@@ -345,6 +508,87 @@ fn hanging_chain(bone:&Bone,names:&BTreeMap<&str,&Bone>,children:&BTreeMap<&str,
     chain.len()>=3 && chain.iter().filter(|b|weighted.contains(b.name.as_str())).count()>=3
         && !chain.iter().any(|b|roles.contains(b.name.as_str()))
         && distance(&chain[0].position,&chain[chain.len()-1].position)>=0.25*torso
+}
+/// A short side piece of a hanging piece (the wider detection): the branch at
+/// `name` has at most `SIDE_PIECE_BONES` bones, none a role, all within
+/// `SIDE_PIECE_REACH` torso lengths of the bone `start` it hangs from. Same as
+/// secondary_bones.py side_piece.
+fn side_piece(name:&str,start:&str,names:&BTreeMap<&str,&Bone>,children:&BTreeMap<&str,Vec<&str>>,roles:&BTreeSet<&str>,torso:f64)->bool {
+    use crate::wider_detection::{SIDE_PIECE_BONES,SIDE_PIECE_REACH};
+    let distance=|a:&[f64;3],b:&[f64;3]|(0..3).map(|k|(a[k]-b[k]).powi(2)).sum::<f64>().sqrt();
+    let Some(from)=names.get(start) else {return false;};
+    let mut branch=vec![name];let mut at=0;
+    while at<branch.len()&&branch.len()<=SIDE_PIECE_BONES {branch.extend(children.get(branch[at]).into_iter().flatten().copied());at+=1;}
+    branch.len()<=SIDE_PIECE_BONES&&branch.iter().all(|n|!roles.contains(n)&&names.get(n).is_some_and(|b|distance(&b.position,&from.position)<=SIDE_PIECE_REACH*torso))
+}
+/// The main line of a hanging piece at `name` (the wider detection): from each
+/// bone it goes on to its only child, or to the one child that is not a short
+/// side piece (`side_piece`); it ends where every child is one. One joint may
+/// carry several children that are not short side pieces (chains hanging from
+/// one shared joint): each must then be such a line without another such
+/// joint, and the line goes on along the one whose end lies farthest from
+/// `name` (the first of equals). `None` for any other shape. Same as
+/// secondary_bones.py hanging_line.
+fn hanging_line<'a>(name:&'a str,names:&BTreeMap<&'a str,&'a Bone>,children:&BTreeMap<&'a str,Vec<&'a str>>,roles:&BTreeSet<&str>,torso:f64,split:bool)->Option<Vec<&'a str>> {
+    let distance=|a:&[f64;3],b:&[f64;3]|(0..3).map(|k|(a[k]-b[k]).powi(2)).sum::<f64>().sqrt();
+    let mut path=vec![name];let mut cursor=name;
+    while path.len()<512 {
+        let kids:&[&'a str]=children.get(cursor).map_or(&[],Vec::as_slice);
+        if kids.iter().any(|k|!names.contains_key(k)) {return None;}
+        if kids.len()==1 {cursor=kids[0];path.push(cursor);continue;}
+        let long:Vec<&'a str>=kids.iter().copied().filter(|k|!side_piece(k,cursor,names,children,roles,torso)).collect();
+        if long.is_empty() {return Some(path);}
+        if long.len()==1 {cursor=long[0];path.push(cursor);continue;}
+        if !split {return None;}
+        let reach=|line:&[&str]|distance(&names[line[line.len()-1]].position,&names[name].position);
+        let mut far:Option<Vec<&'a str>>=None;
+        for kid in long {
+            let line=hanging_line(kid,names,children,roles,torso,false)?;
+            if far.as_ref().is_none_or(|f|reach(&line)>reach(f)) {far=Some(line);}
+        }
+        path.extend(far?);
+        return Some(path);
+    }
+    None
+}
+/// A piece hanging from the limb role `limb` (the wider detection; its role,
+/// and the two role joints whose line is the limb, from
+/// `wider_detection::LIMB_LINES`) hangs and stands clear of the limb: the end
+/// of its main line (`chain`) lies below its root by at least `LIMB_HANG_SHARE`
+/// of the line's length; every bone of the line after the root lies at least
+/// `LIMB_GAP` limb lengths from the limb's line and its end at least
+/// `LIMB_TIP_GAP`, and a root on the limb's line lies within `LIMB_GAP` limb
+/// lengths of one of its joints, so twist and helper bones along the limb never
+/// count (not as the root of a piece either, unless it sits at one of the
+/// limb's joints); from a
+/// hand or foot it leaves the limb's direction by at least `EXTREMITY_DEGREES`
+/// (never fingers or toes); and no bone of its `branch` belongs to a gun. Same
+/// as secondary_bones.py limb_piece.
+fn limb_piece(chain:&[&Bone],branch:&[&str],limb:(&str,&str,&str),names:&BTreeMap<&str,&Bone>,source_roles:&BTreeMap<String,String>)->bool {
+    use crate::wider_detection::{EXTREMITY_DEGREES,LIMB_GAP,LIMB_HANG_SHARE,LIMB_TIP_GAP};
+    let at=|r:&str|source_roles.get(r).and_then(|n|names.get(n.as_str())).map(|b|b.position);
+    let (Some(start),Some(end))=(at(limb.1),at(limb.2)) else {return false;};
+    let axis=[end[0]-start[0],end[1]-start[1],end[2]-start[2]];
+    let size=(axis[0]*axis[0]+axis[1]*axis[1]+axis[2]*axis[2]).sqrt();
+    if size<=1e-6 {return false;}
+    let unit=axis.map(|v|v/size);
+    let off=|p:&[f64;3]|{
+        let d=[p[0]-start[0],p[1]-start[1],p[2]-start[2]];let along=d[0]*unit[0]+d[1]*unit[1]+d[2]*unit[2];
+        (0..3).map(|k|(d[k]-along*unit[k]).powi(2)).sum::<f64>().sqrt()/size
+    };
+    let along=|p:&[f64;3]|(0..3).map(|k|(p[k]-start[k])*unit[k]).sum::<f64>()/size;
+    let length:f64=chain.windows(2).map(|w|(0..3).map(|k|(w[1].position[k]-w[0].position[k]).powi(2)).sum::<f64>().sqrt()).sum();
+    let (first,last)=(chain[0].position,chain[chain.len()-1].position);
+    if length<=1e-6||first[2]-last[2]<LIMB_HANG_SHARE*length {return false;}
+    if chain[1..].iter().any(|b|off(&b.position)<LIMB_GAP)||off(&last)<LIMB_TIP_GAP {return false;}
+    // A root on the limb's line away from both of its joints is a twist or helper joint.
+    if off(&first)<LIMB_GAP&&along(&first)>LIMB_GAP&&along(&first)<1.-LIMB_GAP {return false;}
+    if limb.0.starts_with("hand_")||limb.0.starts_with("foot_") {
+        let d=[last[0]-first[0],last[1]-first[1],last[2]-first[2]];
+        let n=(d[0]*d[0]+d[1]*d[1]+d[2]*d[2]).sqrt();
+        if n<=1e-9||((d[0]*unit[0]+d[1]*unit[1]+d[2]*unit[2])/n).clamp(-1.,1.).acos().to_degrees()<EXTREMITY_DEGREES {return false;}
+    }
+    !branch.iter().any(|n|names.get(n).is_some_and(|b|!gun_marks(b).is_empty()))
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PhysicsGroup {
@@ -378,7 +622,7 @@ pub fn butt_bones(source: &[Bone], weighted: &[String], source_roles: &BTreeMap<
     let mut children=BTreeMap::<&str,Vec<&str>>::new();
     for bone in source{if let Some(parent)=bone.parent.as_deref(){children.entry(parent).or_default().push(&bone.name);}}
     let weighted:BTreeSet<&str>=weighted.iter().map(String::as_str).collect();
-    butt_roots(source,&names,&children,&weighted,source_roles).into_iter().map(str::to_owned).collect()
+    butt_roots(source,&names,&children,&weighted,source_roles,crate::wider_detection::switched_on()).into_iter().map(str::to_owned).collect()
 }
 /// Detected breast bones (named or a mirrored pair in front of the chest).
 /// What Blender needs to add breast bones where the chest has breasts, for a
@@ -476,16 +720,21 @@ pub fn breast_bones(source: &[Bone], weighted: &[String], source_roles: &BTreeMa
     let mut children=BTreeMap::<&str,Vec<&str>>::new();
     for bone in source{if let Some(parent)=bone.parent.as_deref(){children.entry(parent).or_default().push(&bone.name);}}
     let weighted:BTreeSet<&str>=weighted.iter().map(String::as_str).collect();
-    breast_roots(source,&names,&children,&weighted,source_roles).into_iter().map(str::to_owned).collect()
+    breast_roots(source,&names,&children,&weighted,source_roles,crate::wider_detection::switched_on()).into_iter().map(str::to_owned).collect()
 }
 /// `breast_bones`; `sided`: false leaves out the pairs named Chest_L / Chest_R
 /// (`sided_chest_pairs`), as the rule was before them.
 pub fn breast_bones_with(source: &[Bone], weighted: &[String], source_roles: &BTreeMap<String,String>, sided: bool) -> Vec<String> {
+    breast_bones_switched(source, weighted, source_roles, sided, crate::wider_detection::switched_on())
+}
+/// `breast_bones_with`; `wider`: the wider detection's breast rule
+/// (`breast_roots_with`), given.
+pub fn breast_bones_switched(source: &[Bone], weighted: &[String], source_roles: &BTreeMap<String,String>, sided: bool, wider: bool) -> Vec<String> {
     let names: BTreeMap<_,_> = source.iter().map(|b| (b.name.as_str(),b)).collect();
     let mut children=BTreeMap::<&str,Vec<&str>>::new();
     for bone in source{if let Some(parent)=bone.parent.as_deref(){children.entry(parent).or_default().push(&bone.name);}}
     let weighted:BTreeSet<&str>=weighted.iter().map(String::as_str).collect();
-    breast_roots_with(source,&names,&children,&weighted,source_roles,sided).into_iter().map(str::to_owned).collect()
+    breast_roots_with(source,&names,&children,&weighted,source_roles,sided,wider).into_iter().map(str::to_owned).collect()
 }
 /// The model's own breast bones named Chest_L / Chest_R: the breast pairs found
 /// by their sided chest name (`sided_chest_pairs`), sorted. The same rule is
@@ -538,9 +787,9 @@ fn roles(options: &PreparationOptions, key: &str) -> Result<BTreeMap<String,Stri
 pub fn candidates(source: &[Bone], weighted: &[String], source_roles: &BTreeMap<String,String>, target_roles: &BTreeMap<String,String>) -> Result<Vec<PhysicsGroup>> {
     candidates_with(source, weighted, source_roles, target_roles, None)
 }
-/// `breasts`: Some(true) adds breast bones as moving parts, Some(false) leaves
-/// them on the body even when the source gives them physics, None keeps the
-/// earlier behavior (only source physics).
+/// `breasts`: Some(true) adds breast bones as moving parts; Some(false) and None
+/// leave them on the body even when the source gives them physics
+/// (`still_breasts`).
 pub fn candidates_with(source: &[Bone], weighted: &[String], source_roles: &BTreeMap<String,String>, target_roles: &BTreeMap<String,String>, breasts: Option<bool>) -> Result<Vec<PhysicsGroup>> {
     candidates_motion(source, weighted, source_roles, target_roles, breasts, None)
 }
@@ -552,25 +801,113 @@ pub fn candidates_motion(source: &[Bone], weighted: &[String], source_roles: &BT
 }
 /// `candidates_motion` with the cloak rules' switches given (`cloak_rules`).
 pub fn candidates_switched(source: &[Bone], weighted: &[String], source_roles: &BTreeMap<String,String>, target_roles: &BTreeMap<String,String>, breasts: Option<bool>, butts: Option<bool>, switches: crate::cloak_rules::Switches) -> Result<Vec<PhysicsGroup>> {
+    candidates_wider(source, weighted, source_roles, target_roles, breasts, butts, switches, crate::wider_detection::switched_on())
+}
+/// `candidates_switched` with the wider detection given (`wider_detection`).
+#[allow(clippy::too_many_arguments)]
+pub fn candidates_wider(source: &[Bone], weighted: &[String], source_roles: &BTreeMap<String,String>, target_roles: &BTreeMap<String,String>, breasts: Option<bool>, butts: Option<bool>, switches: crate::cloak_rules::Switches, wider: bool) -> Result<Vec<PhysicsGroup>> {
+    candidates_fans(source, weighted, source_roles, target_roles, breasts, butts, switches, wider, crate::wider_detection::DRAPE_FANS)
+}
+/// Drape fans: each fan joint and the joint it hangs from as a chain. A fan is
+/// at least `FAN_JOINTS` weighted end joints (no children, no role) side by side
+/// under one joint that is no role and whose nearest role ancestor is an arm or
+/// leg joint (`LIMB_LINES`); taken by distance from that joint, their heads go
+/// down, lie on one line (each within `FAN_LINE` of the first-to-last span from
+/// it), span at least `FAN_SPAN` torso lengths, and the last lies at least
+/// `FAN_OFF_LIMB` limb lengths from the limb's line (twist joints along the limb
+/// never count). The chain hangs under the joint's other weighted child (no role)
+/// nearest the first head and above it; with none, the fan stays as it is. Same
+/// as secondary_bones.py drape_fans and secondary-bones.ts drapeFans.
+pub fn drape_fans(source: &[Bone], weighted: &[String], source_roles: &BTreeMap<String,String>) -> BTreeMap<String,String> {
+    use crate::wider_detection::{FAN_JOINTS,FAN_LINE,FAN_OFF_LIMB,FAN_SPAN,LIMB_LINES};
+    let names: BTreeMap<&str,&Bone> = source.iter().map(|b| (b.name.as_str(),b)).collect();
+    let mut children = BTreeMap::<&str,Vec<&str>>::new();
+    for bone in source { if let Some(parent) = bone.parent.as_deref() { children.entry(parent).or_default().push(&bone.name); } }
+    let roles: BTreeSet<&str> = source_roles.values().map(String::as_str).collect();
+    let weighted: BTreeSet<&str> = weighted.iter().map(String::as_str).collect();
+    let distance = |a: &[f64;3], b: &[f64;3]| (0..3).map(|k| (a[k]-b[k]).powi(2)).sum::<f64>().sqrt();
+    let off_line = |p: &[f64;3], start: &[f64;3], axis: &[f64;3]| {
+        let d: [f64;3] = std::array::from_fn(|k| p[k]-start[k]);
+        let along: f64 = (0..3).map(|k| d[k]*axis[k]).sum();
+        ((0..3).map(|k| d[k]*d[k]).sum::<f64>() - along*along).max(0.).sqrt()
+    };
+    let role_bone = |role: &str| source_roles.get(role).and_then(|n| names.get(n.as_str()).copied());
+    let mut result = BTreeMap::new();
+    let (Some(pelvis), Some(head)) = (role_bone("pelvis"), role_bone("head")) else { return result; };
+    let torso = distance(&pelvis.position, &head.position);
+    if torso <= 1e-6 { return result; }
+    let nearest = |x: &(f64,&str), y: &(f64,&str)| x.0.total_cmp(&y.0).then(x.1.cmp(y.1));
+    for (&parent, kids) in &children {
+        if roles.contains(parent) { continue; }
+        let Some(bone) = names.get(parent) else { continue; };
+        let (mut cursor, mut seen) = (bone.parent.as_deref(), BTreeSet::from([parent]));
+        while let Some(name) = cursor {
+            if roles.contains(name) || !names.contains_key(name) || !seen.insert(name) { break; }
+            cursor = names[name].parent.as_deref();
+        }
+        let Some(&(_, a, b)) = cursor.and_then(|c| LIMB_LINES.iter().find(|(r,_,_)| source_roles.get(*r).is_some_and(|n| n == c))) else { continue; };
+        let mut leaves: Vec<(f64,&str)> = kids.iter().copied()
+            .filter(|c| names.contains_key(c) && weighted.contains(c) && !roles.contains(c) && !children.contains_key(c))
+            .map(|c| (distance(&names[c].position, &bone.position), c)).collect();
+        leaves.sort_by(nearest);
+        if leaves.len() < FAN_JOINTS { continue; }
+        let fan: Vec<&str> = leaves.iter().map(|(_,c)| *c).collect();
+        let points: Vec<[f64;3]> = fan.iter().map(|c| names[c].position).collect();
+        if points.windows(2).any(|w| w[1][2] >= w[0][2]) { continue; }
+        let (first_head, last_head) = (points[0], points[points.len()-1]);
+        let span = distance(&first_head, &last_head);
+        if span < FAN_SPAN*torso { continue; }
+        let unit: [f64;3] = std::array::from_fn(|k| (last_head[k]-first_head[k])/span);
+        if points.iter().any(|p| off_line(p, &first_head, &unit) > FAN_LINE*span) { continue; }
+        let (Some(first), Some(second)) = (role_bone(a), role_bone(b)) else { continue; };
+        let size = distance(&first.position, &second.position);
+        if size <= 1e-6 { continue; }
+        let axis: [f64;3] = std::array::from_fn(|k| (second.position[k]-first.position[k])/size);
+        if off_line(&last_head, &first.position, &axis) < FAN_OFF_LIMB*size { continue; }
+        let top = kids.iter().copied()
+            .filter(|c| names.contains_key(c) && !fan.contains(c) && weighted.contains(c) && !roles.contains(c) && names[c].position[2] > first_head[2])
+            .map(|c| (distance(&names[c].position, &first_head), c)).min_by(nearest);
+        let Some((_, top)) = top else { continue; };
+        result.insert(fan[0].to_owned(), top.to_owned());
+        for pair in fan.windows(2) { result.insert(pair[1].to_owned(), pair[0].to_owned()); }
+    }
+    result
+}
+/// The parent a bone hangs from in the kept chain: a drape fan's (`moved`, `drape_fans`) or its own.
+fn chained_parent<'a>(moved: &'a BTreeMap<String,String>, names: &BTreeMap<&str,&'a Bone>, name: &str) -> Option<&'a str> {
+    moved.get(name).map(String::as_str).or_else(|| names.get(name).and_then(|b| b.parent.as_deref()))
+}
+/// `candidates_wider` with drape fans given (`wider_detection::DRAPE_FANS`): each
+/// fan's joints are kept as the chain `drape_fans` gives. Whether a joint is a
+/// moving part is judged on the model's own joints; only the bones a part takes
+/// along follow the chain, so the joint a fan hangs from never becomes a moving
+/// part by it.
+#[allow(clippy::too_many_arguments)]
+pub fn candidates_fans(source: &[Bone], weighted: &[String], source_roles: &BTreeMap<String,String>, target_roles: &BTreeMap<String,String>, breasts: Option<bool>, butts: Option<bool>, switches: crate::cloak_rules::Switches, wider: bool, fans: bool) -> Result<Vec<PhysicsGroup>> {
     let names: BTreeMap<_,_> = source.iter().map(|b| (b.name.as_str(),b)).collect();
     if names.len() != source.len() { return Err(invalid("Duplicate source bone identities.")); }
     let mut children=BTreeMap::<&str,Vec<&str>>::new();
     for bone in source{if let Some(parent)=bone.parent.as_deref(){children.entry(parent).or_default().push(&bone.name);}}
     let mut physical: BTreeSet<_> = source.iter().filter(|b| b.details.get("physics").is_some_and(|p| p["policy"] == BINDING_POLICY && p["dynamic_bodies"].as_array().is_some_and(|v| !v.is_empty() && v.iter().all(|n| n.as_str().is_some_and(|n| !n.is_empty()))))).map(|b| b.name.as_str()).collect();
     let weighted_set:BTreeSet<&str>=weighted.iter().map(String::as_str).collect();
-    let breast_set=breast_roots(source,&names,&children,&weighted_set,source_roles);
-    let butt_set=butt_roots(source,&names,&children,&weighted_set,source_roles);
-    if breasts==Some(false) {physical.retain(|n|!breast_set.contains(n));}
+    let breast_set=breast_roots(source,&names,&children,&weighted_set,source_roles,wider);
+    let butt_set=butt_roots(source,&names,&children,&weighted_set,source_roles,wider);
+    // With breast motion off or unset no breast rule's bone moves, also with the rig's own physics.
+    let still=if breasts==Some(true) {BTreeSet::new()} else {still_breasts(source,&names,&children,&weighted_set,source_roles)};
+    physical.retain(|n|!still.contains(n));
     if butts==Some(false) {physical.retain(|n|!butt_set.contains(n));}
     let verified=physical.clone();
+    let moved = if fans { drape_fans(source, weighted, source_roles) } else { BTreeMap::new() };
+    let mut chained=BTreeMap::<&str,Vec<&str>>::new();
+    for bone in source{if let Some(parent)=chained_parent(&moved,&names,&bone.name){chained.entry(parent).or_default().push(&bone.name);}}
     // FBX/GLB rigs often have usable secondary chains without rigid bodies.
     // Require a semantic hint (or a long hanging chain) PLUS multiple weighted, spatially separated
     // joints. Existing physical rigs always retain their original boundaries.
-    let automatic=source.iter().filter(|b|(named_secondary(&b.name)||hanging_chain(b,&names,&children,&weighted_set,source_roles)||gun_charm(b,&names,&children,source_roles))
-        && !rigid_named(&b.name) && !ring_chain(b,&names,&children,source_roles) && !breast_set.contains(b.name.as_str()) && !(butts==Some(false) && butt_set.contains(b.name.as_str())));
+    let automatic=source.iter().filter(|b|(named_secondary(&b.name)||(wider&&wider_named(&b.name))||hanging_chain(b,&names,&children,&weighted_set,source_roles,wider)||gun_charm(b,&names,&children,source_roles))
+        && !rigid_named(&b.name) && !ring_chain(b,&names,&children,source_roles) && !breast_set.contains(b.name.as_str()) && !still.contains(b.name.as_str()) && !(butts==Some(false) && butt_set.contains(b.name.as_str())));
     for bone in automatic {
         let mut branch=BTreeSet::new();let mut pending=vec![bone.name.as_str()];
-        while let Some(n)=pending.pop(){if !branch.insert(n)||branch.len()>512{return Err(invalid("Secondary chain is cyclic or exceeds 512 bones."));}pending.extend(children.get(n).into_iter().flatten().copied());}
+        while let Some(n)=pending.pop(){if !branch.insert(n)||branch.len()>512{return Err(invalid("Secondary chain is cyclic or exceeds 512 bones."));}pending.extend(chained.get(n).into_iter().flatten().copied());}
         if branch.iter().any(|n|verified.contains(n)||source_roles.values().any(|r|r==n)
             || names[n].details.get("physics").is_some_and(|p|["dynamic_bodies","kinematic_bodies"].iter().any(|k|p[k].as_array().is_some_and(|a|!a.is_empty())))){continue;}
         let used=weighted.iter().filter(|n|branch.contains(n.as_str())).map(|n|names[n.as_str()]).collect::<Vec<_>>();
@@ -586,7 +923,7 @@ pub fn candidates_switched(source: &[Bone], weighted: &[String], source_roles: &
     }
     let mut groups = vec![];
     for &root in &physical {
-        let mut cursor = names[root].parent.as_deref();
+        let mut cursor = chained_parent(&moved, &names, root);
         let mut seen = BTreeSet::from([root]);
         let mut dynamic_parent = false;
         let mut anchor = None;
@@ -594,7 +931,7 @@ pub fn candidates_switched(source: &[Bone], weighted: &[String], source_roles: &
             if !seen.insert(name) || !names.contains_key(name) { return Err(invalid("Invalid source physics bone ancestry.")); }
             dynamic_parent |= physical.contains(name);
             if anchor.is_none() && source_roles.values().any(|n| n == name) { anchor = Some(name); }
-            cursor = names[name].parent.as_deref();
+            cursor = chained_parent(&moved, &names, name);
         }
         let Some(anchor) = anchor else { continue; };
         if dynamic_parent { continue; }
@@ -603,7 +940,7 @@ pub fn candidates_switched(source: &[Bone], weighted: &[String], source_roles: &
         while let Some(name) = queue.pop_front() {
             if branch.iter().any(|n| n == name) || branch.len() >= 512 { return Err(invalid("Source physics branch is cyclic or exceeds 512 bones.")); }
             branch.push(name.to_string());
-            for (&child,b) in &names { if b.parent.as_deref() == Some(name) { queue.push_back(child); } }
+            for &child in names.keys() { if chained_parent(&moved, &names, child) == Some(name) { queue.push_back(child); } }
         }
         if branch.iter().any(|n| source_roles.values().any(|r| r == n)) { continue; }
         let used: Vec<_> = weighted.iter().filter(|n| branch.contains(n)).cloned().collect::<BTreeSet<_>>().into_iter().collect();
@@ -700,8 +1037,9 @@ pub fn kept_bones_problem(groups: &[PhysicsGroup]) -> Option<String> {
 /// The most kept groups automatic secondary motion moves (Physics & preview →
 /// Automatic). Kept bones without automatic motion have no such limit. The same
 /// number is `MAX_KEPT_GROUPS` in secondary_bones.py and in
-/// src/preparation/secondary-bones.ts (`tests/kept_bone_limit.rs` compares the three).
-pub const MAX_KEPT_GROUPS: usize = 128;
+/// src/preparation/secondary-bones.ts (`tests/kept_bone_limit.rs` compares the three),
+/// and the project's own limit on the groups it names (`MAX_MOTION_GROUPS`).
+pub const MAX_KEPT_GROUPS: usize = deadlock_project::customization::MAX_MOTION_GROUPS;
 /// The name stem of a group's root: the root without its trailing ASCII digits
 /// and separators (`_`, `.`, `-`, space), or the whole root when nothing else is
 /// left. The same rule is `groupStem` in src/preparation/secondary-bones.ts
@@ -819,12 +1157,16 @@ pub fn selection_for(source: &[Bone], weighted: &[String], target: &[Bone], opti
     // Guns left out (a left-out hand or an unused gun-file gun) take their moving parts with them.
     let removed = gun.map(crate::weapon::Plan::removed_ids).unwrap_or_default();
     let roots: Vec<String> = roots.into_iter().filter(|r| !removed.iter().any(|id| on_gun(r, source, &source_roles, id))).collect();
+    // Breast groups saved with breast motion on (or before it was asked) stay on the chest while it is off or unset.
+    let breasts = breast_motion(options)?;
+    let chest = if breasts == Some(true) { vec![] } else { still_breast_bones(source, weighted, &source_roles) };
+    let roots: Vec<String> = roots.into_iter().filter(|r| !chest.contains(r)).collect();
     // Butt groups saved with butt motion on stay on the hips once it is off.
     let butts = butt_motion(options)?;
     let butt_set = if butts == Some(false) { butt_bones(source, weighted, &source_roles) } else { vec![] };
     let roots: Vec<String> = roots.into_iter().filter(|r| !butt_set.contains(r)).collect();
     if roots.is_empty() { return Ok(None); }
-    let groups = candidates_motion(source, weighted, &source_roles, &roles(options,"target_roles")?, breast_motion(options)?, butts)?;
+    let groups = candidates_motion(source, weighted, &source_roles, &roles(options,"target_roles")?, breasts, butts)?;
     if roots.iter().any(|r| !groups.iter().any(|g| &g.root == r)) { return Err(invalid(stale_groups_message())); }
     let mut groups: Vec<_> = groups.into_iter().filter(|g| roots.contains(&g.root)).collect();
     // Each fitted gun carries its own charms (a copied gun's charms stay on the original gun).
@@ -883,6 +1225,18 @@ pub fn body_options(options: &PreparationOptions, plan: Option<&PreservationPlan
     result
 }
 pub fn export_skeleton(original: &Skeleton, original_target: &[PreparedBone], output: &[PreparedBone], source: &[Bone], plan: Option<&PreservationPlan>) -> Result<Skeleton> {
+    export_chained_skeleton(original, original_target, output, source, plan, &BTreeMap::new())
+}
+/// The drape fans the preparation hangs as one chain (`drape_fans`) for the kept
+/// choices in `options`: none unless `DRAPE_FANS` is on and existing physics
+/// bones are kept. The worker hangs the same joints so (`kept_parents`).
+pub fn kept_fans(source: &[Bone], weighted: &[String], options: &PreparationOptions) -> Result<BTreeMap<String,String>> {
+    if !crate::wider_detection::DRAPE_FANS || options.values.get("preserve_physics_bones").and_then(serde_json::Value::as_bool) != Some(true) { return Ok(BTreeMap::new()); }
+    Ok(drape_fans(source, weighted, &roles(options, "source_roles")?))
+}
+/// `export_skeleton` where a drape fan's joints hang from their kept chain
+/// (`fans`, from `kept_fans`) instead of the model's parent.
+pub fn export_chained_skeleton(original: &Skeleton, original_target: &[PreparedBone], output: &[PreparedBone], source: &[Bone], plan: Option<&PreservationPlan>, fans: &BTreeMap<String,String>) -> Result<Skeleton> {
     let count = original_target.len();
     let added = plan.map_or(0, |p| p.exported_bones.len());
     if output.len() != count + added || serde_json::to_value(&output[..count])? != serde_json::to_value(original_target)? { return Err(invalid("Preparation changed original hero bones or returned unexpected physics bones.")); }
@@ -892,7 +1246,7 @@ pub fn export_skeleton(original: &Skeleton, original_target: &[PreparedBone], ou
         let expected = plan.groups.iter().flat_map(|g| g.source_bones.iter().map(move |n| (g,n)));
         for (bone,(group,name)) in output[count..].iter().zip(expected) {
             let parent = if name == &group.root { &group.target_anchor } else {
-                let parent = byname.get(name).and_then(|b| b.parent.as_ref()).ok_or_else(|| invalid("Missing preserved source parent."))?;
+                let parent = fans.get(name).or_else(|| byname.get(name).and_then(|b| b.parent.as_ref())).ok_or_else(|| invalid("Missing preserved source parent."))?;
                 plan.exported_bones.get(parent).ok_or_else(|| invalid("Physics bone parent escaped its reviewed branch."))?
             };
             if bone.name != plan.exported_bones[name] || bone.parent.as_ref() != Some(parent) { return Err(invalid("Preserved physics hierarchy differs from the reviewed source branches.")); }

@@ -30,8 +30,8 @@ game has it**.
 ## What stays elsewhere
 
 The picture behind the hero and the stat icons stay in
-[Extras → Icons](icons.md). The menu animations also show on other menu
-screens.
+[Extras → Icons](icons.md). The menu animations also show in the shop
+during a match.
 
 ## When the changes are used
 

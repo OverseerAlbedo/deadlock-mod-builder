@@ -22,9 +22,19 @@ describe("The sidebar", () => {
     expect(nav).toMatch(/overflow-y:\s*auto/);
     expect(rule(styles, '.sidebar')).toMatch(/overflow-x:\s*hidden/);
     // The nav box reaches the sidebar's edges, so a label running a little past its button is not cut by the nav.
-    expect(nav).toMatch(/padding:\s*0 12px/);
-    expect(nav).toMatch(/margin:\s*0 -12px/);
-    expect(rule(styles, '.sidebar')).toMatch(/padding:\s*24px 12px 16px/);
+    expect(nav).toMatch(/padding:\s*0 8px/);
+    expect(nav).toMatch(/margin:\s*0 -8px/);
+    expect(rule(styles, '.sidebar')).toMatch(/padding:\s*24px 8px 16px/);
+  });
+  it('fits the longest label, Appearance & weapons, inside its button at the 200 px sidebar', () => {
+    const sidebar = rule(styles, '.sidebar'), item = rule(styles, '.nav-item');
+    const button = px(sidebar, 'width') - 2 * Number(sidebar.match(/padding:\s*\d+px (\d+)px/)![1]);
+    const [, padding] = item.match(/padding:\s*\d+px (\d+)px/)!.map(Number);
+    const font = Number(item.match(/font-size:\s*([\d.]+)px/)![1]);
+    // The label measures about 142 px in 13.5 px Segoe UI; a step's number is 22 px, then the gap. 2 px more for the
+    // open page's heavier letters.
+    const text = 142.1 * font / 13.5;
+    expect(padding + 22 + px(item, 'gap') + text + 2).toBeLessThanOrEqual(button);
   });
   it('keeps every navigation label on one line, except in a window low enough for the navigation to scroll', () => {
     expect(rule(styles, '.nav-item')).not.toMatch(/white-space/);
@@ -154,6 +164,18 @@ describe('The Colors list', () => {
   });
 });
 
+describe('The color square', () => {
+  it('is drawn wherever the picker is, not only inside the Colors page', () => {
+    // The Select screen loads extras.css but not colors.css, and its picker has no .colors-studio around it.
+    const extras = css('extras/extras.css');
+    expect(px(rule(extras, '.color-square'), 'height')).toBeGreaterThan(0);
+    expect(rule(extras, '.color-square-handle')).toMatch(/position:\s*absolute/);
+    expect(rule(extras, '.color-picker.with-square .hue-only .gradient-label')).toMatch(/display:\s*none/);
+    expect(rule(extras, '.color-picker-exact > summary')).toMatch(/cursor:\s*pointer/);
+    expect(css('extras/colors.css')).not.toMatch(/\.color-square|\.color-picker-exact|with-square/);
+  });
+});
+
 describe('Installed mods filters', () => {
   it('give the hero chips a row of their own below the search and the switch', () => {
     const chips = rule(css('build/installedMods.css'), '.installed-chips');
@@ -251,5 +273,117 @@ describe('Installed mods rows', () => {
     const button = rule(styles, '.installed-actions button');
     expect(button).toMatch(/max-width:\s*100%/);
     expect(button).toMatch(/white-space:\s*normal/);
+  });
+  it('align the line why Reset all is greyed with the rest of the details panel', () => {
+    const why = rule(css('build/installedMods.css'), '.installed-reset-why');
+    expect(why).toMatch(/text-align:\s*start/);
+    expect(why).not.toMatch(/auto/);
+  });
+});
+
+describe('Mesh mapping view bar', () => {
+  const mapping = css('mapping/mapping.css');
+  it('keeps its buttons and the Light backdrop mark on one row whatever the hero is called', () => {
+    // The group never wraps, by a rule more specific than the bar's own (studio.css), whichever stylesheet loads last.
+    const group = rule(mapping, '.mapping-view .studio-view-bar > .studio-view-bar-end');
+    expect(group).toMatch(/flex-wrap:\s*nowrap/);
+    expect(group).toMatch(/min-width:\s*0/);
+    expect(group).toMatch(/max-width:\s*100%/);
+    // The tick, Reset view and the mark keep their size and their words on one line.
+    const fixed = rule(mapping, '.mapping-view .studio-view-bar-end > *');
+    expect(fixed).toMatch(/flex:\s*none/);
+    expect(fixed).toMatch(/white-space:\s*nowrap/);
+    expect(rule(mapping, '.mapping-view .studio-view-bar-end .studio-view-check')).toMatch(/margin:\s*0;/);
+    // Only the button naming the hero gives way: a long name ends in "…", the whole text is its tooltip.
+    const hero = rule(mapping, '.studio-workspace .mapping-view .studio-view-bar-end button.mapping-hero-parts');
+    expect(hero).toMatch(/flex:\s*0 1 auto/);
+    expect(hero).toMatch(/min-width:\s*0/);
+    expect(hero).toMatch(/overflow:\s*hidden/);
+    expect(hero).toMatch(/text-overflow:\s*ellipsis/);
+    expect(readFileSync(join(process.cwd(), 'src/mapping/MappingPage.tsx'), 'utf8')).toMatch(/className="mapping-hero-parts" title=\{t\('Show \{hero\}’s own parts', \{hero\}\)\}/);
+  });
+  it('leaves the hero’s button room beside the tick, Reset view and the mark at 1280 × 820, in English and in Chinese', () => {
+    const gap = px(rule(mapping, '.mapping-view .studio-view-bar > .studio-view-bar-end'), 'gap');
+    const font = px(rule(mapping, '.mapping-view .studio-view-bar-end .studio-view-check'), 'font-size');
+    const pad = px(rule(mapping, '.studio-workspace .mapping-view .studio-view-bar-end button'), 'padding-inline');
+    expect(rule(mapping, '.mapping-grid')).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, 1\.08fr\);\s*gap:\s*24px/);
+    // The page at 1280 px: − the 200 px sidebar − 32 px page padding on each side − a scroll bar; the view takes 1 of
+    // the grid's 2.08 parts after its 24 px gap; then the card's border and the bar's 10 px padding on each side.
+    const bar = (1280 - 200 - 64 - 15 - 24) / 2.08 - 2 - 2 * 10;
+    const zh = JSON.parse(readFileSync(join(process.cwd(), 'src/i18n/locales/zh-CN/mapping.json'), 'utf8')) as Record<string, string>;
+    expect(zh['Show switched-off parts'] && zh['Reset view'] && zh['Show {hero}’s own parts']).toBeTruthy();
+    // Wide estimates at 12 px: 0.54 em a Latin letter, 1 em a Chinese character; the tick box 16 px and its 6 px gap;
+    // a button its padding and 1 px border on each side; the mark 11 px.
+    for (const words of [(key: string) => key.length * font * 0.54, (key: string) => [...zh[key]].length * font]) {
+      const tick = 16 + 6 + words('Show switched-off parts');
+      const reset = 2 * pad + 2 + words('Reset view');
+      const mark = 2 * pad + 2 + 11;
+      // The hero's button keeps at least its padding, border and about five letters in sight.
+      const least = 2 * pad + 2 + 5 * font * 0.54;
+      expect(tick + reset + mark + least + 3 * gap).toBeLessThanOrEqual(bar);
+    }
+  });
+});
+
+describe('Settings → Storage', () => {
+  it('breaks a project state only between words, never inside a Chinese word', () => {
+    const state = rule(css('styles.css'), '.storage-table td.storage-state');
+    expect(state).toMatch(/word-break:\s*keep-all/);
+    expect(state).not.toMatch(/anywhere|break-all/);
+  });
+  it('keeps that rule for the state text itself in every language, over the studio rule that breaks a label anywhere', () => {
+    // The studio lets a state label's text break anywhere; inside the Storage cell that would split 没有已知的项目文件.
+    const studio = '.studio-workspace .state-label > span:last-child';
+    expect(rule(css('workspace.css'), studio)).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(css('styles.css')).not.toMatch(/:lang\([^)]*\)\s*\.storage-table td\.storage-state/);
+    const own = '.storage-table td.storage-state .state-label > span:last-child';
+    const text = rule(css('styles.css'), own);
+    expect(text).toMatch(/word-break:\s*keep-all/);
+    expect(text).toMatch(/overflow-wrap:\s*break-word/);
+    expect(text).not.toMatch(/anywhere|break-all/);
+    // Classes and pseudo-classes, then elements: the cell's rule must outrank the studio's.
+    const weight = (selector: string) => [(selector.match(/[.:][\w-]+/g) ?? []).length, (selector.match(/(^|[\s>])[a-z]+/g) ?? []).length];
+    const [ownClasses] = weight(own), [studioClasses] = weight(studio);
+    expect(ownClasses).toBeGreaterThan(studioClasses);
+  });
+  it('lets a saved file name break anywhere, so a long name never widens the table past its frame', () => {
+    // The name is its own element inside the state text (StorageSection.tsx). It may break inside itself, so its
+    // least width is one character; the space before it stays the first place to break, and it keeps the cell's
+    // keep-all (inherited), so a Chinese name moves to its own line before it breaks.
+    const name = rule(css('styles.css'), '.storage-table td.storage-state .storage-file');
+    expect(name).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(name).not.toMatch(/word-break/);
+    expect(name).not.toMatch(/white-space:\s*(nowrap|pre)/);
+    expect(css('styles.css')).not.toMatch(/:lang\([^)]*\)[^{]*\.storage-file/);
+    expect(readFileSync(join(process.cwd(), 'src/components/StorageSection.tsx'), 'utf8'))
+      .toMatch(/text="Saved · \{file\}" values=\{\{file: <span className="storage-file">/);
+  });
+});
+
+describe('Prepare model → a suggestion with its button', () => {
+  const prep = css('preparation/preparation.css');
+  it('keeps the text a readable width and puts the button under it when the two do not fit side by side', () => {
+    const box = rule(prep, '.prep-check-suggestion');
+    expect(box).toMatch(/display:\s*flex/);
+    expect(box).toMatch(/flex-wrap:\s*wrap/);
+    // The text takes the row and never shrinks below about 300 px beside the button (about 40 Latin letters or
+    // 23 Chinese characters at 13 px); a narrower card gives it the whole row instead.
+    const text = rule(prep, '.prep-check-suggestion p');
+    const basis = Number(text.match(/flex:\s*1 1 (\d+)px/)?.[1]);
+    expect(basis).toBeGreaterThanOrEqual(280);
+    expect(text).toMatch(/min-width:\s*0/);
+    // The button row may not hold its width against the text, and a long label wraps inside the card.
+    const row = rule(prep, '.prep-check-suggestion > .row');
+    expect(row).not.toMatch(/nowrap|flex-shrink:\s*0/);
+    expect(row).toMatch(/max-width:\s*100%/);
+    const button = rule(prep, '.prep-check-suggestion button');
+    expect(button).toMatch(/white-space:\s*normal/);
+    expect(button).toMatch(/max-width:\s*100%/);
+  });
+  it('is the text first and the button row second in every use', () => {
+    const uses = ['preparation/panels/FitPanel.tsx', 'preparation/panels/CheckResults.tsx']
+      .flatMap(file => readFileSync(join(process.cwd(), 'src', file), 'utf8').split('className="prep-check-suggestion"').slice(1));
+    expect(uses.length).toBe(3);
+    for (const use of uses) expect(use).toMatch(/^ role="note"><p>\{[\s\S]*?<\/p><div className="row">/);
   });
 });

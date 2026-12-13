@@ -92,6 +92,12 @@ describe("Extras → Effects in Chinese", () => {
     expect(list.getByRole("option", { name: /Explode/ })).toHaveTextContent("已更改");
   });
 
+  it("names the main color's square and Exact values in Chinese", async () => {
+    await openEffects();
+    expect(editor().getByRole("slider", { name: "主色饱和度和亮度" })).toHaveClass("color-square");
+    expect(editor().getByText("精确数值")).toBeInTheDocument();
+  });
+
   it("switches to Advanced by its Chinese name and remembers the mode as an identifier", async () => {
     await openEffects();
     fireEvent.click(editor().getByRole("radio", { name: "高级" }));

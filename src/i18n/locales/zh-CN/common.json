@@ -66,6 +66,7 @@
   "Step timings": "步骤耗时",
   "See where time is spent, from the full operation to each individual step.": "查看时间花在哪里，从整个操作到每一个步骤。",
   "Open timing report…": "打开耗时报告…",
+  "{time} · {operation}": "{time} · {operation}",
   "No timing report open": "没有打开的耗时报告",
   "Analyze a model or open a saved timing report. Older logs without timing records cannot provide durations for unmeasured steps.": "请分析一个模型或打开已保存的耗时报告。没有耗时记录的旧日志无法提供未测量步骤的耗时。",
   "Operation": "操作",

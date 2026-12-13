@@ -16,13 +16,13 @@ fn prepared_hashes_actor_prefixes_number_padding_and_nested_folders_match() {
     images(
         temp.path(),
         &[
-            "textures/T_actor_tangtang_cloth_02_D.png",
-            "textures/T_actor_tangtang_cloth_01_D.png",
-            "other tex/T_actor_tangtang_cloth_02_N.png",
-            "textures/T_actor_tangtang_body_01_D.png",
-            "textures/T_actor_tangtang_cloth_02_ORM.png",
-            "textures/T_actor_tangtang_cloth_02_M.png",
-            "textures/T_actor_tangtang_nobody_01_D.png",
+            "textures/T_actor_heroine_cloth_02_D.png",
+            "textures/T_actor_heroine_cloth_01_D.png",
+            "other tex/T_actor_heroine_cloth_02_N.png",
+            "textures/T_actor_heroine_body_01_D.png",
+            "textures/T_actor_heroine_cloth_02_ORM.png",
+            "textures/T_actor_heroine_cloth_02_M.png",
+            "textures/T_actor_heroine_nobody_01_D.png",
         ],
     );
     let paths = texture_candidates(
@@ -32,7 +32,7 @@ fn prepared_hashes_actor_prefixes_number_padding_and_nested_folders_match() {
     )
     .unwrap();
     assert_eq!(paths["color"].len(), 1);
-    assert!(paths["color"][0].ends_with("T_actor_tangtang_cloth_02_D.png"));
+    assert!(paths["color"][0].ends_with("T_actor_heroine_cloth_02_D.png"));
     assert_eq!(paths["normal"].len(), 1);
     assert!(paths["roughness"].is_empty());
     assert!(paths["metalness"].is_empty());
@@ -43,7 +43,7 @@ fn prepared_hashes_actor_prefixes_number_padding_and_nested_folders_match() {
     )
     .unwrap();
     assert_eq!(body["color"].len(), 1);
-    assert!(body["color"][0].ends_with("T_actor_tangtang_body_01_D.png"));
+    assert!(body["color"][0].ends_with("T_actor_heroine_body_01_D.png"));
 }
 #[test]
 fn unknown_numeric_materials_and_multiple_variants_are_never_guessed() {

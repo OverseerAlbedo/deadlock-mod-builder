@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { fireEvent,render,screen,waitFor,within } from '@testing-library/react';
 import { beforeEach,describe,expect,it,vi } from 'vitest';
 import { PreparationPage } from './PreparationPage';
-import { pelvisAway, pelvisSuggestion, PELVIS_AWAY_SHARE, shortLegsHero, shortLegsSuggestion } from './pelvisPlace';
+import { heroHeight, kneeSuggestion, pelvisAway, pelvisSuggestion, PELVIS_AWAY_SHARE, shortLegsHero, shortLegsSuggestion } from './pelvisPlace';
+import type { LegFitAudit } from './models';
 import type { PreparationAnalysis, PreparationOptions, Vec3 } from './models';
 import type { Project } from '../models';
 import sourceFixture from '../../src-tauri/crates/deadlock-preparation/tests/fixtures/reference.json';
@@ -77,6 +78,38 @@ describe('A hero with short legs and the model’s own arms',()=>{
   it('is not given for a hero whose arm is also extreme (the own arms are not made there)',()=>{
     const longArm=hero(38.4);(longArm.target as unknown as {name:string;position:Vec3}[]).find(b=>b.name==='hand_L')!.position=[0,45,60];
     expect(shortLegsSuggestion(longArm,riggedHero,ownArms)).toBe(false);
+  });
+});
+
+describe('Knees the last conversion left far from the hero’s',()=>{
+  // The hero of `hero(60)`: head joint at 70, ankle joints at -20.
+  const tall=heroHeight(hero(60).target,heroRoles)!;
+  const leg=(knee:number,extra:Partial<LegFitAudit>={}):LegFitAudit=>({policy:'leg-joint-fit-v1',mode:'pelvis',applied:true,body_scale:1,joint_offsets_inches:{knee_L:knee,knee_R:knee/2},...extra});
+  const fitted:PreparationOptions={...preserve,target_roles:heroRoles};
+  it('measures the hero from the head joint down to the lower ankle joint',()=>{
+    expect(tall).toBeCloseTo(90,9);
+    const{head:_,...withoutHead}=heroRoles;
+    expect(heroHeight(hero(60).target,withoutHead)).toBeNull();
+  });
+  it('is suggested beyond the pelvis suggestion’s share of the hero’s height, from the farther knee',()=>{
+    const over=(PELVIS_AWAY_SHARE+0.001)*tall,under=(PELVIS_AWAY_SHARE-0.001)*tall;
+    expect(kneeSuggestion(hero(60),riggedHero,fitted,leg(over))).toEqual({inches:over,share:over/tall});
+    expect(kneeSuggestion(hero(60),riggedHero,fitted,leg(under))).toBeNull();
+    expect(kneeSuggestion(hero(60),riggedHero,{...fitted,fit_leg_joints:'pelvis'},leg(over))).not.toBeNull();
+    expect(kneeSuggestion(hero(60),riggedHero,{...fitted,fit_leg_joints:'hips'},leg(over,{mode:'hips'}))).not.toBeNull();
+  });
+  it('is not suggested when the legs are already on the joints, the measurement is of another choice or not used, or outside Preserve source proportions',()=>{
+    const far=leg(20);
+    for(const choice of ['joints','scaled_joints'] as const)expect(kneeSuggestion(hero(60),riggedHero,{...fitted,fit_leg_joints:choice},leg(20,{mode:choice}))).toBeNull();
+    expect(kneeSuggestion(hero(60),riggedHero,{...fitted,fit_leg_joints:'hips'},far)).toBeNull();
+    expect(kneeSuggestion(hero(60),riggedHero,fitted,leg(20,{ignored_reason:'extreme hero'}))).toBeNull();
+    expect(kneeSuggestion(hero(60),riggedHero,fitted,leg(20,{applied:false}))).toBeNull();
+    expect(kneeSuggestion(hero(60),riggedHero,{...fitted,fit_mode:'match_target'},far)).toBeNull();
+    expect(kneeSuggestion(hero(60),{...riggedHero,model_input_mode:'unrigged_humanoid'} as Project,fitted,far)).toBeNull();
+    expect(kneeSuggestion(hero(60),riggedHero,{...fitted,target_roles:undefined},far)).toBeNull();
+    expect(kneeSuggestion(null,riggedHero,fitted,far)).toBeNull();
+    expect(kneeSuggestion(hero(60),riggedHero,fitted,null)).toBeNull();
+    expect(kneeSuggestion(hero(60),riggedHero,fitted,leg(20,{joint_offsets_inches:{}}))).toBeNull();
   });
 });
 

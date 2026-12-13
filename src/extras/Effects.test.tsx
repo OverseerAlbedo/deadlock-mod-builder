@@ -471,3 +471,38 @@ describe("the badge of an effect", () => {
     expect(effectUsersAreHeroes({ also_used_by: undefined })).toBe(false);
   });
 });
+
+describe("Extras → Effects: the color square, as on the Colors page", () => {
+  /** The square of a picker, its hue strip outside "Exact values", and the folded sliders. */
+  function squareOf(label: string) {
+    const square = editor().getByRole("slider", { name: `${label} saturation and brightness` });
+    expect(square).toHaveClass("color-square");
+    const picker = square.closest(".color-picker") as HTMLElement;
+    expect(picker).toHaveClass("with-square");
+    expect(within(picker).getByRole("slider", { name: `${label} hue` }).closest(".color-picker-sliders")).toHaveClass("hue-only");
+    const exact = within(picker).getByText("Exact values").closest("details")!;
+    expect(exact.open).toBe(false);
+    expect(within(exact).getByRole("slider", { name: `${label} saturation` })).toBeInTheDocument();
+    return square;
+  }
+
+  it("Simple: Or pick any color is a color square, and a color set there is picked as before", async () => {
+    await openEffects();
+    const square = squareOf("Main color");
+    const hex = (editor().getByRole("textbox", { name: "Main color hex color" }) as HTMLInputElement).value;
+    const grey = Math.max(...[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)));
+    // Home takes the saturation to none: the grey of the same brightness.
+    fireEvent.keyDown(square, { key: "Home" });
+    await waitFor(() => expect(native.effectPreview).toHaveBeenLastCalledWith(expect.anything(), BOMB, {}, { color: [grey, grey, grey], main: null }, null));
+    // The answer is saved as the same shift as a preset's.
+    await waitFor(() => expect(saved().customization.effect_edits).toEqual([{ target: BOMB, edit: { hue: 90 } }]));
+  });
+
+  it("Advanced: one palette color's replacement is chosen in a color square and saved as bytes", async () => {
+    localStorage.setItem("dmb.effectsMode", "advanced");
+    await openEffects();
+    fireEvent.click(within(editor().getByRole("group", { name: "Colors in this effect" })).getByRole("button", { name: /^#C81E28/ }));
+    fireEvent.keyDown(squareOf("Replacement color"), { key: "Home" });
+    await waitFor(() => expect(saved().customization.effect_edits).toEqual([{ target: BOMB, edit: { colors: [{ from: RED, to: [200, 200, 200] }] } }]));
+  });
+});

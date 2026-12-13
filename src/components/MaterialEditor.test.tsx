@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { fireEvent,render,screen,waitFor,within } from '@testing-library/react';
 import { describe,expect,it,vi } from 'vitest';
-import { AppearanceOverrides, FaceDetails, MaterialEditor, colorFilter, needsLook } from './MaterialEditor';import type { Project } from '../models';
+import { AppearanceOverrides, FaceDetails, MaterialEditor, colorFilter, metalOnly, needsLook } from './MaterialEditor';import type { Project } from '../models';
 import fixture from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 vi.mock('./ImagePreview',()=>({ImagePreview:({path,filter}:{path:string;filter?:string})=><span data-testid="texture-preview" data-filter={filter}>{path}</span>}));
 vi.mock('../api',async original=>({...await original<typeof import('../api')>(),api:{validateAssetPath:vi.fn(async(path:string)=>path)}}));
@@ -55,10 +55,10 @@ describe('Texture assignment visibility',()=>{
     expect(screen.getByText(/No base-color image selected/)).toBeVisible();
     // The channels are under an Images heading (they were in an open "Texture channels" disclosure).
     expect(screen.getByRole('heading',{name:'Images'})).toBeVisible();
-    const path='C:\\Tangtang\\textures\\T_actor_tangtang_cloth_02_D.png';
+    const path='C:\\Heroine\\textures\\T_actor_heroine_cloth_02_D.png';
     view.rerender(<MaterialEditor {...props} project={{...initial,materials:{[id]:{...initial.materials[id],textures:{color:path}}}}}/>);
     expect(screen.getByText('1 texture assignments')).toBeVisible();
-    expect(screen.getByText('Base color image: T_actor_tangtang_cloth_02_D.png')).toBeVisible();
+    expect(screen.getByText('Base color image: T_actor_heroine_cloth_02_D.png')).toBeVisible();
     expect(screen.getByTestId('texture-preview')).toHaveTextContent(path);
     expect(screen.getByLabelText('Surface preset')).toHaveValue('generic');
     expect(screen.getByLabelText('I have reviewed this material choice')).not.toBeChecked();
@@ -151,6 +151,33 @@ describe('Hand picks and images the preparation found',()=>{
       expect(needsLook(material)).toBe(false);
       page.unmount();
     }
+  });
+});
+
+describe('Fully metal materials without a Metalness image',()=>{
+  const metal=(name:string)=>`models/test/materials/prepared/${name}_0a1b2c3d.vmat`;
+  it('counts them in a note and names the chosen one, without changing any value',()=>{
+    const materials={
+      [metal('legs')]:{mode:'generate',preset:'generic',metalness:1,confirmed:true,textures:{color:'legs.png'}},
+      [metal('coat')]:{mode:'generate',preset:'cloth',metalness:.95,confirmed:true},
+      [metal('belt')]:{mode:'generate',preset:'generic',metalness:1,confirmed:true,textures:{metalness:'belt_metal.png'}},
+      [metal('blade')]:{mode:'generate',preset:'bare metal',metalness:1,confirmed:true},
+      [metal('skin')]:{mode:'generate',preset:'skin',metalness:.5,confirmed:true},
+      [metal('kept')]:{mode:'keep',metalness:1,confirmed:true},
+    };
+    const project={...initial,materials} as unknown as Project;
+    const update=vi.fn();
+    const view=render(<MaterialEditor project={project} update={update} disabled={false} fail={vi.fn()} analyze={vi.fn()} selected={metal('legs')} select={vi.fn()}/>);
+    expect(screen.getByText(/^2 materials have Metalness at or near 1 and no Metalness image\./)).toBeVisible();
+    expect(screen.getByText(/^Metalness at or near 1 and no Metalness image: in the game this surface/)).toBeVisible();
+    view.rerender(<MaterialEditor project={project} update={update} disabled={false} fail={vi.fn()} analyze={vi.fn()} selected={metal('skin')} select={vi.fn()}/>);
+    expect(screen.queryByText(/^Metalness at or near 1 and no Metalness image: in the game this surface/)).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+    expect(Object.keys(materials).filter(name=>metalOnly(materials[name] as Project['materials'][string]))).toEqual([metal('legs'),metal('coat')]);
+  });
+  it('says nothing while no material is fully metal',()=>{
+    render(<MaterialEditor project={initial} update={vi.fn()} disabled={false} fail={vi.fn()} analyze={vi.fn()}/>);
+    expect(screen.queryByText(/Metalness at or near 1/)).toBeNull();
   });
 });
 

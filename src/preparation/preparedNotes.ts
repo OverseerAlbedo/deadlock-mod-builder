@@ -21,8 +21,18 @@ export const PREPARED_NOTE_WORDS = [
   mc('foot turn skipped', 'too few sole vertices to measure'), mc('foot turn skipped', 'not measured'),
   mc('foot turn skipped', 'the turn would be over 45°'), mc('foot turn skipped', 'already within half a degree'),
   mc('rig list', 'none'),
+  // What each chosen Smoother hips fix did (`service.rs HIP_NOTE_PARTS`, `HIP_NOTE_NO_SKELETON`).
+  mc('hip fix', 'no hip helper joints in this model'),
+  mc('hip fix', 'wider skin hand-over applied'), mc('hip fix', 'wider skin hand-over found no skin to change'),
+  mc('hip fix', 'push-out helpers added'), mc('hip fix', "no push-out helpers (they need your model's own arm or ankle bones)"),
+  mc('hip fix', "no push-out helpers (the hero's hip or leg bones have other names)"), mc('hip fix', 'not used (the model has no skeleton of its own)'),
 ];
 const word = (context: string) => (value: string) => tc(context, value.trim());
+/** The hip-helper part of the Smoother hips note names how many were found (`service.rs HIP_NOTE_PARTS`). */
+export const HIP_HELPERS_FOUND = [m('hip helper joints follow the thighs ({count} found)')];
+const helpersFound = backendTexts(HIP_HELPERS_FOUND);
+/** One part of the Smoother hips note. */
+const hipPart = (part: string) => (HIP_HELPERS_FOUND.some(t => part.startsWith(t.slice(0, t.indexOf('{')))) ? helpersFound(part.trim()) : word('hip fix')(part));
 /** An English plural ending ("s", "es", "have"): Chinese has none. */
 const noEnding = () => '';
 
@@ -62,10 +72,14 @@ export const PREPARED_NOTES = [
   m("The feet reach {where} (the hero's own soles stand at height 0): the fit lines up the ankles and these feet are {build} than the hero's."),
   m('{path} can stand them on the floor.'),
   m('Feet on the floor: the feet reach {where}, but they could not be corrected this way (the hips are too close to the floor).'),
+  m("Feet on the floor: the feet reach {where}, but Shorten the shins found no knee: the model's knee joints carry no skin of their own."),
+  m("Feet on the floor: the feet reach {where}, but Shorten the shins found no ankle: the model's ankle joints carry no skin of their own."),
   m('Feet on the floor: the feet reached {where}; {done}.'),
   m('Check the walk and the ankles in game.'),
   // Leg joints and Preserve source proportions
   m('Leg joints is not used for this hero (its unusual proportions have their own fit).'),
+  // Smoother hips (one line of the chosen hip fixes, joined by "; ")
+  m('Smoother hips: {hips}.'),
   m("Leg joints: the knees sit {size} in from the hero's knee joints{stretch}; character size {percent}%."),
   m('Source torso, head and leg proportions retained after overall scale and alignment.'),
   m('Source torso, head and leg proportions retained; the body was placed by its hip joints.'),
@@ -126,29 +140,29 @@ export const PREPARED_NOTES = [
   m('{count} object(s) use their textures with another UV map than the first one; that UV map is exported first so the textures line up in game.'),
   m('{count} gun materials use the same textures and became one material, {kept} ({folded}).'),
   m('Skipped texture {image}: image sequences, movies, tiled (UDIM) and multiview textures are not imported.'),
-  m('Choose an image for that material in Appearance.'),
+  m('Choose an image for that material in Appearance & weapons.'),
   m('Skipped empty packed texture {image}.'),
   m('Skipped generated (unsaved) texture {image}.'),
   m('Save it as PNG to use it.'),
   m('Texture {image} has unsaved paint changes; the saved file on disk is used.'),
   m('Texture file {file} for {image} has a path too long for Blender ({count} characters; Blender can only open paths shorter than 260).'),
-  m("Its material keeps a flat colour; move the model's folder to a shorter path and import again, or choose an image in Appearance."),
+  m("Its material keeps a flat colour; move the model's folder to a shorter path and import again, or choose an image in Appearance & weapons."),
   m('Missing texture file {file} for {image}.'),
-  m('Its material keeps a flat colour; choose an image in Appearance or restore the file and import again.'),
+  m('Its material keeps a flat colour; choose an image in Appearance & weapons or restore the file and import again.'),
   m('{material}: the model asks for {asked} for its opacity; {used} has no transparency, so no opacity image was taken.'),
   m('The model asks for {asked}; {used} was used.'),
   m('{material}: the model asks for {asked}, which is missing; {count} files have its name with another extension ({names}).'),
-  m('Choose one in Materials.'),
-  m('{material}: texture {asked} is missing or empty; choose an image for this material in Appearance.'),
+  m('Choose one in Appearance & weapons → Materials.'),
+  m('{material}: texture {asked} is missing or empty; choose an image for this material in Appearance & weapons.'),
   m('{material}: unsupported texture format {format}'),
-  m('{material}: multiple {channel} images; choose the intended image in Materials.'),
-  m('{material}: fully transparent in the source (an expression layer); hidden in the game unless shown in Appearance > Face details.'),
+  m('{material}: multiple {channel} images; choose the intended image in Appearance & weapons → Materials.'),
+  m('{material}: fully transparent in the source (an expression layer); hidden in the game unless shown in Appearance & weapons → Face → Face details.'),
   m('{material}: recovered image references where available.'),
   m('Complex Blender shader mixing/toon effects are not baked; review the material appearance.'),
   m('{material}: the model links no image to it; {shown} beside the model has a matching file name and was picked.'),
-  m('Check it in Materials.'),
+  m('Check it in Appearance & weapons → Materials.'),
   m('{material}: {why}; {shown} beside the model {verb} a matching file name.'),
-  m('Choose an image in Materials.'),
+  m('Choose an image in Appearance & weapons → Materials.'),
   // The source file's scene
   m('Resolved character rigs from mesh bindings; ignored {ignored} unused armatures and combined {merged} equivalent rest rigs.'),
   m('All character meshes are retained.'),
@@ -168,24 +182,46 @@ export const PREPARED_NOTES = [
   m('Baked the mirrored (negative scale) transform of {object} into its geometry; its normals were recomputed.'),
   m('Dropped extra mesh data layers on {object} that are not exported: {names}.'),
   m('{object} had empty material slots; a placeholder material was assigned.'),
-  m('Pick its look in Appearance.'),
+  m('Pick its look in Appearance & weapons.'),
   m('Made {count} objects from collection instances real so they can be exported.'),
   m('This file contains more than one character rig, so the most prominent character was kept.'),
   m('Choose another character rig in Scene objects if that is not the one you want.'),
   m('Removed a duplicate armature modifier on {object}.'),
+  m('Removed a rigid-body simulation setting from {object}.'),
+  m('Baked the constraints of {object} into its rest placement.'),
+  m('Removed object animation/drivers from {object} (rest placement kept).'),
+  // The gun file (`weapon_source.py`).
+  m('The shape keys of {object} were baked into its saved shape.'),
+  // An ability object's file (`ability_object.py`; Extras → Objects).
+  m('Polygons without a material use a plain grey one.'),
+  m('The file has several armatures; their bones are listed together.'),
   m('Combined attached part rigs: {rigs}.'),
   m('Excluded detached props from character preparation: {props}.'),
   m('Part rest positions and skin weights were preserved.'),
   m('The original source file is unchanged.'),
 ];
+/** The same notes as written before the scripts named the page in full ("in Appearance", "in Materials",
+ * "Appearance > Face details"): a model prepared earlier keeps them in its report. Not compared with the scripts. */
+export const EARLIER_PREPARED_NOTES = [
+  m('Choose an image for that material in Appearance.'),
+  m("Its material keeps a flat colour; move the model's folder to a shorter path and import again, or choose an image in Appearance."),
+  m('Its material keeps a flat colour; choose an image in Appearance or restore the file and import again.'),
+  m('Choose one in Materials.'),
+  m('{material}: texture {asked} is missing or empty; choose an image for this material in Appearance.'),
+  m('{material}: multiple {channel} images; choose the intended image in Materials.'),
+  m('{material}: fully transparent in the source (an expression layer); hidden in the game unless shown in Appearance > Face details.'),
+  m('Check it in Materials.'),
+  m('Choose an image in Materials.'),
+  m('Pick its look in Appearance.'),
+];
 /** The value templates above, for the check against the scripts. */
 export const PREPARED_NOTE_VALUES = [...WHERE, ...DONE, ...STRETCH, ...SCALED, ...PALM, ...WHAT, ...PARTS, ...BONE, ...SKIPPED, ...SIDE, ...WHY, ...USED];
 
-const sentence = backendTexts(PREPARED_NOTES, {
+const sentence = backendTexts([...PREPARED_NOTES, ...EARLIER_PREPARED_NOTES], {
   values: {
     where, done, path: pagePath, build: word('foot size'), stretch: v => stretch(v.trim()), scaled: v => scaled(v.trim()), palm,
     what, parts, bone, hand: v => (v.trim() ? word('gun hand')(v) : ''), skipped,
-    turned: v => sideList(v), notTurned: v => sideList(v.replace(/^: /, '')), why, used, verb: noEnding, plural: noEnding, rigs: word('rig list'), props: word('rig list'),
+    hips: v => v.split('; ').map(hipPart).join('；'), turned: v => sideList(v), notTurned: v => sideList(v.replace(/^: /, '')), why, used, verb: noEnding, plural: noEnding, rigs: word('rig list'), props: word('rig list'),
   },
 });
 /** Where a note splits into sentences: after a full stop and a space, before a capital or a digit. */
@@ -199,3 +235,13 @@ export function preparedNote(note: string): string {
   const shown = pieces.map(sentence);
   return shown.some((piece, index) => piece !== pieces[index]) ? sentences(...shown) : note;
 }
+
+/** Notes of a gun's fit on Prepare model → Gun, as `weapon.rs` writes them (where the muzzle ends, what the
+ * hero's gun was measured from). */
+export const GUN_FIT_NOTES = [
+  m('The muzzle ends {mm} mm from the original muzzle. Shots and muzzle flashes still come from the original position.'),
+  m("Measured from the hero's original gun meshes."),
+  m("Measured from the hero's original {hand} gun."),
+];
+/** A note of a gun's fit in the interface language (a note that matches none comes back as it came). */
+export const gunFitNote = backendTexts(GUN_FIT_NOTES, { values: { hand: word('gun hand') } });

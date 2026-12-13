@@ -43,6 +43,22 @@ export const KIND_ORDER: VpkKind[] = ['character_model', 'gun', 'ability_object'
 const PLAIN: VpkKind[] = ['map', 'menu', 'game_data', 'text', 'other'];
 
 export const kindName = (kind: VpkKind, count: number) => NAMES[kind](count);
+/** The hero's own model a build of this app carries only to keep its cloth moving (its build record says so). */
+export const CLOTH_MODEL = m('the hero’s own model (to keep its cloth moving)');
+/** How many of a file's character models are the hero's own, carried only for their cloth. */
+const clothModels = (mod: InstalledMod) => Math.min(mod.build?.cloth_models?.length ?? 0, count(contentsOf(mod), 'character_model'));
+/** The character models of a file in words: the carried hero's own model named as such. */
+function modelWords(mod: InstalledMod, named: (n: number) => string): string[] {
+  const cloth = clothModels(mod), rest = count(contentsOf(mod), 'character_model') - cloth;
+  return [...(rest > 0 ? [named(rest)] : []), ...(cloth > 0 ? [t(CLOTH_MODEL)] : [])];
+}
+/** The lines of a file made here whose carried game files a game update changed since: build it again. */
+export function rebuildLines(mod: InstalledMod): string[] {
+  const lines: string[] = [];
+  if (mod.build?.old_menu_files?.length) lines.push(t('A game update changed the hero’s menu file this mod carries: build the mod again and install it.'));
+  if (mod.build?.old_models?.length) lines.push(t('A game update changed the hero’s model this mod carries to keep its cloth moving: build the mod again and install it.'));
+  return lines;
+}
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const files = (n: number) => tp(n, { one: '{count} file', other: '{count} files' });
 const empty: VpkContents = { files: 0, kinds: {}, heroes: [], every_hero: 0, unattributed: 0, ability_objects: [], samples: {} };
@@ -116,6 +132,7 @@ export function summary(mod: InstalledMod): string {
     if (kind === 'sound_event' && count(c, 'sound')) continue;
     if (kind === 'text' && kinds.length > 1) continue;
     if (kind === 'item_names') { parts.push(itemNamesText(c)); continue; }
+    if (kind === 'character_model') { parts.push(...modelWords(mod, rest => rest === 1 ? t('character model') : kindName(kind, rest))); continue; }
     const one = ONE[kind];
     parts.push(one && n === 1 ? one() : kindName(kind, n));
   }
@@ -126,7 +143,7 @@ export function summary(mod: InstalledMod): string {
 /** Every kind with its count, for the details. */
 export function contentsText(mod: InstalledMod): string {
   const c = contentsOf(mod);
-  const parts = KIND_ORDER.filter(k => count(c, k) > 0).map(k => kindName(k, count(c, k)));
+  const parts = KIND_ORDER.filter(k => count(c, k) > 0).flatMap(k => k === 'character_model' ? modelWords(mod, rest => kindName(k, rest)) : [kindName(k, count(c, k))]);
   return `${nameList(parts)} · ${files(c.files)}`;
 }
 
@@ -150,6 +167,20 @@ export const HELD_TITLES: Record<HeldKind, string> = {
   colors: m('Tag and icon colors'),
   area: m('Name area'),
 };
+/** What the file holds per kind, inside a sentence ("Several mods can change {what}…"). */
+const HELD_WHAT: Record<HeldKind, string> = {
+  words: m('the tag words'),
+  colors: m('the tag and icon colors'),
+  area: m('the name area'),
+};
+/** The first fact of the file's Good to know, naming each kind it holds; the tag words alone (or nothing) keep the
+ * plain sentence. */
+export function sharedFact(kinds: HeldKind[]): string {
+  if (!kinds.some(kind => kind !== 'words')) return t('Several mods can change hero tags; the game would show only one of them. This one file holds the tag words of every mod this app installed, so all of them show.');
+  const parts = kinds.map(kind => t(HELD_WHAT[kind]));
+  const what = parts.length === 1 ? parts[0] : t('{names} and {last}', { names: nameList(parts.slice(0, -1)), last: parts[parts.length - 1] });
+  return t('Several mods can change {what}; the game would show only one of them. This one file holds {what} of every mod this app installed, so all of them show.', { what });
+}
 /** The game files the app's own file holds (Expert), and the two more of a name area. */
 export const OWN_FILES = ['citadel_heroes_*.txt', 'citadel_hero_tags.vcss_c', 'citadel_hero_abilities.vcss_c'];
 export const AREA_FILES = ['citadel_hero_logo.vcss_c', 'citadel_popup_roster_select.vcss_c'];
@@ -179,7 +210,8 @@ export function fromText(mod: InstalledMod): string {
   const made = mod.made;
   if (!made) return t('Not made by this app');
   if (made.several) return t('Made here · the same files as builds of several projects');
-  const extras = Boolean(mod.contents && !count(mod.contents, 'character_model'));
+  // A build that carries only the hero's own model, for its cloth, is a build of extras too.
+  const extras = Boolean(mod.contents && count(mod.contents, 'character_model') === clothModels(mod));
   const name = made.project_name || t('a project of this app');
   if (made.project_file) return extras ? t('Made here · {name} (extras only)', { name }) : t('Made here · {name}', { name });
   return extras ? t('Made here · {name} (extras only) · project not on this PC', { name }) : t('Made here · {name} · project not on this PC', { name });

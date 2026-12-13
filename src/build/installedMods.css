@@ -45,7 +45,8 @@
 .installed-details-head button { padding: 4px 9px; font-size: 12px; }
 .installed-details-head button.ghost { border-color: transparent; background: none; color: var(--secondary); }
 /* Why Reset all to default… is greyed, under the head's buttons (the button's hover says the same). */
-.installed-reset-why { margin: 6px 0 0 auto; max-width: 60ch; text-align: right; font-size: 12px; color: var(--secondary); }
+/* Why Reset all is greyed: a line of the panel, aligned with the rest of it. */
+.installed-reset-why { margin: 6px 0 0; max-width: 60ch; text-align: start; font-size: 12px; color: var(--secondary); }
 .installed-spacer { flex: 1; }
 .installed-badge { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--accent-soft-border); color: var(--accent-strong); background: var(--accent-soft); white-space: nowrap; }
 .installed-badge.quiet { border-color: var(--border); color: var(--secondary); background: var(--surface); }

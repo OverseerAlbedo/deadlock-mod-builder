@@ -202,5 +202,7 @@
   "Your object shows where the door was, at a reload and at a parry. The glowing outline is left out.": "换弹和格挡时，你的物体出现在原来门的位置。发光轮廓不显示。",
   "Reload door": "换弹时的小门",
   "What shows at a reload where the hero's little door was.": "换弹时，英雄的小门原来的位置显示什么。",
-  "Choose your object's file: the build needs it.": "请选择你的物体文件：构建需要它。"
+  "Choose your object's file: the build needs it.": "请选择你的物体文件：构建需要它。",
+  "This model is part of the game's scenery. If the map uses it too, your object shows there as well.": "此模型是游戏场景的一部分。如果地图也用到它，你的物体在那里也会显示。",
+  "Choose the current Deadlock pak01_dir.vpk in Settings to see the hero's ability objects.": "请在“设置”中选择当前的 Deadlock pak01_dir.vpk 以查看英雄的技能物体。"
 }

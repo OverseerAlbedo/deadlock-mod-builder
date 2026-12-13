@@ -81,15 +81,15 @@ describe('Prepare model in Chinese',()=>{
     await vi.waitFor(()=>expect(native.preparationSuggest).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({source_roles:expect.objectContaining({head:alternative.name})})));
     expect(operate).toHaveBeenLastCalledWith('Automatic mapping did not complete',expect.any(Function));
   });
-  it('shows the review messages as they come and offers the one-click fix in Chinese',async()=>{
+  it('shows the review messages in Chinese and offers the one-click fix in Chinese',async()=>{
     const message='7 body-following matches no longer fit your body roles (b0, b1, b2, b3, b4 and 2 more). On the Joint matches tab, press Refresh suggestions using my roles, or choose targets for these bones.';
     native.preparationReview.mockResolvedValue([{tab:'mapping',message,kind:'stale_following',bones:['b0']}]);
     render(<Harness/>);await checkInChinese();
     fireEvent.click(screen.getAllByRole('button',{name:'检查问题'}).at(-1)!);
     const results=within(await screen.findByRole('region',{name:'检查结果'}));
     expect(results.getByRole('heading',{name:'准备前有 1 项需要修复'})).toBeInTheDocument();
-    // The message is the review's own (Rust), unchanged; the tab name above it is the page's.
-    expect(results.getByText(message)).toBeInTheDocument();
+    // The review's own message (Rust) in Chinese, its bone names as they come; the tab name above it is the page's.
+    expect(results.getByText('7 个跟随身体的匹配已不再符合你的身体部位（b0、b1、b2、b3、b4，另有 2 根）。请在“关节匹配”选项卡中点击“按我的部位刷新建议”，或为这些骨骼选择目标。')).toBeInTheDocument();
     expect(results.getByText('关节匹配')).toBeInTheDocument();
     expect(results.getByRole('button',{name:'刷新匹配'})).toBeInTheDocument();
     fireEvent.click(results.getByRole('button',{name:/打开该部分/}));

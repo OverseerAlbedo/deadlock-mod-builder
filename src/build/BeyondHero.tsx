@@ -4,7 +4,7 @@
 // Expert: plus the game files. Counted from the project like "Extras included", so it shows before any Analyze.
 import type { Project } from '../models';
 import { countRows, useTakenBack, type Taken } from './takenBack';
-import { m, tp, useT } from '../i18n';
+import { m, t, tp, useT } from '../i18n';
 import { ReachBadge } from '../components/ReachBadge';
 import { kindBadge, rowBadge, type BadgeKind } from '../components/reach';
 import { tagColorCount } from '../selectscreen/heroTagColors';
@@ -23,9 +23,9 @@ export const ITEMS_NOT_IN_MOD = m('Not in this mod file. Apply item changes, or 
 export const MAPS_NOT_IN_MOD = m('Not in this mod file. Apply map texture changes, or installing it, puts them into the app’s map textures file.');
 const ITEM_FILES =['panorama/images/items/…', 'citadel_gc_mod_names_*.txt'];
 /** Expert, while the items file is switched on: where they go instead. */
-const ITEMS_FILE_FILES = 'panorama/images/items/… · citadel_gc_mod_names_*.txt → the app’s items file';
+const ITEMS_FILE_FILES = m('panorama/images/items/… · citadel_gc_mod_names_*.txt → the app’s items file');
 /** Expert: where map pictures go. */
-const MAP_FILES = 'materials/…, models/hideout/materials/… (.vtex_c) → the app’s map textures file';
+const MAP_FILES = m('materials/…, models/hideout/materials/… (.vtex_c) → the app’s map textures file');
 
 export interface BeyondGroup {
   kind: BadgeKind;
@@ -76,7 +76,7 @@ export function beyondHero(project: Project, taken: Taken = {}): BeyondGroup[] {
       [icons, n => tp(n, { one: '{count} item icon', other: '{count} item icons' })],
       [names, n => tp(n, { one: '{count} item name', other: '{count} item names' })],
     ]),
-    files: itemsFileOn() ? [ITEMS_FILE_FILES] : ITEM_FILES.filter((_, i) => i === 0 ? icons > 0 : names > 0),
+    files: itemsFileOn() ? [t(ITEMS_FILE_FILES)] : ITEM_FILES.filter((_, i) => i === 0 ? icons > 0 : names > 0),
     note: itemsFileOn() ? ITEMS_NOT_IN_MOD : names > 0 ? ITEM_NAMES_ONE_SHOWS : undefined,
     items: itemsFileOn(),
   });
@@ -85,13 +85,13 @@ export function beyondHero(project: Project, taken: Taken = {}): BeyondGroup[] {
   if (mapTexturesOn() && match && pictures === 0 && picturesBack > 0) out.push({
     kind: match,
     line: tp(picturesBack, { one: '{count} map picture taken back on Installed mods', other: '{count} map pictures taken back on Installed mods' }),
-    files: [MAP_FILES],
+    files: [t(MAP_FILES)],
     note: TAKEN_NOT_APPLIED,
   });
   else if (mapTexturesOn() && match && pictures > 0) out.push({
     kind: match,
     line: tp(pictures, { one: '{count} map picture', other: '{count} map pictures' }),
-    files: [MAP_FILES],
+    files: [t(MAP_FILES)],
     note: MAPS_NOT_IN_MOD,
   });
   // A hero color recolored "everywhere it is used": offered only for a material the game's data names for other

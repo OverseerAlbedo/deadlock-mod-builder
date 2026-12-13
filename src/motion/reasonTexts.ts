@@ -33,11 +33,12 @@ const HERO_REASONS = [
   m('The hero this clip is taken from is not in the game any more. Choose another hero for the clip on the Motion page'),
   m("The other hero's clip could not be read"),
   m('These two heroes do not share the body a clip is carried on'),
+  m("This hero's own animations cannot be carried onto its clips: its skeleton lacks the body a clip is carried on"),
 ];
 const WITH_DETAIL = m('{reason}: {detail}');
 const WITH_WHY = m('{reason} ({why}).');
-/** Why two bodies differ (`body_mismatch`), several joined by "; ". */
-const WHY = [m('{hero} has no {bones}'), m('{bone} hangs from {parent} on {hero} and from {other} on {otherHero}')];
+/** Why two bodies differ (`body_mismatch`), several joined by "; "; the last for a hero's own body. */
+const WHY = [m('{hero} has no {bones}'), m('{bone} hangs from {parent} on {hero} and from {other} on {otherHero}'), m('{bone} hangs from {parent} on {hero}')];
 /** Another skeleton in the animation file (`animation_export.py`). */
 const SKELETON = [
   m("This file's skeleton differs from your prepared character"),

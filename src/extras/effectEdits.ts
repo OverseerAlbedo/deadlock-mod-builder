@@ -12,6 +12,7 @@ import type {
   EffectEditRow,
   EffectMultiplier,
   EffectPart,
+  EffectPartGroup,
   EffectPartSetting,
   EffectSiteCounts,
   EffectStop,
@@ -571,21 +572,50 @@ export function withAmbientHidden(project: Project, effects: AmbientEffect[], hi
   return withRows(project, rows, hide);
 }
 
-/** The effects on a part of the hero the user turned on (`customization.part_effects`, Rust
- * `deadlock_project::part_effects`); every other one of them is hidden with a replacement model. */
-export function shownPartEffects(project: Project): string[] {
-  return project.customization.part_effects?.shown ?? [];
+/** The effects on a part of the hero the user's saved choice turns on (`customization.part_effects`, Rust
+ * `deadlock_project::part_effects`); every other one of them is hidden with a replacement model. Without a
+ * saved choice: none, or every effect of `group` when Mesh mapping keeps its part (`partGroupKept`). */
+export function shownPartEffects(project: Project, group?: EffectPartGroup): string[] {
+  const choice = project.customization.part_effects;
+  if (choice) return choice.shown ?? [];
+  return group && partGroupKept(project, group) ? group.effects.map((e) => e.target) : [];
 }
-/** `project` with `targets` turned on (`shown`) or off, case-blind; only the effects turned on are stored,
- * and nothing when none is. Extras stay paused or on as they are: the default belongs to the replacement
- * model, not to the extras. */
-export function withPartEffectsShown(project: Project, targets: string[], shown: boolean): Project {
+/** Whether Mesh mapping of `project` keeps the hero's part `group` sits on (Rust `part_effects::kept`, the same
+ * rule): its node kept whole ("Keep original"), or the node showing your meshes with a hero piece of the part's
+ * materials switched on (piece id `<materials joined by +>:<bone>`). */
+export function partGroupKept(project: Project, group: Pick<EffectPartGroup, "kept_by">): boolean {
+  const by = group.kept_by;
+  if (!by) return false;
+  const node = fold(by.node);
+  const entry = Object.entries(project.meshes ?? {}).find(([name]) => fold(name) === node);
+  if (!entry) return false;
+  const mapping = entry[1];
+  if (mapping === "@keep") return true;
+  const targets = Array.isArray(mapping) ? mapping : [mapping];
+  if (!targets.length || targets.some((t) => !t || t === "@keep" || t === "@disable") || new Set(targets).size !== targets.length) return false;
+  const materials = new Set(by.materials.map(fold));
+  return Object.entries(project.mesh_pieces ?? {}).filter(([name]) => fold(name) === node).some(([, pieces]) =>
+    Object.entries(pieces).some(([id, on]) => {
+      const cut = id.lastIndexOf(":");
+      return on === true && (cut < 0 ? id : id.slice(0, cut)).split("+").some((m) => materials.has(fold(m)));
+    }));
+}
+/** `project` with `targets` turned on (`shown`) or off, case-blind. Only a choice that differs from the default
+ * is stored: without `group`'s part kept, the effects turned on, and nothing when none is; with it kept (every
+ * effect shown by default), the effects still on, an empty choice when none is, and nothing when all are. Extras
+ * stay paused or on as they are: the default belongs to the replacement model, not to the extras. */
+export function withPartEffectsShown(project: Project, targets: string[], shown: boolean, group?: EffectPartGroup): Project {
   const keys = new Set(targets.map(fold));
-  const before = shownPartEffects(project);
+  const kept = !!group && partGroupKept(project, group);
+  const before = shownPartEffects(project, group);
   const next = [...(shown ? before : before.filter((target) => !keys.has(fold(target))))];
   if (shown) for (const target of targets) if (!next.some((other) => fold(other) === fold(target))) next.push(target);
-  if (next.length === before.length && next.every((target, index) => target === before[index])) return project;
-  if (next.length) return changeCustomization(project, { part_effects: { shown: next } }, false);
+  const allOn = kept && group!.effects.every((e) => next.some((target) => fold(target) === fold(e.target)));
+  const store = kept ? !allOn : next.length > 0;
+  const current = project.customization.part_effects;
+  if (store && current && JSON.stringify(current.shown ?? []) === JSON.stringify(next)) return project;
+  if (!store && !current) return project;
+  if (store) return changeCustomization(project, { part_effects: next.length ? { shown: next } : {} }, false);
   const { part_effects: _drop, ...customization } = project.customization;
   return { ...project, customization: customization as Customization };
 }
@@ -594,10 +624,11 @@ export const partEffectsApply = (project: Project) => !project.customization.ena
 /** The parts a build of `project` hides for the effect `target` (Rust `part_effects::hide_rows`): its group's
  * parts while the effect is off with a replacement model, else none. */
 export function partEffectsHidden(project: Project, data: Pick<EffectTrees, "part_groups"> | null | undefined, target: string): string[] {
-  if (!partEffectsApply(project) || shownPartEffects(project).some((s) => fold(s) === fold(target))) return [];
+  if (!partEffectsApply(project)) return [];
   for (const group of data?.part_groups ?? []) {
     const effect = group.effects.find((e) => fold(e.target) === fold(target));
-    if (effect) return effect.parts ?? [];
+    if (!effect) continue;
+    return shownPartEffects(project, group).some((s) => fold(s) === fold(target)) ? [] : effect.parts ?? [];
   }
   return [];
 }

@@ -140,6 +140,23 @@ describe('Mesh mapping, step 4 of 6', () => {
     expect(within(screen.getByRole('region', {name: 'In game'})).queryByText('Not shown in game')).toBeNull();
   });
 
+  it('names a shown mesh with no picture and no UV map, drawn in game as a plain shell, without changing anything', async () => {
+    const uvs = {offset: 0, count: 0};
+    const shells = {...prepared, metadata: {...prepared.metadata, meshes: [{name: 'Body / skin', source_name: 'Body', material: 'skin', uvs}, {name: 'Face / shell', source_name: 'Face', material: 'shell', uvs: null}]}} as unknown as PreviewScene;
+    const materials = {skin: {mode: 'generate', textures: {color: 'skin.png'}}, shell: {mode: 'generate', textures: {}}};
+    const update = vi.fn();
+    const initial = {...start, materials, meshes: {ghost: ['Body', 'Face'], ghost_lod1: ['Body', 'Face'], gun: '@disable', gun_lod1: '@disable'}} as unknown as Project;
+    const view = render(<MappingPage project={initial} update={update} report={report} fresh busy={false} analyze={vi.fn()} next={vi.fn()} preview={shells} load={vi.fn()}/>);
+    await scene();
+    expect(screen.getByText('Drawn in the game as a plain shell: Face. It has no image and no UV map. If it is a helper mesh (such as a shadow or outline shell), untick it in every row that shows it.')).toBeInTheDocument();
+    // Not while the mesh is not shown, nor when its material has a picture.
+    view.rerender(<MappingPage project={{...initial, meshes: {ghost: 'Body', ghost_lod1: 'Body', gun: '@disable', gun_lod1: '@disable'}} as unknown as Project} update={update} report={report} fresh busy={false} analyze={vi.fn()} next={vi.fn()} preview={shells} load={vi.fn()}/>);
+    expect(screen.queryByText(/plain shell/)).toBeNull();
+    view.rerender(<MappingPage project={{...initial, materials: {...materials, shell: {mode: 'generate', textures: {color: 'shell.png'}}}} as unknown as Project} update={update} report={report} fresh busy={false} analyze={vi.fn()} next={vi.fn()} preview={shells} load={vi.fn()}/>);
+    expect(screen.queryByText(/plain shell/)).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('Analyze and continue: green and analyzing while the mapping changed, plain and straight on when current', async () => {
     const next = vi.fn();
     const clean = {...report, unresolved_meshes: []} as unknown as InspectionReport;

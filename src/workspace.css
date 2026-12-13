@@ -4,7 +4,8 @@
   --focus: var(--accent);
   /* --studio-card and --studio-border come from the theme (:root). */
   --workspace-pad-top: 32px;
-  padding: var(--workspace-pad-top) clamp(24px, 3vw, 56px) 48px;
+  --workspace-pad-bottom: 48px;
+  padding: var(--workspace-pad-top) clamp(24px, 3vw, 56px) var(--workspace-pad-bottom);
   background: var(--surface);
 }
 .studio-workspace > *, .studio-workspace .section, .studio-workspace .editor-fields,
@@ -243,7 +244,7 @@
   .studio-workspace .settings-fields { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 1000px) {
-  .studio-workspace { --workspace-pad-top: 24px; padding: var(--workspace-pad-top) 22px 40px; }
+  .studio-workspace { --workspace-pad-top: 24px; --workspace-pad-bottom: 40px; padding: var(--workspace-pad-top) 22px var(--workspace-pad-bottom); }
   .studio-workspace .page-title { align-items: flex-start; flex-direction: column; gap: 20px; }
   .studio-workspace .page-title h1 { font-size: 29px; }
   .studio-workspace .review-controls { grid-template-columns: minmax(0, 1fr); }

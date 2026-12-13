@@ -91,7 +91,7 @@ impl Adjustment {
     }
 }
 
-fn image_format(path: &str) -> Option<ImageFormat> {
+pub(crate) fn image_format(path: &str) -> Option<ImageFormat> {
     match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {
         "png" => Some(ImageFormat::Png),
         "jpg" | "jpeg" => Some(ImageFormat::Jpeg),
@@ -100,6 +100,18 @@ fn image_format(path: &str) -> Option<ImageFormat> {
         "exr" => Some(ImageFormat::OpenExr),
         _ => None,
     }
+}
+
+/// Decodes the picture `raw` read from `path` in the format its name says
+/// ([`image_format`]); only a name without a format the build knows has its
+/// format guessed from the bytes. A `.tga` has no signature at its start, so a
+/// guess cannot find it. The error is the reader's own words.
+pub(crate) fn decode_picture(raw: &[u8], path: &str) -> std::result::Result<DynamicImage, String> {
+    let reader = match image_format(path) {
+        Some(format) => ImageReader::with_format(Cursor::new(raw), format),
+        None => ImageReader::new(Cursor::new(raw)).with_guessed_format().map_err(|e| e.to_string())?,
+    };
+    reader.decode().map_err(|e| e.to_string())
 }
 
 /// Everything the color editor changes on one material's base color: color

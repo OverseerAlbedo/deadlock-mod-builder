@@ -49,6 +49,22 @@ fn a_prepared_model_is_not_kept_for_another_hero() {
 }
 
 #[test]
+fn the_smoother_hips_choice_stays_as_stored_and_the_other_choices_go() {
+    for value in [Some(true), Some(false), None] {
+        let mut project = prepared();
+        project.preparation_options.values.insert("fit_mode".into(), serde_json::json!("preserve_proportions"));
+        for key in ["fit_hip_helpers", "fit_hip_blend", "fit_hip_push"] {
+            if let Some(on) = value { project.preparation_options.values.insert(key.into(), serde_json::json!(on)); }
+        }
+        project.change_hero("Haze".into(), NEW.into(), None);
+        assert!(!project.preparation_options.values.contains_key("fit_mode"));
+        for key in ["fit_hip_helpers", "fit_hip_blend", "fit_hip_push"] {
+            assert_eq!(project.preparation_options.values.get(key), value.map(|on| serde_json::json!(on)).as_ref(), "{key}");
+        }
+    }
+}
+
+#[test]
 fn without_the_users_own_file_the_staged_copy_stays_the_model() {
     let mut project = prepared();
     let staged = project.preparation_source.clone();

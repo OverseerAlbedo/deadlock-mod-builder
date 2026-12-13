@@ -126,6 +126,16 @@ export const m = <S extends string>(text: S): S => text;
 /** Marks English text with a context in a constant table; show it with `tc(context, value)`. */
 export const mc = <S extends string>(_context: string, text: S): S => text;
 
+/** A date and time written in the interface language, not in Windows' (toLocaleString without a language follows
+ * Windows). In English the page's own English (en-GB and the like) keeps its order; otherwise plain English.
+ * Without `options` the date and the time, as toLocaleString writes them; with time parts only, the time alone. */
+export function formatDateTime(at: Date | number | string, options?: Intl.DateTimeFormatOptions): string {
+  const date = at instanceof Date ? at : new Date(at);
+  const page = typeof navigator === 'undefined' ? undefined : navigator.language;
+  const tag = language === 'en' ? (page && /^en\b/i.test(page) ? page : 'en') : language;
+  try { return date.toLocaleString(tag, options); } catch { return date.toLocaleString(); }
+}
+
 export function getLanguage(): Language { return language; }
 function subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
 /** The current language; re-renders the component when it changes. */

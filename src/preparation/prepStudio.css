@@ -227,3 +227,12 @@
 .prep-face-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
 .prep-face-row .hint { margin: 4px 0 6px 2px; font-size: 12px; }
 .prep-face-bone { max-width: 360px; }
+/* Fit & review → Legs → Smoother hips: the main box with its recommended mark (ticked: the accent of a chosen card),
+   the line shown while it is not ticked, and Hip details closed by default. */
+.prep-fit-hips-main .prep-fit-arm-title strong { font-weight: 600; }
+.prep-workspace .prep-fit .prep-fit-hips-main.selected { border-color: var(--accent); }
+.prep-fit-hips-main.selected .prep-fit-arm-title strong { color: var(--accent-strong); }
+.prep-fit-switches .prep-fit-hips-advice { margin: 0 0 8px; overflow-wrap: anywhere; }
+.prep-fit-hip-details > summary { cursor: pointer; min-height: 30px; display: flex; align-items: center; font-size: 12.5px; color: var(--secondary); }
+.prep-fit-hip-details[open] > summary { margin-bottom: 4px; }
+.prep-fit-hip-fix .checkbox-line { margin-bottom: 2px; }

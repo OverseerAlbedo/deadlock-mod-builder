@@ -61,3 +61,25 @@ export function withoutOffParts<S extends PreviewScene | null>(scene: S, choices
   });
   return {...scene, buffer, metadata: {...scene.metadata, meshes}};
 }
+
+/** Your model's preview without the meshes named in `left` (your mesh names, as Mesh mapping lists the
+ * meshes no render node uses): the game does not show them, so Physics & preview draws them neither.
+ * The separate parts still carried keep pointing at their own meshes. The scene as it is while none
+ * of its meshes is named. */
+export function withoutMeshes<S extends PreviewScene | null>(scene: S, left: readonly string[]): S {
+  if (!scene || !left.length) return scene;
+  const out = new Set(left);
+  if (!scene.metadata.meshes.some(mesh => out.has(mesh.source_name))) return scene;
+  const place = new Map<number, number>();
+  const meshes = scene.metadata.meshes.filter((mesh, index) => {
+    if (out.has(mesh.source_name)) return false;
+    place.set(index, place.size);
+    return true;
+  });
+  const metadata: PreviewScene['metadata'] & {own_parts?: OwnScenePiece[]} = {...scene.metadata, meshes};
+  const parts = ownScenePieces(scene);
+  if (parts.length) metadata.own_parts = parts
+    .map(part => ({...part, parts: part.parts.filter(slice => place.has(slice.mesh)).map(slice => ({...slice, mesh: place.get(slice.mesh)!}))}))
+    .filter(part => part.parts.length);
+  return {...scene, metadata};
+}

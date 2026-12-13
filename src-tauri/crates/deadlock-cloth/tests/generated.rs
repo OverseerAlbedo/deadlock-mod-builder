@@ -127,8 +127,8 @@ fn bounded_preset_requires_native_limit_records_scalar_or_simd() {
 }
 
 #[test]
-#[ignore = "requires the supplied compiled TangTang, accepted source binding and an explicit original authority"]
-fn supplied_tangtang_compact_solver_passes_complete_generated_checks() {
+#[ignore = "requires the supplied compiled reference model, accepted source binding and an explicit original authority"]
+fn supplied_reference_compact_solver_passes_complete_generated_checks() {
     let original = fs::read(std::env::var("DMB_COMPACT_ORIGINAL").unwrap()).unwrap();
     let native = fs::read(std::env::var("DMB_COMPACT_NATIVE").unwrap()).unwrap();
     let source: SourceBinding =

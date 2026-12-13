@@ -219,17 +219,49 @@ describe('VPK slot status',()=>{
  });
 });
 describe('Rebuilding into the same slot',()=>{
- it('replaces the project’s own installed build without asking, but not another mod',()=>{
+ it('sends only the Replace choice for the project’s own installed build: the back end reads the slot again when it installs',()=>{
   const build=vi.fn();
   const report:Parameters<typeof BuildPage>[0]['report']={model_enabled:false,icons:[],animations:[],effects:[],audio:[],clothing:null,native_compile_required:true,warnings:[],native_validated:false,in_game_validated:false};
   const own={configured_slot:project.vpk_number,configured_slot_occupied:false,configured_slot_own_install:true,available_slot:project.vpk_number,occupied_slots:[],previous_outputs:[project.vpk_number],scanned_folders:[]};
   const {unmount}=render(<BuildPage {...base} build={build} report={report} fresh slots={own}/>);
   fireEvent.click(screen.getByRole('button',{name:'Build mod'}));
-  expect(build).toHaveBeenLastCalledWith(true,true);
+  expect(build).toHaveBeenLastCalledWith(true,false);
   unmount();
   render(<BuildPage {...base} build={build} report={report} fresh slots={{...own,configured_slot_own_install:false}}/>);
   fireEvent.click(screen.getByRole('button',{name:'Build mod'}));
   expect(build).toHaveBeenLastCalledWith(true,false);
+ });
+ it('installs a VPK built earlier with only the Replace choice sent, as Build mod does',()=>{
+  const install=vi.fn();
+  const result={prepared:null,compiled:true,vpk:'C:\\Out\\pak09_dir.vpk',installed:null,manifest:null};
+  const own={configured_slot:project.vpk_number,configured_slot_occupied:false,configured_slot_own_install:true,available_slot:project.vpk_number,occupied_slots:[],previous_outputs:[project.vpk_number],scanned_folders:[]};
+  const {unmount}=render(<BuildPage {...base} expert install={install} result={result} slots={own}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Validate and install this VPK'}));
+  expect(install).toHaveBeenLastCalledWith('C:\\Out\\pak09_dir.vpk',false);
+  fireEvent.click(screen.getByRole('button',{name:'Choose VPK to validate and install…'}));
+  expect(install).toHaveBeenLastCalledWith(null,false);
+  unmount();
+  // Another mod's VPK in the slot (or a slot never read) still needs the Replace choice.
+  render(<BuildPage {...base} expert install={install} result={result} slots={{...own,configured_slot_own_install:false,configured_slot_occupied:true}}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Validate and install this VPK'}));
+  expect(install).toHaveBeenLastCalledWith('C:\\Out\\pak09_dir.vpk',false);
+  fireEvent.click(screen.getByRole('button',{name:'Choose VPK to validate and install…'}));
+  expect(install).toHaveBeenLastCalledWith(null,false);
+ });
+ it('with Replace an existing installed VPK ticked, installs over the project’s own build and over another mod alike',()=>{
+  const install=vi.fn();
+  const result={prepared:null,compiled:true,vpk:'C:\\Out\\pak09_dir.vpk',installed:null,manifest:null};
+  const own={configured_slot:project.vpk_number,configured_slot_occupied:false,configured_slot_own_install:true,available_slot:project.vpk_number,occupied_slots:[],previous_outputs:[project.vpk_number],scanned_folders:[]};
+  for(const slots of [own,{...own,configured_slot_own_install:false,configured_slot_occupied:true}]){
+   install.mockClear();
+   const {unmount}=render(<BuildPage {...base} expert install={install} result={result} slots={slots}/>);
+   fireEvent.click(screen.getByRole('checkbox',{name:'Replace an existing installed VPK at the selected slot'}));
+   fireEvent.click(screen.getByRole('button',{name:'Validate and install this VPK'}));
+   expect(install).toHaveBeenLastCalledWith('C:\\Out\\pak09_dir.vpk',true);
+   fireEvent.click(screen.getByRole('button',{name:'Choose VPK to validate and install…'}));
+   expect(install).toHaveBeenLastCalledWith(null,true);
+   unmount();
+  }
  });
 });
 describe('Mesh mapping is step 4',()=>{
@@ -258,8 +290,8 @@ describe('The detail-level acknowledgement in its row',()=>{
   render(<Page/>);
   expect(screen.getByRole('heading',{name:'1 issue blocking build'})).toBeInTheDocument();
   const row=item(/detail-level strategy/);
-  // The page's own box is elsewhere: the row's has its own words and no id of the page's box.
-  expect(within(row).queryByLabelText('I have reviewed the LOD appearance and performance tradeoffs')).toBeNull();
+  // The page's own box is elsewhere: the row holds one box with the same words and no id of the page's box.
+  expect(within(row).getAllByLabelText(ROW_BOX)).toHaveLength(1);
   expect(document.getElementById('lod-review')).toBeNull();
   fireEvent.click(within(row).getByRole('button',{name:'Configure detail levels'}));
   expect(go).toHaveBeenCalledWith('mapping','lod-review');
@@ -289,5 +321,60 @@ describe('The detail-level acknowledgement in its row',()=>{
   fireEvent.click(within(row).getByRole('button',{name:'Configure detail levels'}));
   expect(go).toHaveBeenCalledWith('mapping','build-settings');
   expect(update).not.toHaveBeenCalled();
+ });
+});
+describe('The acknowledgement of meshes without skin weights in its row',()=>{
+ const ROW_BOX='I have reviewed the meshes without skin weights';
+ const unskinnedProject={...reviewedProject,allow_unskinned:false} as unknown as Project;
+ const unskinnedReport={...inspected,needs_review:true,unskinned_meshes:['prop']};
+ it('ticks the row off where it is asked, keeps the link, and can be unticked again',()=>{
+  const go=vi.fn();
+  const Page=()=>{const [project,setProject]=useState(unskinnedProject);const [analyzed]=useState(JSON.stringify(project));
+   const fresh=analyzed===JSON.stringify(project);
+   return <BuildPage {...base} expert={false} go={go} project={project} update={setProject} report={unskinnedReport} fresh={fresh} previous={fresh?null:{analyzed:JSON.parse(analyzed) as Project}}/>;};
+  render(<Page/>);
+  expect(screen.getByRole('heading',{name:'1 issue blocking build'})).toBeInTheDocument();
+  const row=item(/without skin weights in Model processing/);
+  expect(within(row).getAllByLabelText(ROW_BOX)).toHaveLength(1);
+  expect(screen.queryByLabelText('I have reviewed the detail levels')).toBeNull();
+  fireEvent.click(within(row).getByRole('button',{name:'Configure meshes'}));
+  expect(go).toHaveBeenCalledWith('appearance','model-processing');
+  fireEvent.click(within(row).getByLabelText(ROW_BOX));
+  // As the box under Appearance & weapons → Mesh options does: the row is Done and Build may run.
+  expect(screen.getByRole('heading',{name:'Everything on the list from the last analysis is handled'})).toBeInTheDocument();
+  expect(item(/without skin weights in Model processing/)).toHaveClass('review-item-done');
+  expect(within(item(/without skin weights in Model processing/)).getByLabelText(ROW_BOX)).toBeChecked();
+  expect(within(item(/without skin weights in Model processing/)).getByLabelText(ROW_BOX)).toHaveFocus();
+  expect(screen.getByRole('button',{name:'Build mod'})).toBeEnabled();
+  fireEvent.click(within(item(/without skin weights in Model processing/)).getByLabelText(ROW_BOX));
+  expect(screen.getByRole('heading',{name:'1 issue blocking build'})).toBeInTheDocument();
+  expect(within(item(/without skin weights in Model processing/)).getByLabelText(ROW_BOX)).not.toBeChecked();
+ });
+ it('is off while busy, writes the same project choice, and leaves other items of Model processing without a tick',()=>{
+  const update=vi.fn();
+  const view=render(<BuildPage {...base} busy update={update} project={unskinnedProject} report={unskinnedReport} fresh/>);
+  expect(within(item(/without skin weights in Model processing/)).getByLabelText(ROW_BOX)).toBeDisabled();
+  view.unmount();
+  render(<BuildPage {...base} update={update} project={unskinnedProject} report={{...unskinnedReport,vertex_preflight:{...inspected.vertex_preflight,errors:['Body exceeds vertex limit']}}} fresh/>);
+  const preflight=screen.getAllByText(/Body exceeds vertex limit/).map(text=>text.closest('.review-issues li')).find(Boolean) as HTMLElement;
+  expect(preflight).toBeTruthy();
+  expect(within(preflight).queryByRole('checkbox')).toBeNull();
+  fireEvent.click(within(item(/without skin weights in Model processing/)).getByLabelText(ROW_BOX));
+  expect(update).toHaveBeenCalledWith({...unskinnedProject,allow_unskinned:true});
+ });
+ it('stays on a row a mapping change sent back to the next check, ticked or not',()=>{
+  const analyzed=unskinnedProject;
+  const changed={...unskinnedProject,meshes:{...unskinnedProject.meshes,prop:'prop'}} as unknown as Project;
+  const view=render(<BuildPage {...base} project={changed} report={unskinnedReport} fresh={false} previous={{analyzed}}/>);
+  const row=item(/without skin weights in Model processing/);
+  expect(row).toHaveClass('review-item-changed');
+  expect(within(row).getByLabelText(ROW_BOX)).not.toBeChecked();
+  view.unmount();
+  // Ticked: the row is done and keeps its box, checked.
+  render(<BuildPage {...base} project={{...changed,allow_unskinned:true}} report={unskinnedReport} fresh={false} previous={{analyzed}}/>);
+  const ticked=item(/without skin weights in Model processing/);
+  expect(ticked).toHaveClass('review-item-done');
+  expect(ticked).not.toHaveClass('review-item-changed');
+  expect(within(ticked).getByLabelText(ROW_BOX)).toBeChecked();
  });
 });

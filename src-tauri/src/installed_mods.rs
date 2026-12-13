@@ -74,12 +74,34 @@ pub struct MadeHere {
     pub several: bool,
 }
 
+/// What the app's own record of a build (its project's `build-manifest.json`)
+/// says of an installed mod made here, claimed only when that record's package
+/// has the installed file's content identity.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BuildFacts {
+    /// The hero's own models the build carries only to keep their cloth moving
+    /// on the menu screens (a build without a model of its own).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cloth_models: Vec<String>,
+    /// The hero's menu files the build carries (an animation that repeats while
+    /// the hero is hovered) whose game original a game update changed since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub old_menu_files: Vec<String>,
+    /// The hero's own models the build carries for their cloth whose game
+    /// original a game update changed since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub old_models: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstalledModView {
     #[serde(flatten)]
     pub installed: InstalledMod,
     pub label: Option<String>,
     pub made: Option<MadeHere>,
+    /// From the build's own record (`build_facts`); absent when not certain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<BuildFacts>,
 }
 
 fn now() -> u64 {
@@ -148,9 +170,54 @@ pub fn join(
                     _ => Some(MadeHere { project_id: String::new(), project_name: String::new(), hero: String::new(), project_file: None, source: "output".into(), several: true }),
                 }
             };
-            InstalledModView { installed, label, made }
+            InstalledModView { installed, label, made, build: None }
         })
         .collect()
+}
+
+/// A project's last build record (`<workspace>/<id>/build-manifest.json`) as
+/// JSON, read tolerantly: anything unreadable is none.
+fn manifest_of(workspace: &Path, project_id: &str) -> Option<serde_json::Value> {
+    if !deadlock_pipeline::storage::is_project_id(project_id) {
+        return None;
+    }
+    let path = workspace.join(project_id).join("build-manifest.json");
+    let meta = fs::metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > deadlock_pipeline::bundle::MAX_RECEIPT_BYTES {
+        return None;
+    }
+    serde_json::from_slice(&fs::read(&path).ok()?).ok()
+}
+
+/// The facts of a build record (`manifest`, a `build-manifest.json`) about
+/// the installed file of content identity `identity`: only when the record's
+/// package has that identity (`identity_of` its path) and it carries the
+/// hero's own model or menu file. `archive`: the game's current archive, to
+/// find the carried files a game update changed since (none: not compared).
+/// Pure but for `identity_of` and the archive, for tests.
+pub fn build_facts(
+    manifest: &serde_json::Value,
+    identity: &str,
+    identity_of: &dyn Fn(&Path) -> Option<String>,
+    archive: Option<&deadlock_vpk::Vpk>,
+) -> Option<BuildFacts> {
+    use deadlock_components::{menu_cloth::ModelEntry, motion};
+    let receipt = manifest.get("customization")?;
+    let animations = receipt.get("animations")?;
+    let list = |key: &str| animations.get(key).cloned().unwrap_or_else(|| serde_json::Value::Array(vec![]));
+    let models: Vec<ModelEntry> = serde_json::from_value(list("models")).ok()?;
+    let graphs: Vec<motion::GraphEntry> = serde_json::from_value(list("graphs")).ok()?;
+    if models.is_empty() && graphs.is_empty() {
+        return None;
+    }
+    let model_enabled = receipt.get("model_enabled")?.as_bool()?;
+    let package = manifest.get("package")?.get("path")?.as_str()?;
+    if identity.is_empty() || identity_of(Path::new(package))? != identity {
+        return None;
+    }
+    let cloth_models = if model_enabled { vec![] } else { models.iter().map(|m| m.target.clone()).collect() };
+    let changed = archive.map(|a| motion::changed_originals(a, &motion::AnimationReceipt { graphs, models, ..Default::default() })).unwrap_or_default();
+    Some(BuildFacts { cloth_models, old_menu_files: changed.graphs, old_models: changed.models })
 }
 
 impl Application {
@@ -191,7 +258,20 @@ impl Application {
                 let summary = (!settings.workspace.is_empty()).then(|| mod_update::project_summary(&workspace, id)).flatten();
                 (summary, self.project_file(&settings, id))
             };
-            Ok(join(scan, &records.records, &labels.labels, &outputs, &project))
+            let mut rows = join(scan, &records.records, &labels.labels, &outputs, &project);
+            // What the build's own record says of a file made here (read only).
+            if !settings.workspace.is_empty() {
+                let archive = (!settings.pak.is_empty()).then(|| deadlock_vpk::Vpk::open(&settings.pak).ok()).flatten();
+                let identity_of = |path: &Path| mod_update::identity_of(path).ok();
+                for row in rows.iter_mut() {
+                    token.check().map_err(AppError::from)?;
+                    let Some(made) = row.made.as_ref().filter(|m| !m.several) else { continue };
+                    if let Some(manifest) = manifest_of(&workspace, &made.project_id) {
+                        row.build = build_facts(&manifest, &row.installed.identity, &identity_of, archive.as_ref());
+                    }
+                }
+            }
+            Ok(rows)
         })
         .map(|(mods, _)| mods)
     }
@@ -239,6 +319,17 @@ impl Application {
         if let Err(error) = result {
             let _ = self.append_log("warning", &format!("The installed file could not be recorded for Installed mods: {error}"));
         }
+    }
+
+    /// The content identities of the files this app recorded installing for
+    /// project `project_id` (`record_install`; none when the records cannot be
+    /// read). Read only, without the operation lease.
+    pub(crate) fn installed_identities(&self, project_id: &str) -> std::collections::BTreeSet<String> {
+        if project_id.is_empty() {
+            return Default::default();
+        }
+        let records: Records = read(&self.records_path());
+        records.records.into_iter().filter(|(_, r)| r.project_id == project_id).map(|(identity, _)| identity).collect()
     }
 
     /// The install records of this app's mods as the reconcile reads them (by
@@ -752,6 +843,60 @@ mod tests {
         assert!(made.several && made.project_id.is_empty() && made.project_name.is_empty());
         let rows = join(vec![installed("pak02_dir.vpk", B)], &BTreeMap::new(), &BTreeMap::new(), &outputs[..1], &project);
         assert!(!rows[0].made.as_ref().unwrap().several);
+    }
+
+    /// A game archive with `entries`, in `dir`.
+    fn game(dir: &Path, entries: &[(&str, &[u8])]) -> deadlock_vpk::Vpk {
+        let stage = dir.join("stage");
+        for (relative, bytes) in entries {
+            let file = stage.join(relative);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, bytes).unwrap();
+        }
+        let paths: Vec<String> = entries.iter().map(|(p, _)| (*p).to_owned()).collect();
+        let target = dir.join("pak02_dir.vpk");
+        deadlock_vpk::write_vpk(&stage, &paths, &target, None, 2, &mut || Ok(())).unwrap();
+        deadlock_vpk::Vpk::open(&target).unwrap()
+    }
+
+    #[test]
+    fn the_build_record_names_the_carried_model_and_what_a_game_update_changed_only_for_its_own_file() {
+        const MODEL: &str = "models/heroes_wip/sample/sample.vmdl_c";
+        const GRAPH: &str = "animation/graphs/sample/sample_menu.vnmgraph_c";
+        let fingerprint = deadlock_components::resource_fingerprint;
+        let manifest = |model_enabled: bool, model_original: &str, graph_original: &str| {
+            serde_json::json!({
+                "schema": 1,
+                "package": {"path": "C:/ws/p/output/pak05_dir.vpk"},
+                "customization": {"model_enabled": model_enabled, "animations": {
+                    "files": [], "compile_sources": [], "replacements": [],
+                    "graphs": [{"target": GRAPH, "clip": "sample_select", "original_sha256": graph_original, "output_sha256": "b"}],
+                    "carry_model": true,
+                    "models": [{"target": MODEL, "scenes": 2, "original_sha256": model_original, "output_sha256": "c"}],
+                }},
+            })
+        };
+        let identity_of = |path: &Path| (path == Path::new("C:/ws/p/output/pak05_dir.vpk")).then(|| A.to_owned());
+        let temp = tempfile::tempdir().unwrap();
+        let archive = game(temp.path(), &[(MODEL, b"model"), (GRAPH, b"graph after an update")]);
+        let record = manifest(false, &fingerprint(b"model"), &fingerprint(b"graph"));
+        // Its own file: the hero's own model carried for its cloth; the menu file the game changed since.
+        let facts = build_facts(&record, A, &identity_of, Some(&archive)).unwrap();
+        assert_eq!(facts, BuildFacts { cloth_models: vec![MODEL.into()], old_menu_files: vec![GRAPH.into()], old_models: vec![] });
+        // Without the game: nothing compared.
+        assert_eq!(build_facts(&record, A, &identity_of, None).unwrap().old_menu_files, Vec::<String>::new());
+        // The model changed too; a build with a model of its own carries the hero's for nothing.
+        let facts = build_facts(&manifest(true, &fingerprint(b"model before"), &fingerprint(b"graph after an update")), A, &identity_of, Some(&archive)).unwrap();
+        assert_eq!(facts, BuildFacts { cloth_models: vec![], old_menu_files: vec![], old_models: vec![MODEL.into()] });
+        // Another file than the record's package, a package that is gone, a bundle record, a record of nothing carried: no claim.
+        assert_eq!(build_facts(&record, B, &identity_of, Some(&archive)), None);
+        assert_eq!(build_facts(&record, A, &|_| None, Some(&archive)), None);
+        assert_eq!(build_facts(&record, "", &identity_of, Some(&archive)), None);
+        assert_eq!(build_facts(&serde_json::json!({"package": {"path": "C:/ws/p/output/pak05_dir.vpk"}, "bundle": {}}), A, &identity_of, Some(&archive)), None);
+        let mut plain = record.clone();
+        plain["customization"]["animations"]["graphs"] = serde_json::json!([]);
+        plain["customization"]["animations"]["models"] = serde_json::json!([]);
+        assert_eq!(build_facts(&plain, A, &identity_of, Some(&archive)), None);
     }
 
     #[test]

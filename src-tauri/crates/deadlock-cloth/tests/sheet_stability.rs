@@ -150,6 +150,52 @@ fn evidenced_panel_seams_bound_separation_without_locking_bending() {
     plan.seams[0][1]="unrelated".into();assert!(sheet_stability::apply(&fe,&plan).is_err());
 }
 
+/// Two neighbouring cloth columns of the automatic motion: joints a0, a1 and
+/// b0, b1 (a column 1 in apart, joints 1 in apart down it), each moved by a ring
+/// of three points round it, linked to the ring above it.
+fn columns() -> Value {
+    let mut positions=vec![];
+    for col in 0..2 {for row in 0..2 {
+        for (x,y) in [(-0.2,0.),(0.2,0.),(0.,0.2)] {positions.push(vec![col as f64+x,y,-(row as f64),1.,0.,0.,0.,1.]);}
+    }}
+    let mut edges=vec![];
+    for col in 0..2 {
+        let top=col*6;
+        for ring in [top,top+3] {edges.extend([[ring,ring+1],[ring+1,ring+2],[ring,ring+2]]);}
+        edges.extend([[top,top+3],[top+1,top+4],[top+2,top+5],[top,top+4]]);
+    }
+    let rods=edges.iter().map(|&[a,b]|{
+        let distance=(0..3).map(|i|(positions[a][i]-positions[b][i]).powi(2)).sum::<f64>().sqrt();
+        json!({"nNode":[a,b],"flMinDist":distance,"flMaxDist":distance,"flWeight0":0.5,"flRelaxationFactor":1.})
+    }).collect::<Vec<_>>();
+    let simd=rods.iter().map(|r|json!({"nNode":[vec![r["nNode"][0].clone();4],vec![r["nNode"][1].clone();4]],
+        "f4MinDist":vec![r["flMinDist"].clone();4],"f4MaxDist":vec![r["flMaxDist"].clone();4],
+        "f4Weight0":vec![0.5;4],"f4RelaxationFactor":vec![1.;4]})).collect::<Vec<_>>();
+    let mut names=(0..12).map(|i|format!("point{i}")).collect::<Vec<_>>();names.extend(["a0".into(),"a1".into(),"b0".into(),"b1".into()]);
+    for col in 0..2 {for row in 0..2 {positions.push(vec![col as f64,0.,-(row as f64),1.,0.,0.,0.,1.]);}}
+    let mut parents:Vec<i64>=(0..12).map(|p|12+p/3).collect();parents.extend([-1,12,-1,14]);
+    value(json!({"m_CtrlName":names,"m_InitPose":positions,"m_SkelParents":parents,
+        "m_NodeInvMasses":vec![1.;16],"m_nNodeCount":16,"m_nStaticNodes":0,"m_nFirstPositionDrivenNode":12,
+        "m_ReverseOffsets":(0..4).map(|b|json!({"nBoneCtrl":12+b,"nTargetNode":b*3})).collect::<Vec<_>>(),
+        "m_Rods":rods,"m_SimdRods":simd}))
+}
+#[test]
+fn neighbouring_columns_moved_by_rings_of_three_points_take_seams() {
+    let fe=columns();
+    let plan=Plan{bones:["a0","a1","b0","b1"].map(String::from).to_vec(),seams:vec![["a0".into(),"b0".into()],["a1".into(),"b1".into()]],..Default::default()};
+    let (after,proof)=sheet_stability::apply(&fe,&plan).unwrap();
+    // Two rods per seam: between the rings' position points and their nearest other points.
+    assert_eq!(proof.seam_limit_rods,4);
+    assert_eq!(proof.rigid_support_rods+proof.bend_limit_rods+proof.strand_bend_rods+proof.strand_tethers,0);
+    assert_eq!(proof.added_rods[..2],[[0,6],[1,8]]);
+    let mut physics=value(json!({"m_pFeModel":null}));*physics.get_mut("m_pFeModel").unwrap()=after.clone();
+    assert_eq!(cloth::audit_rods(&physics).status,cloth::Status::Passed);
+    for key in ["m_InitPose","m_SkelParents","m_ReverseOffsets","m_NodeInvMasses"] {
+        assert!(fe.get(key).unwrap().canonical_eq(after.get(key).unwrap()),"{key}");
+    }
+    assert!(sheet_stability::apply(&after,&plan).unwrap().0.canonical_eq(&after));
+}
+
 /// A streamer hanging from a body control: a static row of four points on the
 /// body (nodes 0-3), then three joints a, b, c of four points each, one inch
 /// apart, straight down.

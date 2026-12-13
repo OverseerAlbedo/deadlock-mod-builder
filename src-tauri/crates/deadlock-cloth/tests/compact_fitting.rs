@@ -194,7 +194,7 @@ fn separate_support_rejects_broken_ownership_constraints_and_rest_transforms() {
     }
 }
 #[test]
-fn captured_tangtang_native_output_qualifies_every_compact_joint() {
+fn captured_reference_native_output_qualifies_every_compact_joint() {
     let (fe, names, selected, weighted) = inputs();
     assert_eq!(weighted.len(), 199);
     assert!(fe.get("m_FitMatrices").unwrap().array().unwrap().is_empty());

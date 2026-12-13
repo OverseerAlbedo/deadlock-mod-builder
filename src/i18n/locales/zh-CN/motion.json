@@ -24,7 +24,6 @@
   "Clip": "动画片段",
   "Choose a clip from the list to see it, replace it or check a replacement.": "从列表中选择一个动画片段，以查看、替换或检查替换内容。",
   "How the replacement is made": "替换内容的制作方式",
-  "Your replacement": "你的替换",
   "Replace this clip": "替换此动画片段",
   "Clip {name}": "动画片段 {name}",
   "<strong>Original movement, ready to keep.</strong> Your character uses the hero’s own animations; nothing needs to be done on this page.": "<strong>原版动作，可以直接保留。</strong>你的角色使用英雄自己的动画；此页面无需任何操作。",
@@ -41,6 +40,9 @@
     "other": "{count} 帧"
   },
   "Bone tracks": "骨骼轨道",
+  "#|{count} bone tracks": {
+    "other": "{count} 条骨骼轨道"
+  },
   "Events": "事件",
   "clip about|Kind": "类型",
   "An additive layer (the game plays it over another pose)": "叠加层（游戏会将其叠加在另一个姿势上播放）",
@@ -49,7 +51,6 @@
   "Clip name": "动画片段名称",
   "Include in build": "包含在构建中",
   "Also used by: {heroes}.": "也被以下英雄使用：{heroes}。",
-  "Used by the next build.": "下次构建时使用。",
   "Open Build & install": "打开“构建与安装”",
   "#clip row|{count} frames": {
     "other": "{count} 帧"
@@ -95,6 +96,13 @@
   "Both: your clip in full, the game’s clip as a see-through figure, in step.": "两者：你的动画片段完整显示，游戏的动画片段以半透明人形同步显示。",
   "Your clip played on your prepared character.": "你的动画片段在你准备好的角色上播放。",
   "It plays in place; hair and cloth are not simulated here (see Physics & preview).": "动画在原地播放；这里不模拟头发和布料（请参阅“物理与预览”）。",
+  "Point of view": "视角",
+  "Free view": "自由视角",
+  "Game view": "游戏视角",
+  "Hero grid": "英雄列表",
+  "See the hero as the hero selection screen frames it": "按英雄选择界面的取景查看英雄",
+  "The camera of this screen was not found in the game’s files": "在游戏文件中找不到这个界面的镜头",
+  "Game view: the camera of the hero selection screen, where the game’s files put it, on a 16:9 screen. The game fades the left side, where the hero grid lies. It also sways the view a little with the mouse, and a screen of another shape shows more or less at the sides.": "游戏视角：英雄选择界面的镜头，位置取自游戏文件，按 16:9 屏幕显示。游戏会让左侧渐隐，英雄列表就在那里。游戏还会随鼠标轻微晃动视角，其他比例的屏幕两侧会显示得多一些或少一些。",
   "Marks on the time bar are the clip’s events ({events}).": "时间条上的标记是动画片段的事件（{events}）。",
   "An additive clip, shown over the standing pose ({over}); the game’s blend may differ.": "叠加动画片段，显示在站立姿势（{over}）之上；游戏中的混合效果可能不同。",
   "An additive clip, shown over the standing pose ({over}).": "叠加动画片段，显示在站立姿势（{over}）之上。",
@@ -108,7 +116,7 @@
   "Speed": "速度",
   "Speed {speed}": "速度 {speed}",
   "Time in the clip": "动画片段中的时间",
-  "player|Loop": "循环",
+  "Repeat preview": "重复预览",
   "#|{count} events: {list}": {
     "other": "{count} 个事件：{list}"
   },
@@ -192,13 +200,11 @@
   "List the file’s animations": "列出文件中的动画",
   "Making the clip with Blender…": "正在用 Blender 制作动画片段…",
   "Make it again": "重新制作",
-  "Part that plays": "播放的部分",
-  "All of it, fitted to {seconds} s": "全部，适配到 {seconds} 秒",
-  "A part at its own speed": "按原速播放其中一部分",
   "Stay in place": "保持原地",
   "Travel across the floor is removed: the game moves the hero itself. Crouching and hopping stay.": "在地面上的位移会被移除：由游戏自己移动英雄。下蹲和跳跃保留。",
   "Your animation’s travel across the floor stays in the clip.": "你的动画在地面上的位移会保留在动画片段中。",
   "{amount} in of travel was removed.": "已移除 {amount} 英寸的位移。",
+  "Blend the end into the start": "结尾混合到开头",
   "Blend length": "混合时长",
   "The last {seconds} s blends into the start, so the loop has no jump.": "最后 {seconds} 秒会混合到开头，因此循环时不会跳变。",
   "Off: the clip plays as your animation ends.": "关闭：动画片段按你的动画结尾的样子播放。",
@@ -278,6 +284,8 @@
   "Search heroes…": "搜索英雄…",
   "Loading the heroes…": "正在加载英雄…",
   "Choose a hero…": "选择英雄…",
+  "{hero}’s own": "{hero} 自己的",
+  "from the game: {hero}’s own or another hero’s": "来自游戏：{hero} 自己的或其他英雄的",
   "The heroes could not be read: {reason}": "无法读取英雄：{reason}",
   "Heroes": "英雄",
   "Search {hero}’s animations…": "搜索 {hero} 的动画…",
@@ -287,7 +295,6 @@
   "{hero}’s animations": "{hero} 的动画",
   "Your saved clip from {source} stays in use until you choose an animation of {hero}.": "在你选择 {hero} 的动画之前，已保存的取自 {source} 的动画片段会继续使用。",
   "Keep the saved hero": "保留已保存的英雄",
-  "Timing": "时间",
   "Arms and hands": "手臂和手",
   "From {hero}": "来自 {hero}",
   "Keep {hero}’s own": "保留 {hero} 自己的",
@@ -302,6 +309,21 @@
     "other": "从 {hero} 取用全部 {count} 个"
   },
   "What you get": "得到的结果",
+  "Body from {other}": "身体来自 {other}",
+  "Travel stays {hero}’s": "位移保持 {hero} 的",
+  "Timing, sounds and effects stay {hero}’s": "时间、声音和特效保持 {hero} 的",
+  "Sounds and effects stay {hero}’s": "声音和特效保持 {hero} 的",
+  "Bones": "骨骼",
+  "#|{count} take the motion": {
+    "other": "{count} 根采用该动作"
+  },
+  "#|{count} keep {hero}’s own": {
+    "other": "{count} 根保留 {hero} 自己的"
+  },
+  "#|{count} keep {hero}’s own (the arms and hands included)": {
+    "other": "{count} 根保留 {hero} 自己的（包括手臂和手）"
+  },
+  "{taken}, {kept}": "{taken}，{kept}",
   "Taken from {hero}.": "取自 {hero}。",
   "same move": "相同动作",
   "Choose: {label}": "选择：{label}",
@@ -310,10 +332,6 @@
   "(0 to {latest} s)": "（0 到 {latest} 秒）",
   "{factor} times faster": "快 {factor} 倍",
   "{factor} times slower": "慢 {factor} 倍",
-  "{other}’s clip plays at its own speed, from {from} to {to} of its {action}, over {hero}’s {clip}.": "{other} 的动画片段按原速播放，取其 {action} 中从 {from} 到 {to} 的部分，覆盖 {hero} 的 {clip}。",
-  "{other}’s whole {action} clip plays in {hero}’s {clip}, at its own speed.": "{other} 完整的 {action} 动画片段在 {hero} 的 {clip} 内按原速播放。",
-  "{other}’s whole {action} clip plays in {hero}’s {clip}, {factor} times faster.": "{other} 完整的 {action} 动画片段在 {hero} 的 {clip} 内播放，快 {factor} 倍。",
-  "{other}’s whole {action} clip plays in {hero}’s {clip}, {factor} times slower.": "{other} 完整的 {action} 动画片段在 {hero} 的 {clip} 内播放，慢 {factor} 倍。",
   "{other}’s arms and hands pose as if holding their own weapon; keep {hero}’s own for their grip.": "{other} 的手臂和手摆出握持其自身武器的姿势；保留 {hero} 自己的手臂和手即可使用其握姿。",
   "timing": "时间",
   "#|The body’s motion comes from {other}: {count} bones ({bones})": {
@@ -370,6 +388,15 @@
   "Your clip taken from a game animation stays in use until you choose an animation here.": "在你在这里选择动画之前，取自游戏动画的动画片段会继续使用。",
   "How it plays": "播放方式",
   "As the game plays it": "按游戏的方式播放",
+  "As the game plays it ({length})": "按游戏的方式播放（{length}）",
+  "At its own length ({length}), on the menu screens": "按自身长度（{length}），在菜单界面上",
+  "At its own length, on the menu screens": "按自身长度，在菜单界面上",
+  "The whole animation, then the last pose stays.": "完整播放动画，然后保持最后的姿势。",
+  "The whole animation, again and again.": "完整播放动画，反复播放。",
+  "{from} to {to} of its {action}, at its own speed.": "取其 {action} 中从 {from} 到 {to} 的部分，按原速播放。",
+  "All {action} in {hero}’s {clip}, at its own speed.": "全部 {action} 在 {hero} 的 {clip} 内按原速播放。",
+  "All {action} in {hero}’s {clip}: {factor} times faster.": "全部 {action} 在 {hero} 的 {clip} 内播放：快 {factor} 倍。",
+  "All {action} in {hero}’s {clip}: {factor} times slower.": "全部 {action} 在 {hero} 的 {clip} 内播放：慢 {factor} 倍。",
   "Height of your pose": "姿势高度",
   "Head where {hero}’s is": "头部与 {hero} 对齐",
   "Feet where {hero}’s are": "双脚与 {hero} 对齐",
@@ -378,6 +405,7 @@
   "Higher or lower": "调高或调低",
   "Higher or lower (inches)": "调高或调低（英寸）",
   "{value} in": "{value} 英寸",
+  "While the hero is hovered it plays again and again. For that the mod carries a copy of this hero’s menu file from the game: if a game update changes that file, build the mod again.": "鼠标悬停在英雄上时，它会一遍又一遍地播放。为此，模组带有游戏中该英雄菜单文件的一份副本：如果游戏更新改动了该文件，请重新构建模组。",
   "While the hero is hovered the game plays it once and keeps the last pose: it never loops there.": "鼠标悬停在英雄上时，游戏会播放一次并保持最后的姿势：那里从不循环。",
   "At the pick it plays once, then the game’s own animation goes on.": "选中英雄时播放一次，然后继续播放游戏自己的动画。",
   "The shop repeats the animation by itself, so playing once cannot be promised there.": "商店会自行重复播放动画，因此无法保证在那里只播放一次。",
@@ -387,9 +415,10 @@
   "The moment": "时刻",
   "The moment held (seconds)": "定格的时刻（秒）",
   "{at} s of {length} s": "{at} 秒 / {length} 秒",
-  "#|The {count} animations of the hero’s menu screens (hero select, main menu, shop and the like) are on the Select screen page.": {
-    "other": "英雄菜单界面的 {count} 个动画（英雄选择、主菜单、商店等）在“选择界面”页面上。"
+  "#|The {count} animations of the hero’s menu screens (the hero selection screen and the shop) are on the Select screen page.": {
+    "other": "英雄菜单界面的 {count} 个动画（英雄选择界面和商店）在“选择界面”页面上。"
   },
+  "The game is not known to show this animation on any screen.": "目前不知道游戏会在哪个界面上显示这个动画。",
   "Open Select screen": "打开“选择界面”",
   "Take the move from an animation already in the game: one of {hero}’s own, or another hero’s. {hero}’s length, events and travel stay the game’s, so it always fits.": "从游戏中已有的动画取用动作：{hero} 自己的，或其他英雄的。{hero} 的长度、事件和位移保持游戏原样，因此总能匹配。",
   "Play once, then stop at the end": "播放一次，在结尾停住",
@@ -402,9 +431,7 @@
   "Whether this clip can be replaced with a game animation could not be checked here: {reason}": "无法在这里检查此动画片段能否用游戏中的动画替换：{reason}",
   "Checking whether this clip can be replaced with a game animation…": "正在检查此动画片段能否用游戏中的动画替换…",
   "A clip taken from a game animation is saved for this clip.": "已为此动画片段保存一个取自游戏动画的片段。",
-  "The whole animation plays at its own speed, then the last pose stays.": "整个动画按原速播放，然后保持最后的姿势。",
   "One moment of the animation is held still.": "定格动画中的某一时刻。",
-  "The whole animation plays at its own speed, again and again.": "整个动画按原速反复播放。",
   "Kind of animation": "动画类型",
   "All": "全部",
   "#|{shown} of {count} animations match “{query}”": {
@@ -416,27 +443,16 @@
   "#|{count} animations of {hero}": {
     "other": "{hero} 的 {count} 个动画"
   },
-  "Take it from": "来源",
-  "Another hero": "其他英雄",
-  "{hero}’s own animations": "{hero} 自己的动画",
-  "Your saved clip stays in use until you choose another hero’s animation.": "在你选择其他英雄的动画之前，已保存的动画片段会继续使用。",
   "#|Search {hero}’s {count} animations…": {
     "other": "搜索 {hero} 的 {count} 个动画…"
   },
   "Turn": "旋转",
   "As the animation is made": "保持动画原样",
   "Towards the camera": "朝向镜头",
-  "Turned so the chest faces the camera of the hero selection screen.": "已旋转，使胸口朝向英雄选择界面的镜头。",
-  "Not turned: {hero} faces the way the animation faces.": "未旋转：{hero} 朝向动画本身的方向。",
   "Taken from {source}.": "取自 {source}。",
-  "Seen from above: the camera below, the chest turned towards it": "俯视图：镜头在下方，胸口转向镜头",
   "{hero}’s own {animation}": "{hero} 自己的 {animation}",
   "{hero}’s menu pose is a single frame: the game holds it, so it shows the last pose of {source}. There is no timing to choose.": "{hero} 的菜单姿势只有一帧：游戏会定格它，因此显示的是 {source} 的最后一个姿势。没有时间可选。",
   "{hero}’s menu pose is a single frame: the game holds it, so it shows the last pose of {other}’s animation. There is no timing to choose.": "{hero} 的菜单姿势只有一帧：游戏会定格它，因此显示的是 {other} 动画的最后一个姿势。没有时间可选。",
-  "{source} plays at its own speed, from {from} to {to} of its {action}, over {hero}’s {clip}.": "{source} 按原速播放，取其 {action} 中从 {from} 到 {to} 的部分，覆盖 {hero} 的 {clip}。",
-  "{source} plays whole ({action}) in {hero}’s {clip}, at its own speed.": "{source} 完整（{action}）地在 {hero} 的 {clip} 内按原速播放。",
-  "{source} plays whole ({action}) in {hero}’s {clip}, {factor} times faster.": "{source} 完整（{action}）地在 {hero} 的 {clip} 内播放，快 {factor} 倍。",
-  "{source} plays whole ({action}) in {hero}’s {clip}, {factor} times slower.": "{source} 完整（{action}）地在 {hero} 的 {clip} 内播放，慢 {factor} 倍。",
   "A held pose of one frame, as {hero}’s own: the last pose of {source} is held": "与 {hero} 自己的一样，是只有一帧的定格姿势：定格 {source} 的最后一个姿势",
   "A held pose of one frame, as {hero}’s own: {other}’s last pose is held": "与 {hero} 自己的一样，是只有一帧的定格姿势：定格 {other} 的最后一个姿势",
   "Plays at its own speed: {from} to {to} of {source} ({action})": "按原速播放：{source}（{action}）中从 {from} 到 {to} 的部分",
@@ -451,7 +467,6 @@
   "The feet end {amount} in above where {hero}’s own pose has them: the pose may look seated or floating, because {other}’s own menu scene has something to sit or stand on": "双脚最终比 {hero} 自己的姿势高 {amount} 英寸：姿势可能看起来像坐着或悬空，因为 {other} 自己的菜单场景中有可坐或可站的物体",
   "The feet end {amount} in below where {hero}’s own pose has them: they may go through the floor": "双脚最终比 {hero} 自己的姿势低 {amount} 英寸：可能会穿过地面",
   "While the hero is hovered the game holds the pose at {at} s: it never loops there.": "鼠标悬停在英雄上时，游戏会定格 {at} 秒处的姿势：那里从不循环。",
-  "The game stores this menu pose as a single frame, so a taken animation cannot play on it once or in a loop yet.": "游戏将这个菜单姿势存为只有一帧，因此取用的动画暂时不能在这里播放一次或循环播放。",
   "The game plays this animation in the shop, where it repeats it, and on the hero selection screen, where it plays it once: no one way suits both, so it plays as the game plays it.": "游戏会在商店里重复播放这个动画，并在英雄选择界面上播放一次：没有一种方式同时适合两处，因此它按游戏的方式播放。",
   "A held pose of one frame, as {hero}’s own: the pose of {source} at {at} is held": "与 {hero} 自己的一样，是只有一帧的定格姿势：定格 {source} 在 {at} 处的姿势",
   "A held pose of one frame, as {hero}’s own: {other}’s pose at {at} is held": "与 {hero} 自己的一样，是只有一帧的定格姿势：定格 {other} 在 {at} 处的姿势",
@@ -463,5 +478,11 @@
   "kept bones|face": "面部",
   "kept bones|IK targets": "IK 目标",
   "kept bones|other": "其他",
-  "clip to play|Yours": "你的动画片段"
+  "clip to play|Yours": "你的动画片段",
+  "<strong>{hero}’s cloth can stay behind on the menu screens.</strong> The game holds a hero’s cloth still there, so loose parts such as straps, hair or coat tails can stay where they were while this animation moves the body. In a match the cloth moves as usual.": "<strong>{hero} 的布料在菜单界面上可能留在原处。</strong>游戏会让英雄的布料在那里保持静止，因此当这个动画移动身体时，带子、头发或衣摆等松散部分可能停在原来的位置。在对局中，布料照常运动。",
+  "Keep {hero}’s cloth moving on the menu screens": "让 {hero} 的布料在菜单界面上保持运动",
+  "The game holds a hero’s cloth still there, which would leave loose parts such as straps, hair or coat tails behind while this animation moves the body.": "游戏会让英雄的布料在那里保持静止，这样当这个动画移动身体时，带子、头发或衣摆等松散部分就会留在原处。",
+  "For this, the mod also holds a copy of {hero}’s own model from the game with one setting changed, which makes it a few megabytes bigger. Build it again after a game update that changes {hero}, and do not use it together with another mod that replaces {hero}’s model.": "为此，模组还带有游戏中 {hero} 自身模型的副本，只更改了一项设置，因此模组会大几兆字节。游戏更新改动了 {hero} 之后，请重新构建；不要与其他替换 {hero} 模型的模组一起使用。",
+  "The app cannot change this for {hero} as the game stores the model now, so the mod leaves {hero}’s model as it is.": "按游戏现在存储模型的方式，本应用无法为 {hero} 更改这一点，因此模组不会改动 {hero} 的模型。",
+  "A clip is made from an animation in a Blender, FBX or glTF file (.blend, .fbx, .glb or .gltf).": "动画片段要用 Blender、FBX 或 glTF 文件（.blend、.fbx、.glb 或 .gltf）中的动画制作。"
 }

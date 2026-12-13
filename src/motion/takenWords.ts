@@ -34,30 +34,6 @@ export const heldPoseWords = (other: string, hero: string, own?: string) => own 
   ? t('{hero}’s menu pose is a single frame: the game holds it, so it shows the last pose of {source}. There is no timing to choose.', { hero, source: ownSource(hero, own) })
   : t('{hero}’s menu pose is a single frame: the game holds it, so it shows the last pose of {other}’s animation. There is no timing to choose.', { other, hero });
 
-/** The sentence under Timing: how the other hero's clip fills this hero's (from the report).
- * `own`: the source is the hero's own animation of that name. */
-export function timingWords(report: TakenReport, hero: string, stretched: boolean, own?: string): string {
-  const made = report.made, other = shownHero(report.source_name);
-  if (isOneFrame(made.clip_frames)) return heldPoseWords(other, hero, own);
-  if (own !== undefined) {
-    const source = ownSource(hero, own);
-    if (!stretched) return t('{source} plays at its own speed, from {from} to {to} of its {action}, over {hero}’s {clip}.', { source, hero, from: secs(made.plays_from), to: secs(made.plays_to), action: secs(made.action_seconds), clip: secs(made.clip_seconds) });
-    const change = speed(made.stretch);
-    const values = { source, hero, action: secs(made.action_seconds), clip: secs(made.clip_seconds) };
-    if (!change) return t('{source} plays whole ({action}) in {hero}’s {clip}, at its own speed.', values);
-    return change.faster
-      ? t('{source} plays whole ({action}) in {hero}’s {clip}, {factor} times faster.', { ...values, factor: change.factor })
-      : t('{source} plays whole ({action}) in {hero}’s {clip}, {factor} times slower.', { ...values, factor: change.factor });
-  }
-  if (!stretched) return t('{other}’s clip plays at its own speed, from {from} to {to} of its {action}, over {hero}’s {clip}.', { other, hero, from: secs(made.plays_from), to: secs(made.plays_to), action: secs(made.action_seconds), clip: secs(made.clip_seconds) });
-  const change = speed(made.stretch);
-  const values = { other, hero, action: secs(made.action_seconds), clip: secs(made.clip_seconds) };
-  if (!change) return t('{other}’s whole {action} clip plays in {hero}’s {clip}, at its own speed.', values);
-  return change.faster
-    ? t('{other}’s whole {action} clip plays in {hero}’s {clip}, {factor} times faster.', { ...values, factor: change.factor })
-    : t('{other}’s whole {action} clip plays in {hero}’s {clip}, {factor} times slower.', { ...values, factor: change.factor });
-}
-
 /** The line under Arms and hands. */
 export const armsWords = (other: string, hero: string) =>
   t('{other}’s arms and hands pose as if holding their own weapon; keep {hero}’s own for their grip.', { other, hero });
@@ -121,6 +97,47 @@ export function takenLines(report: TakenReport, hero: string, stretched: boolean
   if (lift) out.push({ id: 'lift', mark: 'note', text: lift });
   out.push(...heldLines(report, hero, source !== null));
   return out;
+}
+
+/** The lines of "What you get" as the card lays them out: the three things that always hold as
+ * short ticked chips (the whole sentence stays as each chip's tooltip), the bone counts behind one
+ * folded line, and the rest as notes. A held pose of one frame has no timing chip: its sentence is
+ * a note. The feet line is the one a look at the result should check. */
+export function takenLayout(lines: MakesLine[], report: TakenReport, hero: string, own?: string, way?: TakenWay): {
+  chips: { id: string; text: string; full: string }[]; notes: (MakesLine & { warn: boolean })[]; bones: MakesLine[]; bonesLead: string;
+} {
+  const other = own !== undefined ? ownSource(hero, own) : shownHero(report.source_name);
+  const whole = way === 'once' || way === 'loop';
+  const short: Record<string, string | null> = {
+    body: t('Body from {other}', { other }),
+    travel: t('Travel stays {hero}’s', { hero }),
+    'timing-kept': isOneFrame(report.made.clip_frames) ? null : whole ? t('Sounds and effects stay {hero}’s', { hero }) : t('Timing, sounds and effects stay {hero}’s', { hero }),
+  };
+  const folded = new Set(['arms', 'kept']);
+  const chips = lines.flatMap(line => { const text = short[line.id]; return text ? [{ id: line.id, text, full: line.text }] : []; });
+  const notes = lines.filter(line => !short[line.id] && !folded.has(line.id)).map(line => ({ ...line, warn: line.id === 'held-feet' }));
+  const bones = lines.filter(line => line.id === 'body' || folded.has(line.id));
+  const taken = tp(report.driven.length, { one: '{count} takes the motion', other: '{count} take the motion' });
+  const kept = report.made.kept_count;
+  const keeps = report.own.length
+    ? tp(kept, { one: '{count} keeps {hero}’s own (the arms and hands included)', other: '{count} keep {hero}’s own (the arms and hands included)' }, { hero })
+    : tp(kept, { one: '{count} keeps {hero}’s own', other: '{count} keep {hero}’s own' }, { hero });
+  return { chips, notes, bones, bonesLead: kept > 0 ? t('{taken}, {kept}', { taken, kept: keeps }) : taken };
+}
+
+/** The one sentence under the chosen way of "How it plays" (from the report; none before it is read).
+ * Without a way: how the animation fills the game's length, or which part of it plays. */
+export function chosenWords(report: TakenReport | null, hero: string, stretched: boolean, way?: TakenWay): string | null {
+  if (way === 'once') return t('The whole animation, then the last pose stays.');
+  if (way === 'loop') return t('The whole animation, again and again.');
+  if (way === 'hold') return t('One moment of the animation is held still.');
+  if (!report || isOneFrame(report.made.clip_frames)) return null;
+  const made = report.made, values = { hero, action: secs(made.action_seconds), clip: secs(made.clip_seconds) };
+  if (!stretched) return t('{from} to {to} of its {action}, at its own speed.', { ...values, from: secs(made.plays_from), to: secs(made.plays_to) });
+  const change = speed(made.stretch);
+  if (!change) return t('All {action} in {hero}’s {clip}, at its own speed.', values);
+  return change.faster ? t('All {action} in {hero}’s {clip}: {factor} times faster.', { ...values, factor: change.factor })
+    : t('All {action} in {hero}’s {clip}: {factor} times slower.', { ...values, factor: change.factor });
 }
 
 export { HELD_FEET_NOTE_INCHES } from './madeRows';

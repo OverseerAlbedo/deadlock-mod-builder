@@ -30,7 +30,7 @@ const statusText = () => document.querySelector('.statusbar-text')?.textContent;
 const nav = (name: string) => fireEvent.click(sidebar().getByRole('button',{name}));
 const storage: StorageReport = {
   workspace:'C:\\Work', bytes:2 * 1024 ** 3, reclaimable:1024 ** 3, other_bytes:0, shared:[],
-  projects:[{id:'a'.repeat(32), name:'Sample', hero:'Haze', project_file:'C:\\Projects\\sample.dmb.json', open:true, locked:false, workspace:'C:\\Work\\aaa', modified:null, bytes:2 * 1024 ** 3, reclaimable:1024 ** 3,
+  projects:[{id:'a'.repeat(32), name:'Sample', hero:'Haze', project_file:'C:\\Projects\\sample.dmb.json', open:true, locked:false, workspace:'C:\\Work\\aaa', modified:null, saved:null, bytes:2 * 1024 ** 3, reclaimable:1024 ** 3,
     usage:[{kind:'build_data', bytes:1024 ** 3, reclaimable:1024 ** 3}]}],
 };
 

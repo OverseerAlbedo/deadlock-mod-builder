@@ -28,6 +28,14 @@ pub struct Plan {
     /// stretching beyond its own length.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub strands: Vec<Vec<String>>,
+    /// Frames of joints whose width crosses a seam (`seams`) that this pass
+    /// joins with a rod and no native rod does: the hanging sheets that column
+    /// seams join (`deadlock-cloth-authoring` cloth switch sheet_roll). Each
+    /// is fitted after `frames` as they are; one that does not hold keeps its
+    /// joint's own fit and is named (`Proof::skipped_seamed_frames`), never
+    /// refusing the model.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seamed_frames: Vec<super::sheet_frames::Frame>,
 }
 /// Extra bend allowed at each streamer joint (degrees beyond its rest bend).
 /// A model's 30-joint sleeves folded up like an accordion on quick turns
@@ -51,6 +59,15 @@ pub struct Proof {
     pub strand_bend_rods: usize,
     #[serde(default)]
     pub strand_tethers: usize,
+    /// Joints whose width runs too nearly along their length on the fit
+    /// points, left with their own fit (`sheet_frames::SWITCH`, on; with it
+    /// off such a joint stops the build and this stays empty).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped_frames: Vec<String>,
+    /// Seamed frames (`Plan::seamed_frames`) that do not hold on this model:
+    /// those joints keep their own fit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped_seamed_frames: Vec<String>,
 }
 fn n(v: f64) -> Value { Value::new(Kind::F32(v as f32)) }
 fn i(v: usize) -> Value { Value::new(Kind::I64(v as i64)) }
@@ -59,10 +76,15 @@ fn pair(a: usize,b: usize) -> [usize;2] { if a<b {[a,b]} else {[b,a]} }
 fn length(v: [f64;3]) -> f64 { dot(v,v).sqrt() }
 
 pub fn apply(fe: &Value, plan: &Plan) -> Result<(Value,Proof)> {
+    apply_with(fe, plan, super::sheet_frames::switched_on())
+}
+/// [`apply`] with a too-parallel frame skipped and named (`skip_parallel`) or
+/// refused, whatever `sheet_frames::SWITCH` says.
+pub fn apply_with(fe: &Value, plan: &Plan, skip_parallel: bool) -> Result<(Value,Proof)> {
     let mut out=fe.clone();
     let mut proof=Proof {policy:POLICY.into(),original_records_preserved:true,..Default::default()};
     if plan.bones.is_empty() && plan.strands.is_empty() {
-        if !plan.hinges.is_empty() || !plan.seams.is_empty() || !plan.frames.is_empty() {return Err(invalid("Fabric constraints have no selected fabric."));}
+        if !plan.hinges.is_empty() || !plan.seams.is_empty() || !plan.frames.is_empty() || !plan.seamed_frames.is_empty() {return Err(invalid("Fabric constraints have no selected fabric."));}
         let (limited,attachments)=super::attachment_limits::apply(&out,&plan.attachments)?;
         out=limited;proof.original_records_preserved=attachments.bones.is_empty();proof.attachments=attachments;
         return Ok((out,proof));
@@ -330,9 +352,11 @@ pub fn apply(fe: &Value, plan: &Plan) -> Result<(Value,Proof)> {
     *field_mut(&mut out,"m_SimdRods")?=arr(packs);
     // Validate surface adjacency against the native input, before newly added
     // rods could appear to authorize an otherwise disconnected reference.
-    let (bases,frames)=super::sheet_frames::apply(fe,&plan.bones,&plan.seams,&plan.frames)?;
+    let (bases,frames,skipped,skipped_seamed)=super::sheet_frames::apply(fe,&plan.bones,&plan.seams,&plan.frames,&plan.seamed_frames,skip_parallel)?;
     if let Some(bases)=bases {*field_mut(&mut out,"m_NodeBases")?=bases;}
     proof.surface_frames=frames;
+    proof.skipped_frames=skipped;
+    proof.skipped_seamed_frames=skipped_seamed;
     proof.original_records_preserved &= proof.surface_frames.is_empty();
     let (limited,attachments)=super::attachment_limits::apply(&out,&plan.attachments)?;
     out=limited;proof.original_records_preserved &= attachments.bones.is_empty();proof.attachments=attachments;

@@ -22,6 +22,11 @@ each one changes.
    - **What it changes**: for example "Character model · gun · 14 materials";
    - **State**: **Up to date**, **Needs an update for the current game**,
      **Rebuild needed** and the like.
+
+   A mod made here that carries the hero's own model only to keep its cloth
+   moving on the menu screens names it so. A line says when a game update
+   changed that model or the hero's menu file such a mod carries: build it
+   again and install it.
 3. **Scan again** reads the folder again.
 
 **Search hero, file or label…**, the hero chips and **Made by** (**Made
@@ -100,7 +105,10 @@ force (and, when the file is missing or was changed, that **Rebuild the tags
 file** writes it again), or another task is running.
 
 A mod from elsewhere that changes the hero text does not show its text while
-this file is installed. Its row says so.
+this file is installed. Its row says so. If such a mod has a lower number than
+this file, the game reads its copy first: the tag words of your mods do not
+show while it is installed (with the style files of the hero's name, the name
+area). Both rows say so.
 
 ## The app's items file
 

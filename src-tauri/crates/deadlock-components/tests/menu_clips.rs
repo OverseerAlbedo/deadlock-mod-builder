@@ -211,6 +211,45 @@ fn the_selection_camera_stands_where_the_map_puts_it_in_the_hero_s_own_space() {
     assert!(near(motion::selection_camera(&arrays, hero).expect("a camera"), [100., 0., 70.]));
 }
 
+/// The whole view of that screen: the camera's place, where it looks, its up,
+/// its field of view and drawing distances, in the hero's own space. The
+/// prop's tilt and size are undone as well as its place and yaw.
+#[test]
+fn the_selection_view_is_the_map_s_camera_seen_from_the_hero_s_own_space() {
+    use menu_map::{entity, lump};
+    let hero = "models/heroes_wip/test/test.vmdl";
+    let camera = || entity("point_camera", "", [10., 120., 65.], 270.).with("FOV", "65").with("ZNear", "4").with("ZFar", "300");
+    let map = lump(&[entity("prop_dynamic", "models/heroes_wip/TEST/test.vmdl", [10., 20., -5.], 90.), camera(), entity("point_camera", "", [0.; 3], 0.).with("FOV", "20")]);
+    let view = motion::selection_view(&map, hero).expect("a view");
+    // The place `selection_camera` gives; it looks back along the hero's forward, upright.
+    assert!(near(view.position, motion::selection_camera(&map, hero).unwrap()) && near(view.position, [100., 0., 70.]), "{view:?}");
+    assert!(near(view.forward, [-1., 0., 0.]) && near(view.up, [0., 0., 1.]), "{view:?}");
+    assert_eq!((view.fov, view.near, view.far), (65., 4., 300.));
+    assert_eq!(motion::selection_view(&map, "models/heroes_wip/other/other.vmdl"), None, "another hero's map");
+    // A prop pitched nose down and twice its size: the camera below it in the world stands in
+    // front of the hero at half the distance, looking up along the hero's up; distances halve too.
+    let tilted = lump(&[
+        entity("prop_dynamic", hero, [0., 0., 100.], 0.).angled([90., 0., 0.]).with("scales", "2 2 2"),
+        entity("point_camera", "", [0., 0., 50.], 0.).with_number("FOV", 40.).with_number("ZNear", 4.).with_number("ZFar", 300.),
+    ]);
+    let view = motion::selection_view(&tilted, hero).expect("a view");
+    assert!(near(view.position, [25., 0., 0.]) && near(view.forward, [0., 0., 1.]) && near(view.up, [-1., 0., 0.]), "{view:?}");
+    assert_eq!((view.fov, view.near, view.far), (40., 2., 150.));
+    // A rolled camera keeps looking the same way; its up leans over.
+    let rolled = lump(&[entity("prop_dynamic", hero, [0.; 3], 0.), entity("point_camera", "", [80., 0., 60.], 180.).angled([0., 180., 90.]).with("FOV", "50")]);
+    let view = motion::selection_view(&rolled, hero).expect("a view");
+    assert!(near(view.forward, [-1., 0., 0.]) && near(view.up, [0., 1., 0.]), "{view:?}");
+    assert_eq!((view.near, view.far), (4., 10_000.), "distances the map does not give");
+    // No field of view, or one that cannot be drawn: no view.
+    for fov in [None, Some("0"), Some("400"), Some("wide")] {
+        let mut eye = entity("point_camera", "", [80., 0., 60.], 180.);
+        if let Some(fov) = fov {
+            eye = eye.with("FOV", fov);
+        }
+        assert_eq!(motion::selection_view(&lump(&[entity("prop_dynamic", hero, [0.; 3], 0.), eye]), hero), None, "{fov:?}");
+    }
+}
+
 /// The maps sit beside the game archive (`maps/ui/hero_prefabs/<name>.vpk`);
 /// the hero's is found by its prop, whatever the map's name. Without the
 /// folder there is no camera, never an error.
@@ -228,6 +267,100 @@ fn the_selection_camera_is_found_in_the_maps_beside_the_game_archive() {
     std::fs::write(dir.path().join("maps/ui/hero_prefabs/broken.vpk"), b"not an archive").unwrap();
     let camera = motion::selection_camera_of(&archive, hero).expect("the hero's map");
     assert!(near(camera, [0., 50., 60.]), "{camera:?}");
+    assert_eq!(motion::selection_view_of(&archive, hero), None, "a camera without a field of view");
+    write_map(dir.path(), "mmm", &[entity("prop_dynamic", hero, [1., 1., 0.], 0.), entity("point_camera", "", [1., 51., 60.], 270.).with("FOV", "55")]);
+    let view = motion::selection_view_of(&archive, hero).expect("the hero's view");
+    assert!(near(view.position, [0., 50., 60.]) && near(view.forward, [0., -1., 0.]) && view.fov == 55., "{view:?}");
+}
+
+fn definitions(rows: &[(&str, &str, Option<&str>, bool)]) -> Value {
+    let s = |text: &str| Value::new(Kind::String(text.into()));
+    Value::new(Kind::Object(
+        rows.iter()
+            .map(|(key, model, map, disabled)| {
+                let mut fields = vec![("m_strModelName".to_string(), s(model)), ("m_bDisabled".to_string(), Value::new(Kind::Bool(*disabled)))];
+                if let Some(map) = map {
+                    fields.push(("m_strUIPortraitMap".to_string(), s(map)));
+                }
+                (key.to_string(), Value::new(Kind::Object(fields)))
+            })
+            .collect(),
+    ))
+}
+
+/// The selection map a hero's own definition names: the enabled definition
+/// that loads the model (case-blind, with or without `_c`), its map's file
+/// name without the extension. A disabled definition naming another map, or
+/// none, gives nothing.
+#[test]
+fn the_hero_s_own_definition_names_its_selection_map() {
+    let hero = "models/heroes_wip/test/test.vmdl";
+    let doc = definitions(&[
+        ("hero_old", hero, Some("maps/ui/hero_prefabs/other.vmap"), true),
+        ("hero_test", "models/heroes_wip/TEST/test.vmdl", Some("maps/ui/hero_prefabs/Test_Map.vmap"), false),
+        ("hero_bare", "models/heroes_wip/bare/bare.vmdl", None, false),
+        ("hero_off", "models/heroes_wip/off/off.vmdl", Some("maps/ui/hero_prefabs/off.vmap"), true),
+        ("hero_odd", "models/heroes_wip/odd/odd.vmdl", Some("maps/ui/hero_prefabs/odd.txt"), false),
+    ]);
+    assert_eq!(motion::portrait_map(&doc, hero).as_deref(), Some("Test_Map"));
+    assert_eq!(motion::portrait_map(&doc, "models/heroes_wip/test/test.vmdl_c").as_deref(), Some("Test_Map"));
+    for model in ["models/heroes_wip/bare/bare.vmdl", "models/heroes_wip/off/off.vmdl", "models/heroes_wip/odd/odd.vmdl", "models/heroes_wip/none/none.vmdl"] {
+        assert_eq!(motion::portrait_map(&doc, model), None, "{model}");
+    }
+}
+
+/// In the hero's own map the hero need not be the first hero prop (a prop of
+/// the scene can come first), and its prop's model can sit in another
+/// folder: the view is then seen from the hero's own prop, while the first
+/// way (`selection_view`, `selection_camera`) finds nothing there.
+#[test]
+fn the_hero_s_own_map_finds_its_prop_after_another_or_in_another_folder() {
+    use menu_map::{entity, lump};
+    let hero = "models/heroes_wip/test/test.vmdl";
+    let camera = || entity("point_camera", "", [10., 120., 65.], 270.).with("FOV", "60");
+    let scene = lump(&[entity("prop_dynamic", "models/heroes_wip/test/test_bird.vmdl", [500., 0., 0.], 40.).angled([30., 40., 0.]), entity("prop_dynamic", hero, [10., 20., -5.], 90.), camera()]);
+    let view = motion::portrait_view(&scene, hero).expect("the hero's prop");
+    assert!(near(view.position, [100., 0., 70.]) && near(view.forward, [-1., 0., 0.]) && view.fov == 60., "{view:?}");
+    assert_eq!(motion::selection_view(&scene, hero), None);
+    assert_eq!(motion::selection_camera(&scene, hero), None);
+    let moved = lump(&[entity("prop_dynamic", "models/heroes_staging/test_v4/Test.vmdl", [10., 20., -5.], 90.), camera()]);
+    assert_eq!(motion::portrait_view(&moved, hero), Some(view), "the same file name in a versioned folder");
+    assert_eq!(motion::selection_view(&moved, hero), None);
+    // The hero's own model wins over one of the same file name.
+    let both = lump(&[entity("prop_dynamic", "models/heroes_staging/test_v4/test.vmdl", [0.; 3], 0.), entity("prop_dynamic", hero, [10., 20., -5.], 90.), camera()]);
+    assert_eq!(motion::portrait_view(&both, hero), Some(view));
+    let stranger = lump(&[entity("prop_dynamic", "models/heroes_wip/other/other.vmdl", [10., 20., -5.], 90.), camera()]);
+    assert_eq!(motion::portrait_view(&stranger, hero), None, "no prop of the hero");
+}
+
+/// The view's second way through the game's folders: only when no map shows
+/// the hero's model, the map its own definition names, read beside the
+/// archive; the selection camera (which decides built bytes) keeps to the
+/// first way. A map that shows the model keeps its view.
+#[test]
+fn the_selection_view_falls_back_to_the_map_the_hero_s_definition_names() {
+    use menu_map::{entity, resource, write_map};
+    let hero = "models/heroes_wip/test/test.vmdl";
+    let dir = tempfile::tempdir().unwrap();
+    let tree = dir.path().join("tree");
+    let doc = definitions(&[("hero_test", hero, Some("maps/ui/hero_prefabs/testmap.vmap"), false), ("hero_other", "models/heroes_wip/other/other.vmdl", Some("maps/ui/hero_prefabs/testmap.vmap"), false)]);
+    std::fs::create_dir_all(tree.join("scripts")).unwrap();
+    std::fs::write(tree.join("scripts/heroes.vdata_c"), resource(&doc)).unwrap();
+    let pak = dir.path().join("game_dir.vpk");
+    deadlock_vpk::write_vpk(&tree, &["scripts/heroes.vdata_c".to_string()], &pak, None, 2, &mut || Ok(())).unwrap();
+    let archive = deadlock_vpk::Vpk::open(&pak).unwrap();
+    assert_eq!(motion::selection_view_of(&archive, hero), None, "no maps folder");
+    let camera = || entity("point_camera", "", [1., 51., 60.], 270.).with("FOV", "55");
+    write_map(dir.path(), "testmap", &[entity("prop_dynamic", "models/heroes_wip/test/test_bird.vmdl", [400., 0., 0.], 0.), entity("prop_dynamic", "models/heroes_staging/test_v2/test.vmdl", [1., 1., 0.], 0.), camera()]);
+    let view = motion::selection_view_of(&archive, hero).expect("the map the definition names");
+    assert!(near(view.position, [0., 50., 60.]) && view.fov == 55., "{view:?}");
+    assert_eq!(motion::selection_camera_of(&archive, hero), None, "the camera keeps to the first way");
+    assert_eq!(motion::selection_view_of(&archive, "models/heroes_wip/other/other.vmdl"), None, "another hero's prop is not taken");
+    // A map that shows the model itself comes first, whatever the definition names.
+    write_map(dir.path(), "aaa", &[entity("prop_dynamic", hero, [1., 1., 0.], 0.), entity("point_camera", "", [1., 31., 60.], 270.).with("FOV", "40")]);
+    let first = motion::selection_view_of(&archive, hero).expect("the hero's map");
+    assert!(near(first.position, [0., 30., 60.]) && first.fov == 40., "{first:?}");
+    assert!(motion::selection_camera_of(&archive, hero).is_some());
 }
 
 /// The installed game (`DMB_PAK`): every roster hero's selection camera, as
@@ -241,16 +374,25 @@ fn the_game_s_selection_cameras_are_read_from_its_maps() {
     let azimuth = |c: [f64; 3]| c[1].atan2(c[0]).to_degrees();
     let apollo = motion::selection_camera_of(&archive, "models/heroes_wip/fencer/fencer.vmdl").expect("a camera");
     assert!((azimuth(apollo) - 76.33).abs() < 0.05, "{apollo:?}");
-    let (mut found, mut missing) = (0, vec![]);
+    let (mut found, mut missing, mut no_view) = (0, vec![], vec![]);
     for hero in deadlock_components::heroes::roster().unwrap() {
-        match motion::selection_camera_of(&archive, &hero.path) {
+        let camera = motion::selection_camera_of(&archive, &hero.path);
+        let view = motion::selection_view_of(&archive, &hero.path);
+        // Every value in full, for comparing two versions of the reader.
+        println!("CAMERA {}: {camera:?}", hero.name);
+        println!("VIEW {}: {view:?}", hero.name);
+        match camera {
             Some(c) => {
                 found += 1;
                 println!("{}: {:.1}° at {:.1} in, {:.1} in up", hero.name, azimuth(c), c[0].hypot(c[1]), c[2]);
             }
             None => missing.push(hero.name.clone()),
         }
+        if view.is_none() {
+            no_view.push(hero.name.clone());
+        }
     }
-    println!("{found} heroes with a selection camera; none for {missing:?}");
+    println!("{found} heroes with a selection camera; none for {missing:?}; no view for {no_view:?}");
     assert!(found > 40);
+    assert!(no_view.is_empty(), "every roster hero has a view: {no_view:?}");
 }

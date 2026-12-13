@@ -209,3 +209,76 @@ describe('Step timings: Summary and Full list', () => {
     expect(screen.getByRole('list', {name: '时间花在哪里'})).toHaveTextContent('分析');
   });
 });
+
+describe('Step timings: earlier runs', () => {
+  const prepare = run([timed('p', 'Prepare model and materials', 0, 80)], 80, {operation: 'Prepare character model', run_id: 'run-0', started_utc: at(-600), finished_utc: at(-520)});
+  const failed = run([timed('x', 'Compile model with selected toolset', 0, 5, {status: 'failed', error: 'compiler stopped'})], 5, {run_id: 'run-old', started_utc: at(-1200), finished_utc: at(-1195), status: 'failed'});
+  const kept = (report: TimingReport) => ({run_id: report.run_id, operation: report.operation, started_utc: report.started_utc, status: report.status, total_ns: report.total_ns});
+  const saved = new Map([prepare, failed, build].map(report => [report.run_id, report]));
+  const loadRun = (id: string) => saved.has(id) ? Promise.resolve(saved.get(id)!) : Promise.reject(new Error('gone'));
+  function Runs({report, runs, failures = []}: {report: TimingReport | null; runs: TimingReport[]; failures?: unknown[]}) {
+    const [view, setView] = useState<TimingsView>('summary');
+    return <TimingsPage report={report} openReport={() => {}} busy={false} view={view} onView={setView} runs={runs.map(kept)} loadRun={loadRun} onLoadFailure={cause => failures.push(cause)} />;
+  }
+  const label = (report: TimingReport) => `${new Date(report.started_utc).toLocaleString('en-US')} · ${report.operation}`;
+  const picker = () => screen.getByRole('combobox', {name: 'Run'});
+
+  it('lists the latest run first, then the kept runs newest first, by date, time and kind of run', () => {
+    render(<Runs report={build} runs={[build, prepare, failed]} />);
+    expect([...picker().querySelectorAll('option')].map(option => option.textContent)).toEqual([label(build), label(prepare), label(failed)]);
+    expect(picker()).toHaveValue('');
+  });
+
+  it('shows a chosen run in Summary and in the full list, and keeps it while the latest run refreshes', async () => {
+    const {rerender} = render(<Runs report={build} runs={[build, prepare]} />);
+    await act(async () => { fireEvent.change(picker(), {target: {value: 'run-0'}}); });
+    expect(screen.getByText('Prepare character model · Total elapsed')).toBeInTheDocument();
+    expect(screen.getByTestId('summary-total')).toHaveTextContent('1m 20.0s');
+    rerender(<Runs report={{...build, total_ns: 422e9}} runs={[build, prepare]} />);
+    expect(picker()).toHaveValue('run-0');
+    fireEvent.click(screen.getByRole('radio', {name: 'Full list'}));
+    expect(screen.getByText('Prepare character model')).toBeInTheDocument();
+    expect(picker()).toHaveValue('run-0');
+    fireEvent.change(picker(), {target: {value: ''}});
+    expect(screen.getByText('Build project')).toBeInTheDocument();
+  });
+
+  it('opens a chosen run with its own steps folded, and shows its failure', async () => {
+    render(<Runs report={build} runs={[build, failed]} />);
+    fireEvent.click(screen.getByRole('button', {name: /Compile/}));
+    await act(async () => { fireEvent.change(picker(), {target: {value: 'run-old'}}); });
+    expect(screen.getByRole('region', {name: 'Where it stopped'})).toHaveTextContent('Compile model with selected toolset');
+    expect(screen.getByRole('button', {name: /Compile/})).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('shows the newest kept run when there is no latest run, also when it is the only one', async () => {
+    await act(async () => { render(<Runs report={null} runs={[prepare]} />); });
+    expect(screen.getByText('Prepare character model · Total elapsed')).toBeInTheDocument();
+    expect([...picker().querySelectorAll('option')].map(option => option.textContent)).toEqual([label(prepare)]);
+  });
+
+  it('shows an opened report file first, without a kept run of its own, and says when a kept run cannot be read', async () => {
+    const opened = {...build, run_id: 'from-a-file'};
+    const failures: unknown[] = [];
+    const {rerender} = render(<Runs report={opened} runs={[prepare]} failures={failures} />);
+    expect([...picker().querySelectorAll('option')].map(option => option.value)).toEqual(['', 'run-0']);
+    rerender(<Runs report={opened} runs={[prepare, {...failed, run_id: 'run-gone'}]} failures={failures} />);
+    await act(async () => { fireEvent.change(picker(), {target: {value: 'run-gone'}}); });
+    expect(failures).toHaveLength(1);
+    expect(screen.getByText('Build project · Total elapsed')).toBeInTheDocument();
+  });
+
+  it('has no picker without a run', () => {
+    render(<Runs report={null} runs={[]} />);
+    expect(screen.queryByRole('combobox', {name: 'Run'})).not.toBeInTheDocument();
+  });
+
+  it('reads the picker in Chinese', async () => {
+    await act(() => setLanguage('zh-CN'));
+    render(<Runs report={build} runs={[build, prepare]} />);
+    expect(screen.getByRole('combobox', {name: '运行'}).querySelectorAll('option')[0]).toHaveTextContent(`${new Date(build.started_utc).toLocaleString('zh-CN')} · 构建项目`);
+    expect(screen.getByRole('combobox', {name: '运行'}).querySelectorAll('option')[1]).toHaveTextContent(`${new Date(prepare.started_utc).toLocaleString('zh-CN')} · 准备角色模型`);
+    await act(async () => { fireEvent.change(screen.getByRole('combobox', {name: '运行'}), {target: {value: 'run-0'}}); });
+    expect(screen.getByText('准备角色模型 · 总耗时')).toBeInTheDocument();
+  });
+});

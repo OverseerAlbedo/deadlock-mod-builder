@@ -5,7 +5,7 @@ use deadlock_resource::{binary, Kind, Value};
 use deadlock_skeleton::Skeleton;
 use std::{collections::BTreeMap, fs};
 mod common;
-/// The captured anti-twist data (compiled TangTang cloth on Haze: private assets), or `None` with a note.
+/// The captured anti-twist data (compiled reference cloth on Haze: optional data), or `None` with a note.
 fn inputs() -> Option<(Value, Skeleton, Vec<Chain>, serde_json::Value)> {
     let root = common::private_path("fixtures/anti-twist/phys.bin")?.parent().unwrap().to_path_buf();
     let physics = binary::decode(&fs::read(root.join("phys.bin")).unwrap())
@@ -291,4 +291,34 @@ fn curved_strand_can_choose_well_conditioned_references_per_joint() {
         .joint_references
         .windows(2)
         .any(|r| r[0] != r[1]));
+}
+
+#[test]
+fn an_optional_single_joint_takes_its_line_from_the_joint_above_it() {
+    let Some((fe, sk, chains, _)) = inputs() else { return };
+    let whole = roll_lock::apply(&fe, &sk, &chains[..1]).unwrap();
+    let mut head = chains[0].clone();
+    let last = Chain { bones: vec![head.bones.pop().unwrap()], optional: true, per_joint_reference: true, anchor: head.anchor.clone() };
+    let split = roll_lock::apply(&fe, &sk, &[head.clone(), last.clone()]).unwrap();
+    assert!(split.proof.skipped.is_empty());
+    assert_eq!(split.proof.chains.len(), 2);
+    assert!(split.proof.chains[1].minimum_pole_angle_degrees >= 60.);
+    // Its line runs from the joint above it to it, as the whole strand's last joint does.
+    let names = fe.get("m_CtrlName").unwrap().array().unwrap();
+    let ctrl = names.iter().position(|n| n.string().unwrap() == last.bones[0]).unwrap() as i128;
+    let row = |p: &roll_lock::Patch| {
+        p.fe.get("m_NodeBases").unwrap().array().unwrap().iter()
+            .find(|r| r.get("nNode").unwrap().integer().unwrap() == ctrl).unwrap()
+            .clone()
+    };
+    for key in ["nNodeY0", "nNodeY1"] {
+        assert_eq!(row(&whole).get(key).unwrap().integer().unwrap(), row(&split).get(key).unwrap().integer().unwrap(), "{key}");
+    }
+    // Not optional: a single joint is refused as before.
+    assert!(roll_lock::apply(&fe, &sk, &[head, Chain { optional: false, ..last.clone() }]).is_err());
+    // A single joint with no joint above it before the bone it hangs from is
+    // named and keeps its own turn.
+    let first = Chain { bones: vec![chains[0].bones[0].clone()], ..last };
+    let patch = roll_lock::apply(&fe, &sk, &[first]).unwrap();
+    assert!(patch.proof.chains.is_empty() && patch.proof.skipped.len() == 1);
 }

@@ -95,7 +95,7 @@ describe('Names the pages draw themselves, in Chinese', () => {
     ]);
     api.takenClipSources.mockResolvedValue({ hero: OTHER, name: 'Haze', clips: [] });
     const project = { id: 'b'.repeat(32), original_model: 'models/heroes_wip/geist/geist.vmdl', hero_name: 'Lady Geist', customization: { animations: [] } } as unknown as Project;
-    const entry = { target: 'anims/dash_ground.vnmclip', path: 'anims/dash_ground.vnmclip', label: 'Dash ground', name: 'Dash ground' } as unknown as AnimationEntry;
+    const entry = { target: 'anims/dash_ground.vnmclip', path: 'anims/dash_ground.vnmclip', label: 'Dash ground', name: 'Dash ground', frames: 32, duration: 1.0333 } as unknown as AnimationEntry;
     const write = vi.fn(() => null);
     render(<TakeClip project={project} entry={entry} entries={[entry]} heroName="盖斯特夫人" row={null} disabled={false} write={write} writeRows={vi.fn()} remove={vi.fn()} useCompiled={vi.fn()} fail={vi.fn()}/>);
     fireEvent.click(await screen.findByRole('button', { name: '英雄' }));

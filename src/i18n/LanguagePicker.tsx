@@ -25,7 +25,7 @@ function StaysEnglish() {
   return <>
     {/* Only in another language than English, where it says something. */}
     {language !== 'en' && <p className="hint lang-hint">{t("Hero and item names follow the game's own names in the chosen language.")}</p>}
-    <p className="hint lang-hint">{t('The first line of an error message, the build log, Technical details, Copy for support, game names in the Sounds group headings and in a few notes (where else an effect is used, for example), names the app makes itself (clip, sound and object names) and a few notes from checks and steps stay in English. File, bone and material names are never translated.')}</p>
+    <p className="hint lang-hint">{t('The first line of some error messages, the build log, Technical details, Copy for support, game names in the Sounds group headings and in a few notes (where else an effect is used, for example), names the app makes itself (clip, sound and object names) and a few notes from checks and steps stay in English. File, bone and material names are never translated.')}</p>
   </>;
 }
 

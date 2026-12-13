@@ -1,7 +1,8 @@
 /** Select screen → Hero tags → Colors (variant A): three rows, the app's picker one at a time,
  * Game color, the plain contrast notice, the other mod whose colours show, and nothing at all
  * while the app keeps the colours switched off. */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MIRROR_KEY, setLanguage } from '../i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../models';
 import { TagColors, forgetHeroColorStates } from './TagColors';
@@ -85,5 +86,37 @@ describe('the drawing of the screen', () => {
     expect([...container.querySelectorAll<SVGElement>('.ss-map-tag')].map(r => r.style.fill)).toEqual(Array(3).fill('#112233'));
     expect(container.querySelectorAll<SVGElement>('.ss-map-tag-words')).toHaveLength(3);
     expect([...container.querySelectorAll<SVGElement>('.ss-map-shape.ss-map-ability')].every(c => c.style.stroke === '#778899')).toBe(true);
+  });
+});
+
+describe('tag colours in the color square', () => {
+  it('chooses a colour in the square with the hue strip, the sliders under Exact values, and saves it as hex', async () => {
+    native.heroColorsState.mockResolvedValue(open());
+    const update = vi.fn();
+    render(<TagColors project={project()} update={update} disabled={false}/>);
+    fireEvent.click(await screen.findByRole('button', { name: /Tag background/ }));
+    const square = screen.getByRole('slider', { name: 'Tag background saturation and brightness' });
+    expect(square).toHaveClass('color-square');
+    expect(screen.getByRole('slider', { name: 'Tag background hue' }).closest('.color-picker-sliders')).toHaveClass('hue-only');
+    expect(screen.getByText('Exact values').closest('details')!.open).toBe(false);
+    // The game's #a2c7e5 without saturation: the grey of its brightness, saved in lower case as before.
+    fireEvent.keyDown(square, { key: 'Home' });
+    expect(update).toHaveBeenLastCalledWith(withTagColor(project(), 'tag_background', '#e5e5e5'));
+    expect(update.mock.lastCall![0].customization.hero_colors).toEqual({ tag_background: '#e5e5e5' });
+  });
+
+  it('names the square and Exact values in Chinese', async () => {
+    await act(() => setLanguage('zh-CN'));
+    try {
+      native.heroColorsState.mockResolvedValue(open());
+      render(<TagColors project={project()} update={vi.fn()} disabled={false}/>);
+      fireEvent.click(await screen.findByRole('button', { name: /标签背景/ }));
+      expect(screen.getByRole('slider', { name: '标签背景饱和度和亮度' })).toHaveClass('color-square');
+      expect(screen.getByText('精确数值')).toBeInTheDocument();
+    } finally {
+      cleanup();
+      await act(() => setLanguage('en'));
+      localStorage.removeItem(MIRROR_KEY);
+    }
   });
 });

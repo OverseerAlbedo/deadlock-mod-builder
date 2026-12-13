@@ -7,10 +7,11 @@ import { MAX_TAKEN_START, type MenuPlace } from './takenTypes';
  * whole animation, the game's own length marked on it, the held moment on the same bar, and a
  * slider that scrubs the player to a second of the animation. Under it, what the game cannot do at
  * the clip's places, in the page's own words. Nothing here writes the project. */
-export function MenuStrip({ length, game, held, hero, places, scrub }: {
+export function MenuStrip({ length, game, held, repeats, hero, places, scrub }: {
   /** The animation's length (seconds). */length: number;
   /** The game's own clip's length (seconds). */game: number;
   /** The held moment (seconds), or null. */held: number | null;
+  /** The row plays in a loop: where the hero is hovered the build makes the game repeat it. */repeats?: boolean;
   hero: string; places: readonly MenuPlace[];
   scrub?: (seconds: number) => void;
 }) {
@@ -22,7 +23,8 @@ export function MenuStrip({ length, game, held, hero, places, scrub }: {
     // A held moment is every frame of the clip, so that moment is what stays.
     ...(places.includes('hover') ? [held !== null
       ? t('While the hero is hovered the game holds the pose at {at} s: it never loops there.', { at: held.toFixed(2) })
-      : t('While the hero is hovered the game plays it once and keeps the last pose: it never loops there.')] : []),
+      : repeats ? t('While the hero is hovered it plays again and again. For that the mod carries a copy of this hero’s menu file from the game: if a game update changes that file, build the mod again.')
+        : t('While the hero is hovered the game plays it once and keeps the last pose: it never loops there.')] : []),
     ...(places.includes('click') ? [t('At the pick it plays once, then the game’s own animation goes on.')] : []),
     ...(places.includes('shop') ? [t('The shop repeats the animation by itself, so playing once cannot be promised there.')] : []),
     t('In a match nothing plays longer or shorter: there the game moves on when an animation ends.'),

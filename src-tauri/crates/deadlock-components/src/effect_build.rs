@@ -589,7 +589,7 @@ mod tests {
     /// hero's folders (`outside`): GREY only in A, SHARED in both.
     fn group() -> crate::part_effects::PartEffectGroup {
         let effect = |top: &str, parts: &[&str]| crate::part_effects::PartEffect { top: top.into(), label: "x".into(), parts: parts.iter().map(|p| p.to_string()).collect() };
-        crate::part_effects::PartEffectGroup { id: "pack".into(), model: "models/heroes/x/x.vmdl".into(), name: "Pack".into(), effects: vec![effect(A, &[SHARED, GREY]), effect(B, &[SHARED])] }
+        crate::part_effects::PartEffectGroup { id: "pack".into(), model: "models/heroes/x/x.vmdl".into(), name: "Pack".into(), effects: vec![effect(A, &[SHARED, GREY]), effect(B, &[SHARED])], kept_by: None }
     }
     fn hidden_in(file: &[u8]) -> bool {
         let root = crate::effect_edit::document(file).unwrap().root;

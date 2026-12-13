@@ -210,6 +210,16 @@ fn proportion_choice_survives_presets_project_save_and_corrections_and_rejects_s
     assert_eq!(restored.values["arm_skinning"], "smooth_twist");
     assert_eq!(restored.values["fit_leg_joints"], "scaled_joints");
     assert_eq!(restored.values["reviewed"], false);
+    // Breast motion is the project's own choice: a preset saved with it on or off
+    // never brings it into the project it is used in.
+    for breasts in [true, false] {
+        let mut chosen = options.clone();
+        chosen.values.insert("breast_motion".into(), json!(breasts));
+        let preset = mapping_presets::capture(&analysis, &chosen).unwrap();
+        assert!(preset.options.values.get("breast_motion").is_none());
+        let restored = mapping_presets::restore(preset, &mapping_presets::key(&analysis).unwrap()).unwrap();
+        assert!(restored.values.get("breast_motion").is_none());
+    }
     // Feet on the floor never chosen, legs on the hero's joints: Blender is told
     // Shorten the shins, but the project keeps no choice of its own (only a tested
     // cloth setup, which cannot take the own ankles, keeps Line up the ankles).
@@ -301,6 +311,14 @@ fn a_project_prepared_with_lift_and_legs_on_the_joints_by_an_earlier_version_sti
     })).unwrap();
     let result = svc.prepare(&project, &analysis, options, false, &compiled).unwrap();
     let mut saved = service::handoff(&project, &result).unwrap();
+    // A corrected scene of a model prepared with Line up the ankles does not take
+    // Move the whole character up or down chosen anew: refused before Blender runs.
+    let mut chosen = saved.clone();
+    chosen.preparation_options.values.insert("fit_floor".into(), json!("lift"));
+    let before = tool.calls.lock().unwrap().len();
+    let refused = svc.prepare(&chosen, &analysis, chosen.preparation_options.clone(), true, &compiled).unwrap_err();
+    assert!(refused.to_string().contains("Model fitting changed"), "{refused}");
+    assert_eq!(before, tool.calls.lock().unwrap().len());
     // Version 0.14.6 prepared Move the whole character up or down with the legs
     // on the hero's joints and stored it in the project and in its receipt.
     let mut receipt: Value = serde_json::from_slice(&fs::read(&saved.preparation_report).unwrap()).unwrap();
@@ -317,6 +335,77 @@ fn a_project_prepared_with_lift_and_legs_on_the_joints_by_an_earlier_version_sti
     let refused = svc.prepare(&saved, &analysis, saved.preparation_options.clone(), false, &compiled).unwrap_err();
     assert!(refused.to_string().contains("Leg joints"), "{refused}");
     assert_eq!(before, tool.calls.lock().unwrap().len());
+    // A corrected scene keeps the choice the model was prepared with: its review
+    // takes it, Blender is sent it as a correction, and the result builds.
+    let floor_issue = |issues: Vec<deadlock_preparation::algorithms::ReviewIssue>| issues.iter().any(|i| i.message == fitting::LEG_FLOOR_REFUSED);
+    assert!(floor_issue(service::review_issues(&saved, &analysis, &saved.preparation_options).unwrap()));
+    assert!(!floor_issue(service::correction_review_issues(&saved, &analysis, &saved.preparation_options).unwrap()));
+    let corrected = svc.prepare(&saved, &analysis, saved.preparation_options.clone(), true, &compiled).unwrap();
+    let sent = tool.calls.lock().unwrap().last().unwrap().clone();
+    assert_eq!((&sent["correction"], &sent["options"]["fit_floor"], &sent["options"]["fit_leg_joints"]), (&json!(true), &json!("lift"), &json!("joints")));
+    let ready = service::handoff(&saved, &corrected).unwrap();
+    assert_eq!(ready.preparation_options.values["fit_floor"], json!("lift"));
+    service::check_handoff(&ready).unwrap();
+    // Shorten or lengthen the legs was never prepared with the legs on the joints: refused in a correction too.
+    let mut legs = saved.preparation_options.clone();
+    legs.values.insert("fit_floor".into(), json!("legs"));
+    assert!(floor_issue(service::correction_review_issues(&saved, &analysis, &legs).unwrap()));
+    // A corrected scene of such a model with its own arms is refused as for any model with them.
+    let mut own: Value = serde_json::from_slice(&fs::read(&saved.preparation_report).unwrap()).unwrap();
+    own[deadlock_preparation::own_arms::AUDIT] = json!({"form": {"left": true}});
+    fs::write(&saved.preparation_report, serde_json::to_vec(&own).unwrap()).unwrap();
+    let mut arms = saved.preparation_options.clone();
+    arms.values.insert("fit_own_arms".into(), json!(true));
+    assert_eq!(service::own_arms_use(&saved, &analysis, &arms, true).unwrap_err().to_string(), deadlock_preparation::own_arms::NO_CORRECTION);
+}
+#[test]
+fn a_mapping_preset_saved_with_lift_and_legs_on_the_joints_loads_its_matches_and_prepares() {
+    use deadlock_preparation::{automap, fitting, mapping_presets};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project"); fs::create_dir(&root).unwrap();
+    let source = root.join("source.gltf"); fs::write(&source, b"{}").unwrap();
+    let compiled = root.join("hero.vmdl_c"); fs::write(&compiled, b"target fixture").unwrap();
+    let executable = root.join("blender.exe"); fs::write(&executable, b"fixture").unwrap();
+    let mut data = fixture();
+    data["report"]["rest_alignment"]["policy"] = json!(fitting::PROPORTIONS_POLICY);
+    let tool = Arc::new(FixtureTool {data: data.clone(), calls: Mutex::new(vec![]), emit: true});
+    let svc = PreparationService::new(root, BlenderBridge {executable, executor: tool.clone()});
+    let mut project = Project::default();
+    project.original_model = "models/test/hero.vmdl_c".into();
+    project.model_input_mode = ModelInputMode::RiggedHumanoid;
+    let analysis = svc.inspect(&project, source.to_str().unwrap(), [0.; 3], &compiled,
+        serde_json::from_value(data["skeleton"].clone()).unwrap()).unwrap();
+    // A preset file as version 0.14.6 wrote it, with that pair of Fit choices.
+    let key = mapping_presets::key(&analysis).unwrap();
+    let file = serde_json::to_vec(&json!({"policy": mapping_presets::POLICY, "fingerprint": key, "options": {
+        "fit_mode": "preserve_proportions", "fit_leg_joints": "joints", "fit_floor": "lift",
+        "source_roles": analysis.suggestions.source.as_ref().unwrap().roles,
+        "target_roles": analysis.suggestions.target.roles, "mapping": analysis.suggestions.mapping
+    }})).unwrap();
+    let restored = mapping_presets::restore_noted(serde_json::from_slice(&file).unwrap(), &key).unwrap();
+    assert!(restored.feet_way_changed);
+    assert!(mapping_presets::FEET_WAY_CHANGED.contains("Move the whole character up or down"));
+    let mut options = restored.options;
+    assert!(!options.values.contains_key("fit_floor"));
+    assert_eq!(options.values["fit_leg_joints"], json!("joints"));
+    // Its matches are suggested again.
+    let target: Vec<_> = analysis.target.iter().map(deadlock_preparation::algorithms::Bone::from).collect();
+    let suggested = automap::suggest(&analysis.analysis.bones, &analysis.analysis.weighted_bones, &target, &options).unwrap();
+    assert!(!analysis.suggestions.mapping.is_empty());
+    for (source, target) in &analysis.suggestions.mapping {
+        assert_eq!(suggested.mapping.get(source), Some(target), "{source}");
+    }
+    // Reviewed, the choices have no Feet on the floor issue and prepare without stopping.
+    options.values.insert("reviewed".into(), json!(true));
+    let floor_issue = |issues: Vec<deadlock_preparation::algorithms::ReviewIssue>| issues.iter().any(|i| i.tab == "model fitting");
+    assert!(!floor_issue(service::review_issues(&project, &analysis, &options).unwrap()));
+    // Blender is told the default way for these choices; the project keeps no choice of its own.
+    let result = svc.prepare(&project, &analysis, options, false, &compiled).unwrap();
+    let sent = tool.calls.lock().unwrap().last().unwrap().clone();
+    assert_eq!((&sent["options"]["fit_floor"], &sent["options"]["fit_leg_joints"]), (&json!("shins"), &json!("joints")));
+    let receipt: Value = serde_json::from_slice(&fs::read(&result.report).unwrap()).unwrap();
+    assert!(receipt["options"].get("fit_floor").is_none(), "{}", receipt["options"]);
+    service::check_handoff(&service::handoff(&project, &result).unwrap()).unwrap();
 }
 #[test]
 fn preserved_rig_survives_correction_presets_and_handoff_without_resetting_compatible_choices() {
@@ -359,7 +448,7 @@ fn preserved_rig_survives_correction_presets_and_handoff_without_resetting_compa
     accepted.meshes.insert("body_lod1".into(),MeshMapping::One("appendage geometry".into()));
     accepted.meshes.insert("gun".into(),MeshMapping::One("@keep".into()));
     accepted.meshes.insert("unused".into(),MeshMapping::One("@disable".into()));
-    accepted.review_lods=true; accepted.textures="C:\\existing\\TangTang".into();
+    accepted.review_lods=true; accepted.textures="C:\\existing\\Heroine".into();
     let material = accepted.materials.keys().next().unwrap().clone();
     let choices: MaterialChoices = serde_json::from_value(json!({"confirmed":true,"textures":{"color":"chosen.png"},"mode":"generate"})).unwrap();
     accepted.materials.insert(material.clone(), choices.clone());
@@ -846,6 +935,112 @@ fn a_copy_for_another_hero_keeps_material_and_motion_choices_through_its_first_p
     assert_eq!(serde_json::to_string(&accepted).unwrap(), original);
     assert!(Path::new(&accepted.preparation_report).is_file() && Path::new(&accepted.dmx).is_file());
 }
+/// Every place in `value` that names `id`.
+fn naming_id(value: &Value, id: &str, at: &str, found: &mut Vec<String>) {
+    match value {
+        Value::String(text) if text.contains(id) => found.push(at.to_owned()),
+        Value::Array(items) => items.iter().enumerate().for_each(|(i, item)| naming_id(item, id, &format!("{at}/{i}"), found)),
+        Value::Object(map) => map.iter().for_each(|(key, item)| {
+            if key.contains(id) { found.push(format!("{at}/{key} (key)")); }
+            naming_id(item, id, &format!("{at}/{key}"), found);
+        }),
+        _ => {}
+    }
+}
+#[test]
+fn a_saved_as_copy_is_prepared_in_its_own_folder_and_keeps_the_projects_choices() {
+    use deadlock_project::{save_copy, MaterialChoices, MeshMapping};
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("input.gltf"); fs::write(&source, b"{}").unwrap();
+    let compiled = temp.path().join("hero.vmdl_c"); fs::write(&compiled, b"original compiled fixture").unwrap();
+    let executable = temp.path().join("blender.exe"); fs::write(&executable, b"fixture").unwrap();
+    let data: Value = serde_json::from_str(include_str!("fixtures/secondary-bones.json")).unwrap();
+    let target: Vec<deadlock_skeleton::transforms::PreparedBone> = serde_json::from_value(data["target"].clone()).unwrap();
+    let skeleton = || deadlock_skeleton::Skeleton {
+        names: target.iter().map(|b| b.name.clone()).collect(),
+        parents: target.iter().map(|b| b.parent.as_ref().map_or(-1, |p| target.iter().position(|t| &t.name == p).unwrap() as i32)).collect(),
+        positions: target.iter().map(|b| b.local_position).collect(), rotations: target.iter().map(|b| b.local_rotation).collect(),
+        scales: target.iter().map(|b| b.local_scale).collect(), flags: vec![0x40;target.len()],
+    };
+    let tool = Arc::new(FixtureTool {data:data.clone(), calls:Mutex::new(vec![]), emit:true});
+    let workspace = temp.path().join("workspace");
+    let service_for = |project: &Project| {
+        let root = workspace.join(&project.id); fs::create_dir_all(&root).unwrap();
+        PreparationService::new(root, BlenderBridge {executable:executable.clone(),executor:tool.clone()})
+    };
+    let mut project = Project::default(); project.original_model="models/test/hero.vmdl_c".into(); project.hero_name="First".into(); project.model_input_mode=ModelInputMode::RiggedHumanoid;
+    let first = service_for(&project);
+    let analysis = first.inspect(&project, source.to_str().unwrap(), [0.;3], &compiled, skeleton()).unwrap();
+    let mut options: PreparationOptions = serde_json::from_value(data["options"].clone()).unwrap();
+    options.values.insert("automatic_secondary_motion".into(),json!(true));
+    let result = first.prepare(&project, &analysis, options, false, &compiled).unwrap();
+    let mut accepted = service::handoff(&project, &result).unwrap();
+    // The user's own choices: a hand-picked image, fine-tuning, a mesh mapping.
+    let material = accepted.materials.keys().next().unwrap().clone();
+    let choices: MaterialChoices = serde_json::from_value(json!({"confirmed":true,"textures":{"color":"chosen.png"},"mode":"generate"})).unwrap();
+    accepted.materials.insert(material.clone(), choices.clone());
+    let motion = accepted.customization.secondary_motion.as_mut().unwrap();
+    motion.tuning = Some(serde_json::from_value(json!({"hair": {"stiffness": 0.4}})).unwrap());
+    let tuning = motion.tuning.clone();
+    accepted.meshes.insert("body".into(), MeshMapping::One("appendage geometry".into()));
+    let original = serde_json::to_string(&accepted).unwrap();
+    let report = accepted.preparation_report.clone();
+    // The prepared project points at its staged model and prepared files in its own folder.
+    let mut named = Vec::new();
+    naming_id(&serde_json::to_value(&accepted).unwrap(), &accepted.id, "", &mut named);
+    assert!(named.iter().any(|at| at == "/preparation_source") && named.iter().any(|at| at == "/dmx"), "{named:?}");
+
+    let saved = save_copy::copy_for_save_as(&accepted, service::original_source(&accepted));
+    let copy = saved.project;
+    assert!(saved.prepare_again);
+    assert_ne!(copy.id, accepted.id);
+    assert_eq!(copy.preparation_source, source.to_str().unwrap());
+    assert!(copy.dmx.is_empty() && copy.preparation_report.is_empty() && copy.source_root.is_empty() && copy.textures.is_empty());
+    // Before its first preparation the copy names the first's folder only in the report it reads
+    // once and in images the first preparation picked by itself (that report tells them apart).
+    let mut named = Vec::new();
+    naming_id(&serde_json::to_value(&copy).unwrap(), &accepted.id, "", &mut named);
+    let earlier: Option<Value> = fs::read(&report).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    for at in &named {
+        if at == "/copied_report" { continue; }
+        let rest = at.strip_prefix("/materials/").expect(at);
+        let (name, channel) = rest.rsplit_once("/textures/").expect(at);
+        assert_ne!(name, material, "the user's own pick is not in the first's folder");
+        let picked = &copy.materials[name].textures.as_ref().unwrap()[channel];
+        let automatic = earlier.as_ref().and_then(|r| r["prepared"]["materials"][name]["textures"][channel].as_str());
+        assert_eq!(Some(picked.as_str()), automatic, "{at}");
+    }
+    assert!(named.iter().any(|at| at == "/copied_report"));
+
+    // Prepared in its own folder: nothing of the first's is named any more, the choices stay.
+    let second = service_for(&copy);
+    let inspected = second.inspect(&copy, &copy.preparation_source, [0.;3], &compiled, skeleton()).unwrap();
+    let result = second.prepare(&copy, &inspected, copy.preparation_options.clone(), false, &compiled).unwrap();
+    assert!(Path::new(&result.report).starts_with(workspace.join(&copy.id)));
+    let ready = service::handoff(&copy, &result).unwrap();
+    let mut named = Vec::new();
+    naming_id(&serde_json::to_value(&ready).unwrap(), &accepted.id, "", &mut named);
+    assert!(named.is_empty(), "{named:?}");
+    let mut kept = ready.materials[&material].clone();
+    kept.candidates = None;
+    assert_eq!(kept, choices);
+    assert_eq!(ready.customization.secondary_motion.as_ref().unwrap().tuning, tuning);
+    assert_eq!(ready.id, copy.id);
+    // The first project and its files are untouched.
+    assert_eq!(serde_json::to_string(&accepted).unwrap(), original);
+    assert!(Path::new(&accepted.preparation_report).is_file() && Path::new(&accepted.dmx).is_file());
+
+    // With the first project's folder gone, a copy made earlier still prepares.
+    let late = save_copy::copy_for_save_as(&accepted, service::original_source(&accepted)).project;
+    fs::remove_dir_all(workspace.join(&accepted.id)).unwrap();
+    let third = service_for(&late);
+    let inspected = third.inspect(&late, &late.preparation_source, [0.;3], &compiled, skeleton()).unwrap();
+    let result = third.prepare(&late, &inspected, late.preparation_options.clone(), false, &compiled).unwrap();
+    let ready = service::handoff(&late, &result).unwrap();
+    let mut named = Vec::new();
+    naming_id(&serde_json::to_value(&ready).unwrap(), &accepted.id, "", &mut named);
+    assert!(named.is_empty(), "{named:?}");
+}
 #[test]
 fn finger_joint_choice_reaches_the_worker_is_recorded_and_a_change_needs_a_new_conversion() {
     use deadlock_preparation::{fitting, mapping_presets};
@@ -1180,4 +1375,87 @@ fn a_far_fit_is_converted_once_more_without_the_eyes_and_keeps_the_users_choices
     let (_temp, _, _, _, _, result, jobs, again, _, _, _) = run(6.7, true);
     assert_eq!((jobs.len(), again), (2, 1));
     assert!(result.face_reach.is_some_and(|r| r.eyes_inches == 6.7));
+}
+/// Smoother hips: each hip fix is the project's own choice. None chosen, the job and
+/// the receipt carry nothing of them; each chosen one reaches the worker under its own
+/// key only (the push-out helpers are made after Blender, with the model's own bones),
+/// a correction is told none, the prepared notes say in one line what each did, a
+/// saved preset keeps them and a change needs a new conversion.
+#[test]
+fn hip_fixes_reach_the_worker_only_as_chosen_and_a_change_needs_a_new_conversion() {
+    use deadlock_preparation::{fitting, mapping_presets};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("project"); fs::create_dir(&root).unwrap();
+    let source = root.join("source.gltf"); fs::write(&source, b"{}").unwrap();
+    let compiled = root.join("hero.vmdl_c"); fs::write(&compiled, b"target fixture").unwrap();
+    let executable = root.join("blender.exe"); fs::write(&executable, b"fixture").unwrap();
+    let mut data = fixture();
+    data["report"]["rest_alignment"]["policy"] = json!(fitting::PROPORTIONS_POLICY);
+    // The worker's record of a model whose hip helper joints passed skin to the thighs.
+    data["report"]["hip_helper_skinning"] = json!({"policy": "hip-helper-skinning-v1", "helpers": {"hip_helper_L": "thigh_L"}, "meshes": [{"mesh": "body", "adjusted_vertices": 12}]});
+    let tool = Arc::new(FixtureTool {data: data.clone(), calls: Mutex::new(vec![]), emit: true});
+    let svc = PreparationService::new(root, BlenderBridge {executable, executor: tool.clone()});
+    let mut project = Project::default();
+    project.original_model = "models/test/hero.vmdl_c".into();
+    project.model_input_mode = ModelInputMode::RiggedHumanoid;
+    let analysis = svc.inspect(&project, source.to_str().unwrap(), [0.; 3], &compiled,
+        serde_json::from_value(data["skeleton"].clone()).unwrap()).unwrap();
+    let options: PreparationOptions = serde_json::from_value(json!({
+        "reviewed": true, "fit_mode": "preserve_proportions",
+        "source_roles": analysis.suggestions.source.as_ref().unwrap().roles,
+        "target_roles": analysis.suggestions.target.roles, "mapping": analysis.suggestions.mapping
+    })).unwrap();
+    let chosen = |keys: &[&str]| { let mut o = options.clone(); for key in keys { o.values.insert((*key).into(), json!(true)); } o };
+    let note = |result: &service::PreparationResult| result.warnings.iter().find(|w| w.starts_with("Smoother hips")).cloned();
+    // None chosen: no job key, no choice in the options, no note.
+    let result = svc.prepare(&project, &analysis, options.clone(), false, &compiled).unwrap();
+    let job = tool.calls.lock().unwrap().last().unwrap().clone();
+    for key in ["hip_helpers", "hip_blend"] { assert!(job.get(key).is_none(), "{key}"); }
+    for key in [fitting::HIP_HELPERS, fitting::HIP_BLEND, fitting::HIP_PUSH] { assert!(job["options"].get(key).is_none(), "{key}"); }
+    assert_eq!(note(&result), None);
+    let receipt: Value = serde_json::from_slice(&fs::read(&result.report).unwrap()).unwrap();
+    assert!(!receipt["warnings"].to_string().contains("Smoother hips"));
+    // Each one alone reaches only its own key.
+    for (key, job_key, line) in [
+        (fitting::HIP_HELPERS, Some("hip_helpers"), "Smoother hips: hip helper joints follow the thighs (1 found)."),
+        (fitting::HIP_BLEND, Some("hip_blend"), "Smoother hips: wider skin hand-over found no skin to change."),
+        (fitting::HIP_PUSH, None, "Smoother hips: no push-out helpers (they need your model's own arm or ankle bones)."),
+    ] {
+        let result = svc.prepare(&project, &analysis, chosen(&[key]), false, &compiled).unwrap();
+        let job = tool.calls.lock().unwrap().last().unwrap().clone();
+        for other in ["hip_helpers", "hip_blend"] {
+            assert_eq!(job.get(other).cloned(), (Some(other) == job_key).then_some(json!(true)), "{key}: {other}");
+        }
+        assert_eq!(job["options"][key], true);
+        assert_eq!(note(&result).as_deref(), Some(line), "{key}");
+    }
+    // All three: one line, in the order of the page.
+    let all = chosen(&[fitting::HIP_HELPERS, fitting::HIP_BLEND, fitting::HIP_PUSH]);
+    let result = svc.prepare(&project, &analysis, all.clone(), false, &compiled).unwrap();
+    assert_eq!(note(&result).as_deref(), Some("Smoother hips: hip helper joints follow the thighs (1 found); wider skin hand-over found no skin to change; no push-out helpers (they need your model's own arm or ankle bones)."));
+    assert_eq!(result.warnings.iter().filter(|w| w.starts_with("Smoother hips")).count(), 1);
+    // Saved in a preset like the other Fit choices.
+    let preset = mapping_presets::capture(&analysis, &all).unwrap();
+    let restored = mapping_presets::restore(preset, &mapping_presets::key(&analysis).unwrap()).unwrap();
+    for key in [fitting::HIP_HELPERS, fitting::HIP_BLEND, fitting::HIP_PUSH] { assert_eq!(restored.values[key], true, "{key}"); }
+    // A correction keeps the corrected scene's weights: no job key, no note.
+    let accepted = service::handoff(&project, &result).unwrap();
+    service::check_handoff(&accepted).unwrap();
+    let corrected = svc.prepare(&accepted, &analysis, all.clone(), true, &compiled).unwrap();
+    let job = tool.calls.lock().unwrap().last().unwrap().clone();
+    assert_eq!(job["correction"], true);
+    for key in ["hip_helpers", "hip_blend"] { assert!(job.get(key).is_none(), "{key}"); }
+    assert_eq!(note(&corrected), None);
+    // Changing any of them needs a new conversion; false is read as not chosen.
+    for key in [fitting::HIP_HELPERS, fitting::HIP_BLEND, fitting::HIP_PUSH] {
+        let mut changed = accepted.clone();
+        changed.preparation_options.values.remove(key);
+        assert!(service::check_handoff(&changed).unwrap_err().to_string().contains("Model fitting changed"), "{key}");
+        changed.preparation_options.values.insert(key.into(), json!(false));
+        assert!(service::check_handoff(&changed).unwrap_err().to_string().contains("Model fitting changed"), "{key}");
+    }
+    let plain = service::handoff(&project, &svc.prepare(&project, &analysis, options.clone(), false, &compiled).unwrap()).unwrap();
+    let mut unticked = plain.clone();
+    for key in [fitting::HIP_HELPERS, fitting::HIP_BLEND, fitting::HIP_PUSH] { unticked.preparation_options.values.insert(key.into(), json!(false)); }
+    service::check_handoff(&unticked).unwrap();
 }

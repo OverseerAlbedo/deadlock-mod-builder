@@ -23,9 +23,10 @@ export function Section({ title, children, actions, className = '', id: supplied
   return <section className={`section ${className}`} id={suppliedId} aria-labelledby={id}><div className="section-heading"><h2 id={id}>{title}</h2>{actions}</div>{children}</section>;
 }
 export type StateTone = 'ready' | 'attention' | 'error' | 'neutral' | 'working';
-export function StateLabel({ tone, children }: PropsWithChildren<{ tone: StateTone }>) {
+/** `title` names a label whose text holds markup; a plain text label is its own title. */
+export function StateLabel({ tone, children, title }: PropsWithChildren<{ tone: StateTone; title?: string }>) {
   const icon = { ready: '✓', attention: '!', error: '×', neutral: '—', working: '●' }[tone];
-  return <span className={`state-label state-${tone}`} title={typeof children === 'string' ? children : undefined}><span aria-hidden="true">{icon}</span><span>{children}</span></span>;
+  return <span className={`state-label state-${tone}`} title={title ?? (typeof children === 'string' ? children : undefined)}><span aria-hidden="true">{icon}</span><span>{children}</span></span>;
 }
 export function Disclosure({ title, hint, children, id, open }: PropsWithChildren<{ title: string; hint?: string; id?: string; open?: boolean }>) {
   return <details className="disclosure" id={id} open={open}><summary><span>{title}</span>{hint && <>{' '}<small>{hint}</small></>}</summary><div className="disclosure-content">{children}</div></details>;

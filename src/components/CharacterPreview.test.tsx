@@ -19,9 +19,19 @@ import type { ProjectInspection } from '../build/models';
 import { textureStore } from '../preview/textures';
 import { viewChoices } from '../preview/viewChoices';
 import { STOPPED_BEFORE_MOVING_PARTS } from './previewLink';
+import { MIRROR_KEY, setLanguage } from '../i18n';
 
 // The remembered choices outlive a component: every test starts from a new session.
 beforeEach(() => viewChoices.clear());
+// jsdom draws no canvas: a 2D context that reads every picture as opaque, since a colour
+// picture's alpha is read through one (`color_alpha`, sourceSurfaces.ts).
+beforeEach(() => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({
+    drawImage: () => undefined,
+    putImageData: () => undefined,
+    getImageData: (_x: number, _y: number, width: number, height: number) => ({data: new Uint8ClampedArray(4 * width * height).fill(255)}),
+  }) as unknown as CanvasRenderingContext2D);
+});
 
 const project = {...structuredClone(reference.cases[0].expected), dmx: 'C:\Work\prepared.dmx'} as unknown as Project;
 const packet = () => {
@@ -299,6 +309,23 @@ describe('Returning to the character preview', () => {
     fireEvent.click(screen.getByRole('button', {name: 'pick textured'}));
     expect(screen.getByTestId('still-look')).toHaveTextContent(/^textured$/);
   });
+  it('opens the note with "Showing Solid" in both languages only while it shows Solid by itself, not once Textures is chosen', async () => {
+    mocks.previewImage.mockRejectedValue(new Error('body.png is not a PNG or JPEG image.'));
+    try {
+      for (const [language, lead, line] of [['en', 'Showing Solid: the textures could not be loaded.', 'The picture body.png of body could not be loaded.'], ['zh-CN', '正在以纯色显示：无法加载贴图。', 'body 的图片 body.png 未能加载。']] as const) {
+        textureStore.clear();
+        viewChoices.clear();
+        await act(() => setLanguage(language));
+        const view = render(<CharacterPreview project={textured} preview={scene} load={vi.fn()} busy={false}/>);
+        const note = await screen.findByText(text => text.startsWith(lead));
+        expect(note.textContent).toContain(line);
+        // Textures chosen: the view says nothing about Solid, the short line stays under the view itself.
+        fireEvent.click(screen.getByRole('button', {name: 'pick textured'}));
+        expect(screen.queryByText(text => text.startsWith(lead))).toBeNull();
+        view.unmount();
+      }
+    } finally { await act(() => setLanguage('en')); localStorage.removeItem(MIRROR_KEY); }
+  });
 });
 
 describe('The line above the Fine-tune sliders, with the real preview', () => {
@@ -481,7 +508,7 @@ describe('The game cloth model in Movement', () => {
     expect(fail).not.toHaveBeenCalled();
     // Another physics mode never asks.
     mocks.previewCloth.mockClear();
-    view.rerender(<CharacterPreview project={plain} preview={scene} load={vi.fn()} busy={false} report={reportFor('tangtang')} fail={fail}/>);
+    view.rerender(<CharacterPreview project={plain} preview={scene} load={vi.fn()} busy={false} report={reportFor('tangtang_reference')} fail={fail}/>);
     expect(await screen.findByText(/shown for Automatic secondary motion/)).toBeInTheDocument();
     expect(mocks.previewCloth).not.toHaveBeenCalled();
   });

@@ -4,7 +4,7 @@ import { Fragment, useState } from 'react';
 import { api, basename } from '../api';
 import type { Project, Settings, StorageClearRequest, StorageClearResult, StorageKind, StorageProject, StorageReport } from '../models';
 import { Section, StateLabel } from './Primitives';
-import { m, t, tp, useT, type Values } from '../i18n';
+import { formatDateTime, m, t, tp, useT, type Values } from '../i18n';
 import { T } from '../i18n/T';
 import { shownHero, useGameNames } from '../i18n/gameNames';
 // i18n-area: settings
@@ -50,7 +50,7 @@ const notRemovable = (entry: StorageProject) => entry.open ? t('Open another pro
 /** The one question for Remove selected: count and size, the names, the projects without a known saved file, what stays. */
 function removeSelectedQuestion(chosen: StorageProject[]): string {
   const size = formatBytes(chosen.reduce((sum, entry) => sum + entry.bytes, 0));
-  const names = chosen.slice(0, NAMES_SHOWN).map(projectLabel);
+  const names = chosen.slice(0, NAMES_SHOWN).map(projectChoice);
   if (chosen.length > NAMES_SHOWN) names.push(tp(chosen.length - NAMES_SHOWN, {one: 'and {count} more', other: 'and {count} more'}));
   const unsaved = chosen.filter(entry => !entry.project_file).length;
   const lines = [tp(chosen.length, {one: 'Remove all stored data of {count} project ({size}), including its built VPK and compiler folders?', other: 'Remove all stored data of {count} projects ({size}), including their built VPKs and compiler folders?'}, {size}), names.join('\n')];
@@ -67,10 +67,21 @@ function projectLabel(entry: StorageProject) {
   if (entry.name) return entry.hero ? `${entry.name} · ${shownHero(entry.hero)}` : entry.name;
   return t('Project {id}', {id: entry.id.slice(0, 8)});
 }
+/** A project as a removal question names it: two projects of one name differ by their saved file and its time. */
+function projectChoice(entry: StorageProject) {
+  if (!entry.project_file) return projectLabel(entry);
+  const values = {project: projectLabel(entry), file: basename(entry.project_file)};
+  return entry.saved ? t('{project} · {file} · saved {time}', {...values, time: formatDateTime(entry.saved * 1000)}) : t('{project} · {file}', values);
+}
 function projectState(entry: StorageProject) {
   if (entry.locked) return <StateLabel tone="attention">{t('Build lock present')}</StateLabel>;
   if (entry.open) return <StateLabel tone="ready">{t('Open now')}</StateLabel>;
-  if (entry.project_file) return <StateLabel tone="ready">{t('Saved · {file}', {file: basename(entry.project_file)})}</StateLabel>;
+  if (entry.project_file) {
+    // The file name is its own element: it may break anywhere (styles.css), the state words only between words.
+    const file = basename(entry.project_file);
+    return <StateLabel tone="ready" title={t('Saved · {file}', {file})}>
+      <T text="Saved · {file}" values={{file: <span className="storage-file">{file}</span>}}/></StateLabel>;
+  }
   if (!entry.workspace) return <StateLabel tone="neutral">{t('Only compiler folders remain')}</StateLabel>;
   return <StateLabel tone="neutral">{t('No saved project file known')}</StateLabel>;
 }
@@ -158,14 +169,14 @@ export function StorageSection({ settings, update, project, busy, dirty, operate
             <td className="storage-tick"><input type="checkbox" aria-label={t('Select “{project}”', {project: projectLabel(entry)})} title={notRemovable(entry)}
               disabled={busy || !removable(entry)} checked={removable(entry) && ticked.has(entry.id)} onChange={event => tick(entry.id, event.target.checked)}/></td>
             <th scope="row" title={entry.workspace ?? entry.id}>{projectLabel(entry)}</th>
-            <td>{projectState(entry)}</td>
+            <td className="storage-state">{projectState(entry)}</td>
             <td className="storage-size">{formatBytes(entry.bytes)}</td>
             <td className="storage-size">{formatBytes(entry.reclaimable)}</td>
             <td className="row">
               <button className="tertiary" aria-expanded={expanded === entry.id} onClick={() => setExpanded(expanded === entry.id ? null : entry.id)}>{t('Details')}</button>
               <button className="tertiary" disabled={busy || entry.open || entry.locked} title={entry.open ? t('Open another project first') : undefined}
                 onClick={() => void clear({project: entry.id, remove_project: true}, entry.project_file
-                  ? t('Remove all stored data of “{project}” ({size}), including its built VPK and compiler folders? Its saved project file stays, but it must be prepared and built again. Installed mods in Deadlock are not touched.', {project: projectLabel(entry), size: formatBytes(entry.bytes)})
+                  ? t('Remove all stored data of “{project}” ({size}), including its built VPK and compiler folders? Its saved project file stays, but it must be prepared and built again. Installed mods in Deadlock are not touched.', {project: projectChoice(entry), size: formatBytes(entry.bytes)})
                   : t('Remove all stored data of “{project}” ({size}), including its built VPK and compiler folders? No saved project file is known for it. Installed mods in Deadlock are not touched.', {project: projectLabel(entry), size: formatBytes(entry.bytes)}))}>{t('Remove…')}</button>
             </td>
           </tr>

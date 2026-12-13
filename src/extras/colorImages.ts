@@ -17,7 +17,7 @@ import { CanvasTexture, RepeatWrapping, SRGBColorSpace, type Texture } from "thr
 import { api } from "../api";
 import { previewError, useExtraMedia } from "./media";
 import type { ExtraMedia, ExtraPreviewRequest } from "./models";
-import { applyRecipe, isPlain, recipeKey, selectionPixels, selectionSize, type PixelRecipe } from "./colorPixels";
+import { applyRecipe, isPlain, outlineSelection, recipeKey, selectionPixels, selectionSize, type PixelRecipe } from "./colorPixels";
 import { selectionKey } from "./colorCoverage";
 import type { ColorRange } from "./heroColorRanges";
 import { rangeMasks, type MaterialParts } from "./colorParts";
@@ -142,6 +142,10 @@ export function usePixels(urls: Record<string, string>): Record<string, Pixels> 
   return Object.fromEntries(Object.entries(pixels).filter(([id, value]) => urls[id] === value.url).map(([id, value]) => [id, value.pixels]));
 }
 
+/** How strongly the inside of an outlined selection is lit, as a share of its border. */
+export const OUTLINE_INSIDE = 0.05;
+/** What a drawn selection map was drawn for. */
+const mapKey = (select: ColorRange, parts: MaterialParts | null, outline: boolean) => selectionKey(select) + (parts && select.part ? "|parts" : "") + (outline ? "|outline" : "");
 /** One material's textures: full size and live size, each a canvas the recipe is drawn into. */
 type Slot = "plain" | "full" | "small";
 function canvasTexture(canvas: HTMLCanvasElement) {
@@ -162,10 +166,10 @@ class MaterialTexture {
   /** Draw `recipe` (nothing when already drawn) and, with `select`, the map of what that range
    * selects; the time it took in ms. A plain recipe shows the original image itself; `small`
    * draws at the live size. */
-  draw(size: "full" | "small", recipe: PixelRecipe, select: ColorRange | null = null, parts: MaterialParts | null = null): number {
+  draw(size: "full" | "small", recipe: PixelRecipe, select: ColorRange | null = null, parts: MaterialParts | null = null, outline = false): number {
     const start = performance.now();
     // Ranges for one part are drawn with their part's mask once the material's parts are known.
-    const selectKey = select ? selectionKey(select) + (parts && select.part ? "|parts" : "") : "";
+    const selectKey = select ? mapKey(select, parts, outline) : "";
     let overlay = select && this.selection?.key !== selectKey ? this.selectionBuffer() : null;
     const selectMask = (source: ImageData) => (select ? rangeMasks([select], parts, source.width, source.height)?.[0] ?? null : null);
     let drew = false;
@@ -184,7 +188,7 @@ class MaterialTexture {
         const together = overlay && source === this.pixels.small;
         const reach = rangeMasks(recipe.ranges, parts, source.width, source.height);
         applyRecipe(copy.data, recipe, together ? { range: select!, out: overlay!.image.data, width: source.width, step: SELECTION_STEP, mask: selectMask(source) } : undefined, reach);
-        if (together) { this.finishSelection(selectKey); overlay = null; }
+        if (together) { this.finishSelection(selectKey, outline); overlay = null; }
         ctx.putImageData(copy, 0, 0);
         const texture = (this.textures[slot] ??= canvasTexture(this.canvases[slot]!));
         texture.needsUpdate = true;
@@ -194,7 +198,7 @@ class MaterialTexture {
     }
     if (overlay) {
       selectionPixels({ range: select!, out: overlay.image.data, width: this.pixels.small.width, step: SELECTION_STEP, mask: selectMask(this.pixels.small) }, this.pixels.small.data);
-      this.finishSelection(selectKey);
+      this.finishSelection(selectKey, outline);
       drew = true;
     }
     return drew ? Math.max(0.001, performance.now() - start) : 0;
@@ -223,8 +227,9 @@ class MaterialTexture {
     }
     return this.selection;
   }
-  private finishSelection(key: string) {
+  private finishSelection(key: string, outline: boolean) {
     const selection = this.selection!;
+    if (outline) outlineSelection(selection.image.data, selection.image.width, selection.image.height, OUTLINE_INSIDE);
     selection.canvas.getContext("2d")?.putImageData(selection.image, 0, 0);
     selection.texture.needsUpdate = true;
     selection.key = key;
@@ -233,8 +238,12 @@ class MaterialTexture {
     return this.textures[this.shown];
   }
   /** The selection map of `select`, once drawn. */
-  selectionTexture(select: ColorRange, parts: MaterialParts | null = null): Texture | undefined {
-    return this.selection && this.selection.key === selectionKey(select) + (parts && select.part ? "|parts" : "") ? this.selection.texture : undefined;
+  selectionTexture(select: ColorRange, parts: MaterialParts | null = null, outline = false): Texture | undefined {
+    return this.selection && this.selection.key === mapKey(select, parts, outline) ? this.selection.texture : undefined;
+  }
+  /** The selection map as last drawn, whatever it was drawn for. */
+  get drawnSelection(): Texture | undefined {
+    return this.selection?.key ? this.selection.texture : undefined;
   }
   dispose() {
     Object.values(this.textures).forEach((texture) => texture?.dispose());
@@ -246,17 +255,19 @@ export interface LiveStats { lastMs: number; updates: number; size: string }
 /** The 3D view's textures: every material with pixels drawn with its recipe. `live` is the
  * material being dragged (drawn small, once per frame); the rest are drawn at full size,
  * a few per frame so a view switch never stalls the page. */
-export function useColorTextures(pixels: Record<string, Pixels>, recipes: Record<string, PixelRecipe>, live: string | null, select: { id: string; range: ColorRange } | null = null, parts: Record<string, MaterialParts | null> = {}): { textures: Record<string, Texture>; selection: Texture | undefined; version: number; stats: LiveStats } {
+export function useColorTextures(pixels: Record<string, Pixels>, recipes: Record<string, PixelRecipe>, live: string | null, select: { id: string; range: ColorRange; outline?: boolean } | null = null, parts: Record<string, MaterialParts | null> = {}): { textures: Record<string, Texture>; selection: Texture | undefined; version: number; stats: LiveStats } {
   const store = useRef(new Map<string, MaterialTexture>());
   const latest = useRef({ pixels, recipes, live, select, parts });
   latest.current = { pixels, recipes, live, select, parts };
   const partsSignature = Object.keys(parts).filter((id) => parts[id]).sort().join("|");
   const frame = useRef(0);
+  /** The material whose selection map was handed out last. */
+  const held = useRef<string | null>(null);
   const [version, setVersion] = useState(0);
   const stats = useRef<LiveStats>({ lastMs: 0, updates: 0, size: "" });
   useEffect(() => () => { cancelAnimationFrame(frame.current); store.current.forEach((t) => t.dispose()); store.current.clear(); }, []);
   const recipeSignature = JSON.stringify(recipes);
-  const selectSignature = select ? `${select.id}:${selectionKey(select.range)}` : "";
+  const selectSignature = select ? `${select.id}:${selectionKey(select.range)}:${select.outline ? "outline" : ""}` : "";
   useEffect(() => {
     // Drop textures of images no longer used.
     for (const [id, texture] of store.current) if (pixels[id] !== texture.pixels) { texture.dispose(); store.current.delete(id); }
@@ -271,7 +282,7 @@ export function useColorTextures(pixels: Record<string, Pixels>, recipes: Record
         const texture = store.current.get(id)!;
         const recipe = wanted[id];
         if (!recipe) continue;
-        const ms = texture.draw(id === dragged ? "small" : "full", recipe, lit && lit.id === id ? lit.range : null, known[id] ?? null);
+        const ms = texture.draw(id === dragged ? "small" : "full", recipe, lit && lit.id === id ? lit.range : null, known[id] ?? null, Boolean(lit?.outline));
         if (ms > 0) {
           changed = true;
           stats.current = { lastMs: ms, updates: stats.current.updates + 1, size: `${id === dragged ? "live" : "full"} ${texture.shown === "small" ? `${texture.pixels.small.width}×${texture.pixels.small.height}` : `${texture.pixels.width}×${texture.pixels.height}`}` };
@@ -292,6 +303,11 @@ export function useColorTextures(pixels: Record<string, Pixels>, recipes: Record
   }, [pixels, recipeSignature, live, selectSignature, partsSignature]);
   const textures: Record<string, Texture> = {};
   for (const [id, texture] of store.current) if (texture.texture) textures[id] = texture.texture;
-  const selection = select ? store.current.get(select.id)?.selectionTexture(select.range, parts[select.id] ?? null) : undefined;
+  // While the selection changes within one material (the pointer moves from color to color), the
+  // map drawn last stays until the new one is drawn, so the light never blinks off for a frame.
+  const entry = select ? store.current.get(select.id) : undefined;
+  const selection = select && entry ? entry.selectionTexture(select.range, parts[select.id] ?? null, Boolean(select.outline)) ?? (held.current === select.id ? entry.drawnSelection : undefined) : undefined;
+  if (!select) held.current = null;
+  else if (selection) held.current = select.id;
   return { textures, selection, version, stats: stats.current };
 }

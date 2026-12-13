@@ -11,7 +11,10 @@
 //! diagonals in between, and `_center` does not move; `turn_left` turns about
 //! +z, `turn_right` about −z. Ten game clips move another way than their
 //! suffix says (two `_nw`/`_w` pairs swapped, two `_se`/`_sw` that move straight
-//! back); `describe_moving` names those by their motion.
+//! back). `describe_moving` keeps such a name's suffix words, the ones the
+//! game's graph uses, and adds how the clip moves after them ("Zoomed crouch
+//! run, forward left (moves left)"); its `direction` is the motion's, which
+//! the list of another hero's clips matches by.
 //!
 //! Groups are fixed and decided by the first rule that matches, in this
 //! order: hits and deaths (hits taken: `ability_knockback` is the hero thrown
@@ -166,16 +169,20 @@ fn spelled(word: &str) -> &str {
     }
 }
 
-/// `describe`, with the direction taken from the clip's root motion (x
-/// forward, y left, inches over the clip) when it moves and its suffix says
-/// otherwise: a few game clips are named for one direction and move in
-/// another (an `_nw` that moves straight left).
+/// `describe`, and where the clip's root motion (x forward, y left, inches
+/// over the clip) goes another way than its suffix says, that way after the
+/// suffix's words in the name, "(moves left)", and as its `direction`: a few
+/// game clips are named for one direction and move in another (an `_nw` that
+/// moves straight left).
 pub fn describe_moving(label: &str, motion: Option<(f64, f64)>) -> ClipName {
     let mut c = describe(label);
     let moved = motion.and_then(|(x, y)| Direction::from_motion(x, y, 1.)).filter(|d| *d != Direction::InPlace);
     if let (Some(said), Some(moved)) = (c.direction, moved) {
         if said != moved {
-            c.name = c.name.replacen(&format!(", {}", said.words()), &format!(", {}", moved.words()), 1);
+            let said = format!(", {}", said.words());
+            if let Some(at) = c.name.find(&said) {
+                c.name.insert_str(at + said.len(), &format!(" (moves {})", moved.words()));
+            }
             c.direction = Some(moved);
         }
     }
@@ -273,7 +280,7 @@ mod tests {
         assert_eq!(describe("ability_sleep_dagger").group, Group::Abilities);
         assert_eq!(describe("landing_impact_sleep").group, Group::Jumping);
         assert_eq!(describe("out_of_combat_n").group, Group::Movement);
-        assert_eq!(describe_moving("zoomed_crouch_run_nw", Some((0., 184.))).name, "Zoomed crouch run, left");
+        assert_eq!(describe_moving("zoomed_crouch_run_nw", Some((0., 184.))).name, "Zoomed crouch run, forward left (moves left)");
         assert_eq!(describe("bloodbomb_crouch_run_n").group, Group::Abilities);
         assert_eq!(describe("ability_bullet_flurry").group, Group::Abilities);
         let d = describe("aim_weapon_idle.vnmclip+non_additive");
@@ -296,7 +303,8 @@ mod tests {
     }
     /// Every direction suffix of every clip family reads by one rule (n forward … nw forward
     /// left); a clip that moves the way its suffix says keeps that name, and one that moves
-    /// another way (the zoomed crouch run's `_nw` and `_w`) is named and matched by its motion.
+    /// another way (the zoomed crouch run's `_nw` and `_w`) keeps its suffix's words with the
+    /// way it moves after them, and is matched by its motion.
     #[test]
     fn every_direction_suffix_of_every_family_reads_by_one_rule() {
         const RULE: [(&str, &str, Direction); 8] = [
@@ -322,12 +330,14 @@ mod tests {
                 for (other_suffix, _, moved) in RULE.iter().filter(|r| r.2 != direction) {
                     let m = describe_moving(&label, Some(motion(*moved)));
                     let by_motion = describe(&format!("{family}_{other_suffix}"));
-                    assert_eq!((m.direction, m.name), (by_motion.direction, by_motion.name), "{label} moving {other_suffix}");
+                    assert_eq!(m.direction, by_motion.direction, "{label} moving {other_suffix}");
+                    let moved_words = by_motion.name.rsplit(", ").next().unwrap().to_string();
+                    assert_eq!(m.name, format!("{}, {words} (moves {moved_words})", c.name.rsplit_once(", ").unwrap().0), "{label} moving {other_suffix}");
                 }
             }
         }
         let copy = describe_moving("zoomed_crouch_run_w.vnmclip+non_additive", Some((140., 140.)));
-        assert_eq!((copy.direction, copy.name.as_str()), (Some(Direction::ForwardLeft), "Zoomed crouch run, forward left (full-pose copy)"));
+        assert_eq!((copy.direction, copy.name.as_str()), (Some(Direction::ForwardLeft), "Zoomed crouch run, left (moves forward left) (full-pose copy)"));
     }
     #[test]
     fn motion_directions_follow_the_game_axes() {

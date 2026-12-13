@@ -6,6 +6,9 @@
 .timings-summary { --timing-phase-0: #8f969c; --timing-phase-1: #338ced; --timing-phase-2: #e76624; --timing-phase-3: #00a888; --timing-phase-4: #d28e05; --timing-phase-5: #e24d8b; --timing-phase-6: #9887ef; }
 [data-side=light] .timings-summary { --timing-phase-0: #8a8a8a; --timing-phase-1: #257de0; --timing-phase-2: #f47230; --timing-phase-3: #00b894; --timing-phase-4: #f2a600; --timing-phase-5: #ee7fac; --timing-phase-6: #6a4ce2; }
 .timings-actions { flex-wrap: nowrap; gap: 12px; }
+/* The Run picker under the title: the latest run or one of the project's kept runs. */
+.timings-run { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; }
+.timings-run select { min-width: 280px; max-width: 100%; }
 .timing-phase-0 { background: var(--timing-phase-0); } .timing-phase-1 { background: var(--timing-phase-1); } .timing-phase-2 { background: var(--timing-phase-2); }
 .timing-phase-3 { background: var(--timing-phase-3); } .timing-phase-4 { background: var(--timing-phase-4); } .timing-phase-5 { background: var(--timing-phase-5); }
 .timing-phase-6 { background: var(--timing-phase-6); }

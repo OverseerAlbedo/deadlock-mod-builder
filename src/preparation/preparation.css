@@ -113,9 +113,11 @@
 .prep-check-results li p { font-size: 13px; margin-top: 4px; }
 .prep-check-results li > .row { flex-shrink: 0; flex-wrap: nowrap; gap: 8px; }
 .prep-check-results button { flex-shrink: 0; background: hsl(from #393125 h s calc(var(--shade-flip-n) + var(--shade-sign) * l)); border-color: hsl(from #6d5835 h s calc(var(--shade-flip-n) + var(--shade-sign) * l)); color: hsl(from #edd9b5 h s calc(var(--shade-flip-n) + var(--shade-sign) * l)); }
-.prep-check-suggestion { display: flex; align-items: center; justify-content: space-between; gap: 18px; border-top: 1px solid hsl(calc(var(--hue) - 10) 20% calc(var(--shade-flip) + var(--shade-sign) * 34%)); padding: 14px 0 0; margin-top: 14px; }
-.prep-check-suggestion p { font-size: 13px; }
-.prep-check-suggestion > .row { flex-shrink: 0; flex-wrap: nowrap; gap: 8px; }
+/* A suggestion's text keeps a readable width: beside its button when both fit, else the button goes under it. */
+.prep-check-suggestion { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 18px;border-top: 1px solid hsl(calc(var(--hue) - 10) 20% calc(var(--shade-flip) + var(--shade-sign) * 34%)); padding: 14px 0 0; margin-top: 14px; }
+.prep-check-suggestion p { flex: 1 1 300px; min-width: 0; font-size: 13px; }
+.prep-check-suggestion > .row { flex: 0 1 auto; max-width: 100%; gap: 8px; }
+.prep-check-suggestion button { max-width: 100%; white-space: normal; text-align: start; }
 .prep-output { margin-top: 22px; scroll-margin-top: 20px; }
 .prep-output-ready { display: flex; align-items: center; gap: 14px; color: hsl(calc(var(--hue) - 9) 59% calc(var(--shade-flip) + var(--shade-sign) * 83%)); margin-bottom: 14px; }
 .prep-output-ready p { font-size: 12px; margin-top: 3px; }

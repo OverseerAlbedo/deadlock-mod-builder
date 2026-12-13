@@ -16,7 +16,7 @@ import { ClipList, type ListFilter } from './ClipList';
 import type { Operate } from './MakeClip';
 import { takenOf, withoutTaken } from './takenRows';
 import { isAnimationFile, withoutMade } from './madeRows';
-import { clipState, motionList } from './motionCatalog';
+import { clipState, leftOffMenu, motionList } from './motionCatalog';
 import { useClipEditor, useMotionCatalog } from './useClipEditor';
 import './motion.css';
 
@@ -76,7 +76,7 @@ export function MotionPage(props: MotionPageProps) {
   const {catalog, error: listError, discovering, discover, listKey} = useMotionCatalog(project, canDiscover);
   const list = useMemo(() => motionList(catalog, rows), [catalog, rows]);
   /** Clips of the hero's menu screens: listed on the Select screen page, not here. */
-  const menuClips = catalog?.animations.filter(entry => entry.menu_screen).length ?? 0;
+  const menuClips = catalog?.animations.filter(entry => entry.menu_screen && !leftOffMenu(entry, rows)).length ?? 0;
   const [group, setGroup] = useState<ClipGroup>('movement');
   const [filter, setFilter] = useState<ListFilter>('all');
   const [query, setQuery] = useState('');
@@ -145,7 +145,7 @@ export function MotionPage(props: MotionPageProps) {
     {!project.customization.enabled && rows.length > 0 && <p className="hint motion-inactive">{t('Saved replacements are inactive while project customization is off. Enable it in Extras to include them.')}</p>}
     <div className="motion-grid">
       <ClipList project={project} items={list.items} folded={list.folded} fits={fits} selected={item?.entry.target ?? ''} select={pickClip} group={group} setGroup={pickGroup} filter={filter} setFilter={setFilter} query={query} setQuery={setQuery} status={listStatus}
-        note={menuClips > 0 ? <p className="motion-elsewhere" role="note">{tp(menuClips, {one: 'The {count} animation of the hero’s menu screens is on the Select screen page.', other: 'The {count} animations of the hero’s menu screens (hero select, main menu, shop and the like) are on the Select screen page.'})}{openSelectScreen && <> <button type="button" className="tertiary compact" onClick={openSelectScreen}>{t('Open Select screen')}</button></>}</p> : null}/>
+        note={menuClips > 0 ? <p className="motion-elsewhere" role="note">{tp(menuClips, {one: 'The {count} animation of the hero’s menu screens is on the Select screen page.', other: 'The {count} animations of the hero’s menu screens (the hero selection screen and the shop) are on the Select screen page.'})}{openSelectScreen && <> <button type="button" className="tertiary compact" onClick={openSelectScreen}>{t('Open Select screen')}</button></>}</p> : null}/>
       <div className="motion-view-slot">{editor.player}</div>
       {editor.card}
     </div>

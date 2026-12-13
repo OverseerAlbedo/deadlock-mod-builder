@@ -49,7 +49,6 @@
   "Recolor parts": "局部改色",
   "Whole material": "整个材质",
   "{n}. {title}: {summary}": "{n}. {title}：{summary}",
-  "Shift+click keeps the other steps open": "按住 Shift 单击可保持其他步骤展开",
   "choosing a color…": "正在选择颜色…",
   "not available": "不可用",
   "#|{count} not in use": {
@@ -95,9 +94,7 @@
   "Choose the new color.": "选择新颜色。",
   "Now choose the new color.": "现在选择新颜色。",
   "{start} · selects <b>{share}</b> of {material}.": "{start} · 选中 {material} 的 <b>{share}</b>。",
-  "{start} · selects <b>{share}</b> of {material}. The page works out the hue shift, saturation and brightness for you.": "{start} · 选中 {material} 的 <b>{share}</b>。页面会为你算出色相偏移、饱和度和亮度。",
   "{start}.": "{start}。",
-  "{start}. The page works out the hue shift, saturation and brightness for you.": "{start}。页面会为你算出色相偏移、饱和度和亮度。",
   "<b>{color} has no hue of its own</b>, so the part is given the new color: its hue and strength are set, and its light and shade are kept.": "<b>{color}没有自己的色相</b>，因此该部分会被赋予新颜色：设置其色相和浓度，并保留其明暗。",
   "<b>{color} has no hue of its own</b>, so it is given the new color: its hue and strength are set, and its light and shade are kept.": "<b>{color}没有自己的色相</b>，因此会被赋予新颜色：设置其色相和浓度，并保留其明暗。",
   "The new color": "新颜色",
@@ -114,14 +111,9 @@
   "Remove this saved color, or prepare the model again if the material should be there.": "请移除此已保存的颜色；如果该材质应该存在，请重新准备模型。",
   "Game colors kept": "保留游戏颜色",
   "While no color range of this material selects anything, the build stops with an error.": "只要此材质的颜色范围什么都没有选中，构建就会因错误而停止。",
-  "Recolor another color": "为另一种颜色改色",
   "#|A material holds at most {count} color ranges.": {
     "other": "一个材质最多可包含 {count} 个颜色范围。"
   },
-  "#|Click a color on the character, then choose its new color. Up to {count}.": {
-    "other": "在角色上单击一种颜色，然后选择它的新颜色。最多 {count} 个。"
-  },
-  "Add color range": "添加颜色范围",
   "The mod gets a recolored copy of this material's base-color texture.": "模组会包含此材质基础色贴图的改色副本。",
   "The build recolors a copy of this material's base-color image.": "构建会为此材质基础色图片的副本改色。",
   "Hue shift": "色相偏移",
@@ -306,7 +298,6 @@
   "what this color covers": "此颜色覆盖的区域",
   "what Range {number} covers": "范围 {number} 覆盖的区域",
   "{material} · what you are pointing at": "{material} · 你正在指向的部分",
-  " selects <b>{share}</b> of {material}": " 选中 {material} 的 <b>{share}</b>",
   "Choose a material": "选择一个材质",
   "Its base-color image is shown here, game and yours side by side.": "这里会并排显示它的基础色图片：游戏的和你的。",
   "Its base-color image is shown here, original and yours side by side.": "这里会并排显示它的基础色图片：原始的和你的。",
@@ -380,8 +371,8 @@
   "Color editor": "颜色编辑器",
   "HERO COLORS": "英雄颜色",
   "YOUR MODEL'S COLORS": "你的模型颜色",
-  "Pick one of the hero's materials, in the list or on the character. Recolor some of its colors by clicking them on the character, or change the whole material or its tint. For black clothes, set the tint to black or the brightness to 0%.": "在列表中或角色上选择英雄的一个材质。在角色上单击其中的颜色来改色，或更改整个材质或其色调。若要黑色衣服，请把色调设为黑色，或把亮度设为 0%。",
-  "Pick one of your model's materials, in the list or on the character. Recolor some of its colors by clicking them on the character, or change the whole material's hue, saturation, brightness or tint.": "在列表中或角色上选择你的模型的一个材质。在角色上单击其中的颜色来改色，或更改整个材质的色相、饱和度、亮度或色调。",
+  "Click a color on the character to recolor it, or pick one of the hero's materials in the list to change the whole material or its tint. For black clothes, set the tint to black or the brightness to 0%.": "在角色上单击一种颜色即可给它改色，或在列表中选择英雄的一个材质，更改整个材质或其色调。若要黑色衣服，请把色调设为黑色，或把亮度设为 0%。",
+  "Click a color on the character to recolor it, or pick one of your model's materials in the list to change the whole material's hue, saturation, brightness or tint.": "在角色上单击一种颜色即可给它改色，或在列表中选择你的模型的一个材质，更改整个材质的色相、饱和度、亮度或色调。",
   "The game's textures and model stay unchanged": "游戏的贴图和模型保持不变",
   "Only the changed materials go into the mod": "只有更改过的材质会放进模组",
   "Materials other game models use are marked Also used before you change them": "其他游戏模型也使用的材质会在你更改之前标为“共用”",
@@ -391,5 +382,47 @@
   "new color|New": "新",
   "color view|Character": "角色",
   "Choose the original game VPK in Settings, then return here.": "请在“设置”中选择 Deadlock 游戏资源包，然后回到这里。",
-  "Open Settings": "打开“设置”"
+  "Open Settings": "打开“设置”",
+  "Enter keeps it · Esc cancels": "按 Enter 保留 · 按 Esc 取消",
+  "What to change": "要更改的内容",
+  "Ready.": "已就绪。",
+  "#|{used} of {count} colors": {
+    "other": "已用 {used} / {count} 种颜色"
+  },
+  "Adds a color range you set yourself: its hue, how wide it selects and what it changes.": "添加一个由你自己设置的颜色范围：它的色相、选取的宽度以及它更改的内容。",
+  "Set a range by hand": "手动设置范围",
+  "Saturation {saturation}, brightness {brightness}": "饱和度 {saturation}，亮度 {brightness}",
+  "{label} saturation and brightness": "{label}饱和度和亮度",
+  "Exact values": "精确数值",
+  "Point at the character: what a click recolors lights up. Click it and choose its new color here.": "将指针移到角色上：单击后会被改色的区域会亮起。单击它，然后在这里选择新颜色。",
+  "Point at the {original} or Yours image: what a click recolors is outlined. Click it and choose its new color here.": "将指针移到{original}图片或“你的”图片上：单击后会被改色的区域会被描边。单击它，然后在这里选择新颜色。",
+  "Showing its new color": "正在显示它的新颜色",
+  "what a click here recolors · {share} of {material}": "在此单击会改色的区域 · 占 {material} 的 {share}",
+  "what a click here recolors": "在此单击会改色的区域",
+  "recolored now · {share} of {material}": "当前已改色 · 占 {material} 的 {share}",
+  "recolored now": "当前已改色",
+  "This {color} everywhere": "所有地方的这种{color}",
+  "#|This {color} on these {count} parts": {
+    "other": "这 {count} 个部分上的这种{color}"
+  },
+  "This {color} on this part": "此部分上的这种{color}",
+  "{share} of {material}": "占 {material} 的 {share}",
+  "These parts share one image area, so they change together.": "这些部分共用同一块图片区域，因此会一起更改。",
+  "It has no hue of its own, so it is given the new color.": "它本身没有色相，因此会直接换成新颜色。",
+  "Click to recolor {material}: it becomes the chosen material.": "单击可为 {material} 改色：它会成为所选材质。",
+  "Click to pick this color instead.": "单击可改为选取这种颜色。",
+  "Click to use this color for Range {number}.": "单击可将这种颜色用于范围 {number}。",
+  "Click to choose its new color.": "单击以选择它的新颜色。",
+  "Another material: a click here picks nothing for Range {number}.": "这是另一个材质：在此单击不会为范围 {number} 选取任何颜色。",
+  "One flat color: there is no color in it to pick out. Click to choose it.": "单一纯色：其中没有可以单独选出的颜色。单击可选择此材质。",
+  "#|All {count} of its color ranges are in use. Remove one to recolor another color.": {
+    "other": "它的 {count} 个颜色范围都已用完。移除一个，才能给另一种颜色改色。"
+  },
+  "#|It already holds {count} color ranges. Click to choose it.": {
+    "other": "它已有 {count} 个颜色范围。单击可选择此材质。"
+  },
+  "Its colors cannot be picked. Click to choose it.": "无法选取它的颜色。单击可选择此材质。",
+  "Point at a color in the image to see what a click recolors, then click it.": "将指针移到图片中的某种颜色上，查看单击后会改色的区域，然后单击它。",
+  "Point at a color to see what a click recolors, then click it · approximate: the game's lighting and shaders differ": "将指针移到某种颜色上，查看单击后会改色的区域，然后单击它 · 近似效果：游戏的光照和着色器不同",
+  "Point at a color to see what a click recolors, then click it · the game's lighting differs": "将指针移到某种颜色上，查看单击后会改色的区域，然后单击它 · 游戏的光照不同"
 }

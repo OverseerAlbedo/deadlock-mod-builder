@@ -13,7 +13,9 @@ PREVIEW_TRIANGLES) is added when the object is larger.
 
 The job (job.json) holds: source, root (the object's folder in the game, the
 material paths' prefix), packet (where to write it), result, workspace (the
-material images are copied to its textures folder).
+material images are copied to its textures folder), and the surface switches
+that are on (plain_metal, two_sided, color_alpha; material_textures.py), the
+same set a model's preparation follows.
 """
 import sys
 import json
@@ -24,6 +26,7 @@ import bmesh
 import numpy as np
 import mesh_export as mx
 import staged_images
+import material_textures
 from material_textures import texture_and_materials
 
 VERSION = 'ability-object-packet-v2'
@@ -34,6 +37,7 @@ DEFAULT_MATERIAL = 'dmb_object_default'
 
 def import_file(path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
+    known = material_textures.known_materials(bpy)
     suffix = Path(path).suffix.lower()
     if suffix in {'.glb', '.gltf'}:
         staged_images.load(bpy, path, lambda: bpy.ops.import_scene.gltf(filepath=path, merge_vertices=False))
@@ -45,6 +49,8 @@ def import_file(path):
             raise ValueError('This Blender file uses linked libraries. In a separate copy, make the object and its materials local, then choose it again.')
     else:
         raise ValueError('An ability object comes from a Blender, FBX, GLB or glTF file.')
+    # A material's import format, kept on it while a surface switch needs it (material_textures).
+    material_textures.mark_import(bpy, known, suffix)
     if bpy.context.object and bpy.context.object.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
 
@@ -167,6 +173,8 @@ def preview(objects, paths):
 
 def main():
     job = json.loads(Path(sys.argv[sys.argv.index('--') + 1]).read_text(encoding='utf-8'))
+    # The surface values taken from the file follow the app's switches, as for a model.
+    material_textures.set_switches(job)
     try:
         import_file(job['source'])
         unit = float(bpy.context.scene.unit_settings.scale_length or 1.0)

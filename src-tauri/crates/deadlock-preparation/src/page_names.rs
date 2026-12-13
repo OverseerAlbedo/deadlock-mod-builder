@@ -10,6 +10,9 @@ pub const MESH_MAPPING_STEP: &str = "Mesh mapping";
 /// its page, and the button on it that prepares (`BUTTON_NAMES.prepareModel` in `pageNames.ts`).
 /// One click checks the choices, makes the prepared model and puts it to use.
 pub const PREPARE_MODEL: &str = "Prepare model";
+/// Fit & review after a preparation, and the earlier-version card: prepares again with the
+/// current choices (`BUTTON_NAMES.prepareAgain`). Messages say "click Prepare model again".
+pub const PREPARE_MODEL_AGAIN: &str = "Prepare model again";
 /// Moving parts tab: the switch that keeps the hair, cloth and tail bones of the model's own
 /// rig (`BUTTON_NAMES.keepPhysicsBones`).
 pub const KEEP_PHYSICS_BONES: &str = "Keep existing physics bones (rig only)";

@@ -692,7 +692,10 @@ impl PreparationService {
             // Chest_L / Chest_R pair keeps them, decided and requested as before,
             // until the user switches (Prepare model's check results suggest it).
             let earlier = secondary_bones::earlier_generation(&info.bones, &info.weighted_bones, &named.roles, &project.preparation_options);
-            let found = secondary_bones::breast_bones_with(&info.bones, &info.weighted_bones, &named.roles, !earlier);
+            // The wider detection's breasts never stop a project that already
+            // uses added breast bones from getting them again.
+            let wider = crate::wider_detection::switched_on() && !secondary_bones::uses_generated_breasts(&project.preparation_options);
+            let found = secondary_bones::breast_bones_switched(&info.bones, &info.weighted_bones, &named.roles, !earlier, wider);
             if found.is_empty() && !existing.is_empty() {
                 // Breast bones that carry other parts (a ribbon or cape strip) are
                 // not single breasts, but the rig has them: never add more.
@@ -865,7 +868,7 @@ impl PreparationService {
         again: bool,
     ) -> Result<PreparationResult> {
         self.step("Validate humanoid review", || {
-            validate_review(project, analysis, &options)
+            validate_review(project, analysis, &options, correction)
         })?;
         let original_options = options.clone();
         // Moving parts hanging from the gun follow the fitted gun or are left
@@ -978,8 +981,9 @@ impl PreparationService {
                 if previous_plan != preservation {
                     return Err(invalid("The moving-part choices changed since this model was prepared. Open Prepare model and click Prepare model again before exporting a corrected scene."));
                 }
-                secondary_bones::export_skeleton(&analysis.target_skeleton, &analysis.target, &previous.prepared.target,
-                    &analysis.analysis.bones, preservation.as_ref())?;
+                secondary_bones::export_chained_skeleton(&analysis.target_skeleton, &analysis.target, &previous.prepared.target,
+                    &analysis.analysis.bones, preservation.as_ref(),
+                    &secondary_bones::kept_fans(&analysis.analysis.bones, &analysis.analysis.weighted_bones, &previous.options)?)?;
                 prepared_target = previous.prepared.target;
             } else {
                 let previous: Receipt = load(Path::new(&project.preparation_report))?;
@@ -1033,6 +1037,10 @@ impl PreparationService {
                 })
                 .collect()
         };
+        let surfaces = deadlock_project::source_surfaces::switches();
+        // Smoother hips: the project's own hip fixes (none chosen: the job is what it was).
+        // A correction keeps the corrected scene's weights and is told none.
+        let hips = crate::fitting::hip_fixes(&options);
         let request = Request::Prepare {
             source,
             mode,
@@ -1065,6 +1073,15 @@ impl PreparationService {
             sheets: analysis.sheet_generation.as_ref().map(serde_json::to_value).transpose()?,
             weapon_source: if correction { None } else { analysis.weapon_file.as_ref().map(WeaponFileRecord::request) },
             chest_anchor: crate::cloak_rules::switches().chest_anchor,
+            wider_detection: crate::wider_detection::switched_on(),
+            knees_from_joints: crate::fitting::KNEES_FROM_JOINTS,
+            drape_fans: crate::wider_detection::DRAPE_FANS,
+            thigh_twist: crate::fitting::THIGH_TWIST,
+            hip_helpers: !correction && hips.helpers,
+            hip_blend: !correction && hips.blend,
+            plain_metal: surfaces.plain_metal,
+            two_sided: surfaces.two_sided,
+            color_alpha: surfaces.color_alpha,
         };
         // Only a conversion with the own arms on is converted once more.
         let retried = own_arms.then_some(failed);
@@ -1137,14 +1154,17 @@ impl PreparationService {
                 options.values.insert("physics_kinds".into(), serde_json::Value::Object(kinds));
             }
         }
-        let mut exported_skeleton = secondary_bones::export_skeleton(&analysis.target_skeleton, &analysis.target,
-            &report.target, &analysis.analysis.bones, preservation.as_ref())?;
+        let mut exported_skeleton = secondary_bones::export_chained_skeleton(&analysis.target_skeleton, &analysis.target,
+            &report.target, &analysis.analysis.bones, preservation.as_ref(),
+            &secondary_bones::kept_fans(&analysis.analysis.bones, &analysis.analysis.weighted_bones, &options)?)?;
         // The own ankles only when Shorten the shins moved the feet (within the
         // floor tolerance nothing moved and nothing is added).
         let floor = report.rest_alignment.values.get("floor");
         let own_ankles = own_ankles
             && floor.and_then(|f| f.get("mode")).and_then(serde_json::Value::as_str) == Some(crate::fitting::SHINS)
             && floor.and_then(|f| f.get("applied")).and_then(serde_json::Value::as_bool) == Some(true);
+        // What the push-out helpers of Smoother hips did (None: not tried, as the model got no own bones).
+        let mut pushed = None;
         if own_arms || own_ankles {
             // The model's own arm (and ankle) bones, made once here and stored beside the model.
             let step = if own_arms { "Add the model's own arm bones" } else { "Add the model's own ankle bones" };
@@ -1175,6 +1195,12 @@ impl PreparationService {
                 if own_ankles {
                     crate::own_arms::add_own_ankles(&mut exported_skeleton, &mut report.meshes, &fit, &guns, &anchors, &mut plan)?;
                 }
+                let pushed = if hips.push {
+                    let limit = options.values.get("influence_limit").and_then(serde_json::Value::as_u64).unwrap_or(4) as usize;
+                    Some(crate::own_arms::add_hip_push(&mut exported_skeleton, &mut report.meshes, &guns, limit, &mut plan)?)
+                } else {
+                    None
+                };
                 // The added bones join the prepared skeleton the later checks compare with.
                 let (canonical, _) = transforms::prepare_target(&exported_skeleton).map_err(|e| invalid(e.to_string()))?;
                 if report.target.len() != before {
@@ -1197,9 +1223,10 @@ impl PreparationService {
                         return Err(invalid("own arms: prepared skeleton and exported skeleton differ"));
                     }
                 }
-                Ok((plan, rehung))
+                Ok((plan, rehung, pushed))
             })?;
-            let (plan, rehung) = plan;
+            let (plan, rehung, made) = plan;
+            pushed = made;
             let file = destination.join(crate::own_arms::FILE);
             write_json(&file, &plan)?;
             let mut audit = serde_json::json!({
@@ -1209,6 +1236,10 @@ impl PreparationService {
                 audit["parts_on_arms"] = serde_json::to_value(&rehung)?;
             }
             report.algorithm_audits.insert(crate::own_arms::AUDIT.into(), audit);
+        }
+        // Smoother hips: one note of what the chosen hip fixes did (none chosen: no note).
+        if !correction && hips.any() && project.model_input_mode != ModelInputMode::Weapon {
+            report.warnings.push(hip_fixes_note(hips, project.model_input_mode == ModelInputMode::RiggedHumanoid, &report.algorithm_audits, pushed));
         }
         // Chosen but not made: the arms are fitted to the hero, and the receipt says why.
         if let crate::own_arms::Use::Instead(reason) = arms {
@@ -1344,11 +1375,33 @@ impl PreparationService {
         })
     }
 }
+/// The review of a new preparation (and of the page's check).
 pub fn review_issues(
     project: &Project,
     analysis: &Analysis,
     options: &PreparationOptions,
 ) -> Result<Vec<algorithms::ReviewIssue>> {
+    review_issues_as(project, analysis, options, false)
+}
+/// The review of a corrected scene: as `review_issues`, but the Model fitting
+/// choices are read as the prepared model's (`fitting::correction_mode`), so a
+/// model prepared by version 0.14.6 with Move the whole character up or down and
+/// the legs on the hero's joints can be corrected. The conversion then refuses
+/// any choice that differs from its receipt (`check_fit_unchanged`).
+pub fn correction_review_issues(
+    project: &Project,
+    analysis: &Analysis,
+    options: &PreparationOptions,
+) -> Result<Vec<algorithms::ReviewIssue>> {
+    review_issues_as(project, analysis, options, true)
+}
+fn review_issues_as(
+    project: &Project,
+    analysis: &Analysis,
+    options: &PreparationOptions,
+    correction: bool,
+) -> Result<Vec<algorithms::ReviewIssue>> {
+    let fit_mode = if correction { crate::fitting::correction_mode(options) } else { crate::fitting::mode(options) };
     let issue = |tab: &str, message: String| algorithms::ReviewIssue { tab: tab.into(), message, scope: None, roles: vec![], bones: vec![], kind: None };
     // A gun file chosen, changed or cleared after the inspection needs a new one.
     let gun_file = provenance::check_weapon_file_selection(options, analysis.weapon_file.as_ref().map(|w| &w.selection))
@@ -1371,9 +1424,9 @@ pub fn review_issues(
     // The kept moving parts are counted with the gun plan, as the conversion counts them.
     let gun = weapon_plan(project, analysis, options);
     // The group limit counts what Analyze would move: the Physics page's own
-    // selection when one is saved (a TangTang preset moves every kept group).
+    // selection when one is saved (a reference preset moves every kept group).
     let motion = project.customization.secondary_motion.as_ref()
-        .filter(|m| !matches!(m.preset.as_deref(), Some("tangtang_r2" | "tangtang_reference")));
+        .filter(|m| !deadlock_project::customization::is_reference_preset(m.preset.as_deref()));
     let motion_roots = motion.and_then(|m| m.roots.as_deref());
     let mut issues = algorithms::review_issues_for(
         &target,
@@ -1390,7 +1443,7 @@ pub fn review_issues(
     }
     issues.extend(gun_file);
     let shape_mode = options.values.get("shape_key_mode");
-    if let Err(error) = crate::fitting::mode(options) {
+    if let Err(error) = &fit_mode {
         issues.push(algorithms::ReviewIssue {
             tab: "model fitting".into(), message: error.to_string(),
             scope: None, roles: vec![], bones: vec![], kind: None,
@@ -1399,7 +1452,7 @@ pub fn review_issues(
     // The model's own arms are not a review issue: where they cannot be made the
     // conversion fits the arms to the hero and says why (`own_arms_use`).
     // Shorten the shins takes the model's own ankles from its skeleton (as `prepare` refuses it).
-    if crate::fitting::mode(options).is_ok() && crate::fitting::shins(options).unwrap_or(false) && project.model_input_mode == ModelInputMode::UnriggedHumanoid {
+    if fit_mode.is_ok() && crate::fitting::shins(options).unwrap_or(false) && project.model_input_mode == ModelInputMode::UnriggedHumanoid {
         issues.push(issue("model fitting", crate::fitting::SHINS_NEEDS_RIG.into()));
     }
     let selected = shape_mode.and_then(serde_json::Value::as_str).unwrap_or("");
@@ -1511,12 +1564,14 @@ pub fn weapon_preview(project: &Project, analysis: &Analysis, options: &Preparat
     crate::weapon::preview_choice(&choice, &gun_context(project, analysis, &source_roles, &target, body_scale(analysis, options)))
 }
 
+/// The review before Blender starts; a corrected scene's is `correction_review_issues`.
 pub fn validate_review(
     project: &Project,
     analysis: &Analysis,
     options: &PreparationOptions,
+    correction: bool,
 ) -> Result<()> {
-    let issues = review_issues(project, analysis, options)?;
+    let issues = review_issues_as(project, analysis, options, correction)?;
     if !issues.is_empty() {
         return Err(invalid(format!(
             "Humanoid review needs attention before Blender starts:\n{}",
@@ -1615,14 +1670,28 @@ fn same_bytes(a: &str, b: &str) -> bool {
 /// 2026 every earlier value was kept, so a wrong automatic pick (an MMD
 /// sphere map) survived every new preparation.
 fn refreshed_material(kept: &MaterialChoices, earlier: Option<&MaterialChoices>, fresh: &MaterialChoices) -> MaterialChoices {
+    refreshed_material_with(kept, earlier, fresh, deadlock_project::source_surfaces::switches().plain_metal)
+}
+/// [`refreshed_material`], where `plain_metal` is the switch of the same name
+/// (`deadlock_project::source_surfaces`): with it on, a Metalness that is still
+/// the previous preparation's takes the new preparation's (none when the
+/// model's file gives only a plain value the switch leaves out).
+fn refreshed_material_with(kept: &MaterialChoices, earlier: Option<&MaterialChoices>, fresh: &MaterialChoices, plain_metal: bool) -> MaterialChoices {
     let mut out = kept.clone();
-    // Whether the material is a hidden face layer (blush, tears) describes the
-    // new preparation, like the review lists.
-    match fresh.extensions.get("face_layer") {
-        Some(kind) => { out.extensions.insert("face_layer".into(), kind.clone()); }
-        None => { out.extensions.remove("face_layer"); }
+    // Whether the material is a hidden face layer (blush, tears), and the
+    // surface marks taken from the model's file (two-sided, transparency in
+    // the colour picture), describe the new preparation, like the review lists.
+    use deadlock_project::source_surfaces::{COLOR_ALPHA, TWO_SIDED};
+    for mark in ["face_layer", TWO_SIDED, COLOR_ALPHA] {
+        match fresh.extensions.get(mark) {
+            Some(value) => { out.extensions.insert(mark.into(), value.clone()); }
+            None => { out.extensions.remove(mark); }
+        }
     }
     let Some(earlier) = earlier else { return out };
+    if plain_metal && kept.metalness == earlier.metalness {
+        out.metalness = fresh.metalness.clone();
+    }
     let empty = BTreeMap::new();
     let (kept_textures, earlier_textures, fresh_textures) = (
         kept.textures.as_ref().unwrap_or(&empty),
@@ -1949,6 +2018,43 @@ pub fn own_ankles_default(project: &Project, correction: bool) -> bool {
         .and_then(|receipt| receipt.prepared.rest_alignment.values.get("floor").and_then(|f| f.get("mode")).and_then(|m| m.as_str()).map(|m| m == crate::fitting::SHINS))
         .unwrap_or(false)
 }
+/// The parts of the Smoother hips note (`hip_fixes_note`), one per chosen hip fix;
+/// `preparedNotes.ts` shows each in the interface language.
+pub const HIP_NOTE_PARTS: [&str; 7] = [
+    "hip helper joints follow the thighs ({count} found)",
+    "no hip helper joints in this model",
+    "wider skin hand-over applied",
+    "wider skin hand-over found no skin to change",
+    "push-out helpers added",
+    "no push-out helpers (they need your model's own arm or ankle bones)",
+    "no push-out helpers (the hero's hip or leg bones have other names)",
+];
+/// The Smoother hips note when the model has no skeleton of its own.
+pub const HIP_NOTE_NO_SKELETON: &str = "not used (the model has no skeleton of its own)";
+/// One line of what the chosen hip fixes did (Fit & review → Legs → Smoother hips):
+/// each chosen fix applied, or why it could not reach the model. `pushed` is what
+/// `own_arms::add_hip_push` did (None: the model got no own arm or ankle bones).
+pub fn hip_fixes_note(hips: crate::fitting::HipFixes, rigged: bool, audits: &BTreeMap<String, serde_json::Value>, pushed: Option<crate::own_arms::HipPush>) -> String {
+    let changed = |audit: &str| audits.get(audit).and_then(|a| a.get("meshes")).and_then(serde_json::Value::as_array).into_iter().flatten()
+        .filter_map(|m| m.get("adjusted_vertices").and_then(serde_json::Value::as_u64)).sum::<u64>() > 0;
+    let mut parts: Vec<String> = vec![];
+    if !rigged {
+        parts.push(HIP_NOTE_NO_SKELETON.into());
+    } else {
+        if hips.helpers {
+            // How many hip helper joints the preparation found (the receipt names them).
+            let found = audits.get("hip_helper_skinning").and_then(|a| a.get("helpers")).and_then(serde_json::Value::as_object).map_or(0, |h| h.len());
+            parts.push(if changed("hip_helper_skinning") { HIP_NOTE_PARTS[0].replace("{count}", &found.to_string()) } else { HIP_NOTE_PARTS[1].into() });
+        }
+        if hips.blend {
+            parts.push(HIP_NOTE_PARTS[if changed("hip_blend_skinning") { 2 } else { 3 }].into());
+        }
+        if hips.push {
+            parts.push(HIP_NOTE_PARTS[match pushed { Some(crate::own_arms::HipPush::Added) => 4, None => 5, Some(crate::own_arms::HipPush::NoHeroBone) => 6 }].into());
+        }
+    }
+    format!("Smoother hips: {}.", parts.join("; "))
+}
 /// `fitting::check_unchanged` against a receipt. A model prepared with its arms
 /// fitted to the hero although the own arms were chosen (`own_arms::FALLBACK_AUDIT`)
 /// is also compared as a model with the fitted arms, whose switches (Align arms to
@@ -1982,7 +2088,10 @@ fn tested_cloth(project: &Project) -> bool {
 /// make them from the fitted model is found only after Blender ran.
 pub fn own_arms_use(project: &Project, analysis: &Analysis, options: &PreparationOptions, correction: bool) -> Result<crate::own_arms::Use> {
     use crate::own_arms::{Fallback, Use};
-    let preserving = crate::fitting::mode(options).ok() == Some(crate::fitting::PRESERVE_PROPORTIONS);
+    // A corrected scene reads the choices as the model it corrects was prepared with
+    // (`fitting::correction_mode`), so its own arms are found there too.
+    let fit_mode = if correction { crate::fitting::correction_mode(options) } else { crate::fitting::mode(options) };
+    let preserving = fit_mode.ok() == Some(crate::fitting::PRESERVE_PROPORTIONS);
     if project.model_input_mode == ModelInputMode::Weapon || !preserving || !crate::fitting::own_arms(options).unwrap_or(false) {
         return Ok(Use::Off);
     }
@@ -2020,6 +2129,71 @@ pub struct PartBones {
     pub root: String,
     pub bones: Vec<PartBone>,
 }
+/// Whether the check of the prepared model found a chest pair
+/// (`secondary_bones::chest_pair_bones` on its saved inspection, breast bones
+/// added in Blender included), for the notice beside Breast motion on the
+/// Physics & preview page, whether Breast motion is on or off. None when the
+/// model was not prepared or its inspection cannot be read.
+pub fn chest_pair_found(project: &Project) -> Option<bool> {
+    let (bones, weighted, roles) = saved_rig(project)?;
+    Some(!secondary_bones::chest_pair_bones(&bones, &weighted, &roles).is_empty())
+}
+/// The source rig of the prepared model's saved inspection (bones, weighted
+/// bones) and the project's source body roles. None when the model was not
+/// prepared or the inspection cannot be read.
+fn saved_rig(project: &Project) -> Option<(Vec<Bone>, Vec<String>, BTreeMap<String, String>)> {
+    if project.preparation_report.is_empty() {
+        return None;
+    }
+    #[derive(Deserialize)]
+    struct Kept { analysis_path: String }
+    #[derive(Deserialize)]
+    struct Saved { analysis: Rig }
+    #[derive(Deserialize)]
+    struct Rig { bones: Vec<Bone>, #[serde(default)] weighted_bones: Vec<String> }
+    let path = Path::new(&project.preparation_report);
+    let kept: Kept = load(path).ok()?;
+    let saved: Saved = load(&asset_paths::resolve(&path.parent().unwrap_or(Path::new(".")).join(&kept.analysis_path)).ok()?).ok()?;
+    let roles: BTreeMap<String, String> = project.preparation_options.values.get("source_roles")
+        .map(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_else(|| Some(BTreeMap::new()))?;
+    Some((saved.analysis.bones, saved.analysis.weighted_bones, roles))
+}
+/// Whether the chest pair the check found would move with Breast motion on: a
+/// root a breast rule takes (`secondary_bones::still_breast_bones`) is a moving
+/// part the preparation would keep then (`candidates_motion`), for the hint
+/// beside Breast motion on the Physics & preview page (a named pair that no
+/// rule moves is not, and preparing again does not change that). None when the
+/// model was not prepared or its inspection cannot be read.
+pub fn chest_pair_moves(project: &Project) -> Option<bool> {
+    let (bones, weighted, roles) = saved_rig(project)?;
+    let targets: BTreeMap<String, String> = project.preparation_options.values.get("target_roles")
+        .map(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_else(|| Some(BTreeMap::new()))?;
+    let butts = secondary_bones::butt_motion(&project.preparation_options).ok()?;
+    let still = secondary_bones::still_breast_bones(&bones, &weighted, &roles);
+    let groups = secondary_bones::candidates_motion(&bones, &weighted, &roles, &targets, Some(true), butts).ok()?;
+    Some(groups.iter().any(|g| still.contains(&g.root)))
+}
+/// The kept moving parts (`physics_roots`) that stay on the chest while Breast
+/// motion is off or unset: those a breast rule takes on the prepared model's
+/// saved inspection (`secondary_bones::still_breast_bones`; preparation keeps
+/// none of them then, `selection_for`). Empty with Breast motion on. None when
+/// the model was not prepared or its inspection cannot be read. Analyze holds
+/// them still (`deadlock-cloth-authoring secondary::setup_with`).
+pub fn held_breast_roots(project: &Project) -> Option<Vec<String>> {
+    if secondary_bones::breast_motion(&project.preparation_options).ok()? == Some(true) {
+        return Some(vec![]);
+    }
+    let roots: Vec<String> = match project.preparation_options.values.get("physics_roots") {
+        Some(saved) => serde_json::from_value(saved.clone()).ok()?,
+        None => vec![],
+    };
+    if roots.is_empty() {
+        return Some(vec![]);
+    }
+    let (bones, weighted, roles) = saved_rig(project)?;
+    let still = secondary_bones::still_breast_bones(&bones, &weighted, &roles);
+    Some(roots.into_iter().filter(|r| still.contains(r)).collect())
+}
 /// The bones of each moving part the prepared model keeps, read from the
 /// preparation's receipt and its saved inspection (no Analyze needed, so they
 /// are listed even when Analyze stops on one of them). Each part's bones come
@@ -2034,7 +2208,11 @@ pub fn kept_part_bones(project: &Project) -> Result<Vec<PartBones>> {
         analysis_path: String,
         #[serde(default)]
         preserved_physics_bones: Option<secondary_bones::PreservationPlan>,
+        #[serde(default)]
+        target: Vec<Joint>,
     }
+    #[derive(Deserialize)]
+    struct Joint { name: String, #[serde(default)] parent: Option<String> }
     #[derive(Deserialize)]
     struct Saved { analysis: Rig }
     #[derive(Deserialize)]
@@ -2044,9 +2222,14 @@ pub fn kept_part_bones(project: &Project) -> Result<Vec<PartBones>> {
     let Some(plan) = kept.preserved_physics_bones.filter(|plan| !plan.groups.is_empty()) else { return Ok(vec![]) };
     let saved: Saved = load(&asset_paths::resolve(&path.parent().unwrap_or(Path::new(".")).join(&kept.analysis_path))?)?;
     let parents: BTreeMap<&str, Option<&str>> = saved.analysis.bones.iter().map(|b| (b.name.as_str(), b.parent.as_deref())).collect();
+    // A bone the model hangs outside its part (a drape fan's joint, `secondary_bones::drape_fans`)
+    // hangs in the part as the preparation kept it: its kept parent, named as the model names it.
+    let source_of: BTreeMap<&str, &str> = plan.exported_bones.iter().map(|(s, e)| (e.as_str(), s.as_str())).collect();
+    let kept_parents: BTreeMap<&str, &str> = kept.target.iter()
+        .filter_map(|j| Some((*source_of.get(j.name.as_str())?, *source_of.get(j.parent.as_deref()?)?))).collect();
     Ok(plan.groups.iter().map(|group| {
         let inside = |name: &str| group.source_bones.iter().any(|b| b == name);
-        let parent_of = |name: &str| parents.get(name).copied().flatten().filter(|p| inside(p));
+        let parent_of = |name: &str| parents.get(name).copied().flatten().filter(|p| inside(p)).or_else(|| kept_parents.get(name).copied().filter(|p| inside(p)));
         let mut bones = vec![];
         let mut pending = vec![group.root.as_str()];
         while let Some(name) = pending.pop() {
@@ -2302,6 +2485,101 @@ mod tests {
         layer.extensions.insert("face_layer".into(), serde_json::json!("blush"));
         assert_eq!(refreshed_material(&kept, Some(&kept), &layer).extensions.get("face_layer"), Some(&serde_json::json!("blush")));
         assert!(!refreshed_material(&layer, Some(&layer), &kept).extensions.contains_key("face_layer"));
+    }
+    #[test]
+    fn preparing_again_with_plain_metal_on_drops_a_metalness_that_is_still_the_previous_preparation_s() {
+        use deadlock_project::customization::NumericChoice;
+        let metal = |value: Option<f64>| MaterialChoices { metalness: value.map(NumericChoice::Value), confirmed: Some(true), ..Default::default() };
+        // The previous preparation took Metallic 1 from the file; this one takes none.
+        let (earlier, fresh) = (metal(Some(1.)), metal(None));
+        // Switch off: the project keeps what it had.
+        assert_eq!(refreshed_material_with(&earlier, Some(&earlier), &fresh, false).metalness, Some(NumericChoice::Value(1.)));
+        // Switch on (the app): untouched since that preparation, it follows the new one;
+        assert_eq!(refreshed_material(&earlier, Some(&earlier), &fresh).metalness, None);
+        assert_eq!(refreshed_material_with(&earlier, Some(&earlier), &fresh, true).metalness, None);
+        // a value the user chose stays;
+        assert_eq!(refreshed_material_with(&metal(Some(0.3)), Some(&earlier), &fresh, true).metalness, Some(NumericChoice::Value(0.3)));
+        // without the previous report nothing is replaced.
+        assert_eq!(refreshed_material_with(&earlier, None, &fresh, true).metalness, Some(NumericChoice::Value(1.)));
+        // A first preparation (nothing earlier in the project) has the new value already.
+        assert_eq!(refreshed_material_with(&fresh, Some(&fresh), &fresh, true).metalness, None);
+    }
+    #[test]
+    fn the_surface_marks_of_the_new_preparation_always_arrive() {
+        use deadlock_project::source_surfaces::{COLOR_ALPHA, TWO_SIDED};
+        let plain = MaterialChoices { confirmed: Some(true), ..Default::default() };
+        let mut marked = plain.clone();
+        marked.extensions.insert(TWO_SIDED.into(), serde_json::json!(true));
+        marked.extensions.insert(COLOR_ALPHA.into(), serde_json::json!(true));
+        let out = refreshed_material(&plain, Some(&plain), &marked);
+        assert_eq!((out.extensions.get(TWO_SIDED), out.extensions.get(COLOR_ALPHA)), (Some(&serde_json::json!(true)), Some(&serde_json::json!(true))));
+        let out = refreshed_material(&marked, Some(&marked), &plain);
+        assert!(!out.extensions.contains_key(TWO_SIDED) && !out.extensions.contains_key(COLOR_ALPHA));
+        // With no marks anywhere (every switch off) the material is what it was.
+        assert_eq!(refreshed_material(&plain, Some(&plain), &plain), plain);
+    }
+    #[test]
+    fn the_worker_hears_of_a_surface_switch_only_when_it_is_on() {
+        let request = |on: bool| Request::Prepare {
+            source: "model.fbx".into(),
+            mode: ModelInputMode::RiggedHumanoid,
+            target: Vec::new(),
+            hero_root: "models/heroes_wip/test".into(),
+            options: Default::default(),
+            rotation: [0.; 3],
+            correction: false,
+            garment_source: None,
+            face: None,
+            props: Vec::new(),
+            weapon: None,
+            gun_bones: BTreeMap::new(),
+            breast_bones: None,
+            weapon_source: None,
+            chest_anchor: false,
+            wider_detection: false,
+            knees_from_joints: on,
+            drape_fans: on,
+            thigh_twist: on,
+            hip_helpers: on,
+            hip_blend: on,
+            plain_metal: on,
+            two_sided: on,
+            color_alpha: on,
+            sheets: None,
+        };
+        let off = serde_json::to_value(request(false)).unwrap();
+        for key in ["plain_metal", "two_sided", "color_alpha", "knees_from_joints", "drape_fans", "thigh_twist", "hip_helpers", "hip_blend"] {
+            assert!(off.get(key).is_none(), "{key} written while off");
+        }
+        let on = serde_json::to_value(request(true)).unwrap();
+        for key in ["plain_metal", "two_sided", "color_alpha", "knees_from_joints", "drape_fans", "thigh_twist", "hip_helpers", "hip_blend"] {
+            assert_eq!(on[key], serde_json::json!(true), "{key}");
+        }
+    }
+    #[test]
+    fn the_smoother_hips_note_names_each_chosen_fix_and_why_one_could_not_reach_the_model() {
+        use crate::fitting::HipFixes;
+        use crate::own_arms::HipPush;
+        let changed = |n: u64| serde_json::json!({"meshes": [{"mesh": "a", "adjusted_vertices": 0}, {"mesh": "b", "adjusted_vertices": n}]});
+        let mut audits = BTreeMap::new();
+        audits.insert("hip_helper_skinning".to_string(), changed(0));
+        audits.insert("hip_blend_skinning".to_string(), changed(7));
+        let all = HipFixes { helpers: true, blend: true, push: true };
+        assert_eq!(hip_fixes_note(all, true, &audits, Some(HipPush::Added)),
+            "Smoother hips: no hip helper joints in this model; wider skin hand-over applied; push-out helpers added.");
+        assert_eq!(hip_fixes_note(HipFixes { push: true, ..Default::default() }, true, &audits, Some(HipPush::NoHeroBone)),
+            "Smoother hips: no push-out helpers (the hero's hip or leg bones have other names).");
+        assert_eq!(hip_fixes_note(HipFixes { blend: true, ..Default::default() }, true, &BTreeMap::new(), None),
+            "Smoother hips: wider skin hand-over found no skin to change.");
+        assert_eq!(hip_fixes_note(all, false, &audits, None), "Smoother hips: not used (the model has no skeleton of its own).");
+        // Found helpers: the note says how many (the receipt names them).
+        audits.insert("hip_helper_skinning".to_string(), serde_json::json!({"helpers": {"helper_a": "thigh_l", "helper_b": "thigh_r"}, "meshes": [{"mesh": "a", "adjusted_vertices": 5}]}));
+        assert_eq!(hip_fixes_note(HipFixes { helpers: true, ..Default::default() }, true, &audits, None),
+            "Smoother hips: hip helper joints follow the thighs (2 found).");
+        // One sentence: the page shows a note sentence by sentence.
+        for part in HIP_NOTE_PARTS.iter().chain([&HIP_NOTE_NO_SKELETON]) {
+            assert!(!part.contains(". ") && !part.contains(';'), "{part}");
+        }
     }
     #[test]
     fn a_base_color_picked_by_file_name_is_refreshed_like_any_automatic_pick() {

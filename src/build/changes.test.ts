@@ -9,6 +9,15 @@ import { progressFraction, timeLeft } from '../App';
 
 const base = reference.cases[0].expected as unknown as Project;
 describe('What changed since the last build', () => {
+  it('reads an unticked Smoother hips box (stored off) as the same choice as none stored, and a tick as a change', () => {
+    const now = structuredClone(base);
+    const hips = (value: boolean) => ({ fit_hip_helpers: value, fit_hip_blend: value, fit_hip_push: value });
+    now.preparation_options = { ...base.preparation_options, ...hips(false) } as Project['preparation_options'];
+    expect(changesSince(base, now)).toEqual([]);
+    now.preparation_options = { ...base.preparation_options, ...hips(true) } as Project['preparation_options'];
+    expect(changesSince(base, now)).toEqual(['Smoother hips']);
+    expect(changesSince(now, { ...now, preparation_options: { ...now.preparation_options, ...hips(false) } as Project['preparation_options'] })).toEqual(['Smoother hips']);
+  });
   it('names renamed items and item icons', () => {
     const now = structuredClone(base);
     now.customization = { ...base.customization, item_names: [{ item: 'upgrade_close_range', enabled: true, name: 'Dome Shot' }] };
@@ -29,6 +38,13 @@ describe('What changed since the last build', () => {
     expect(changesSince(base, now)).toEqual(['Jetpack effects']);
     await setLanguage('zh-CN');
     try { expect(t('Jetpack effects')).toBe('喷气背包特效'); } finally { await setLanguage('en'); }
+  });
+  it('names the switch that keeps the hero’s cloth moving on the menu screens', async () => {
+    const now = structuredClone(base);
+    now.customization = { ...base.customization, menu_cloth_model: false };
+    expect(changesSince(base, now)).toEqual(['Cloth on the menu screens']);
+    await setLanguage('zh-CN');
+    try { expect(t('Cloth on the menu screens')).toBe('菜单界面上的布料'); } finally { await setLanguage('en'); }
   });
   it('names the hero tags', () => {
     const now = structuredClone(base);
@@ -142,6 +158,16 @@ describe('What changed since the last build, in Chinese', () => {
     await setLanguage('zh-CN');
     try {
       for (const label of ['Preparation blend', 'Source root', 'Mesh template']) expect(t(label).replace('Blender', '')).not.toMatch(/[A-Za-z]/);
+    } finally { await setLanguage('en'); }
+  });
+
+  it('names every other project path and choice in the interface language, and leaves out the report a copy carries', async () => {
+    const now = { ...structuredClone(base), model_input_mode: 'unrigged_humanoid', imported_source: 'a', original_compiled: 'b', source_overlay: 'c', material_mapping: 'd', material_remap: 'e', skeleton_reference: 'f', copied_report: 'g' } as Project;
+    const labels = changesSince(base, now);
+    expect(labels).toEqual(['Preparation mode', 'Imported source', 'Original compiled model', 'Source overlay', 'Material mapping', 'Skeleton reference']);
+    await setLanguage('zh-CN');
+    try {
+      for (const label of labels) expect(t(label)).not.toMatch(/[A-Za-z]/);
     } finally { await setLanguage('en'); }
   });
 });

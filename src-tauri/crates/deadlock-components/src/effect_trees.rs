@@ -102,6 +102,10 @@ pub struct PartGroupInfo {
     pub id: String,
     pub name: String,
     pub effects: Vec<PartEffectInfo>,
+    /// How Mesh mapping keeps the hero's part (`part_effects::kept`): the
+    /// effects then start shown. Absent when the table names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept_by: Option<crate::part_effects::KeptBy>,
 }
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct PartEffectInfo {
@@ -120,6 +124,7 @@ pub fn part_groups(model: &str, tops: &BTreeSet<String>) -> Vec<PartGroupInfo> {
             id: g.id.clone(),
             name: g.name.clone(),
             effects: g.effects.iter().filter(|e| tops.contains(&casefold(&e.top))).map(|e| PartEffectInfo { target: e.top.clone(), label: e.label.clone(), parts: e.parts.clone() }).collect(),
+            kept_by: g.kept_by.clone(),
         })
         .filter(|g| !g.effects.is_empty())
         .collect()
@@ -701,7 +706,12 @@ fn kept_lights(sites: &[effect_edit::LightSite]) -> String {
         return String::new();
     }
     let kept = sites.iter().filter(|s| s.refusal.is_some()).count();
-    format!("{kept} of its {} lights stay{} as {}: {}", sites.len(), if kept == 1 { "s" } else { "" }, if kept == 1 { "it is" } else { "they are" }, why.join("; "))
+    // Two whole sentences, so the page can show each in the interface language (`effectTexts.ts`).
+    if kept == 1 {
+        format!("1 of its {} lights stays as it is: {}", sites.len(), why.join("; "))
+    } else {
+        format!("{kept} of its {} lights stay as they are: {}", sites.len(), why.join("; "))
+    }
 }
 /// What a part draws, named by its main renderer (`draw_factor`, the first of the strongest).
 fn part_kind(root: &Value, tint: bool, light: &Offer) -> PartKind {

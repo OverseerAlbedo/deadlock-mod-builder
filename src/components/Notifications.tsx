@@ -7,6 +7,7 @@ import { ToolLink } from '../setup/ToolDownloads';
 import { getLanguage, m, t, tc, tpc, useT, type Values } from '../i18n';
 import { T } from '../i18n/T';
 import { countList } from '../build/words';
+import { shownErrorTitle } from './errorTitles';
 
 /** English text the app wrote, with the values put into it, kept as it is and translated
  * where it is drawn (`shownMessage`). */
@@ -64,7 +65,7 @@ function translation(translations: ErrorTranslations | undefined): ErrorTranslat
  * in the interface language when it sent that language, otherwise as they came. */
 export function shownTitle(record: ErrorRecord): string { return record.own?.title ? shownMessage(record.own.title) : shownBackendMessage(record.title, record.translations); }
 /** A backend error's message as it is drawn: in the interface language when the backend sent it. */
-export function shownBackendMessage(message: string, translations: ErrorTranslations | undefined): string { return translation(translations)?.message ?? message; }
+export function shownBackendMessage(message: string, translations: ErrorTranslations | undefined): string { return translation(translations)?.message ?? shownErrorTitle(message); }
 /** The help as it is drawn: in the interface language when the backend sent it (`help` keeps the English). */
 export function shownHelp(help: ErrorHelp | null, translations: ErrorTranslations | undefined): ErrorHelp | null {
   return help && (translation(translations)?.help ?? help);
@@ -87,6 +88,7 @@ export interface AppEvent {
   /** The project it was about. */ project?: string;
   /** Plain sentences, shown in full when the row is opened (successes and warnings). English;
    * drawn translated. */ lines?: (string | Message)[];
+  /** Technical lines as they came (a loader's or the backend's own words), shown only behind Details. */ details?: string[];
   paths?: { label: string; path: string }[];
   /** A page to go to from the row. */ open?: { label: string; page: string };
   /** Failures keep their own copy of the message, the details and the help. */ error?: ErrorRecord;
@@ -99,6 +101,12 @@ export type NewEvent = Omit<AppEvent, 'id' | 'at'>;
 export function addEvent(events: AppEvent[], event: AppEvent): AppEvent[] {
   const replaces = event.kind !== 'error' && event.operation;
   return [event, ...events.filter(old => !(replaces && old.kind !== 'error' && old.operation === event.operation))].slice(0, MAX_EVENTS);
+}
+/** Whether the same event (kind, title, operation, lines and details) is still listed: a notice that comes back
+ * unchanged (a preview that fails to load the same pictures again) is not added twice. */
+export function alreadyListed(events: AppEvent[], event: NewEvent): boolean {
+  const lines = (value: NewEvent) => JSON.stringify((value.lines ?? []).map(line => typeof line === 'string' ? line : englishMessage(line)));
+  return events.some(old => old.kind === event.kind && old.title === event.title && old.operation === event.operation && JSON.stringify(old.titleValues ?? null) === JSON.stringify(event.titleValues ?? null) && lines(old) === lines(event) && JSON.stringify(old.details ?? []) === JSON.stringify(event.details ?? []));
 }
 /** HH:MM of a time in milliseconds. */
 export function shortTime(at: number): string {
@@ -154,6 +162,7 @@ export function eventItems(events: AppEvent[], { go, dismiss, showDetails }: { g
     return { ...common, body: <>
       {event.project && <p><strong>{event.project}</strong></p>}
       {event.lines?.map(line => <p key={typeof line === 'string' ? line : englishMessage(line)}>{shownMessage(line)}</p>)}
+      {event.details?.length ? <details className="notice-details"><summary>{t('Details')}</summary>{event.details.map(line => <p key={line} className="notice-path"><code>{line}</code></p>)}</details> : null}
       {event.paths?.map(({ label, path }) => <p key={label} className="notice-path"><T text="{label}: <code>{path}</code>" values={{ label: t(label), path }}/></p>)}
       {event.open && <div className="notice-actions"><button onClick={() => go(event.open!.page)}>{t(event.open.label)}</button></div>}
     </> };

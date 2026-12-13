@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { addEvent, builtText, eventItems, IGNORED_NOTIFICATIONS, MAX_EVENTS, Notifications, readIgnored, shortTime, topTitle, writeIgnored, type AppEvent, type NotificationItem } from './Notifications';
+import { addEvent, alreadyListed, builtText, eventItems, IGNORED_NOTIFICATIONS, MAX_EVENTS, Notifications, readIgnored, shortTime, topTitle, writeIgnored, type AppEvent, type NotificationItem } from './Notifications';
 
 const result = {prepared: null, compiled: true, vpk: String.raw`C:\Out\pak09_dir.vpk`, installed: String.raw`C:\Deadlock\game\citadel\addons\pak09_dir.vpk`, manifest: null};
 const completed = (id: string, operation = 'build'): AppEvent => ({id, at: 0, kind: 'success', operation, title: 'Build completed', project: 'My mod', lines: [builtText(result)], paths: [{label: 'Output', path: result.vpk}], open: {label: 'Open Build & install', page: 'build'}});
@@ -95,6 +95,16 @@ describe('Notification events and saved choices', () => {
     expect(events.map(event => event.id)).toEqual(['b', 'i', 'f']);
     events = addEvent(events, {...completed('w', 'install'), kind: 'warning'});
     expect(events.map(event => event.id)).toEqual(['w', 'b', 'f']);
+  });
+  it('knows an event that is still listed, so a notice that comes back unchanged is not added twice', () => {
+    const pictures = {kind: 'warning' as const, operation: 'preview-textures', title: 'Pictures did not load in the 3D preview', lines: ['hair: The picture could not be read']};
+    const events = addEvent([], {...pictures, id: 'p', at: 1});
+    expect(alreadyListed(events, pictures)).toBe(true);
+    expect(alreadyListed(events, {...pictures, lines: ['body: The picture could not be read']})).toBe(false);
+    expect(alreadyListed(events, {...pictures, kind: 'error'})).toBe(false);
+    expect(alreadyListed(events, {...pictures, title: 'Selection not applied'})).toBe(false);
+    // Once dismissed, the same notice is listed again when it comes back.
+    expect(alreadyListed([], pictures)).toBe(false);
   });
   it('writes the time as HH:MM', () => {
     expect(shortTime(new Date(2026, 10, 15, 9, 5).getTime())).toBe('09:05');

@@ -3,11 +3,11 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { lookup, setLanguage } from '../i18n';
 import { missingInRust } from '../i18n/backendTextRust';
-import { PREPARED_NOTES, PREPARED_NOTE_VALUES, preparedNote } from './preparedNotes';
+import { EARLIER_PREPARED_NOTES, GUN_FIT_NOTES, gunFitNote, PREPARED_NOTES, PREPARED_NOTE_VALUES, preparedNote } from './preparedNotes';
 import { FIT_NAMES, TAB_NAMES } from './pageNames';
 
 const BLENDER = join(__dirname, '..', '..', 'src-tauri', 'crates', 'deadlock-preparation', 'resources', 'blender');
-const SCRIPTS = ['worker.py', 'material_textures.py', 'blend_source.py', 'scene_isolation.py', 'source_compatibility.py', 'source_helpers.py', 'source_rigs.py', 'weapon_source.py']
+const SCRIPTS = ['worker.py', 'material_textures.py', 'blend_source.py', 'scene_isolation.py', 'source_compatibility.py', 'source_helpers.py', 'source_rigs.py', 'weapon_source.py', 'ability_object.py']
   .map(name => readFileSync(join(BLENDER, name), 'utf8')
     // Adjacent string literals read as one, then the escapes as the string holds them.
     .replace(/(['"])\s*\n\s*f?\1/g, '')
@@ -37,6 +37,20 @@ describe('preparation notes', () => {
     expect(feet).not.toMatch(/[A-Za-z]{3}/);
   });
 
+  it('name Appearance & weapons and its tabs in full, and read a note saved before that alike', async () => {
+    for (const note of PREPARED_NOTES.filter(n => /Appearance|Materials/.test(n))) expect(note, note).toMatch(/Appearance & weapons/);
+    await setLanguage('zh-CN');
+    const now = preparedNote('Body: fully transparent in the source (an expression layer); hidden in the game unless shown in Appearance & weapons → Face → Face details.');
+    const before = preparedNote('Body: fully transparent in the source (an expression layer); hidden in the game unless shown in Appearance > Face details.');
+    expect(now).toBe(before);
+    expect(now).toContain('外观与武器 → 面部 → 面部细节');
+    for (const note of EARLIER_PREPARED_NOTES.filter(n => !n.includes('{'))) {
+      const shown = preparedNote(note.replace(/in Appearance\b/, 'in Appearance & weapons').replace('in Materials', 'in Appearance & weapons → Materials'));
+      expect(shown, note).toBe(preparedNote(note));
+      expect(shown, note).not.toMatch(/[A-Za-z]{3}/);
+    }
+  });
+
   it('fill the values a script puts in', async () => {
     await setLanguage('zh-CN');
     const gun = preparedNote("The gun (Rifle) was fitted to the hero's gun and skinned to weapon_hand_L. Check grip, aim and muzzle position in game.");
@@ -61,5 +75,20 @@ describe('preparation notes', () => {
   it('leave every note as it came in English', () => {
     const note = "The feet reach 4.5 in above the floor (the hero's own soles stand at height 0): the fit lines up the ankles and these feet are shorter than the hero's. Fit & review → Feet → Feet on the floor can stand them on the floor.";
     expect(preparedNote(note)).toBe(note);
+  });
+});
+
+describe('the notes of a gun\'s fit', () => {
+  it('match what weapon.rs writes', () => {
+    expect(missingInRust(GUN_FIT_NOTES, ['src-tauri/crates/deadlock-preparation/src/weapon.rs'])).toEqual([]);
+  });
+  it('read in Chinese, with the distance and the hand', async () => {
+    const muzzle = 'The muzzle ends 223 mm from the original muzzle. Shots and muzzle flashes still come from the original position.';
+    expect(gunFitNote(muzzle)).toBe(muzzle);
+    await setLanguage('zh-CN');
+    expect(gunFitNote(muzzle)).toBe('枪口末端距原枪口 223 毫米。子弹和枪口火焰仍从原来的位置发出。');
+    expect(gunFitNote("Measured from the hero's original gun meshes.")).toBe('按英雄原枪的网格测量。');
+    expect(gunFitNote("Measured from the hero's original left-hand gun.")).toBe('按英雄原来的左手枪测量。');
+    expect(gunFitNote("Measured from the hero's original right-hand gun.")).toBe('按英雄原来的右手枪测量。');
   });
 });

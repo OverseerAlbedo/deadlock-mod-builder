@@ -272,7 +272,7 @@ describe('Operation results', () => {
     expect(screen.getByRole('button',{name:'Build mod'})).toBeDisabled();
     // The acknowledgement sits with the mapping on step 4; the list on Build & install ticks it off.
     nav('Mesh mapping');
-    fireEvent.click(screen.getByLabelText('I have reviewed the LOD appearance and performance tradeoffs'));
+    fireEvent.click(screen.getByLabelText('I have reviewed the detail levels'));
     nav('Build & install');
     expect(screen.getByRole('heading',{name:'Everything on the list from the last analysis is handled'})).toBeInTheDocument();
     await buildMod();
@@ -287,7 +287,7 @@ describe('Operation results', () => {
     mocks.buildProject.mockImplementation(async project => ({project,path:'C:\\P\\mod.dmb.json',result:built}));
     const row = () => screen.getByText(/detail-level strategy/).closest('li')!;
     const rowBox = () => within(row()).getByLabelText('I have reviewed the detail levels');
-    const pageBox = () => screen.getByLabelText('I have reviewed the LOD appearance and performance tradeoffs');
+    const pageBox = () => screen.getByLabelText('I have reviewed the detail levels');
     await start(); nav('Build & install');
     fireEvent.click(screen.getByRole('button',{name:'Analyze project'}));
     await screen.findByRole('heading',{name:'1 issue blocking build'});
@@ -322,7 +322,7 @@ describe('Operation results', () => {
       fireEvent.click(screen.getByRole('button',{name:'Analyze project'}));
       await screen.findByRole('heading',{name:'1 issue blocking build'});
       fireEvent.click(screen.getByRole('button',{name:'Configure detail levels'}));
-      const box = await screen.findByLabelText('I have reviewed the LOD appearance and performance tradeoffs');
+      const box = await screen.findByLabelText('I have reviewed the detail levels');
       await waitFor(() => expect(document.activeElement).toBe(box));
       // The box itself is scrolled to, not the top of its section.
       expect(scrolled.at(-1)?.contains(box)).toBe(true);
@@ -337,7 +337,7 @@ describe('Operation results', () => {
     await screen.findByRole('heading',{name:'1 issue blocking build'});
     // The acknowledgement sits with the mapping on step 4; the list on Build & install ticks it off.
     nav('Mesh mapping');
-    fireEvent.click(screen.getByLabelText('I have reviewed the LOD appearance and performance tradeoffs'));
+    fireEvent.click(screen.getByLabelText('I have reviewed the detail levels'));
     nav('Build & install');
     // A compiler failure leaves the kept list ready.
     mocks.buildProject.mockRejectedValueOnce(failure);
@@ -373,6 +373,20 @@ describe('Operation results', () => {
     await waitFor(()=>expect(screen.getByRole('button',{name:'Choose VPK to validate and install…'})).toBeEnabled());
     fireEvent.click(screen.getByRole('button',{name:'Choose VPK to validate and install…'}));
     await waitFor(()=>expect(rows()).toEqual(['Error: Installation failed','Success: Mod installed']));
+  });
+  it('Validate and install this VPK: the last build reads installed at the top and in its summary', async () => {
+    await analyzed();
+    mocks.buildProject.mockResolvedValue({project:reviewedProject,path:'C:\\P\\vindicta.dmb.json',result:{...built,installed:null}});
+    await buildMod();
+    const card = await screen.findByRole('status',{name:'Last completed build'});
+    expect(card.textContent).toContain('pak09_dir.vpk · not installed');
+    mocks.installProject.mockResolvedValueOnce({path:'C:\\Deadlock\\game\\citadel\\addons\\pak09_dir.vpk'});
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Validate and install this VPK'})).toBeEnabled());
+    fireEvent.click(screen.getByRole('button',{name:'Validate and install this VPK'}));
+    await waitFor(()=>expect(mocks.installProject).toHaveBeenCalledWith(expect.anything(),'C:\\Out\\pak09_dir.vpk',false));
+    await waitFor(()=>expect(screen.getByRole('status',{name:'Last completed build'}).textContent).toContain('pak09_dir.vpk · installed'));
+    expect(screen.queryByText('Not installed')).toBeNull();
+    expect(screen.queryByRole('button',{name:'Validate and install this VPK'})).toBeNull();
   });
   it('Prepare model: prepared and failed', async () => {
     await start(); nav('Prepare model');

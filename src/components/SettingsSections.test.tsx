@@ -31,7 +31,7 @@ const open = (name: string) => fireEvent.click(within(list()).getByRole('button'
 /** What each section holds, by accessible name: a control is visible only in its own section.
  * Controls inside a closed fold are found by the fold's summary. */
 const HOLDS: Record<string, {labels?: (string | RegExp)[]; buttons?: string[]; texts?: string[]}> = {
-  General: {labels: [/^Language/, 'Show New-user setup in the sidebar (Getting started)', 'Default fit for new models', 'Load 3D previews automatically'], buttons: ['Open new-user setup', 'Show ignored notifications again']},
+  General: {labels: [/^Language/, 'Show New-user setup in the sidebar (Getting started)', 'Default fit for new models', 'Breast motion for new models', 'Load 3D previews automatically'], buttons: ['Open new-user setup', 'Show ignored notifications again']},
   Appearance: {buttons: ['Original theme', 'Violet D theme', 'Mint D theme', '+ Customize…']},
   'Folders and tools': {labels: ['Workspace folder', 'Deadlock installation', 'Deadlock game archive', 'Blender executable', 'Source 2 Viewer CLI', 'Community SDK', 'Resource compiler'],
     buttons: ['Detect tools', 'Search a folder…', 'Check paths', 'Test my setup'], texts: ['Path check', 'Get programs and download links']},

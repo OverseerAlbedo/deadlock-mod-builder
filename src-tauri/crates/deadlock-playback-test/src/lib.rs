@@ -22,7 +22,7 @@ pub fn probe(path: &Path) -> Result<serde_json::Value> {
     let skel = deadlock_skeleton::Skeleton::from_value(field(&doc.root, "m_modelSkeleton")?)?;
     let branch = selected(&skel)?;
     require(branch.iter().all(|&j| skel.flags[j] & 0x400008 == 0x400008),
-        "Left-streamer physics is already modified. Restore your original working TangTang VPK before building this revision")?;
+        "Left-streamer physics is already modified. Restore your original working reference VPK before building this revision")?;
     require(
         !arr(&doc.root, "m_vecNmSkeletonRefs")?
             .iter()

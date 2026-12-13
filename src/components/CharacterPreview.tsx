@@ -1,7 +1,6 @@
 // i18n-area: physics
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { t, tp, useLanguage, useT } from '../i18n';
-import { sentences } from '../build/words';
 import type { Project } from '../models';
 import type { ProjectInspection } from '../build/models';
 import type { PreviewScene } from '../preview/packet';
@@ -13,7 +12,8 @@ import type { ModelLabelItem, ModelLabelSet } from '../studio/ModelLabels';
 import { PhysicsLabelsContext } from './physicsLabels';
 import { PreviewLinkContext, STOPPED_BEFORE_MOVING_PARTS, stoppedBeforeMovingParts, type MappingState } from './previewLink';
 import { KIND_LABELS, kindName } from './MotionTuning';
-import { hasColorImages, shownTextureMessage, usePreviewTextures } from '../preview/textures';
+import { hasColorImages, usePreviewTextures } from '../preview/textures';
+import { TextureNote } from '../preview/TextureNote';
 import { modelIdentity, viewChoices } from '../preview/viewChoices';
 import { idOf, useAutoLoad } from '../preview/autoLoad';
 const Viewport = lazy(() => import('../preview/Viewport'));
@@ -130,7 +130,7 @@ export function CharacterPreview({ project, preview, load, busy, report = null, 
   const [footSlot, setFootSlot] = useState<HTMLElement | null>(null);
   return <StudioView title={t('Your character')} className={`character-preview mode-${mode}`} bar={switcher} barRef={setBarSlot} footRef={setFootSlot}
     barEnd={<button className={preview ? '' : 'primary'} disabled={busy || !project.dmx} onClick={load}>{preview ? t('Reload preview') : t('Show my character')}</button>}
-    footer={preview && shading === null && images && failed && textures.message ? <p className="hint">{sentences(t('Showing Solid: the textures could not be loaded.'), shownTextureMessage(textures.message))}</p> : null}>
+    footer={preview && shading === null && images && failed && textures.message ? <TextureNote lead={t('Showing Solid: the textures could not be loaded.')} message={textures.message} failures={textures.failures}/> : null}>
     {mode === 'movement' && mapping && !analyzing && <div className="capability-notice mapping-notice" role="status"><strong>{mapping === 'choice' ? t('Mesh mapping needs a choice') : mapping === 'inputs' ? t('Your choices changed since the last analysis') : t('Mesh mapping changed since the last analysis')}</strong><p>{mapping === 'choice' ? t('Some parts of the hero still need a choice on step 4, Mesh mapping. Choose there, then Analyze to see your moving parts.') : mapping === 'inputs' ? t('What swings here is from the last Analyze. Analyze again to see your moving parts with your current choices.') : t('What swings here is from the last Analyze. Analyze again to see your moving parts with the new mapping.')}</p>{mapping === 'choice' ? openMapping && <button className="primary big-action" onClick={openMapping}>{t('Go to Mesh mapping')}</button> : analyze && <button className="primary big-action" disabled={busy} onClick={() => void analyze()}>{t('Analyze now')}</button>}</div>}
     {mode === 'movement' && !nodes.length && !(mapping && !analyzing) && <div className="capability-notice" role="status"><strong>{analyzing ? t('Analyzing your moving parts…') : stopped ? t('Mesh mappings needed a choice') : analyzed ? t('No moving parts to swing') : t('Moving parts not analyzed yet')}</strong><p>{analyzing ? t('Hair, cloth and tails start swinging here as soon as the analysis finishes.') : stopped ? t(STOPPED_BEFORE_MOVING_PARTS) : analyzed ? t('The analysis found no moving parts for this model: choose Automatic secondary motion under Physics mode and keep hair, cloth and tails as moving parts in Prepare model, then Analyze again.') : t('The movement preview swings the parts recorded by Analyze project; until then the character plays the clips with everything still.')}</p>{analyze && !analyzing && <button className="primary" disabled={busy} onClick={analyze}>{analyzed ? t('Analyze again') : t('Analyze now')}</button>}</div>}
     {mode === 'movement'

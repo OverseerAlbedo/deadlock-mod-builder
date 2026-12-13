@@ -14,11 +14,19 @@
 //! of the butt. Each runs from hip to hip, as far back and as thick as the butt
 //! allows (at most half its depth each) while every moving node stays clear,
 //! so a back panel resting against the butt is stopped right where it rests.
+//! With the `torso_collider` cloth switch (on in this version) a third one
+//! lies lower on the butt and two capsules run along the back
+//! ([`LOWER_HIP_LEVEL`], `torso_colliders`), after every other capsule.
+//! With the `deep_hips` cloth switch (on in this version) the hip capsules
+//! may reach the skin's full depth, and one more lies halfway down the thigh
+//! ([`DEEP_HIP_LEVEL`]), last of all.
 //!
 //! A collider never starts with moving cloth inside it. The thigh capsule
 //! begins a little below the hip joint (a skirt's waistband sits at the hip),
 //! and every radius is reduced until each moving proxy node clears it at rest;
-//! a collider that would become thinner than [`MIN_RADIUS`] is left out.
+//! a collider that would become thinner than [`MIN_RADIUS`] is left out (an
+//! arm collider, with the `arm_spans` cloth switch, covers the part of its
+//! bone it can clear instead; see [`ARM_SPAN_STEP`]).
 //!
 //! Nor does it hold a fixed node deeper than the cloth around it can reach
 //! (issue #4: a chibi's head capsule over the roots of its hair, another model's
@@ -93,6 +101,59 @@ fn quantile95(mut samples: Vec<f64>) -> f64 {
     samples.sort_by(f64::total_cmp);
     samples[((samples.len() - 1) as f64 * 0.95).round() as usize]
 }
+/// With `cloth_switches::Switches::arm_cap`: an arm capsule is no thicker than
+/// this share of its bone's length. Wide sleeves without bones of their own
+/// are skinned to the forearm, so the forearm's skin measured a capsule of
+/// 7.5 in round a 12.4 in forearm on one model (its upper arm: 2.25 in round
+/// 12.3 in), and hair beside the arm rested a quarter inch from it. Arms and
+/// legs measured without such skin stay within about a fifth of their length.
+pub const ARM_RADIUS_SHARE: f64 = 0.25;
+/// An arm capsule's radius measured on its skin (`measured`), capped at
+/// [`ARM_RADIUS_SHARE`] of the bone's length (`length`, joint to joint).
+fn arm_capped(measured: f64, length: f64) -> f64 {
+    if length.is_finite() && length > 0. { measured.min(length * ARM_RADIUS_SHARE) } else { measured }
+}
+/// With `cloth_switches::Switches::arm_spans`: an arm capsule that cannot
+/// clear every moving node over its whole bone is not left out but covers the
+/// part of the bone it can clear. A piece hung on the arm whose root joint
+/// sits on the arm's joint (or with a joint on the arm's bone line) has its
+/// ring of points inside the arm, a fraction of an inch from the bone, so no
+/// capsule along the whole bone clears them: the upper arm (which ends at the
+/// elbow) and the forearm both lost theirs. The capsule's ends are tried in
+/// steps of this share of the bone, from the capsule's own start to its tip...
+pub const ARM_SPAN_STEP: f64 = 0.05;
+/// ...covering at least this share of the bone. Of the spans whose radius
+/// (within [`Clearance`]) is at least [`MIN_RADIUS`], the one with the largest
+/// length times radius is kept.
+pub const ARM_SPAN_SHORTEST: f64 = 0.25;
+/// The span of the bone from `top` to `bottom` (from `start` along it) an arm
+/// capsule of at most `measured` radius keeps clear of `clear`: its two world
+/// ends and its radius, or `None` when no span of [`ARM_SPAN_SHORTEST`] can be
+/// at least [`MIN_RADIUS`] thick.
+fn arm_span(clear: &Clearance, measured: f64, top: V, bottom: V, start: f64, cancel: &CancellationToken) -> Result<Option<([V; 2], f64)>> {
+    let steps = ((1. - start) / ARM_SPAN_STEP).round().max(0.) as usize;
+    let at = |i: usize| (start + i as f64 * ARM_SPAN_STEP).min(1.);
+    let mut best: Option<(f64, [V; 2], f64)> = None;
+    for i in 0..steps {
+        cancel.check()?;
+        for j in i + 1..=steps {
+            let (from, to) = (at(i), at(j));
+            if to - from < ARM_SPAN_SHORTEST - 1e-9 {
+                continue;
+            }
+            let ends = [lerp(top, bottom, from), lerp(top, bottom, to)];
+            let radius = clear.limit(measured, ends[0], ends[1]);
+            if !radius.is_finite() || radius < MIN_RADIUS {
+                continue;
+            }
+            let size = (to - from) * radius;
+            if best.as_ref().is_none_or(|(b, _, _)| size > b + 1e-9) {
+                best = Some((size, ends, radius));
+            }
+        }
+    }
+    Ok(best.map(|(_, ends, radius)| (ends, radius)))
+}
 
 /// The arm capsules (`ARMS`) on `skeleton`: each on the hero's arm bones, also
 /// when the hero names them behind one word (`own_arms::arm_names`), or on the
@@ -123,6 +184,8 @@ pub fn leg_colliders(d: &Dmx, clear: &Clearance, cancel: &CancellationToken) -> 
 /// so each arm capsule is measured on and attached to the twins of its bone and
 /// tip; the hero's own arm bones then get none.
 pub fn leg_colliders_with(d: &Dmx, clear: &Clearance, twins: &std::collections::BTreeSet<String>, cancel: &CancellationToken) -> Result<Vec<ColliderProposal>> {
+    let switches = crate::cloth_switches::switches();
+    let arm_cap = switches.arm_cap;
     let bind = surface::binds(d)?;
     let skeleton = &bind.skeleton;
     let state = transforms::bind_state(skeleton)?;
@@ -131,8 +194,9 @@ pub fn leg_colliders_with(d: &Dmx, clear: &Clearance, twins: &std::collections::
     let meshes = surface::mesh_data(d)?;
     let mut out = vec![];
     let arms = arm_capsules(skeleton, twins);
-    let named = |list: &[(&str, &str, f64)]| list.iter().map(|&(b, t, s)| (b.to_string(), t.to_string(), s)).collect::<Vec<_>>();
-    for (bone, tip, start) in named(&LEGS).into_iter().chain(named(&[NECK])).chain(arms) {
+    let named = |list: &[(&str, &str, f64)]| list.iter().map(|&(b, t, s)| (b.to_string(), t.to_string(), s, false)).collect::<Vec<_>>();
+    let arms = arms.into_iter().map(|(b, t, s)| (b, t, s, true));
+    for (bone, tip, start, arm) in named(&LEGS).into_iter().chain(named(&[NECK])).chain(arms) {
         let (bone, tip) = (bone.as_str(), tip.as_str());
         let (Some(&index), Some(&tip_index)) = (lookup.get(bone), lookup.get(tip)) else { continue };
         let joint = |i: usize| -> V { std::array::from_fn(|row| state.world[i][row][3]) };
@@ -167,14 +231,32 @@ pub fn leg_colliders_with(d: &Dmx, clear: &Clearance, twins: &std::collections::
         if samples.len() < 12 {
             continue;
         }
-        let radius = clear.limit(quantile95(samples), a, bottom);
+        let measured = quantile95(samples);
+        let measured = if arm && arm_cap { arm_capped(measured, norm(sub(bottom, top))) } else { measured };
+        let radius = clear.limit(measured, a, bottom);
         if !radius.is_finite() || radius < MIN_RADIUS {
+            // An arm capsule keeps the part of its bone it can clear (`arm_spans`).
+            if arm && switches.arm_spans {
+                if let Some((ends, radius)) = arm_span(clear, measured, top, bottom, start, cancel)? {
+                    out.push(proposal(&state, index, bone, tip, ends, radius));
+                }
+            }
             continue;
         }
         out.push(proposal(&state, index, bone, tip, [a, bottom], radius));
     }
-    out.extend(hip_colliders(d, &state, &palette, &meshes, clear, cancel)?);
+    out.extend(hip_colliders(d, &state, &palette, &meshes, clear, &HIP_LEVELS, switches.deep_hips, cancel)?);
     out.extend(head_collider(d, &state, &palette, &meshes, clear, cancel)?);
+    // The back and the lower butt (`torso_collider`), after every other
+    // capsule, so those keep their places.
+    if switches.torso_collider {
+        out.extend(hip_colliders(d, &state, &palette, &meshes, clear, &[LOWER_HIP_LEVEL], switches.deep_hips, cancel)?);
+        out.extend(torso_colliders(d, &state, &palette, &meshes, clear, cancel)?);
+    }
+    // The bottom of the butt, about halfway down the thigh (`deep_hips`), last.
+    if switches.deep_hips {
+        out.extend(hip_colliders(d, &state, &palette, &meshes, clear, &[DEEP_HIP_LEVEL], true, cancel)?);
+    }
     Ok(out)
 }
 
@@ -280,16 +362,23 @@ fn proposal(state: &BindState, index: usize, bone: &str, tip: &str, world: [V; 2
 pub const HIP_LEVELS: [f64; 2] = [0., 0.15];
 
 /// The hip capsules on the pelvis, from hip joint to hip joint at each of
-/// [`HIP_LEVELS`]. The butt's depth is the 95th percentile of how far the hip
+/// `levels` ([`HIP_LEVELS`], and with the `torso_collider` cloth switch
+/// [`LOWER_HIP_LEVEL`]). The butt's depth is the 95th percentile of how far the hip
 /// and thigh vertices around hip height reach behind the hip joints. Each
 /// capsule is moved back and thickened (up to half that depth each) as far as
 /// the moving nodes allow, keeping its back surface as far back as possible.
+/// With `deep` (`cloth_switches::Switches::deep_hips`) a capsule may reach the
+/// skin's full depth at its own height ([`deep_reach`]) instead of that
+/// depth: it is moved further back, its radius unchanged.
+#[allow(clippy::too_many_arguments)]
 fn hip_colliders(
     d: &Dmx,
     state: &BindState,
     palette: &[Option<usize>],
     meshes: &std::collections::BTreeMap<String, surface::MeshData>,
     clear: &Clearance,
+    levels: &[f64],
+    deep: bool,
     cancel: &CancellationToken,
 ) -> Result<Vec<ColliderProposal>> {
     let skeleton = &surface::binds(d)?.skeleton;
@@ -325,6 +414,9 @@ fn hip_colliders(
     let half_width = norm(sub(hip_l, hip_r)) / 2.;
     let hips = [pelvis, left, right];
     let mut samples = vec![];
+    // Every such vertex down to below the lowest level (`deep`): height, depth.
+    let mut deep_samples = vec![];
+    let lowest = levels.iter().copied().fold(0., f64::max) + DEEP_BAND;
     for mesh in meshes.values() {
         for (i, p) in mesh.positions.iter().enumerate() {
             if i % 4096 == 0 {
@@ -345,6 +437,9 @@ fn hip_colliders(
             if weight >= 0.5 && behind > 0. && (-thigh * 0.3..=thigh * 0.15).contains(&height) && dot(offset, side).abs() <= half_width {
                 samples.push(behind);
             }
+            if deep && weight >= 0.5 && behind > 0. && (-thigh * lowest..=thigh * 0.15).contains(&height) && dot(offset, side).abs() <= half_width {
+                deep_samples.push((height, behind));
+            }
         }
     }
     if samples.len() < 12 {
@@ -352,12 +447,15 @@ fn hip_colliders(
     }
     let half_depth = quantile95(samples) / 2.;
     let mut out = vec![];
-    for level in HIP_LEVELS {
-        // The best of 17 set-backs from the hip line to half the butt's depth.
-        // Keep the one whose back surface (set-back plus radius) reaches furthest.
+    for &level in levels {
+        // The best of 17 set-backs from the hip line to half the butt's depth
+        // (with `deep`, also 17 to the skin's full depth at this height less
+        // that). Keep the one whose back surface (set-back plus radius) reaches
+        // furthest.
+        let furthest = if deep { deep_reach(&deep_samples, -thigh * level, half_depth) - half_depth } else { 0. };
         let mut best: Option<(f64, [V; 2], f64)> = None;
-        for step in 0..=16 {
-            let set_back = half_depth * step as f64 / 16.;
+        for (step, last) in (0..=16).map(|k| (k, half_depth)).chain((1..=16).filter(|_| furthest > half_depth).map(|k| (k, furthest))) {
+            let set_back = last * step as f64 / 16.;
             let ends = [hip_l, hip_r].map(|p| -> V { std::array::from_fn(|k| p[k] - up[k] * thigh * level + back[k] * set_back) });
             let radius = clear.limit(half_depth, ends[0], ends[1]);
             let reach = set_back + radius;
@@ -368,6 +466,142 @@ fn hip_colliders(
         if let Some((_, ends, radius)) = best {
             out.push(proposal(state, pelvis, "pelvis", "pelvis", ends, radius));
         }
+    }
+    Ok(out)
+}
+
+/// With `cloth_switches::Switches::deep_hips`: a hip capsule this many thigh
+/// lengths below the hip joints, about halfway down the thigh, where the
+/// bottom of the butt lies below the other capsules and only the thigh
+/// capsule, a little short of the skin, covers it.
+pub const DEEP_HIP_LEVEL: f64 = 0.5;
+/// With `cloth_switches::Switches::deep_hips`: the skin's depth behind the hip
+/// line is also measured this many thigh lengths below the lowest capsule.
+const DEEP_BAND: f64 = 0.15;
+/// With `cloth_switches::Switches::deep_hips`: how far behind the hip line the
+/// skin reaches at `height` (along the body's up axis, from the hip line):
+/// the deepest of `samples` (height, depth behind the hip line) within
+/// `half_depth` above or below it, 0 when there are fewer than 12. The hip
+/// capsules otherwise reach the 95th percentile of the butt's depth over a band
+/// of heights: their back surfaces lay 0.2 to 1.2 in inside a model's skin,
+/// so a coat hung from the chest could pass into the butt in a stride.
+fn deep_reach(samples: &[(f64, f64)], height: f64, half_depth: f64) -> f64 {
+    let near: Vec<f64> = samples.iter().filter(|(h, _)| (h - height).abs() <= half_depth).map(|(_, b)| *b).collect();
+    if near.len() < 12 {
+        return 0.;
+    }
+    near.into_iter().fold(0., f64::max)
+}
+
+/// With `cloth_switches::Switches::torso_collider`: a third hip capsule this
+/// many thigh lengths below the hip joints, at the bottom of the butt, where a
+/// coat's back panel hangs past the two higher ones.
+pub const LOWER_HIP_LEVEL: f64 = 0.3;
+
+/// With `cloth_switches::Switches::torso_collider`: the back capsules, so a
+/// coat hung from the chest cannot pass through the back when the hero turns
+/// or runs (the hero skeleton has no back collider; Valve's heroes have a
+/// spine capsule). They run along the spine in two pieces, from the pelvis
+/// joint to the spine joint nearest the middle and from there to the highest
+/// spine joint, so a cloth root fixed inside the chest (whose nearest cloth a
+/// capsule must leave a way out to, see [`Clearance`]) thins only the upper
+/// one. Each is measured as the hip capsules are: the back's depth is the 95th
+/// percentile of how far the skin mostly weighted to the spine bones reaches
+/// behind its line (along its middle, within the hips' width), and the capsule
+/// is moved back and thickened (up to half that depth each) as far as the
+/// moving nodes allow, keeping its back surface as far back as possible. Each
+/// is held by the spine bone nearest its middle; one thinner than
+/// [`MIN_RADIUS`] is left out.
+fn torso_colliders(
+    d: &Dmx,
+    state: &BindState,
+    palette: &[Option<usize>],
+    meshes: &std::collections::BTreeMap<String, surface::MeshData>,
+    clear: &Clearance,
+    cancel: &CancellationToken,
+) -> Result<Vec<ColliderProposal>> {
+    let skeleton = &surface::binds(d)?.skeleton;
+    let lookup = skeleton.indices();
+    let (Some(&pelvis), Some(&left), Some(&right)) = (lookup.get("pelvis"), lookup.get("leg_upper_L"), lookup.get("leg_upper_R")) else {
+        return Ok(vec![]);
+    };
+    let joint = |i: usize| -> V { std::array::from_fn(|row| state.world[i][row][3]) };
+    let up = match lookup.get("head") {
+        Some(&head) if norm(sub(joint(head), joint(pelvis))) > 1e-3 => {
+            let v = sub(joint(head), joint(pelvis));
+            v.map(|x| x / norm(v))
+        }
+        _ => [0., 0., 1.],
+    };
+    let spine: Vec<usize> = skeleton.names.iter().enumerate().filter(|(_, n)| n.starts_with("spine_")).map(|(i, _)| i).collect();
+    let height = |i: usize| dot(sub(joint(i), joint(pelvis)), up);
+    let Some(&top) = spine.iter().max_by(|&&a, &&b| height(a).total_cmp(&height(b))) else { return Ok(vec![]) };
+    let lateral = sub(joint(left), joint(right));
+    let side = sub(lateral, up.map(|x| x * dot(lateral, up)));
+    if norm(side) < 1e-3 || height(top) < 1e-3 {
+        return Ok(vec![]);
+    }
+    let side = side.map(|x| x / norm(side));
+    // The hero faces forward along side x up (Source: +Y left, +Z up, +X forward).
+    let back = cross(side, up).map(|x| -x);
+    let half_width = norm(lateral) / 2.;
+    // The spine joint nearest the middle height, strictly between the ends.
+    let middle = spine.iter().copied()
+        .filter(|&i| height(i) > 1e-3 && height(i) < height(top) - 1e-3)
+        .min_by(|&a, &b| (height(a) - height(top) / 2.).abs().total_cmp(&(height(b) - height(top) / 2.).abs()));
+    let pieces = match middle {
+        Some(m) => vec![(pelvis, m), (m, top)],
+        None => vec![(pelvis, top)],
+    };
+    let mut out = vec![];
+    for (from, to) in pieces {
+        let (bottom, upper) = (joint(from), joint(to));
+        let mut samples = vec![];
+        for mesh in meshes.values() {
+            for (i, p) in mesh.positions.iter().enumerate() {
+                if i % 4096 == 0 {
+                    cancel.check()?;
+                }
+                if !mesh.drawn[i] {
+                    continue;
+                }
+                let weight: f64 = mesh.joints[i]
+                    .iter()
+                    .zip(&mesh.weights[i])
+                    .filter(|(slot, _)| palette.get(**slot).copied().flatten().is_some_and(|b| spine.contains(&b)))
+                    .map(|(_, w)| *w)
+                    .sum();
+                if weight < 0.5 {
+                    continue;
+                }
+                let (_, t) = segment_distance(*p, bottom, upper);
+                let offset = sub(*p, lerp(bottom, upper, t));
+                let behind = dot(offset, back);
+                if (0.1..=0.9).contains(&t) && behind > 0. && dot(offset, side).abs() <= half_width {
+                    samples.push(behind);
+                }
+            }
+        }
+        if samples.len() < 12 {
+            continue;
+        }
+        let half_depth = quantile95(samples) / 2.;
+        // The best of 17 set-backs from the spine to half the back's depth: the
+        // one whose back surface (set-back plus radius) reaches furthest.
+        let mut best: Option<(f64, [V; 2], f64)> = None;
+        for step in 0..=16 {
+            let set_back = half_depth * step as f64 / 16.;
+            let ends = [bottom, upper].map(|p| -> V { std::array::from_fn(|k| p[k] + back[k] * set_back) });
+            let radius = clear.limit(half_depth, ends[0], ends[1]);
+            let reach = set_back + radius;
+            if radius.is_finite() && radius >= MIN_RADIUS && best.as_ref().is_none_or(|(r, _, _)| reach > r + 1e-9) {
+                best = Some((reach, ends, radius));
+            }
+        }
+        let Some((_, ends, radius)) = best else { continue };
+        let centre = lerp(bottom, upper, 0.5);
+        let holder = spine.iter().copied().min_by(|&a, &b| norm(sub(joint(a), centre)).total_cmp(&norm(sub(joint(b), centre)))).unwrap_or(to);
+        out.push(proposal(state, holder, &skeleton.names[holder], &skeleton.names[to], ends, radius));
     }
     Ok(out)
 }
@@ -421,6 +655,51 @@ impl Clearance {
         let anchors = self.anchors.iter().map(|(p, reach)| segment_distance(*p, a, b).0 + reach - CLEARANCE);
         moving.chain(anchors).fold(radius, f64::min)
     }
+}
+
+/// With `cloth_switches` point_radius: the automatic proxy `proxy` with each
+/// point's collision radius (its `cloth_collision_radius` map) at most the
+/// room it has at rest to the nearest of `colliders`, less [`CLEARANCE`] (0
+/// where it has none), so no point starts inside a capsule because of its
+/// radius. The capsules stay as they are: growing their clearance by the
+/// radius instead would thin or drop them (a back capsule is only about an
+/// inch thick) for every other piece. A proxy without that map, or whose radii
+/// all fit, is returned as it is.
+pub fn fit_radii(proxy: Vec<u8>, colliders: &[ColliderProposal]) -> Result<Vec<u8>> {
+    const NAME: &str = "cloth_collision_radius$0";
+    let d = Dmx::parse(proxy.clone())?;
+    let Some((state, vertex)) = d.elements.iter().enumerate().find(|(_, e)| e.kind == "DmeVertexData" && e.get("cloth_enable$0").is_some()) else {
+        return Ok(proxy);
+    };
+    if vertex.get(NAME).is_none() {
+        return Ok(proxy);
+    }
+    let positions = surface::floats(&d, vertex, "position$0", 42, 3)?;
+    let radii = surface::floats(&d, vertex, NAME, 35, 1)?;
+    if radii.len() * 3 != positions.len() {
+        return Err(crate::invalid("Automatic proxy maps do not match its points."));
+    }
+    let fitted: Vec<f64> = radii
+        .iter()
+        .enumerate()
+        .map(|(i, &r)| {
+            if r <= 0. {
+                return r;
+            }
+            let p = [positions[3 * i], positions[3 * i + 1], positions[3 * i + 2]];
+            let room = colliders
+                .iter()
+                .map(|c| segment_distance(p, c.endpoints_world[0], c.endpoints_world[1]).0 - c.radius_world - CLEARANCE)
+                .fold(f64::INFINITY, f64::min);
+            r.min(room).max(0.)
+        })
+        .collect();
+    if fitted.iter().zip(&radii).all(|(a, b)| (*a as f32) == (*b as f32)) {
+        return Ok(proxy);
+    }
+    let mut out = surface::Editable::new(&d);
+    out.set(state, NAME, 35, surface::numeric_f32(fitted))?;
+    out.bytes()
 }
 
 #[cfg(test)]
@@ -492,6 +771,408 @@ mod tests {
         assert_eq!(grid.nearest([4., 0., 0.], 3.), Some(1.));
         assert_eq!(grid.nearest([0., 4.5, 0.], 3.), None);
         assert!((grid.nearest([0., 4.5, 0.], 5.).unwrap() - 4.5).abs() < 1e-12);
+    }
+    #[test]
+    fn with_the_switch_a_sleeve_s_skin_does_not_swell_the_arm_capsule() {
+        // A 12.4 in forearm whose skin is 1.8 in round the bone, with a wide
+        // sleeve skinned to it 7.5 in out (a fifth of its skin).
+        let mut sleeve: Vec<f64> = (0..80).map(|_| 1.8).collect();
+        sleeve.extend((0..20).map(|_| 7.5));
+        let measured = quantile95(sleeve);
+        assert_eq!(measured, 7.5);
+        assert!((arm_capped(measured, 12.4) - 3.1).abs() < 1e-12);
+        // An ordinary arm keeps its measure; so does a bone without length.
+        assert_eq!(arm_capped(2.25, 12.3), 2.25);
+        assert_eq!(arm_capped(2.25, 0.), 2.25);
+        assert!(crate::cloth_switches::SWITCHES.arm_cap, "on in this version");
+    }
+    /// A body with a left arm held out along +y (Z up): pelvis, chest, upper
+    /// arm 12 in long from y 6, forearm 12 in long from y 18, hand at y 30.
+    /// Each arm bone carries a tube of skin `skin` in round it; `sleeve` puts
+    /// that many of each forearm ring's 12 vertices `sleeve.1` in out instead
+    /// (a wide sleeve skinned to the forearm). With `piece`, a moving piece
+    /// hangs from the forearm with its root joint on the elbow joint, a short
+    /// side joint on the forearm's own line halfway to the hand, and three
+    /// joints hanging down from the root, each carrying a ribbon of mesh.
+    fn arm_model(skin: f64, sleeve: (usize, f64), piece: bool) -> Dmx {
+        use deadlock_skeleton::export::{export_bytes, PreparedFace, PreparedMesh, PreparedReport};
+        let mut bones: Vec<(&str, i32, V)> = vec![
+            ("pelvis", -1, [0., 0., 40.]),
+            ("chest", 0, [0., 0., 15.]),
+            ("arm_upper_L", 1, [0., 6., 0.]),
+            ("arm_lower_L", 2, [0., 12., 0.]),
+            ("hand_L", 3, [0., 12., 0.]),
+        ];
+        if piece {
+            bones.extend([
+                ("dmb_secondary_piece_0", 3, [0., 0., 0.]),
+                ("dmb_secondary_piece_side", 5, [0., 6., 0.]),
+                ("dmb_secondary_piece_1", 5, [0., 3., -6.]),
+                ("dmb_secondary_piece_2", 7, [0., 2., -7.]),
+                ("dmb_secondary_piece_3", 8, [0., 2., -7.]),
+            ]);
+        }
+        let n = bones.len();
+        let skeleton = deadlock_skeleton::Skeleton {
+            names: bones.iter().map(|b| b.0.to_string()).collect(),
+            parents: bones.iter().map(|b| b.1).collect(),
+            positions: bones.iter().map(|b| b.2).collect(),
+            rotations: vec![[0., 0., 0., 1.]; n],
+            scales: vec![1.; n],
+            flags: vec![],
+        };
+        let mut mesh = PreparedMesh { name: "body".into(), positions: vec![], normals: vec![], uvs: vec![vec![]], colors: vec![], tangents: vec![], weights: vec![], faces: vec![], extra: Default::default() };
+        let triangle = |mesh: &mut PreparedMesh, v: [usize; 3]| {
+            let corner = mesh.normals.len();
+            for _ in 0..3 {
+                mesh.normals.push([0., 0., 1.]);
+                mesh.uvs[0].push([0., 0.]);
+            }
+            mesh.faces.push(PreparedFace { vertices: v.to_vec(), corners: (corner..corner + 3).collect(), material: "models/sample/body.vmat".into() });
+        };
+        // Tubes of skin round the arm bones: rings 1 in apart, 12 vertices each.
+        for (bone, from) in [("arm_upper_L", 6.), ("arm_lower_L", 18.)] {
+            let first = mesh.positions.len();
+            for ring in 0..12 {
+                for k in 0..12 {
+                    let angle = k as f64 * std::f64::consts::TAU / 12.;
+                    let wide = bone == "arm_lower_L" && k < sleeve.0;
+                    let r = if wide { sleeve.1 } else { skin };
+                    mesh.positions.push([r * angle.cos(), from + 0.5 + ring as f64, 55. + r * angle.sin()]);
+                    mesh.weights.push(vec![(bone.to_string(), 1.)]);
+                }
+            }
+            for ring in 0..11 {
+                for k in 0..12 {
+                    let (a, b) = (first + ring * 12 + k, first + ring * 12 + (k + 1) % 12);
+                    triangle(&mut mesh, [a, b, a + 12]);
+                    triangle(&mut mesh, [b, b + 12, a + 12]);
+                }
+            }
+        }
+        // The piece's ribbons: two vertices 0.5 in either side of each joint
+        // (forward and back), from the joint to the next one.
+        if piece {
+            let world: BTreeMap<&str, V> = [
+                ("dmb_secondary_piece_0", [0., 18., 55.]),
+                ("dmb_secondary_piece_side", [0., 24., 55.]),
+                ("dmb_secondary_piece_1", [0., 21., 49.]),
+                ("dmb_secondary_piece_2", [0., 23., 42.]),
+                ("dmb_secondary_piece_3", [0., 25., 35.]),
+            ]
+            .into_iter()
+            .collect();
+            for (from, to) in [
+                ("dmb_secondary_piece_0", "dmb_secondary_piece_side"),
+                ("dmb_secondary_piece_0", "dmb_secondary_piece_1"),
+                ("dmb_secondary_piece_1", "dmb_secondary_piece_2"),
+                ("dmb_secondary_piece_2", "dmb_secondary_piece_3"),
+            ] {
+                let first = mesh.positions.len();
+                for (end, bone) in [(world[from], from), (lerp(world[from], world[to], 0.5), from), (world[to], to)] {
+                    for x in [-0.5, 0.5] {
+                        mesh.positions.push([x, end[1], end[2]]);
+                        mesh.weights.push(vec![(bone.to_string(), 1.)]);
+                    }
+                }
+                for row in 0..2 {
+                    let a = first + row * 2;
+                    triangle(&mut mesh, [a, a + 1, a + 2]);
+                    triangle(&mut mesh, [a + 1, a + 3, a + 2]);
+                }
+            }
+        }
+        Dmx::parse(export_bytes(&PreparedReport { meshes: vec![mesh], extra: Default::default() }, &skeleton).unwrap().0).unwrap()
+    }
+    use std::collections::{BTreeMap, BTreeSet};
+    fn arm_colliders(d: &Dmx, clear: &Clearance, on: crate::cloth_switches::Switches) -> BTreeMap<String, ColliderProposal> {
+        crate::cloth_switches::with(on, || leg_colliders_with(d, clear, &BTreeSet::new(), &CancellationToken::new()).unwrap())
+            .into_iter()
+            .filter(|c| c.bone.starts_with("arm_"))
+            .map(|c| (c.bone.clone(), c))
+            .collect()
+    }
+    #[test]
+    fn with_the_switch_the_collider_pass_caps_a_forearm_swollen_by_a_wide_sleeve() {
+        use crate::cloth_switches::Switches;
+        // A quarter of each forearm ring is a wide sleeve 7.5 in out: the 95th
+        // percentile of the forearm's skin is the sleeve.
+        let d = arm_model(1.8, (3, 7.5), false);
+        let off = arm_colliders(&d, &Clearance::default(), Switches::OFF);
+        let on = arm_colliders(&d, &Clearance::default(), Switches { arm_cap: true, ..Switches::OFF });
+        assert_eq!(off.keys().collect::<Vec<_>>(), ["arm_lower_L", "arm_upper_L"]);
+        assert_eq!(on.keys().collect::<Vec<_>>(), ["arm_lower_L", "arm_upper_L"]);
+        // Off: the sleeve's measure. On: a quarter of the 12 in forearm.
+        assert!((off["arm_lower_L"].radius_world - 7.5).abs() < 1e-4, "{}", off["arm_lower_L"].radius_world);
+        assert!((on["arm_lower_L"].radius_world - 12. * ARM_RADIUS_SHARE).abs() < 1e-4, "{}", on["arm_lower_L"].radius_world);
+        // The upper arm (1.8 in round 12 in) is thinner than its cap either way.
+        for c in [&off["arm_upper_L"], &on["arm_upper_L"]] {
+            assert!((c.radius_world - 1.8).abs() < 1e-4, "{}", c.radius_world);
+        }
+        // Only the radius changes: the capsule runs from joint to tip as before.
+        assert_eq!(on["arm_lower_L"].endpoints_world, off["arm_lower_L"].endpoints_world);
+        assert_eq!(serde_json::to_value(&on["arm_upper_L"]).unwrap(), serde_json::to_value(&off["arm_upper_L"]).unwrap());
+        // Still within the moving nodes: a node 2.5 in from the forearm leaves 2.25.
+        let near = Clearance { moving: vec![[2.5, 24., 55.]], anchors: vec![] };
+        let capped = arm_colliders(&d, &near, Switches { arm_cap: true, ..Switches::OFF });
+        assert!((capped["arm_lower_L"].radius_world - (2.5 - CLEARANCE)).abs() < 1e-4, "{}", capped["arm_lower_L"].radius_world);
+    }
+    /// A piece hung from the forearm with its root on the elbow joint: through
+    /// the whole automatic setup (proxy, clearance, colliders).
+    fn piece_setup(on: crate::cloth_switches::Switches) -> crate::secondary::Setup {
+        use deadlock_project::{customization::SecondaryMotion, Project};
+        let d = arm_model(1.8, (0, 0.), true);
+        let mut skeleton = surface::binds(&d).unwrap().skeleton;
+        skeleton.flags = vec![64; skeleton.names.len()];
+        let extra: Vec<String> = skeleton.names.iter().filter(|n| n.starts_with("dmb_secondary_")).cloned().collect();
+        use sha2::Digest;
+        let source = deadlock_skeleton::extensions::SourceBinding {
+            source_sha256: format!("{:x}", sha2::Sha256::digest(d.bytes())),
+            original_sha256: "0".repeat(64),
+            skeleton,
+            extra_names: extra.clone(),
+            required_extra_names: extra,
+        };
+        let mut p = Project::default();
+        p.original_model = "models/heroes/independent_fixture/model.vmdl".into();
+        p.customization.enabled = Some(true);
+        p.customization.secondary_motion = Some(SecondaryMotion {
+            enabled: Some(true),
+            preset: Some("automatic".into()),
+            part_kinds: Some(BTreeMap::from([("piece_0".to_string(), "accessory".to_string())])),
+            ..Default::default()
+        });
+        p.preparation_options.values.insert("preserve_physics_bones".into(), true.into());
+        p.preparation_options.values.insert("physics_roots".into(), serde_json::json!(["piece_0"]));
+        crate::cloth_switches::with(on, || crate::secondary::setup(&p, &d, Some(&source), &CancellationToken::new()).unwrap().unwrap())
+    }
+    #[test]
+    fn with_the_switch_an_arm_keeps_capsules_clear_of_a_piece_hung_on_its_elbow() {
+        use crate::cloth_switches::Switches;
+        assert!(crate::cloth_switches::SWITCHES.arm_spans, "on in this version");
+        let (off, on) = (piece_setup(Switches::OFF), piece_setup(Switches { arm_spans: true, ..Switches::OFF }));
+        assert_eq!(on.proxy, off.proxy);
+        let clear = Clearance::of(&Dmx::parse(on.proxy.clone()).unwrap()).unwrap();
+        // The piece's rings at the elbow and on the forearm's line lie inside the arm.
+        let (elbow, hand): (V, V) = ([0., 18., 55.], [0., 30., 55.]);
+        assert!(clear.moving.iter().any(|p| norm(sub(*p, elbow)) < 1.), "a moving node at the elbow");
+        assert!(clear.moving.iter().any(|p| segment_distance(*p, lerp(elbow, hand, 0.4), lerp(elbow, hand, 0.6)).0 < 1.), "a moving node on the forearm");
+        let arms = |s: &crate::secondary::Setup| s.body_colliders.iter().filter(|c| c.bone.starts_with("arm_")).cloned().collect::<Vec<_>>();
+        // Off: no arm capsule clears them, so both arm bones have none.
+        assert!(arms(&off).is_empty(), "{:?}", arms(&off));
+        // On: each arm bone keeps a capsule over the part of it that is clear,
+        // every moving node at least CLEARANCE outside it.
+        let kept = arms(&on);
+        assert_eq!(kept.iter().map(|c| c.bone.as_str()).collect::<Vec<_>>(), ["arm_upper_L", "arm_lower_L"]);
+        for c in &kept {
+            assert!(c.radius_world >= MIN_RADIUS && c.radius_world <= 1.8 + 1e-6, "{}: {}", c.bone, c.radius_world);
+            for p in &clear.moving {
+                let (distance, _) = segment_distance(*p, c.endpoints_world[0], c.endpoints_world[1]);
+                assert!(distance - c.radius_world >= CLEARANCE - 1e-6, "{} holds a moving node: {distance} vs {}", c.bone, c.radius_world);
+            }
+            for (p, reach) in &clear.anchors {
+                assert!(c.radius_world - segment_distance(*p, c.endpoints_world[0], c.endpoints_world[1]).0 < *reach);
+            }
+            // Each covers at least ARM_SPAN_SHORTEST of its 12 in bone and stops short of the elbow.
+            let length = norm(sub(c.endpoints_world[1], c.endpoints_world[0]));
+            assert!(length >= 12. * ARM_SPAN_SHORTEST - 1e-6, "{}: {length}", c.bone);
+            assert!(c.endpoints_world.iter().all(|e| norm(sub(*e, elbow)) > 1.), "{}: {:?}", c.bone, c.endpoints_world);
+        }
+        // The other colliders are the same either way.
+        let others = |s: &crate::secondary::Setup| s.body_colliders.iter().filter(|c| !c.bone.starts_with("arm_")).cloned().collect::<Vec<_>>();
+        assert_eq!(serde_json::to_value(others(&on)).unwrap(), serde_json::to_value(others(&off)).unwrap());
+    }
+    #[test]
+    fn an_arm_span_is_the_largest_clear_part_of_the_bone() {
+        let (top, bottom) = ([0., 0., 0.], [0., 12., 0.]);
+        let c = CancellationToken::new();
+        // Nothing in the way: the whole bone from its start.
+        let (ends, radius) = arm_span(&Clearance::default(), 2., top, bottom, 0.2, &c).unwrap().unwrap();
+        assert_eq!(radius, 2.);
+        assert!(norm(sub(ends[0], [0., 2.4, 0.])) < 1e-9 && norm(sub(ends[1], bottom)) < 1e-9, "{ends:?}");
+        // Moving nodes at the tip joint: the span stops where it clears them by CLEARANCE.
+        let tip = Clearance { moving: vec![[0.45, 12., 0.], [-0.45, 12., 0.]], anchors: vec![] };
+        let (ends, radius) = arm_span(&tip, 2., top, bottom, 0.2, &c).unwrap().unwrap();
+        assert_eq!(radius, 2.);
+        assert!(ends[1][1] <= 12. - 2.2 + 1e-9 && ends[1][1] > 12. - 2.2 - 12. * ARM_SPAN_STEP, "{ends:?}");
+        // Nodes all along the bone: no span is left.
+        let along = Clearance { moving: (0..=24).map(|k| [0.3, k as f64 * 0.5, 0.]).collect(), anchors: vec![] };
+        assert_eq!(arm_span(&along, 2., top, bottom, 0., &c).unwrap(), None);
+    }
+    /// A torso on the hero skeleton: pelvis at 40 in, four spine joints 4 in
+    /// apart above it, hips 4 in to each side and 2 in below, thighs 18 in.
+    /// The back's skin lies 3 in behind the spine (an oval tube 8 in deep and
+    /// 12 in wide, its front 5 in ahead), weighted to the spine bone at its
+    /// height; the butt's skin, weighted to the pelvis, lies 4 in behind the
+    /// hips.
+    fn torso_model() -> Dmx {
+        torso_model_with(false)
+    }
+    /// [`torso_model`]; with `low` the butt also reaches down to 26 in, 6 in
+    /// behind the hips below 32 in.
+    fn torso_model_with(low: bool) -> Dmx {
+        use deadlock_skeleton::export::{export_bytes, PreparedFace, PreparedMesh, PreparedReport};
+        let bones: [(&str, i32, V); 10] = [
+            ("pelvis", -1, [0., 0., 40.]),
+            ("spine_0", 0, [0., 0., 4.]),
+            ("spine_1", 1, [0., 0., 4.]),
+            ("spine_2", 2, [0., 0., 4.]),
+            ("spine_3", 3, [0., 0., 4.]),
+            ("head", 4, [0., 0., 10.]),
+            ("leg_upper_L", 0, [0., 4., -2.]),
+            ("leg_lower_L", 6, [0., 0., -18.]),
+            ("leg_upper_R", 0, [0., -4., -2.]),
+            ("leg_lower_R", 8, [0., 0., -18.]),
+        ];
+        let skeleton = deadlock_skeleton::Skeleton {
+            names: bones.iter().map(|b| b.0.to_string()).collect(),
+            parents: bones.iter().map(|b| b.1).collect(),
+            positions: bones.iter().map(|b| b.2).collect(),
+            rotations: vec![[0., 0., 0., 1.]; 10],
+            scales: vec![1.; 10],
+            flags: vec![],
+        };
+        let mut mesh = PreparedMesh { name: "body".into(), positions: vec![], normals: vec![], uvs: vec![vec![]], colors: vec![], tangents: vec![], weights: vec![], faces: vec![], extra: Default::default() };
+        let triangle = |mesh: &mut PreparedMesh, v: [usize; 3]| {
+            let corner = mesh.normals.len();
+            for _ in 0..3 {
+                mesh.normals.push([0., 0., 1.]);
+                mesh.uvs[0].push([0., 0.]);
+            }
+            mesh.faces.push(PreparedFace { vertices: v.to_vec(), corners: (corner..corner + 3).collect(), material: "models/sample/body.vmat".into() });
+        };
+        // The torso: rings 1 in apart from 40.5 to 56.5 in, 16 vertices each.
+        for ring in 0..17 {
+            let z = 40.5 + ring as f64;
+            let bone = ["spine_0", "spine_1", "spine_2", "spine_3"][((z - 40.) / 4.).floor().min(3.) as usize];
+            for k in 0..16 {
+                let angle = k as f64 * std::f64::consts::TAU / 16.;
+                mesh.positions.push([1. + 4. * angle.cos(), 6. * angle.sin(), z]);
+                mesh.weights.push(vec![(bone.to_string(), 1.)]);
+            }
+        }
+        for ring in 0..16 {
+            for k in 0..16 {
+                let (a, b) = (ring * 16 + k, ring * 16 + (k + 1) % 16);
+                triangle(&mut mesh, [a, b, a + 16]);
+                triangle(&mut mesh, [b, b + 16, a + 16]);
+            }
+        }
+        // The butt: a sheet 4 in behind the hips, 9 vertices across, from 33 to 40 in.
+        let first = mesh.positions.len();
+        let bottom = if low { 26 } else { 33 };
+        for row in 0..41 - bottom {
+            let z = (bottom + row) as f64;
+            for k in 0..9 {
+                mesh.positions.push([if z < 32. { -6. } else { -4. }, -4. + k as f64, z]);
+                mesh.weights.push(vec![("pelvis".to_string(), 1.)]);
+            }
+        }
+        for row in 0..40 - bottom as usize {
+            for k in 0..8 {
+                let a = first + row * 9 + k;
+                triangle(&mut mesh, [a, a + 1, a + 9]);
+                triangle(&mut mesh, [a + 1, a + 10, a + 9]);
+            }
+        }
+        Dmx::parse(export_bytes(&PreparedReport { meshes: vec![mesh], extra: Default::default() }, &skeleton).unwrap().0).unwrap()
+    }
+    fn torso_colliders_with(clear: &Clearance, on: crate::cloth_switches::Switches) -> Vec<ColliderProposal> {
+        crate::cloth_switches::with(on, || leg_colliders_with(&torso_model(), clear, &BTreeSet::new(), &CancellationToken::new()).unwrap())
+    }
+    #[test]
+    fn with_the_switch_capsules_along_the_back_and_low_on_the_butt_are_added_after_the_others() {
+        use crate::cloth_switches::Switches;
+        let on = Switches { torso_collider: true, ..Switches::OFF };
+        let (off, with) = (torso_colliders_with(&Clearance::default(), Switches::OFF), torso_colliders_with(&Clearance::default(), on));
+        // Off: the two hip capsules only (no limb has skin of its own here).
+        assert_eq!(off.iter().map(|c| c.bone.as_str()).collect::<Vec<_>>(), ["pelvis", "pelvis"]);
+        // On: the same capsules first, then the lower hip and the two back capsules.
+        assert_eq!(with.len(), off.len() + 3);
+        assert_eq!(serde_json::to_value(&with[..off.len()]).unwrap(), serde_json::to_value(&off).unwrap());
+        let (hip, lower, upper) = (&with[2], &with[3], &with[4]);
+        // The third hip capsule: hip to hip, 0.3 of the 18 in thigh below the hips.
+        assert_eq!((hip.bone.as_str(), hip.tip_bone.as_str()), ("pelvis", "pelvis"));
+        for e in hip.endpoints_world {
+            assert!((e[2] - (38. - LOWER_HIP_LEVEL * 18.)).abs() < 1e-6, "{e:?}");
+            assert!((e[1].abs() - 4.).abs() < 1e-6 && e[0] <= 0., "{e:?}");
+        }
+        // The back: pelvis to the middle spine joint and on to the highest, each
+        // held by the spine bone nearest its middle.
+        assert_eq!((lower.bone.as_str(), lower.tip_bone.as_str()), ("spine_0", "spine_1"));
+        assert_eq!((upper.bone.as_str(), upper.tip_bone.as_str()), ("spine_2", "spine_3"));
+        for (c, [from, to]) in [(lower, [40., 48.]), (upper, [48., 56.])] {
+            assert!((c.endpoints_world[0][2] - from).abs() < 1e-6 && (c.endpoints_world[1][2] - to).abs() < 1e-6, "{c:?}");
+            // Moved back by half the back's depth and as thick: its back surface
+            // on the skin, 3 in behind the spine (the 95th percentile of the
+            // oval's back within the hips' width lies just inside it).
+            let set_back = -c.endpoints_world[0][0];
+            assert!((set_back - c.radius_world).abs() < 1e-6, "{c:?}");
+            assert!((2.8..=3. + 1e-6).contains(&(set_back + c.radius_world)), "{c:?}");
+            assert!(c.endpoints_world.iter().all(|e| e[1].abs() < 1e-9));
+        }
+    }
+    #[test]
+    fn with_the_switch_a_hip_capsule_lies_halfway_down_the_thigh_on_the_skin() {
+        use crate::cloth_switches::Switches;
+        let on = Switches { deep_hips: true, ..Switches::OFF };
+        let model = torso_model_with(true);
+        let at = |s: Switches| crate::cloth_switches::with(s, || leg_colliders_with(&model, &Clearance::default(), &BTreeSet::new(), &CancellationToken::new()).unwrap());
+        let (off, with) = (at(Switches::OFF), at(on));
+        // The skin below the hip capsules' band changes nothing with the switch off.
+        assert_eq!(serde_json::to_value(&off).unwrap(), serde_json::to_value(torso_colliders_with(&Clearance::default(), Switches::OFF)).unwrap());
+        // On: the two hip capsules as before (the skin there is as deep as
+        // they reach), then one more, hip to hip, half the 18 in thigh below the hips.
+        assert_eq!(with.len(), off.len() + 1);
+        assert_eq!(serde_json::to_value(&with[..off.len()]).unwrap(), serde_json::to_value(&off).unwrap());
+        let deep = &with[off.len()];
+        assert_eq!((deep.bone.as_str(), deep.tip_bone.as_str()), ("pelvis", "pelvis"));
+        for e in deep.endpoints_world {
+            assert!((e[2] - (38. - DEEP_HIP_LEVEL * 18.)).abs() < 1e-6, "{e:?}");
+            assert!((e[1].abs() - 4.).abs() < 1e-6, "{e:?}");
+        }
+        // Its back surface on the skin 6 in behind the hips there, where half
+        // the butt's 4 in depth above would leave it 2 in inside.
+        let set_back = -deep.endpoints_world[0][0];
+        assert!((set_back + deep.radius_world - 6.).abs() < 1e-6, "{deep:?}");
+        // With the lower butt capsule as well (`torso_collider`), the deep one still comes last.
+        let both = at(Switches { deep_hips: true, torso_collider: true, ..Switches::OFF });
+        assert_eq!(serde_json::to_value(both.last().unwrap()).unwrap(), serde_json::to_value(deep).unwrap());
+        assert_eq!(both.len(), with.len() + 3);
+    }
+    #[test]
+    fn the_skin_depth_at_a_height_is_the_deepest_nearby_and_needs_enough_samples() {
+        let samples: Vec<(f64, f64)> = (0..20).map(|k| (-(k as f64) * 0.5, 3. + k as f64 * 0.1)).collect();
+        // Within 1 in of -2 in: heights -1 to -3 (k 2 to 6), deepest 3.6.
+        assert_eq!(deep_reach(&samples, -2., 1.), 0.);
+        let many: Vec<(f64, f64)> = samples.iter().flat_map(|&s| [s, s, s]).collect();
+        assert!((deep_reach(&many, -2., 1.) - 3.6).abs() < 1e-9);
+        assert_eq!(deep_reach(&many, 20., 1.), 0.);
+    }
+    #[test]
+    fn with_the_switch_the_back_capsules_clear_the_cloth_at_rest() {
+        use crate::cloth_switches::Switches;
+        let on = Switches { torso_collider: true, ..Switches::OFF };
+        let free = torso_colliders_with(&Clearance::default(), on);
+        // A coat's moving node 0.2 in off the lower back, and a cloth root fixed
+        // 1 in behind the spine in the chest, its nearest cloth 1 in away.
+        let node: V = [-3.2, 0., 44.];
+        let root: V = [-1., 0., 54.];
+        let clear = Clearance { moving: vec![node], anchors: vec![(root, 1.)] };
+        let held = torso_colliders_with(&clear, on);
+        let back = |list: &[ColliderProposal]| list.iter().filter(|c| c.bone.starts_with("spine_")).cloned().collect::<Vec<_>>();
+        let (free, held) = (back(&free), back(&held));
+        assert_eq!(held.len(), 2);
+        // The lower capsule keeps the node outside it by the clearance.
+        let lower = &held[0];
+        let gap = segment_distance(node, lower.endpoints_world[0], lower.endpoints_world[1]).0 - lower.radius_world;
+        assert!(gap >= CLEARANCE - 1e-9, "{gap}");
+        assert!(lower.radius_world < free[0].radius_world - 1e-3, "{} {}", lower.radius_world, free[0].radius_world);
+        // The upper one leaves the fixed root a way out to its cloth.
+        let upper = &held[1];
+        let depth = upper.radius_world - segment_distance(root, upper.endpoints_world[0], upper.endpoints_world[1]).0;
+        assert!(depth <= 1. - CLEARANCE + 1e-9, "{depth}");
+        assert!(upper.radius_world < free[1].radius_world);
     }
     #[test]
     fn the_95th_percentile_ignores_a_few_outliers() {

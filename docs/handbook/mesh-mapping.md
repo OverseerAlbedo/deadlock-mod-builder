@@ -79,10 +79,9 @@ On Doorman, the page also shows the choice for his reload door (see
 
 Far from the camera the game draws simpler versions of a model. **LOD
 strategy** under **Detail levels** says what to show there. The suggestion
-picks one for you; tick **I have reviewed the LOD appearance and performance
-tradeoffs** if the build asks you to. The list on **Build & install** has the
-same tick in its detail-level item (**I have reviewed the detail levels**):
-ticking either one ticks both.
+picks one for you; tick **I have reviewed the detail levels** if the build asks
+you to. The list on **Build & install** has the same tick in its detail-level
+item: ticking either one ticks both.
 
 > **If it goes wrong**
 >

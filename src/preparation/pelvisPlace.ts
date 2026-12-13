@@ -1,4 +1,4 @@
-import { OWN_ARMS_EXTREME_LIMITS, ownArmsBlocked, ownArmsExtremeHero, type PreparationAnalysis, type PreparationOptions, type Vec3 } from './models';
+import { LEGS_ON_HERO_JOINTS, OWN_ARMS_EXTREME_LIMITS, ownArmsBlocked, ownArmsExtremeHero, type LegFitAudit, type PreparationAnalysis, type PreparationOptions, type Vec3 } from './models';
 import type { Project } from '../models';
 
 /** Preserve source proportions places the body by the pelvis role bone (Leg joints "pelvis", the
@@ -60,4 +60,33 @@ export function shortLegsSuggestion(analysis:PreparationAnalysis|null|undefined,
   const roles=options.target_roles;
   if(ownArmsBlocked(project,ownArmsExtremeHero(analysis.target,roles))!==null)return false;
   return shortLegsHero(analysis.target,roles);
+}
+
+/** The hero's body height (head joint above the lower ankle joint, in the hero's units, which the
+ * leg-fit measurements share: inches), from its joints and the reviewed hero roles; null when a role
+ * or a bone is missing. */
+export function heroHeight(target:readonly {name:string;position:Vec3}[],roles:Partial<Record<string,string>>|undefined):number|null{
+  const at=new Map(target.map(bone=>[bone.name,bone.position] as const));
+  const p=(role:string)=>{const name=roles?.[role];return name===undefined?undefined:at.get(name);};
+  const head=p('head'),left=p('foot_L'),right=p('foot_R');
+  if(!head||!left||!right)return null;
+  const height=head[2]-Math.min(left[2],right[2]);
+  return height>1e-6?height:null;
+}
+
+/** The knee offset the last conversion measured (`leg_fit`, the farther knee), when it is large enough
+ * to suggest Leg joints "joints": over `PELVIS_AWAY_SHARE` of the hero's body height, the share the
+ * pelvis suggestion above uses for legs that end up off the hero's. The knees then fold the shin's skin
+ * when they bend deeply (a jump). Only for the choice that conversion used (a changed choice waits
+ * for the next one), a rigged character with Preserve source proportions, Leg joints applied and not
+ * already on the hero's joints. A suggestion only: nothing is chosen or saved by itself. */
+export function kneeSuggestion(analysis:PreparationAnalysis|null|undefined,project:Project,options:PreparationOptions,leg:LegFitAudit|null|undefined):{inches:number;share:number}|null{
+  if(!analysis||!leg||project.model_input_mode!=='rigged_humanoid'||options.fit_mode!=='preserve_proportions')return null;
+  const current=options.fit_leg_joints??'pelvis';
+  if(LEGS_ON_HERO_JOINTS.includes(current)||leg.mode!==current||!leg.applied||leg.ignored_reason)return null;
+  const offsets=leg.joint_offsets_inches??{},knees=[offsets.knee_L,offsets.knee_R].filter((v):v is number=>typeof v==='number');
+  const height=heroHeight(analysis.target,options.target_roles);
+  if(!knees.length||height===null)return null;
+  const inches=Math.max(...knees),share=inches/height;
+  return share>PELVIS_AWAY_SHARE?{inches,share}:null;
 }

@@ -50,6 +50,12 @@ const rgb=(color:[number,number,number]|undefined|null)=>color?`rgb(${color.map(
 /** A material Build & install still asks about: generated, and not reviewed or with several
  * images to choose from (the same rule as `readiness.ts materialReviewCount`). */
 export const needsLook=(material:Material)=>material.mode==='generate'&&(!material.confirmed||Boolean(material.ambiguous?.length));
+/** At or above this Metalness a generated material counts as fully metal (`metalOnly`). */
+export const METAL_ONLY=.9;
+/** A generated material that is fully metal without a Metalness image, outside the Bare metal preset
+ * (which is metal on purpose): in the game it shows only reflections tinted by its colour, not the
+ * colour itself. A model from an FBX file prepared before `plain_metal` often has Metalness 1 on every material. Only a note: nothing is changed. */
+export const metalOnly=(material:Material)=>material.mode!=='keep'&&(material.preset??'generic')!=='bare metal'&&typeof material.metalness==='number'&&material.metalness>=METAL_ONLY&&!material.textures?.metalness;
 /** The word a material's row and label show, and its tone. The text is English (shown with `t`). */
 export function materialStatus(material:Material):{text:string;tone:'ok'|'attention'|'quiet'}{
   if(material.mode==='keep')return material.confirmed?{text:m('Reviewed'),tone:'ok'}:{text:m('Keep source VMAT'),tone:'quiet'};
@@ -116,6 +122,7 @@ export function MaterialEditor({project,update,disabled,fail,analyze,checked=fal
   const canAccept=(material:Material)=>!material.confirmed&&(material.mode==='keep'||!material.ambiguous?.length);
   const pending=Object.values(project.materials).filter(canAccept).length;
   const unresolved=Object.values(project.materials).filter(material=>material.mode!=='keep'&&Boolean(material.ambiguous?.length)).length;
+  const metal=Object.values(project.materials).filter(metalOnly).length;
   function acceptAll(){if(disabled||!pending)return;update({...project,materials:Object.fromEntries(Object.entries(project.materials).map(([name,material])=>[name,canAccept(material)?{...material,confirmed:true}:material]))});}
   const prerequisite=!project.original_model||!project.dmx;
   // Previous: the material above in the list; Next to review: the next one Build & install still asks about.
@@ -130,6 +137,7 @@ export function MaterialEditor({project,update,disabled,fail,analyze,checked=fal
     <div className="materials-summary"><StateLabel tone={review?'attention':checked?'ready':'neutral'}>{count?assignments:t('No material assignments')}</StateLabel><span>{tp(assigned,{other:'{count} texture assignments'})}</span></div>
     {prerequisite&&<p className="hint">{t('Choose a character and replacement model first to analyze materials.')}</p>}
     {pending>0&&<p className="materials-accept-callout" role="status">{pending===1?<T text="<strong>{count} material is ready.</strong> Check the list, then click <strong>Accept all</strong> (recommended)." values={{count:pending}}/>:<T text="<strong>{count} materials are ready.</strong> Check the list, then click <strong>Accept all</strong> (recommended)." values={{count:pending}}/>}</p>}
+    {metal>0&&<p className="hint material-metal-note" role="note">{tp(metal,{one:'{count} material has Metalness at or near 1 and no Metalness image. In the game such a surface shows only reflections, not its colour: set its Metalness to 0 unless it is metal.',other:'{count} materials have Metalness at or near 1 and no Metalness image. In the game such surfaces show only reflections, not their colour: set their Metalness to 0 unless they are metal.'})}</p>}
     {count>0&&<p className="hint">{unresolved>0?sentences(acceptHint,tp(unresolved,{one:'{count} material still needs a choice between multiple images.',other:'{count} materials still need a choice between multiple images.'})):acceptHint}</p>}
     {!count?<p className="quiet-empty">{t('Choose a character and model, then analyze materials to find their textures.')}</p>:<>
       <input className="material-search" aria-label={t('Search materials')} placeholder={t('Search materials…')} value={search} onChange={event=>setSearch(event.target.value)}/>
@@ -168,7 +176,7 @@ export function MaterialEditor({project,update,disabled,fail,analyze,checked=fal
     </>}
     <h4>{t('Surface')}</h4>
     <SelectField label={t('Material handling')} value={active.mode??'generate'} values={[["generate",t('Generate from these choices')],["keep",t('Keep source VMAT')]]} onChange={mode=>edit({mode,confirmed:false})} disabled={disabled}/>
-    {active.mode!=='keep'&&<><SelectField label={t('Surface preset')} value={active.preset??'generic'} values={presets.map(preset=>[preset,presetName(preset)])} onChange={preset=>edit({preset,confirmed:false})} disabled={disabled}/>{(active.preset??'generic')==='generic'&&<p className="hint">{t('Generic is a neutral fallback. It does not reproduce Blender procedural shading or infer colors.')}</p>}<ColorField label={t('Base tint')} value={active.color??[.5,.5,.5]} update={color=>edit({color,confirmed:false})} disabled={disabled}/>{(['roughness','metalness'] as const).map(key=><div className="material-value" key={key}><Check label={t(OVERRIDE[key])} value={active[key]!=null} onChange={enabled=>edit({[key]:enabled?.5:null,confirmed:false})} disabled={disabled}/>{active[key]!=null&&<SliderField label={t(VALUE_NAME[key])} value={active[key]!} update={value=>edit({[key]:value,confirmed:false})} disabled={disabled}/>}</div>)}</>}
+    {active.mode!=='keep'&&<><SelectField label={t('Surface preset')} value={active.preset??'generic'} values={presets.map(preset=>[preset,presetName(preset)])} onChange={preset=>edit({preset,confirmed:false})} disabled={disabled}/>{(active.preset??'generic')==='generic'&&<p className="hint">{t('Generic is a neutral fallback. It does not reproduce Blender procedural shading or infer colors.')}</p>}<ColorField label={t('Base tint')} value={active.color??[.5,.5,.5]} update={color=>edit({color,confirmed:false})} disabled={disabled}/>{(['roughness','metalness'] as const).map(key=><div className="material-value" key={key}><Check label={t(OVERRIDE[key])} value={active[key]!=null} onChange={enabled=>edit({[key]:enabled?.5:null,confirmed:false})} disabled={disabled}/>{active[key]!=null&&<SliderField label={t(VALUE_NAME[key])} value={active[key]!} update={value=>edit({[key]:value,confirmed:false})} disabled={disabled}/>}</div>)}{metalOnly(active)&&<p className="hint material-metal-note">{t('Metalness at or near 1 and no Metalness image: in the game this surface shows only reflections, not its colour. Set Metalness to 0 unless it is metal.')}</p>}</>}
     <SurfaceOnTop project={project} material={selected} update={update} disabled={disabled} openColors={openColors}/>
     <div className="material-inspector-foot"><Check label={t('I have reviewed this material choice')} value={active.confirmed??false} onChange={confirmed=>edit({confirmed})} disabled={disabled||(active.mode!=='keep'&&Boolean(active.ambiguous?.length))}/>
       <span className="material-walk"><button type="button" disabled={!previous} onClick={()=>previous&&setSelected(previous)}><span aria-hidden="true">←</span> {t('Previous')}</button><button type="button" className={nextReview?'primary':undefined} disabled={!nextReview} title={nextReview?undefined:t('Nothing else to review')} onClick={()=>nextReview&&setSelected(nextReview)}>{t('Next to review')} <span aria-hidden="true">→</span></button></span></div>

@@ -43,11 +43,12 @@ describe('taken rows', () => {
     expect(cleanTaken({ hero: HERO, clip: clip('x'), way: 'bounce', hold_seconds: 2 } as never)).toEqual({ hero: HERO, clip: clip('x'), timing: 'stretched', arms: 'source' });
   });
 
-  it('keeps the turn towards the camera only beside once or hold, last, as Rust saves it', () => {
+  it('keeps the turn towards the camera only beside a way, last, as Rust saves it', () => {
     const turned = cleanTaken({ hero: HERO, clip: clip('x'), way: 'hold', hold_seconds: 0.5, turn: 'camera' });
     expect(Object.keys(turned)).toEqual(['hero', 'clip', 'timing', 'arms', 'way', 'hold_seconds', 'turn']);
     expect(cleanTaken({ hero: HERO, clip: clip('x'), way: 'once', turn: 'camera' }).turn).toBe('camera');
-    expect(cleanTaken({ hero: HERO, clip: clip('x'), way: 'loop', turn: 'camera' }).turn).toBeUndefined();
+    // A loop keeps it too: where the hero is hovered a loop can be turned (the build refuses it elsewhere).
+    expect(cleanTaken({ hero: HERO, clip: clip('x'), way: 'loop', turn: 'camera' }).turn).toBe('camera');
     expect(cleanTaken({ hero: HERO, clip: clip('x'), turn: 'camera' }).turn).toBeUndefined();
     expect(cleanTaken({ hero: HERO, clip: clip('x'), way: 'once', turn: 'chest' } as never).turn).toBeUndefined();
   });
@@ -59,7 +60,7 @@ describe('taken rows', () => {
     const turned = withTaken(withTaken(held, { hold_seconds: 0.75 }), { turn: 'camera' });
     expect(turned.taken).toEqual({ ...held.taken, hold_seconds: 0.75, turn: 'camera' });
     expect(withTaken(turned, { way: 'once' }).taken).toEqual({ hero: HERO, clip: clip('run'), timing: 'stretched', arms: 'source', way: 'once', turn: 'camera' });
-    expect(withTaken(turned, { way: 'loop' }).taken).toEqual({ hero: HERO, clip: clip('run'), timing: 'stretched', arms: 'source', way: 'loop' });
+    expect(withTaken(turned, { way: 'loop' }).taken).toEqual({ hero: HERO, clip: clip('run'), timing: 'stretched', arms: 'source', way: 'loop', turn: 'camera' });
     expect(withTaken(turned, { turn: null }).taken).toEqual({ ...held.taken, hold_seconds: 0.75 });
     expect(withTaken(turned, { way: null }).taken).toEqual({ hero: HERO, clip: clip('run'), timing: 'stretched', arms: 'source' });
     // Another animation keeps the way and the turn; a held moment starts again at 0.

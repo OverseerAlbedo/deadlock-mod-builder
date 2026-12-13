@@ -407,6 +407,11 @@ pub struct TagsCheck {
     /// game's two style files of the hero's name: the game reads their copy
     /// first, so the name area of the app's file does not show.
     pub area_lost_to: Vec<String>,
+    /// Loaded files of other makers with a lower number than the app's file that
+    /// also carry the game's hero text, while the app's file holds tag words: the
+    /// game reads their copy first, so the tag words of the app's file do not
+    /// show. Mods of an earlier version of the app are told by `older` instead.
+    pub text_lost_to: Vec<String>,
     /// What could not be read (state `unknown`).
     pub doubt: Option<String>,
     /// Loaded mods built by an earlier version of the app, which carry the
@@ -420,6 +425,11 @@ pub struct TagsCheck {
     /// A free number lies in front of every loaded file with the shared files the
     /// values need, so the app's file can be written there (also when no values).
     pub room: bool,
+    /// Free numbers a new mod must not take: each is the last free number in
+    /// front of an earlier version's mod with tag words (`older`), so with a mod
+    /// there the app's file would have no place. For the slot chooser only.
+    #[serde(skip)]
+    pub keep_free: Vec<u8>,
     /// How many loaded mods of the record have tag values in force (what Reset
     /// all to default takes back; `older` are not counted and not taken back).
     pub in_force: u32,
@@ -552,6 +562,21 @@ pub fn check(state: &Path, settings: &Settings, records: std::result::Result<BTr
     let read_back = |w: &Winner| planned.older.iter().any(|(_, source, recorded)| w.source == *source && w.recorded == *recorded);
     let front = shared_package::older_in_front(&found.files, &kinds, &planned);
     let placeable = kinds.is_empty() || shared_package::choose_slot(&found.files, &kinds).is_ok();
+    // A free number a new mod would take while it is the last one in front of an
+    // earlier version's mod with tag words: the app's file would have no place.
+    let keep_free: Vec<u8> = if placeable && !kinds.is_empty() && front.is_some() {
+        let taken: std::collections::BTreeSet<u8> = found.files.iter().filter_map(|f| shared_package::slot_of(&f.name)).collect();
+        (shared_package::FIRST_SLOT..=shared_package::LAST_SLOT)
+            .filter(|slot| !taken.contains(slot))
+            .filter(|&slot| {
+                let mut files = found.files.clone();
+                files.push(shared_package::AddonFile { name: shared_package::slot_name(slot), holds: vec![], unreadable: false });
+                shared_package::choose_slot(&files, &kinds).is_err()
+            })
+            .collect()
+    } else {
+        vec![]
+    };
     let older: Vec<OlderMod> = planned
         .older
         .iter()
@@ -609,6 +634,7 @@ pub fn check(state: &Path, settings: &Settings, records: std::result::Result<BTr
         None => vec![],
     };
     let area_lost_to = area_lost_to(&found.files, own_slot, &merged.kinds());
+    let text_lost_to = text_lost_to(&found.files, own_slot, &merged.kinds(), &planned.older);
     let file = loaded.first().map(|p| name_of(p)).or_else(|| recorded.as_deref().map(name_of));
     let state = if !reasons.is_empty() {
         CheckState::OutOfLine
@@ -617,7 +643,7 @@ pub fn check(state: &Path, settings: &Settings, records: std::result::Result<BTr
     } else {
         CheckState::InLine
     };
-    TagsCheck { state, reasons, file, holds, hidden, area_lost_to, doubt: None, older, build_again, room: placeable, in_force: in_force_count, taken_back: taken }
+    TagsCheck { state, reasons, file, holds, hidden, area_lost_to, text_lost_to, doubt: None, older, build_again, room: placeable, keep_free, in_force: in_force_count, taken_back: taken }
 }
 /// The loaded files of `files` in front of the app's file at `own` (a lower
 /// number) that carry either style file of the hero's name, while the app's
@@ -628,6 +654,22 @@ fn area_lost_to(files: &[shared_package::AddonFile], own: Option<u8>, kinds: &[s
         Some(own) if kinds.iter().any(|k| area.contains(k)) => files
             .iter()
             .filter(|f| f.holds_any(&area) && shared_package::loaded_slot(&f.name).is_some_and(|slot| slot < own))
+            .map(|f| f.name.clone())
+            .collect(),
+        _ => vec![],
+    }
+}
+/// The loaded files of `files` in front of the app's file at `own` (a lower
+/// number) that carry the game's hero text, while the app's file holds tag
+/// words (`kinds`): their copy is the one the game reads. The mods of an
+/// earlier version of the app (`older`, by file name) are left out.
+fn text_lost_to(files: &[shared_package::AddonFile], own: Option<u8>, kinds: &[shared_package::SharedKind], older: &[(String, String, u64)]) -> Vec<String> {
+    let text = [shared_package::SharedKind::HeroText];
+    match own {
+        Some(own) if kinds.contains(&text[0]) => files
+            .iter()
+            .filter(|f| f.holds_any(&text) && shared_package::loaded_slot(&f.name).is_some_and(|slot| slot < own))
+            .filter(|f| !older.iter().any(|(name, _, _)| *name == f.name))
             .map(|f| f.name.clone())
             .collect(),
         _ => vec![],
@@ -791,6 +833,22 @@ mod tests {
         let unread = [AddonFile { name: "pak03_dir.vpk".into(), holds: vec![], unreadable: true }];
         assert_eq!(area_lost_to(&unread, Some(5), &[NameStyle]), ["pak03_dir.vpk"]);
     }
+    #[test]
+    fn a_lower_numbered_file_of_another_maker_with_the_hero_text_is_named_when_the_app_s_file_holds_tag_words() {
+        use shared_package::{AddonFile, SharedKind::*};
+        let file = |name: &str, holds: Vec<shared_package::SharedKind>| AddonFile { name: name.into(), holds, unreadable: false };
+        let files = [file("pak01_dir.vpk", vec![NameStyle]), file("pak02_dir.vpk", vec![HeroText]), file("pak03_dir.vpk", vec![HeroText, TagStyle]), file("pak09_dir.vpk", vec![HeroText]), file("pak04_dir_off.vpk", vec![HeroText])];
+        let older = [("pak03_dir.vpk".to_owned(), "Older mod".to_owned(), 1)];
+        // The app's file at pak05 with tag words: the other maker's file in front; the earlier version's mod is told apart.
+        assert_eq!(text_lost_to(&files, Some(5), &[HeroText], &older), ["pak02_dir.vpk"]);
+        assert_eq!(text_lost_to(&files, Some(5), &[HeroText, NameStyle], &[]), ["pak02_dir.vpk", "pak03_dir.vpk"]);
+        // Without tag words in the app's file, or without the app's file loaded, nothing is lost.
+        assert!(text_lost_to(&files, Some(5), &[TagStyle, NameStyle], &[]).is_empty());
+        assert!(text_lost_to(&files, None, &[HeroText], &[]).is_empty());
+        // A file that could not be read may carry it.
+        let unread = [AddonFile { name: "pak03_dir.vpk".into(), holds: vec![], unreadable: true }];
+        assert_eq!(text_lost_to(&unread, Some(5), &[HeroText], &[]), ["pak03_dir.vpk"]);
+    }
     fn names(mods: &[NamedMod]) -> Vec<&str> {
         mods.iter().map(|m| m.source.as_str()).collect()
     }
@@ -816,6 +874,15 @@ mod tests {
         assert!(found.reasons.is_empty() && found.hidden.is_empty());
         assert_eq!(found.holds.len(), 1);
         assert_eq!((found.holds[0].source.as_str(), found.holds[0].model.as_str()), ("Sample mod", SAMPLE));
+        assert!(found.text_lost_to.is_empty());
+        // Another maker's mod with the hero text at a lower number than the app's file.
+        let addons = Path::new(&settings.deadlock).join("game/citadel/addons");
+        // The app's file renumbered by a mod manager, then another maker's mod in front of it.
+        fs::rename(addons.join("pak02_dir.vpk"), addons.join("pak04_dir.vpk")).unwrap();
+        mod_file(&settings, "pak03_dir.vpk", &[("resource/localization/citadel_heroes/citadel_heroes_english.txt", english("Other").as_bytes())]);
+        let found = checked(&state, &settings);
+        assert_eq!((found.file.as_deref(), found.text_lost_to.clone()), (Some("pak04_dir.vpk"), vec!["pak03_dir.vpk".to_owned()]), "{found:?}");
+        assert!(found.hidden.is_empty(), "{found:?}");
     }
 
     /// The game's archive holding a compiled ability stylesheet with `text`.
@@ -1152,6 +1219,37 @@ mod tests {
         drop(package);
         let found = looked(&app, &settings);
         assert!(found.state == CheckState::InLine && found.older.iter().all(|m| m.shows), "{found:?}");
+    }
+
+    /// The slot chooser for a project whose own number is taken: with an earlier
+    /// mod with tag words at pak03 and only pak02 free in front of it, it takes
+    /// the next free number after it, so the app's file still has its place;
+    /// without the earlier mod it takes the lowest free number as before.
+    #[test]
+    fn the_slot_chooser_leaves_the_last_number_in_front_of_an_earlier_mod_free() {
+        let temp = tempfile::tempdir().unwrap();
+        let (settings, app, hero) = after_the_update(temp.path());
+        app.save_settings(&settings).unwrap();
+        let older = earlier_mod(&settings, "pak03_dir.vpk", "Older", "O1", &[]);
+        earlier_records(&app.state_directory, &[(&older, "Older mod", &hero.name, "pak03_dir.vpk")]);
+        let mut sample = project("Sample mod");
+        sample.vpk_number = 3;
+        let found = looked(&app, &settings);
+        assert!(found.room && found.keep_free == [2], "{found:?}");
+        let before = snapshot(&settings);
+        assert_eq!(app.choose_free_vpk_slot(sample.clone()).unwrap().slot, 4);
+        assert_eq!(snapshot(&settings), before, "choosing writes nothing in the addons folder");
+        // A mod at the chosen number leaves the place in front free.
+        mod_file(&settings, "pak04_dir.vpk", &[("resource/deadlock_mod_builder/aaaa.txt", b"a")]);
+        assert!(looked(&app, &settings).room);
+        // Its own free number is skipped too while it is the last one in front.
+        sample.vpk_number = 2;
+        assert_eq!(app.choose_free_vpk_slot(sample.clone()).unwrap().slot, 5);
+        // Without the earlier mod's record, nothing is kept free.
+        earlier_records(&app.state_directory, &[]);
+        assert!(looked(&app, &settings).keep_free.is_empty());
+        sample.vpk_number = 3;
+        assert_eq!(app.choose_free_vpk_slot(sample).unwrap().slot, 2);
     }
 
     /// An earlier mod switched off in a mod manager stays off: nothing reads

@@ -40,8 +40,9 @@ What happens next:
 
 ## Name the project
 
-Type a name in **Project name**. Start with a letter; use up to 41 letters,
-numbers, spaces or underscores. Then click **Save** in the top bar.
+Type a name in **Project name**. Start with a letter or a number, in any
+language; use up to 41 characters, without `\ / : * ? " < > |`. Then click
+**Save** in the top bar.
 
 ## The Next step card
 

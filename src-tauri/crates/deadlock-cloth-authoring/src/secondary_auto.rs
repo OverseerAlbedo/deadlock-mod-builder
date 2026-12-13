@@ -21,6 +21,13 @@ const MAPS: [&str; 8] = [
     "cloth_suspenders$0",
     "cloth_stretch$0",
 ];
+/// A point's values of the maps the heroes' cloth carries and the plain maps
+/// leave out (`cloth_switches` split_pull, point_radius, point_friction):
+/// goal damping, collision radius (inches) and friction. Each map is written
+/// only when a point has a value above 0, so a proxy without them is made as
+/// before.
+pub(crate) type Extras = [f64; 3];
+const EXTRA_MAPS: [&str; 3] = ["cloth_goal_damping$0", "cloth_collision_radius$0", "cloth_friction$0"];
 /// Node gravity in the game's unit. Valve's own cloth (ModelDoc ClothChain,
 /// `gravity_z = 1`) compiles to 360 per node in every hero, while the compiler
 /// copies proxy streams as they are. The gravity scale used for tuning and the
@@ -34,6 +41,48 @@ fn unit(v: [f64; 3]) -> Result<[f64; 3]> {
     }
     Ok(v.map(|v| v / n))
 }
+/// With `cloth_switches` skirt_pull: the least pose pull of a long skirt's
+/// joints below its root: an attraction of about 0.06 (g²/(1 + g²)) where the
+/// hem had about 0.001. The long-skirt pull (0.12 below the waist to 0.03 at
+/// the hem) lies under it everywhere, so with the switch every such joint has
+/// this pull, before the part's movement setting and Fine-tune.
+pub(crate) const SKIRT_PULL_FLOOR: f64 = 0.25;
+/// The drag of plain cloth, long skirts, tails and accessories (with
+/// `cloth_switches` pull_drag: where the pose pull is weak).
+pub(crate) const CLOTH_DRAG: f64 = 0.15;
+/// With `cloth_switches` pull_drag: at or below this pose pull such a joint
+/// keeps the whole [`CLOTH_DRAG`]...
+pub(crate) const PULL_DRAG_WHOLE: f64 = 0.15;
+/// ...at or above this one (a compiled attraction of about 0.1, g²/(1 + g²))
+/// it has none; between them the drag falls along a straight line.
+pub(crate) const PULL_DRAG_NONE: f64 = 0.33;
+/// With `cloth_switches` pull_drag: the drag of a joint of plain cloth, a long
+/// skirt, a tail or an accessory with pose pull `goal` (see
+/// [`PULL_DRAG_WHOLE`]). The solver damps against world speed, so in a long
+/// fall drag lifts a hem above its place, and the more so the weaker its pull:
+/// a pull of 0.33 or more draws the cloth back within about a third of a
+/// second on its own and needs no drag (the game's own heroes have none), while
+/// a weakly pulled piece without drag (a long band on an arm, a hip chain)
+/// swings on for many seconds, its pull its only brake.
+pub(crate) fn pull_drag(goal: f64) -> f64 {
+    CLOTH_DRAG * ((PULL_DRAG_NONE - goal) / (PULL_DRAG_NONE - PULL_DRAG_WHOLE)).clamp(0., 1.)
+}
+/// With `cloth_switches` pull_drag: the drag of such a joint under its movement
+/// setting, from the pose pull it ends with ([`pull_drag`]): Stiffer adds 0.05
+/// as it does to every drag; Balanced (`None`) keeps its profile's drag.
+pub(crate) fn pull_drag_with(goal: f64, choice: Option<&str>) -> Option<f64> {
+    match choice.unwrap_or("automatic") {
+        "balanced" => None,
+        "stiff" => Some((pull_drag(goal) + 0.05).min(1.)),
+        _ => Some(pull_drag(goal)),
+    }
+}
+/// The kinds whose drag `cloth_switches` pull_drag sets from the pose pull.
+pub(crate) fn pull_drag_kind(kind: Kind) -> bool {
+    matches!(kind, Kind::Cloth | Kind::LongSkirt | Kind::Tail | Kind::Accessory)
+}
+/// [`parameters_with`] with the cloth switches in force.
+#[cfg(test)]
 pub(crate) fn parameters(
     kind: Kind,
     t: f64,
@@ -41,6 +90,18 @@ pub(crate) fn parameters(
     length: f64,
     radius: f64,
     choice: Option<&str>,
+) -> Result<Maps> {
+    parameters_with(kind, t, root, length, radius, choice, crate::cloth_switches::switches())
+}
+/// A moving point's maps by part kind, with the cloth switches `switches`.
+pub(crate) fn parameters_with(
+    kind: Kind,
+    t: f64,
+    root: bool,
+    length: f64,
+    radius: f64,
+    choice: Option<&str>,
+    switches: crate::cloth_switches::Switches,
 ) -> Result<Maps> {
     if kind == Kind::Breast {
         return breast_parameters(length, choice);
@@ -51,11 +112,22 @@ pub(crate) fn parameters(
     if kind == Kind::Charm {
         return charm_parameters(t, root, length, choice);
     }
+    let cloth_drag = CLOTH_DRAG;
     let (mut goal, mut drag, gravity) = match kind {
         Kind::Hair => (if root { 1. } else { 0.6 - 0.2 * t }, 0., 0.),
         Kind::Ear => (if root { 1. } else { 0.6 - 0.2 * t }, 0., 0.),
-        Kind::Cloth => (if root { 1. } else { 0.75 - 0.25 * t }, 0.15, 1.),
-        Kind::LongSkirt => (if root { 1. } else { 0.12 - 0.09 * t }, 0.15, 1.),
+        Kind::Cloth => (if root { 1. } else { 0.75 - 0.25 * t }, cloth_drag, 1.),
+        Kind::LongSkirt => (
+            if root {
+                1.
+            } else if switches.skirt_pull {
+                (0.12 - 0.09 * t).max(SKIRT_PULL_FLOOR)
+            } else {
+                0.12 - 0.09 * t
+            },
+            cloth_drag,
+            1.,
+        ),
         Kind::Sheet => (
             if root { 1. } else { crate::sheets::GOAL_HEM + (crate::sheets::GOAL_TOP - crate::sheets::GOAL_HEM) * (1. - t) },
             crate::sheets::DRAG,
@@ -66,7 +138,7 @@ pub(crate) fn parameters(
             if root { 0.38 } else { 0.18 },
             1.,
         ),
-        Kind::Tail | Kind::Accessory => (0.65 - 0.30 * t, 0.15, 1.),
+        Kind::Tail | Kind::Accessory => (0.65 - 0.30 * t, cloth_drag, 1.),
         Kind::Rigid | Kind::Breast | Kind::Butt | Kind::Charm => (1., 0., 0.),
     };
     match choice.unwrap_or("automatic") {
@@ -84,6 +156,13 @@ pub(crate) fn parameters(
             goal = (goal * 0.7).max(0.01);
         }
         _ => return Err(invalid("Unknown part movement setting.")),
+    }
+    // `cloth_switches` pull_drag (on in this version): the drag follows the
+    // pose pull, after the movement setting changed it.
+    if switches.pull_drag && pull_drag_kind(kind) {
+        if let Some(d) = pull_drag_with(goal, choice) {
+            drag = d;
+        }
     }
     let travel = if kind == Kind::Streamer {
         if root {
@@ -172,7 +251,7 @@ pub(crate) const ARM_STRIP_DRAG: f64 = 0.03;
 /// 0.22 to 0.008): a firm pose pull just below the shoulder that fades toward
 /// the hem, and little drag, so the arm cannot outrun the cloth while the hem
 /// still swings. The arm colliders do the rest.
-fn arm_strip(settings: &mut Maps, t: f64, choice: Option<&str>) {
+pub(crate) fn arm_strip(settings: &mut Maps, t: f64, choice: Option<&str>) {
     let [root, hem] = ARM_STRIP_GOAL;
     let mut goal = hem + (root - hem) * (1. - t).powi(2);
     match choice.unwrap_or("automatic") {
@@ -421,7 +500,7 @@ pub(crate) fn dense_chain_multiplier(nodes: usize) -> f64 {
 /// Streamers with more weighted joints than this get their drag divided out.
 /// Drag slows every node, so a long, finely jointed streamer (a model's
 /// 30-joint sleeves) hung almost still for a second before it began to swing,
-/// while TangTang's 7-joint streamers with the same drag swing freely. Valve's
+/// while another model's 7-joint streamers with the same drag swing freely. Valve's
 /// own long cloth uses no drag at all.
 pub(crate) const LONG_STREAMER_JOINTS: usize = 10;
 /// Drag multiplier for a streamer with `joints` weighted joints.
@@ -591,7 +670,7 @@ pub(crate) fn append(
     partner: Option<[f64; 3]>,
     body: Option<&Body>,
 ) -> Result<Option<[usize; 3]>> {
-    append_capped(s, group, part, slots, lookup, sk, state, choice, skirt, maps, partner, body, &mut BTreeMap::new(), &mut BTreeMap::new())
+    append_capped(s, group, part, slots, lookup, sk, state, choice, skirt, maps, partner, body, &mut BTreeMap::new(), &mut BTreeMap::new(), crate::cloth_switches::switches())
 }
 /// One strand's hair values in `append_capped`: its distance along the
 /// strand by bone, its length against the body, its root, its jump
@@ -608,6 +687,7 @@ struct StrandPlan<'a> {
 /// must hold after Fine-tune, by bone slot (`TravelCap`); `body_capped` the
 /// travel a dense strand's joint had before the body shortened it, by bone
 /// slot (only where it did; for the Fine-tune page's note, never a value).
+/// `on`: the cloth switches it is made with.
 pub(crate) fn append_capped(
     s: &mut Surface,
     group: &Group,
@@ -623,12 +703,13 @@ pub(crate) fn append_capped(
     body: Option<&Body>,
     caps: &mut BTreeMap<usize, TravelCap>,
     body_capped: &mut BTreeMap<usize, f64>,
+    on: crate::cloth_switches::Switches,
 ) -> Result<Option<[usize; 3]>> {
     if let Some(skirt) = skirt {
-        return crate::skirt_surface::append(s,group,part,slots,lookup,sk,state,choice,skirt,maps).map(|_| None);
+        return crate::skirt_surface::append(s,group,part,slots,lookup,sk,state,choice,skirt,maps,on).map(|_| None);
     }
     if matches!(part.kind, Kind::Breast | Kind::Butt) {
-        return append_breast(s, group, part, slots, lookup, sk, state, choice, maps, partner).map(Some);
+        return append_breast(s, group, part, slots, lookup, sk, state, choice, maps, partner, on).map(Some);
     }
     // A forked hair part (`hair_fork`, behind its switch): each long branch is
     // a strand of its own; the rings and the root take the longest one's
@@ -706,13 +787,14 @@ pub(crate) fn append_capped(
             // open strip can hinge at each width edge; no closed tube braces it.
             let at = s.points.len();
             let t = (traveled / part.chain_length_inches).clamp(0., 1.);
-            let mut settings = parameters(
+            let mut settings = parameters_with(
                 part.kind,
                 t,
                 level == 0,
                 part.chain_length_inches,
                 radius,
                 choice,
+                on,
             )?;
             if choice.is_none_or(|c| c == "automatic") {
                 settings[1] *= streamer_drag_multiplier(chain.len());
@@ -848,18 +930,19 @@ pub(crate) fn append_capped(
             } else {
                 (0., i)
             };
-            let mut settings = parameters(
+            let mut settings = parameters_with(
                 part.kind,
                 t,
                 root,
                 max_distance,
                 radius,
                 choice,
+                on,
             )?;
             if !root {
                 if let Some(&(along, total, joints)) = strip_bones.get(name.as_str()) {
                     let t = (along / total).clamp(0., 1.);
-                    settings = parameters(Kind::Streamer, t, false, total, radius, choice)?;
+                    settings = parameters_with(Kind::Streamer, t, false, total, radius, choice, on)?;
                     if choice.is_none_or(|c| c == "automatic") {
                         settings[1] *= streamer_drag_multiplier(joints);
                     }
@@ -933,6 +1016,14 @@ pub(crate) fn append_capped(
                     let along = t * hair_length.map_or(0., |a| a.strand_length_inches);
                     let hanging = std::array::from_fn(|r| start[r] - up[r] * along);
                     settings[4] = settings[4].max(norm(sub(p, hanging)) * hang);
+                }
+            }
+            // `cloth_switches` pull_drag (on in this version): the drag follows
+            // the pull the joint ends with (a dense chain's divided pull, a
+            // level tail's); a long strip inside a cloth part keeps a streamer's.
+            if on.pull_drag && pull_drag_kind(part.kind) && (root || !strip_bones.contains_key(name.as_str())) {
+                if let Some(drag) = pull_drag_with(settings[0], choice) {
+                    settings[1] = drag;
                 }
             }
             if let Some(skirt) = skirt {
@@ -1033,6 +1124,7 @@ fn append_breast(
     choice: Option<&str>,
     maps: &mut Vec<Maps>,
     partner: Option<[f64; 3]>,
+    on: crate::cloth_switches::Switches,
 ) -> Result<[usize; 3]> {
     let pos = |name: &str| std::array::from_fn::<_, 3, _>(|r| state.world[lookup[name]][r][3]);
     let bone = part.weighted_chain.first().unwrap_or(&group.root);
@@ -1072,7 +1164,7 @@ fn append_breast(
         false,
         static_maps,
     );
-    let mut settings = parameters(part.kind, 0., true, size, radius, choice)?;
+    let mut settings = parameters_with(part.kind, 0., true, size, radius, choice, on)?;
     // Never swing far enough to reach the other breast (or cheek).
     if let Some(cap) = breast_travel_cap(center, partner) {
         settings[4] = settings[4].min(cap);
@@ -1111,7 +1203,7 @@ fn append_breast(
         };
         for name in others {
             let t = (norm(sub(pos(name), center)) / reach).clamp(0., 1.);
-            let maps_for = parameters(Kind::Charm, t, false, reach, small, choice.filter(|c| *c != "automatic"))?;
+            let maps_for = parameters_with(Kind::Charm, t, false, reach, small, choice.filter(|c| *c != "automatic"), on)?;
             let from = parent_of(name).filter(|p| lookup.contains_key(p.as_str())).map_or(center, |p| pos(&p));
             let (ring_x, ring_z) = ring_axes(axis(name, 0), axis(name, 2), from, pos(name));
             let ids = ring(s, maps, pos(name), ring_x, ring_z, small, slots[name.as_str()], true, maps_for);
@@ -1200,8 +1292,10 @@ const COLLISION_LAYERS: [&str; 4] = [
 /// Writes the motion maps. `no_body_collision` lists the points kept out of
 /// the body colliders (a breast's moving ring: the character's own arm pushed
 /// it out and every shot's recoil threw it); every other point keeps 1 on
-/// every layer. Without such points no layer map is written at all.
-pub(crate) fn write_maps(raw: &[u8], maps: &[Maps], hero_sets: &[String], no_body_collision: &BTreeSet<usize>) -> Result<Vec<u8>> {
+/// every layer. Without such points no layer map is written at all. `extras`
+/// holds the [`Extras`] of the points that have them (by point); every other
+/// point gets 0 in a map that is written.
+pub(crate) fn write_maps(raw: &[u8], maps: &[Maps], extras: &BTreeMap<usize, Extras>, hero_sets: &[String], no_body_collision: &BTreeSet<usize>) -> Result<Vec<u8>> {
     let d = Dmx::parse(raw.to_vec())?;
     let mut out = Editable::new(&d);
     let states = d
@@ -1239,6 +1333,17 @@ pub(crate) fn write_maps(raw: &[u8], maps: &[Maps], hero_sets: &[String], no_bod
             34,
             surface::numeric_i32(corners.iter().map(|&i| i as usize))?,
         )?;
+        if !formats.iter().any(|s| s == name) {
+            formats.push((*name).into());
+        }
+    }
+    if extras.iter().any(|(&i, e)| i >= maps.len() || e.iter().any(|v| !v.is_finite() || *v < 0.)) {
+        return Err(invalid("Automatic proxy maps do not match its points."));
+    }
+    for (k, name) in EXTRA_MAPS.iter().enumerate() {
+        if !extras.values().any(|e| e[k] > 0.) { continue; }
+        out.set(state, name, 35, surface::numeric_f32((0..maps.len()).map(|i| extras.get(&i).map_or(0., |e| e[k]))))?;
+        out.set(state, &format!("{name}Indices"), 34, surface::numeric_i32(corners.iter().map(|&i| i as usize))?)?;
         if !formats.iter().any(|s| s == name) {
             formats.push((*name).into());
         }
@@ -1410,43 +1515,46 @@ mod level_tail_tests {
     }
     #[test]
     fn a_straight_level_tail_hangs_and_every_other_tail_keeps_its_values() {
-        // The MMD tail: straight back and almost level, 7.1 in per joint.
-        let d = [0., 0.99, -0.11].map(|v: f64| v / (0.99f64 * 0.99 + 0.11 * 0.11).sqrt());
-        let (sk, group, mut part) = tail_rig(d, 7.1);
-        // Body vertices at the hips cap an ordinary dense tail's travel.
-        let body = Body { points: vec![[0., 3., 37.], [0., 2., 30.]], ..Default::default() };
-        let before = tail_rows(&sk, &group, &part, None, Some(&body));
-        part.level_rest = crate::parts::level_rest(&(1..9).map(|k| [0., 4. + d[1] * 7.1 * (k - 1) as f64, 38. + d[2] * 7.1 * (k - 1) as f64]).collect::<Vec<_>>(), [0., 0., 1.]);
-        assert!(part.level_rest.is_some());
-        let after = tail_rows(&sk, &group, &part, None, Some(&body));
-        assert_eq!(before.len(), 8);
-        assert_eq!(after[0], before[0], "the root keeps the tail's pull and travel");
-        assert!((after[0][0] - 0.65).abs() < 1e-12);
-        for (k, (a, b)) in after.iter().zip(&before).enumerate().skip(1) {
-            let distance = 7.1 * k as f64;
-            let t = k as f64 / 7.;
-            // Today: 0.65 - 0.30 t, divided out over eight joints; 0.6 of the distance at most.
-            assert!((b[0] - (0.65 - 0.3 * t) * 0.75).abs() < 1e-9 && b[3] <= distance * 0.6 + 1e-9);
-            assert!((a[0] - (0.05 + (0.65 * 0.75 - 0.05) * (1. - t).powi(2))).abs() < 1e-9, "{k}");
-            assert!(a[0] < b[0], "{k}: no joint pulls harder than before");
-            assert!((a[3] - distance * LEVEL_TAIL_TRAVEL).abs() < 1e-9, "{k}: not body capped");
-            assert_eq!([a[1], a[2], a[4]], [b[1], b[2], b[4]], "drag, gravity and tethers as the tail has them");
-        }
-        assert!((after[7][0] - 0.05).abs() < 1e-12);
-        // A movement setting moves the fade as it moves an arm strip's.
-        let stiff = tail_rows(&sk, &group, &part, Some("stiff"), None);
-        assert!((stiff[7][0] - 0.3).abs() < 1e-12 && (stiff[0][0] - 0.9).abs() < 1e-12);
-        // A short tail (no tethers or limit of its own) gets them with the fade.
-        let short = Part { weighted_chain: part.weighted_chain[..5].to_vec(), ..part.clone() };
-        let rows = tail_rows(&sk, &group, &short, None, None);
-        assert!(rows.iter().all(|r| r[3] > 0. && r[4] == 1.));
-        assert_eq!(tail_rows(&sk, &group, &Part { level_rest: None, ..short }, None, None)[1][3..], [0., 0.]);
-        // A tail hanging as modelled has no level rest and keeps today's rows.
-        let hanging = [0., 0.6, -0.8];
-        let (sk, group, part) = tail_rig(hanging, 7.1);
-        assert_eq!(crate::parts::level_rest(&(1..9).map(|k| std::array::from_fn(|r| hanging[r] * 7.1 * k as f64)).collect::<Vec<_>>(), [0., 0., 1.]), None);
-        let rows = tail_rows(&sk, &group, &part, None, Some(&body));
-        assert!(rows.iter().enumerate().skip(1).all(|(k, r)| (r[0] - (0.65 - 0.3 * k as f64 / 7.) * 0.75).abs() < 1e-9));
+        // The rules as they were before the cloth switches: every switch off.
+        crate::cloth_switches::with(crate::cloth_switches::Switches::OFF, || {
+            // The MMD tail: straight back and almost level, 7.1 in per joint.
+            let d = [0., 0.99, -0.11].map(|v: f64| v / (0.99f64 * 0.99 + 0.11 * 0.11).sqrt());
+            let (sk, group, mut part) = tail_rig(d, 7.1);
+            // Body vertices at the hips cap an ordinary dense tail's travel.
+            let body = Body { points: vec![[0., 3., 37.], [0., 2., 30.]], ..Default::default() };
+            let before = tail_rows(&sk, &group, &part, None, Some(&body));
+            part.level_rest = crate::parts::level_rest(&(1..9).map(|k| [0., 4. + d[1] * 7.1 * (k - 1) as f64, 38. + d[2] * 7.1 * (k - 1) as f64]).collect::<Vec<_>>(), [0., 0., 1.]);
+            assert!(part.level_rest.is_some());
+            let after = tail_rows(&sk, &group, &part, None, Some(&body));
+            assert_eq!(before.len(), 8);
+            assert_eq!(after[0], before[0], "the root keeps the tail's pull and travel");
+            assert!((after[0][0] - 0.65).abs() < 1e-12);
+            for (k, (a, b)) in after.iter().zip(&before).enumerate().skip(1) {
+                let distance = 7.1 * k as f64;
+                let t = k as f64 / 7.;
+                // Today: 0.65 - 0.30 t, divided out over eight joints; 0.6 of the distance at most.
+                assert!((b[0] - (0.65 - 0.3 * t) * 0.75).abs() < 1e-9 && b[3] <= distance * 0.6 + 1e-9);
+                assert!((a[0] - (0.05 + (0.65 * 0.75 - 0.05) * (1. - t).powi(2))).abs() < 1e-9, "{k}");
+                assert!(a[0] < b[0], "{k}: no joint pulls harder than before");
+                assert!((a[3] - distance * LEVEL_TAIL_TRAVEL).abs() < 1e-9, "{k}: not body capped");
+                assert_eq!([a[1], a[2], a[4]], [b[1], b[2], b[4]], "drag, gravity and tethers as the tail has them");
+            }
+            assert!((after[7][0] - 0.05).abs() < 1e-12);
+            // A movement setting moves the fade as it moves an arm strip's.
+            let stiff = tail_rows(&sk, &group, &part, Some("stiff"), None);
+            assert!((stiff[7][0] - 0.3).abs() < 1e-12 && (stiff[0][0] - 0.9).abs() < 1e-12);
+            // A short tail (no tethers or limit of its own) gets them with the fade.
+            let short = Part { weighted_chain: part.weighted_chain[..5].to_vec(), ..part.clone() };
+            let rows = tail_rows(&sk, &group, &short, None, None);
+            assert!(rows.iter().all(|r| r[3] > 0. && r[4] == 1.));
+            assert_eq!(tail_rows(&sk, &group, &Part { level_rest: None, ..short }, None, None)[1][3..], [0., 0.]);
+            // A tail hanging as modelled has no level rest and keeps today's rows.
+            let hanging = [0., 0.6, -0.8];
+            let (sk, group, part) = tail_rig(hanging, 7.1);
+            assert_eq!(crate::parts::level_rest(&(1..9).map(|k| std::array::from_fn(|r| hanging[r] * 7.1 * k as f64)).collect::<Vec<_>>(), [0., 0., 1.]), None);
+            let rows = tail_rows(&sk, &group, &part, None, Some(&body));
+            assert!(rows.iter().enumerate().skip(1).all(|(k, r)| (r[0] - (0.65 - 0.3 * k as f64 / 7.) * 0.75).abs() < 1e-9));
+        })
     }
 }
 
@@ -1495,7 +1603,7 @@ mod new_motion_tests {
     }
     #[test]
     fn long_streamers_keep_the_drag_of_a_ten_joint_streamer() {
-        // TangTang's 7-joint streamers keep their drag exactly.
+        // 7-joint streamers keep their drag exactly.
         for joints in 0..=LONG_STREAMER_JOINTS { assert_eq!(streamer_drag_multiplier(joints), 1.); }
         // 30-joint sleeves: a third of the drag.
         assert!((streamer_drag_multiplier(30) - 1. / 3.).abs() < 1e-12);
@@ -1603,7 +1711,7 @@ mod hair_ear_tests {
         let lookup: BTreeMap<&str, usize> = sk.names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
         let state = deadlock_skeleton::transforms::bind_state(&sk).unwrap();
         let (mut s, mut maps, mut caps, mut before) = (surface(), vec![], BTreeMap::new(), BTreeMap::new());
-        append_capped(&mut s, &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut maps, None, Some(&body()), &mut caps, &mut before).unwrap();
+        append_capped(&mut s, &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut maps, None, Some(&body()), &mut caps, &mut before, crate::cloth_switches::switches()).unwrap();
         assert_eq!(maps, run(&sk, &group, &part, None, Some(&body())).0);
         assert!(!before.is_empty());
         for (slot, free) in &before {
@@ -1613,7 +1721,7 @@ mod hair_ear_tests {
         // Far from the body nothing is shortened and nothing is reported.
         before.clear();
         let far = Body { points: vec![[0., 200., 0.]], ..Default::default() };
-        append_capped(&mut surface(), &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut vec![], None, Some(&far), &mut BTreeMap::new(), &mut before).unwrap();
+        append_capped(&mut surface(), &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut vec![], None, Some(&far), &mut BTreeMap::new(), &mut before, crate::cloth_switches::switches()).unwrap();
         assert!(before.is_empty());
     }
     /// Parts the hair and ear rules must not touch, with the digest of what
@@ -1625,43 +1733,46 @@ mod hair_ear_tests {
     /// lower joints are as before (`lower_joints_of_a_held_strand_keep_their_values`).
     #[test]
     fn other_parts_author_exactly_what_they_did_before_the_hair_and_ear_rules() {
-        let body = body();
-        let cases: Vec<(&str, Kind, usize, f64, [f64; 3], Option<&str>)> = vec![
-            ("tail", Kind::Tail, 4, 2., DOWN, None),
-            ("streamer", Kind::Streamer, 4, 2., DOWN, None),
-            ("cloth", Kind::Cloth, 4, 2., DOWN, None),
-            ("accessory", Kind::Accessory, 8, 2., DOWN, None),
-            ("breast", Kind::Breast, 2, 2., DOWN, None),
-            ("butt", Kind::Butt, 2, 2., DOWN, None),
-            ("charm", Kind::Charm, 3, 1., DOWN, None),
-            ("rigid", Kind::Rigid, 3, 1., DOWN, None),
-            ("ear with two joints", Kind::Ear, 2, 1.5, UP, None),
-            ("hair, soft", Kind::Hair, 4, 1.5, DOWN, Some("soft")),
-            ("hair, stiff", Kind::Hair, 4, 1.5, DOWN, Some("stiff")),
-            ("hair, 3 torso lengths", Kind::Hair, 9, 9., DOWN, None),
-            ("hair, 2.8 torso lengths", Kind::Hair, 9, 8.4, DOWN, None),
-        ];
-        let mut lines = vec![];
-        for (name, kind, n, pitch, d, choice) in cases {
-            let (sk, group, part) = chain_rig(kind, n, pitch, d);
-            lines.push(format!("{name}: {}", digest(&run(&sk, &group, &part, choice, Some(&body)))));
-        }
-        let expected = [
-            "tail: 35275ffe230a3df3",
-            "streamer: 28942a3f52b41013",
-            "cloth: 6156580a67d693a4",
-            "accessory: 274f261da9ad972a",
-            "breast: 042e777e9dbebaf9",
-            "butt: 5f909d0e136cce03",
-            "charm: d798425238390153",
-            "rigid: 070c0b36f9b795ea",
-            "ear with two joints: ddf1459f6dc4a8cd",
-            "hair, soft: 2dc7dbaa09934f82",
-            "hair, stiff: 39532d1d74d59343",
-            "hair, 3 torso lengths: d555342004263226",
-            "hair, 2.8 torso lengths: 63cfb7ff2d2a8f46",
-        ];
-        assert_eq!(lines, expected, "{}", lines.join("\n"));
+        // The rules as they were before the cloth switches: every switch off.
+        crate::cloth_switches::with(crate::cloth_switches::Switches::OFF, || {
+            let body = body();
+            let cases: Vec<(&str, Kind, usize, f64, [f64; 3], Option<&str>)> = vec![
+                ("tail", Kind::Tail, 4, 2., DOWN, None),
+                ("streamer", Kind::Streamer, 4, 2., DOWN, None),
+                ("cloth", Kind::Cloth, 4, 2., DOWN, None),
+                ("accessory", Kind::Accessory, 8, 2., DOWN, None),
+                ("breast", Kind::Breast, 2, 2., DOWN, None),
+                ("butt", Kind::Butt, 2, 2., DOWN, None),
+                ("charm", Kind::Charm, 3, 1., DOWN, None),
+                ("rigid", Kind::Rigid, 3, 1., DOWN, None),
+                ("ear with two joints", Kind::Ear, 2, 1.5, UP, None),
+                ("hair, soft", Kind::Hair, 4, 1.5, DOWN, Some("soft")),
+                ("hair, stiff", Kind::Hair, 4, 1.5, DOWN, Some("stiff")),
+                ("hair, 3 torso lengths", Kind::Hair, 9, 9., DOWN, None),
+                ("hair, 2.8 torso lengths", Kind::Hair, 9, 8.4, DOWN, None),
+            ];
+            let mut lines = vec![];
+            for (name, kind, n, pitch, d, choice) in cases {
+                let (sk, group, part) = chain_rig(kind, n, pitch, d);
+                lines.push(format!("{name}: {}", digest(&run(&sk, &group, &part, choice, Some(&body)))));
+            }
+            let expected = [
+                "tail: 35275ffe230a3df3",
+                "streamer: 28942a3f52b41013",
+                "cloth: 6156580a67d693a4",
+                "accessory: 274f261da9ad972a",
+                "breast: 042e777e9dbebaf9",
+                "butt: 5f909d0e136cce03",
+                "charm: d798425238390153",
+                "rigid: 070c0b36f9b795ea",
+                "ear with two joints: ddf1459f6dc4a8cd",
+                "hair, soft: 2dc7dbaa09934f82",
+                "hair, stiff: 39532d1d74d59343",
+                "hair, 3 torso lengths: d555342004263226",
+                "hair, 2.8 torso lengths: 63cfb7ff2d2a8f46",
+            ];
+            assert_eq!(lines, expected, "{}", lines.join("\n"));
+        })
     }
     /// Each moving ring's row; every point of a ring has the same values.
     fn rows(maps: &[Maps]) -> Vec<Maps> {
@@ -1685,7 +1796,7 @@ mod hair_ear_tests {
         let body = scalp();
         let lookup: BTreeMap<&str, usize> = sk.names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
         let (mut s, mut maps, mut caps) = (surface(), vec![], BTreeMap::new());
-        append_capped(&mut s, &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut maps, None, Some(&body), &mut caps, &mut BTreeMap::new()).unwrap();
+        append_capped(&mut s, &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut maps, None, Some(&body), &mut caps, &mut BTreeMap::new(), crate::cloth_switches::switches()).unwrap();
         let rows = rows(&maps);
         assert_eq!(rows.len(), 4);
         let radius = (1.5f64 * 0.08).clamp(0.05, 0.45);
@@ -1879,7 +1990,7 @@ mod hair_ear_tests {
         assert!(own(1) < HAIR_UPPER_GOAL / 3.);
         let lookup: BTreeMap<&str, usize> = sk.names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
         let (mut maps, mut caps) = (vec![], BTreeMap::new());
-        append_capped(&mut surface(), &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut maps, None, Some(&scalp_with_skin(4.)), &mut caps, &mut BTreeMap::new()).unwrap();
+        append_capped(&mut surface(), &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut maps, None, Some(&scalp_with_skin(4.)), &mut caps, &mut BTreeMap::new(), crate::cloth_switches::switches()).unwrap();
         let rows = rows(&maps);
         assert_eq!(caps.get(&lookup["strand1"]).copied(), Some(TravelCap::Held));
         for k in [1, 2] {
@@ -1910,7 +2021,7 @@ mod hair_ear_tests {
         let state = deadlock_skeleton::transforms::bind_state(&sk).unwrap();
         let lookup: BTreeMap<&str, usize> = sk.names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
         let (mut s, mut maps, mut caps) = (surface(), vec![], BTreeMap::new());
-        append_capped(&mut s, &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut maps, None, Some(body), &mut caps, &mut BTreeMap::new()).unwrap();
+        append_capped(&mut s, &group, &part, &lookup, &lookup, &sk, &state, None, None, &mut maps, None, Some(body), &mut caps, &mut BTreeMap::new(), crate::cloth_switches::switches()).unwrap();
         let caps = caps.into_iter().map(|(slot, cap)| (sk.names[slot].clone(), cap)).collect();
         (rows(&maps), s.points, caps)
     }
@@ -2040,5 +2151,189 @@ mod hair_ear_tests {
         let (sk, group, mut part) = chain_rig(Kind::Ear, 9, 3.5, UP);
         part.shape_radii_inches = [3., 1.2, 0.8];
         assert_eq!(run(&sk, &group, &part, None, Some(&clear(4.))).0, run(&sk, &group, &part, None, Some(&scalp())).0);
+    }
+}
+
+#[cfg(test)]
+mod drag_and_skirt_pull_tests {
+    use super::*;
+    use crate::cloth_switches::{self, Switches};
+    const KINDS: [Kind; 12] = [
+        Kind::Hair, Kind::Streamer, Kind::Tail, Kind::Ear, Kind::Cloth, Kind::LongSkirt,
+        Kind::Sheet, Kind::Accessory, Kind::Breast, Kind::Butt, Kind::Charm, Kind::Rigid,
+    ];
+    const CHOICES: [Option<&str>; 5] = [None, Some("automatic"), Some("balanced"), Some("stiff"), Some("soft")];
+    /// Every kind, root or not, along the part, under every movement setting:
+    /// the values with `on` and with every switch off.
+    fn each(on: Switches, check: impl Fn(Kind, bool, f64, Option<&str>, Maps, Maps)) {
+        for kind in KINDS {
+            for root in [true, false] {
+                for t in [0., 0.25, 0.5, 0.75, 1.] {
+                    for choice in CHOICES {
+                        let off = cloth_switches::with(Switches::OFF, || parameters(kind, t, root, 20., 0.5, choice).unwrap());
+                        let with = cloth_switches::with(on, || parameters(kind, t, root, 20., 0.5, choice).unwrap());
+                        check(kind, root, t, choice, off, with);
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn the_pull_drag_falls_from_the_whole_drag_at_a_weak_pull_to_none_at_a_firm_one() {
+        for goal in [0., 0.01, 0.06, 0.1, PULL_DRAG_WHOLE] {
+            assert_eq!(pull_drag(goal), CLOTH_DRAG, "{goal}");
+        }
+        for goal in [PULL_DRAG_NONE, 0.35, 0.5, 0.75, 1.] {
+            assert_eq!(pull_drag(goal), 0., "{goal}");
+        }
+        // A straight line between: half way, half the drag.
+        let middle = (PULL_DRAG_WHOLE + PULL_DRAG_NONE) / 2.;
+        assert!((pull_drag(middle) - CLOTH_DRAG / 2.).abs() < 1e-12);
+        assert!((pull_drag(SKIRT_PULL_FLOOR) - CLOTH_DRAG * (PULL_DRAG_NONE - SKIRT_PULL_FLOOR) / (PULL_DRAG_NONE - PULL_DRAG_WHOLE)).abs() < 1e-12);
+        let mut last = f64::INFINITY;
+        for k in 0..=100 {
+            let d = pull_drag(k as f64 / 100.);
+            assert!(d <= last && (0. ..=CLOTH_DRAG).contains(&d), "{k}");
+            last = d;
+        }
+        // A pull of 0.33 is a compiled attraction of about 0.1.
+        assert!((PULL_DRAG_NONE * PULL_DRAG_NONE / (1. + PULL_DRAG_NONE * PULL_DRAG_NONE) - 0.098).abs() < 1e-3);
+        assert_eq!(pull_drag_with(0.2, Some("balanced")), None);
+        assert_eq!(pull_drag_with(0.2, None), Some(pull_drag(0.2)));
+        assert_eq!(pull_drag_with(0.2, Some("soft")), Some(pull_drag(0.2)));
+        assert!((pull_drag_with(0.2, Some("stiff")).unwrap() - pull_drag(0.2) - 0.05).abs() < 1e-12);
+    }
+    #[test]
+    fn with_pull_drag_cloth_long_skirts_tails_and_accessories_have_the_drag_of_their_pull() {
+        each(Switches { pull_drag: true, ..Switches::OFF }, |kind, root, t, choice, off, on| {
+            let at = format!("{kind:?} root {root} t {t} {choice:?}");
+            if !pull_drag_kind(kind) {
+                assert_eq!(off, on, "{at}: every other kind keeps every value");
+                return;
+            }
+            // Only the drag changes: the drag of the pull the joint has after
+            // its movement setting, plus what Stiffer adds.
+            assert_eq!([off[0], off[2], off[3], off[4], off[5], off[6], off[7]], [on[0], on[2], on[3], on[4], on[5], on[6], on[7]], "{at}");
+            let expected = match choice.unwrap_or("automatic") {
+                "automatic" | "soft" => pull_drag(on[0]),
+                "stiff" => pull_drag(on[0]) + 0.05,
+                _ => crate::secondary::profile("balanced").unwrap().drag,
+            };
+            assert!((on[1] - expected).abs() < 1e-12, "{at}: drag {}", on[1]);
+            if choice.unwrap_or("automatic") == "automatic" {
+                assert_eq!(off[1], CLOTH_DRAG, "{at}: the drag before");
+                // Plain cloth, tails and accessories are pulled firmly here
+                // (their dense-chain division comes later); a long skirt is
+                // pulled weakly below its root.
+                let firm = kind != Kind::LongSkirt || root;
+                assert_eq!(on[1], if firm { 0. } else { CLOTH_DRAG }, "{at}");
+            }
+        });
+        // With skirt_pull a long skirt's joints have the floor's pull, so part of the drag.
+        let both = Switches { pull_drag: true, skirt_pull: true, ..Switches::OFF };
+        let hem = cloth_switches::with(both, || parameters(Kind::LongSkirt, 1., false, 20., 0.5, None).unwrap());
+        assert_eq!(hem[0], SKIRT_PULL_FLOOR);
+        assert!((hem[1] - pull_drag(SKIRT_PULL_FLOOR)).abs() < 1e-12 && hem[1] > 0.06 && hem[1] < 0.07, "{}", hem[1]);
+    }
+    #[test]
+    fn with_the_switches_off_the_values_are_as_before() {
+        // The rules as they were before the cloth switches: every switch off.
+        crate::cloth_switches::with(crate::cloth_switches::Switches::OFF, || {
+            assert!(cloth_switches::SWITCHES.pull_drag && cloth_switches::SWITCHES.skirt_pull, "on in this version");
+            for t in [0., 0.5, 1.] {
+                for kind in [Kind::Cloth, Kind::LongSkirt, Kind::Tail, Kind::Accessory] {
+                    for root in [true, false] {
+                        assert_eq!(parameters(kind, t, root, 20., 0.5, None).unwrap()[1], 0.15, "{kind:?} {t} {root}");
+                    }
+                }
+                assert_eq!(parameters(Kind::LongSkirt, t, false, 20., 0.5, None).unwrap()[0], 0.12 - 0.09 * t);
+                assert_eq!(parameters(Kind::LongSkirt, t, true, 20., 0.5, None).unwrap()[0], 1.);
+            }
+        })
+    }
+    /// The chains of the test below under the shipped cloth rules: authored,
+    /// and every value is a number inside its range (pull and drag 0 to 1,
+    /// gravity and travel not below 0). No preview prediction: the fixture is a
+    /// skeleton and its maps, no set-up model.
+    #[test]
+    fn a_long_dense_chain_stays_inside_the_limits_under_the_shipped_cloth_rules() {
+        use super::hair_ear_tests::{chain_rig, run};
+        for (joints, choice) in [(16, None), (16, Some("soft")), (16, Some("stiff")), (16, Some("balanced")), (4, None)] {
+            let (sk, group, part) = chain_rig(Kind::Accessory, joints, 2., [0., 0., -1.]);
+            let (maps, ..) = cloth_switches::with(cloth_switches::SWITCHES, || run(&sk, &group, &part, choice, None));
+            assert!(!maps.is_empty());
+            for m in maps {
+                assert!(m.iter().all(|v| v.is_finite()) && (0. ..=1.).contains(&m[0]) && (0. ..=1.).contains(&m[1]) && m[3] >= 0. && m[4] >= 0., "{joints} {choice:?} {m:?}");
+            }
+        }
+    }
+    #[test]
+    fn with_pull_drag_a_long_dense_chain_has_the_drag_of_its_divided_pull_with_the_other_cloth_rules_off() {
+        use super::hair_ear_tests::{chain_rig, run};
+        // A 16-joint accessory chain: its pull is divided over the joints
+        // (`dense_chain_multiplier`), so it ends weak and keeps drag; a short
+        // one keeps the accessory's firm pull and has none.
+        for (joints, choice) in [(16, None), (16, Some("soft")), (16, Some("stiff")), (16, Some("balanced")), (4, None)] {
+            let (sk, group, part) = chain_rig(Kind::Accessory, joints, 2., [0., 0., -1.]);
+            let (off, ..) = cloth_switches::with(Switches::OFF, || run(&sk, &group, &part, choice, None));
+            let (on, ..) = cloth_switches::with(Switches { pull_drag: true, ..Switches::OFF }, || run(&sk, &group, &part, choice, None));
+            assert_eq!(off.len(), on.len());
+            let mut weak = 0;
+            for (a, b) in off.iter().zip(&on) {
+                let at = format!("{joints} {choice:?} {a:?} {b:?}");
+                assert_eq!([a[0], a[2], a[3], a[4], a[5], a[6], a[7]], [b[0], b[2], b[3], b[4], b[5], b[6], b[7]], "{at}");
+                if a[3] == 0. {
+                    assert_eq!(a, b, "{at}: the fixed ring");
+                    continue;
+                }
+                let expected = pull_drag_with(b[0], choice).unwrap_or(a[1]);
+                assert!((b[1] - expected).abs() < 1e-12, "{at}");
+                weak += usize::from(b[0] < PULL_DRAG_NONE);
+            }
+            if choice.is_none() {
+                assert_eq!(weak > 0, joints == 16, "{joints}: {weak} weak points");
+            }
+        }
+        // Automatic, the divided pull of the lower joints is under the whole-drag line.
+        let (sk, group, part) = chain_rig(Kind::Accessory, 16, 2., [0., 0., -1.]);
+        let (on, ..) = cloth_switches::with(Switches { pull_drag: true, ..Switches::OFF }, || run(&sk, &group, &part, None, None));
+        assert!(on.iter().any(|row| row[0] < 1. && row[1] == CLOTH_DRAG));
+    }
+    #[test]
+    fn with_pull_drag_fine_tune_damping_still_adds_drag() {
+        let maps = cloth_switches::with(Switches { pull_drag: true, ..Switches::OFF }, || parameters(Kind::Cloth, 0.5, false, 20., 0.5, None).unwrap());
+        assert_eq!(maps[1], 0.);
+        let mut more = maps;
+        tune(&mut more, &deadlock_project::customization::MotionTuning { damping: Some(1.), ..Default::default() });
+        assert!((more[1] - 0.5).abs() < 1e-12, "{}", more[1]);
+        let mut half = maps;
+        tune(&mut half, &deadlock_project::customization::MotionTuning { damping: Some(0.5), ..Default::default() });
+        assert!((half[1] - 0.25).abs() < 1e-12, "{}", half[1]);
+    }
+    #[test]
+    fn with_skirt_pull_a_long_skirt_keeps_a_pull_of_at_least_the_floor() {
+        each(Switches { skirt_pull: true, ..Switches::OFF }, |kind, root, t, choice, off, on| {
+            let at = format!("{kind:?} root {root} t {t} {choice:?}");
+            if kind != Kind::LongSkirt || root {
+                assert_eq!(off, on, "{at}: other kinds and the skirt's root keep every value");
+                return;
+            }
+            assert_eq!(off[1..], on[1..], "{at}: only the pull changes");
+            // The floor lies above the whole long-skirt pull (0.12 to 0.03), so
+            // every joint below the root has it; the movement setting acts on top.
+            let expected = match choice.unwrap_or("automatic") {
+                "automatic" => SKIRT_PULL_FLOOR,
+                "stiff" => SKIRT_PULL_FLOOR + 0.25,
+                "soft" => SKIRT_PULL_FLOOR * 0.7,
+                // Balanced replaces the pull with its own profile.
+                _ => off[0],
+            };
+            assert!((on[0] - expected).abs() < 1e-12, "{at}: pull {}", on[0]);
+        });
+        // At the hem the compiled attraction goes from about 0.001 to about 0.06.
+        let attraction = |g: f64| g * g / (1. + g * g);
+        let hem = |on: bool| cloth_switches::with(Switches { skirt_pull: on, ..Switches::OFF }, || parameters(Kind::LongSkirt, 1., false, 20., 0.5, None).unwrap()[0]);
+        assert!(attraction(hem(false)) < 0.001);
+        assert!((attraction(hem(true)) - 0.0588).abs() < 1e-3, "{}", attraction(hem(true)));
     }
 }

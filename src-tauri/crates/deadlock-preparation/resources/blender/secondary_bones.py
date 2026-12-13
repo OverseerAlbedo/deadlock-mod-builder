@@ -17,7 +17,7 @@ MAX_KEPT_BONES = 1024
 # bones without automatic motion have no such limit); Prepare model's review and
 # Analyze check it. The same number is MAX_KEPT_GROUPS in secondary_bones.rs and
 # src/preparation/secondary-bones.ts.
-MAX_KEPT_GROUPS = 128
+MAX_KEPT_GROUPS = 1024
 # The chest anchor of cloak_rules.rs (switched on; keep equal to its SWITCHES
 # and to src/preparation/secondary-bones.ts CHEST_ANCHOR). A group whose root
 # lies in the upper half of the upper arm (CHEST_SHOULDER_SHARE), hangs within
@@ -26,6 +26,36 @@ MAX_KEPT_GROUPS = 128
 CHEST_ANCHOR = True
 CHEST_HANG_DEGREES = 30.0
 CHEST_SHOULDER_SHARE = 0.5
+# The wider detection for models without physics data (wider_detection.rs;
+# switched on; keep equal to its SWITCH and to src/preparation/secondary-bones.ts
+# WIDER_DETECTION). With it on: unnamed pieces may also hang from the arm and leg
+# joints (LIMB_LINES), with short side pieces (SIDE_PIECE_BONES, SIDE_PIECE_REACH)
+# or as several chains from one shared joint; the words WIDER_HINTS name moving
+# parts; and an unnamed breast pair may be a joint carrying several weighted bones,
+# while bones named as collarbones (COLLARBONE_HINTS) and unnamed pairs above such
+# a pair are never breasts. Same numbers as wider_detection.rs.
+WIDER_DETECTION = True
+WIDER_HINTS = ('coat', 'sleeve')
+COLLARBONE_HINTS = ('clavicle', 'clav', 'collarbone', 'collar', '鎖骨', '锁骨')
+SIDE_PIECE_BONES = 3
+SIDE_PIECE_REACH = 0.2
+LIMB_HANG_SHARE = 0.4
+LIMB_GAP = 0.1
+LIMB_TIP_GAP = 0.25
+EXTREMITY_DEGREES = 30.0
+# The limb role a piece hangs from, and the two role joints whose line is that limb.
+LIMB_LINES = {role + side: (a + side, b + side) for side in ('_L', '_R') for role, a, b in (
+    ('upperarm', 'upperarm', 'forearm'), ('forearm', 'forearm', 'hand'), ('hand', 'forearm', 'hand'),
+    ('thigh', 'thigh', 'shin'), ('shin', 'shin', 'foot'), ('foot', 'shin', 'foot'))}
+# Drape fans (wider_detection.rs DRAPE_FANS; switched on; keep equal to it and to
+# src/preparation/secondary-bones.ts DRAPE_FANS): single weighted end joints hung
+# side by side under a helper joint of a limb (drape_fans) are kept as one chain
+# under the helper's other weighted child above them. Same numbers as wider_detection.rs.
+DRAPE_FANS = True
+FAN_JOINTS = 3
+FAN_SPAN = 0.25
+FAN_LINE = 0.15
+FAN_OFF_LIMB = 0.5
 # The kept-bones messages; the same text as secondary_bones.rs
 # shared_bones_template, too_many_bones_template and KEPT_GROUP_SIZE.
 LARGEST_NAMED = 5
@@ -199,6 +229,20 @@ def named_secondary(name):
     """Named as a moving part (HINTS, ear, charm). Same as secondary_bones.rs named_secondary."""
     n = name.lower()
     return any(h in n for h in HINTS) or any(t in ('ear','ears') for t in re.split('[^a-z0-9]+', n)) or charm_named(name)
+
+
+def wider_named(name):
+    """Named as a moving part by the words of the wider detection (WIDER_HINTS,
+    anywhere in the name). Same as secondary_bones.rs wider_named."""
+    n = name.lower()
+    return any(h in n for h in WIDER_HINTS)
+
+
+def collarbone_named(name):
+    """Named as a collarbone (COLLARBONE_HINTS; ASCII words as whole name parts,
+    or anywhere from six letters). Same as secondary_bones.rs collarbone_named."""
+    words, n = tokens(name), name.lower()
+    return any((h in words or (len(h) >= 6 and h in n)) if h.isascii() else h in n for h in COLLARBONE_HINTS)
 
 
 def named_breast(name):
@@ -409,11 +453,68 @@ def sided_chest_pairs(bones, byname, children, weighted, source_roles):
     return mirrored_pairs(chest, byname, children, source_roles, torso, lambda forward, z: forward >= 0. and floor < z < high)
 
 
-def breast_roots(bones, byname, children, weighted, source_roles):
+def breast_hubs(bones, byname, children, weighted, source_roles, torso, floor, high):
+    """Breasts carried by a joint (wider detection): non-role children of a torso
+    bone above the pelvis, weighted or not, with at least two children, whose
+    branch has at most NAMED_BREAST_BONES bones, all within NAMED_BREAST_REACH
+    torso lengths, at least two of them weighted, none a role or named as another
+    part (or a collarbone), and none with rigid bodies; a mirrored pair of them
+    whose weighted bones lie, on average, in front of their torso bone by 0.02
+    torso lengths, between the breast floor and the neck (placed as in
+    mirrored_pairs, by that average). Same as secondary_bones.rs breast_hubs."""
+    role_names = set(source_roles.values())
+    parents = [n for n in torso_chain(byname, source_roles) if n != source_roles.get('pelvis')]
+    distance = lambda a, b: math.sqrt(sum((a[k]-b[k])**2 for k in range(3)))
+    bodies = lambda b: any(b.get('physics', {}).get(k) for k in ('dynamic_bodies', 'kinematic_bodies'))
+
+    def branch(name):
+        out, at = [name], 0
+        while at < len(out) and len(out) <= NAMED_BREAST_BONES:
+            out.extend(children.get(out[at], []))
+            at += 1
+        return out
+    centres = {}
+    for b in bones:
+        if b.get('parent') not in parents or b['name'] in role_names or len(children.get(b['name'], [])) < 2:
+            continue
+        names = branch(b['name'])
+        used = [n for n in names if n in weighted]
+        if (len(names) > NAMED_BREAST_BONES or len(used) < 2
+                or not all(n in byname and n not in role_names and not named_secondary(n) and not wider_named(n)
+                           and not rigid_named(n) and not named_butt(n) and not collarbone_named(n) and not bodies(byname[n])
+                           and distance(byname[n]['position'], b['position']) <= NAMED_BREAST_REACH*torso for n in names)):
+            continue
+        centres[b['name']] = [sum(byname[n]['position'][k] for n in used) / len(used) for k in range(3)]
+    forward = facing(byname, children, source_roles)
+    lateral = [-forward[1], forward[0]]
+
+    def place(name):
+        p, c = byname[byname[name]['parent']]['position'], centres[name]
+        d = [c[0]-p[0], c[1]-p[1]]
+        return (d[0]*forward[0] + d[1]*forward[1], d[0]*lateral[0] + d[1]*lateral[1], c[2])
+    output = set()
+    for a in centres:
+        fa, la, za = place(a)
+        partners = 0
+        for b in centres:
+            if b == a or byname[b].get('parent') != byname[a].get('parent'):
+                continue
+            fb, lb, zb = place(b)
+            if (min(fa, fb) >= 0.02*torso and floor < za < high and floor < zb < high
+                    and abs(fa-fb) <= 0.03*torso and abs(za-zb) <= 0.03*torso
+                    and la*lb < 0 and abs(la+lb) <= 0.04*torso and 0.06*torso <= abs(la-lb) <= 0.5*torso):
+                partners += 1
+        if partners == 1:
+            output.add(a)
+    return output
+
+
+def breast_roots(bones, byname, children, weighted, source_roles, wider=False):
     """Breast bones: weighted, short, non-role children of a torso bone that are
     named as breasts, or form a mirrored pair in front of the chest in the upper
     torso, or a mirrored pair named Chest_L / Chest_R on the upper chest (never
-    on the pelvis, never a butt)."""
+    on the pelvis, never a butt). wider: the wider detection's breast rule
+    (breast_hubs; collarbones and unnamed pairs above the hubs are not breasts)."""
     found = body_pair_options(bones, byname, children, weighted, source_roles)
     if found is None:
         return set()
@@ -421,20 +522,121 @@ def breast_roots(bones, byname, children, weighted, source_roles):
     floor = breast_floor(byname, source_roles, pelvis, high)
     output = {b['name'] for b in options if named_breast(b['name'])}
     output |= branched_breasts(bones, byname, children, weighted, source_roles, torso)
-    output |= mirrored_pairs(upper_options(options, source_roles), byname, children, source_roles, torso,
-                             lambda forward, z: forward >= 0.02*torso and floor < z < high)
+    unnamed = [b for b in upper_options(options, source_roles) if not (wider and collarbone_named(b['name']))]
+    pairs = mirrored_pairs(unnamed, byname, children, source_roles, torso,
+                           lambda forward, z: forward >= 0.02*torso and floor < z < high)
+    if wider:
+        hubs = breast_hubs(bones, byname, children, weighted, source_roles, torso, floor, high)
+        if hubs:
+            top = max(byname[n]['position'][2] for n in hubs)
+            pairs = {n for n in pairs if byname[n]['position'][2] <= top} | hubs
+    output |= pairs
     output |= sided_chest_pairs(bones, byname, children, weighted, source_roles)
     return output
 
 
-def butt_roots(bones, byname, children, weighted, source_roles):
+def named_breast_pieces(bones, byname, children, source_roles):
+    """Breast pieces by name wherever they hang (also below a joint that is no
+    torso bone): a bone named as a breast, no role, whose parent is no bone
+    named as a breast (a role may be; a breast's own tip is part of that
+    breast), and whose whole branch is as compact as a branched breast's (NAMED_BREAST_BONES, NAMED_BREAST_REACH, no
+    role, every bone below it named with a breast word and not as another
+    part). A breast bone that carries anything else (a cape, a garment) is no
+    breast piece: it moves with that part. Same as secondary_bones.rs
+    named_breast_pieces."""
+    role_names = set(source_roles.values())
+    distance = lambda a, b: math.sqrt(sum((a[k]-b[k])**2 for k in range(3)))
+    pelvis, head = byname.get(source_roles.get('pelvis')), byname.get(source_roles.get('head'))
+    if pelvis is None or head is None:
+        return set()
+    torso = distance(pelvis['position'], head['position'])
+    if torso <= 1e-6:
+        return set()
+
+    def compact(bone):
+        branch, at = [bone['name']], 0
+        while at < len(branch):
+            if len(branch) > NAMED_BREAST_BONES:
+                return False
+            branch.extend(children.get(branch[at], []))
+            at += 1
+        return (all(n not in role_names and n in byname
+                    and distance(byname[n]['position'], bone['position']) <= NAMED_BREAST_REACH*torso for n in branch)
+                and all(breast_word(n) and not named_secondary(n) and not rigid_named(n) and not named_butt(n) for n in branch[1:]))
+    return {b['name'] for b in bones if b['name'] not in role_names and named_breast(b['name'])
+            and not (b.get('parent') and named_breast(b['parent']) and b['parent'] not in role_names) and compact(b)}
+
+
+def still_breasts(bones, byname, children, weighted, source_roles):
+    """The bones that stay on the chest while breast motion is off or unset:
+    every root a breast rule takes (breast_roots with and without the wider
+    detection, and named_breast_pieces), every bone below one, and every other
+    bone (no role) whose weighted bones below it, itself included, are all such
+    bones (a joint the breasts hang from). Same as secondary_bones.rs
+    still_breasts and secondary-bones.ts stillBreasts."""
+    pending = list(breast_roots(bones, byname, children, weighted, source_roles, False)
+                   | breast_roots(bones, byname, children, weighted, source_roles, True)
+                   | named_breast_pieces(bones, byname, children, source_roles))
+    out = set()
+    while pending:
+        name = pending.pop()
+        if len(out) > 4096 or name in out:
+            continue
+        out.add(name)
+        pending.extend(children.get(name, []))
+    out = {n for n in out if n in byname}
+    if not out:
+        return out
+    role_names = set(source_roles.values())
+    joints = []
+    for bone in bones:
+        if bone['name'] in role_names or bone['name'] in out:
+            continue
+        pending, seen, used, only = [bone['name']], set(), 0, True
+        while pending:
+            name = pending.pop()
+            if len(seen) > 4096 or name in seen:
+                continue
+            seen.add(name)
+            if name in weighted:
+                used += 1
+                only = only and name in out
+            if not only:
+                break
+            pending.extend(children.get(name, []))
+        if only and used:
+            joints.append(bone['name'])
+    return out | set(joints)
+
+
+def chest_pair_bones(bones, weighted, source_roles, wider=None):
+    """The chest pair the check reports: breast_roots (the wider detection as
+    switched) and named_breast_pieces, sorted. Same as secondary_bones.rs
+    chest_pair_bones."""
+    byname = {b['name']: b for b in bones}
+    children = {}
+    for bone in bones:
+        children.setdefault(bone.get('parent'), []).append(bone['name'])
+    found = breast_roots(bones, byname, children, set(weighted), source_roles, WIDER_DETECTION if wider is None else wider)
+    return sorted(found | named_breast_pieces(bones, byname, children, source_roles))
+
+
+def still_breast_bones(bones, weighted, source_roles):
+    byname = {b['name']: b for b in bones}
+    children = {}
+    for bone in bones:
+        children.setdefault(bone.get('parent'), []).append(bone['name'])
+    return sorted(still_breasts(bones, byname, children, set(weighted), source_roles))
+
+
+def butt_roots(bones, byname, children, weighted, source_roles, wider=False):
     """Butt bones: short weighted children of a torso bone named as a butt, or a
     mirrored pair low on the hips that is not in front of the body."""
     found = body_pair_options(bones, byname, children, weighted, source_roles)
     if found is None:
         return set()
     options, torso, pelvis, high = found
-    breasts = breast_roots(bones, byname, children, weighted, source_roles)
+    breasts = breast_roots(bones, byname, children, weighted, source_roles, wider)
     output = {b['name'] for b in options if named_butt(b['name'])}
     hips = pelvis + 0.25*(high - pelvis)
     output |= mirrored_pairs(options, byname, children, source_roles, torso,
@@ -442,30 +644,133 @@ def butt_roots(bones, byname, children, weighted, source_roles):
     return {n for n in output if n not in breasts and not named_breast(n)}
 
 
-def butt_bones(bones, weighted, source_roles):
+def butt_bones(bones, weighted, source_roles, wider=None):
     byname = {b['name']: b for b in bones}
     children = {}
     for bone in bones:
         children.setdefault(bone.get('parent'), []).append(bone['name'])
-    return sorted(butt_roots(bones, byname, children, set(weighted), source_roles))
+    return sorted(butt_roots(bones, byname, children, set(weighted), source_roles, WIDER_DETECTION if wider is None else wider))
 
 
-def breast_bones(bones, weighted, source_roles):
+def breast_bones(bones, weighted, source_roles, wider=None):
     byname = {b['name']: b for b in bones}
     children = {}
     for bone in bones:
         children.setdefault(bone.get('parent'), []).append(bone['name'])
-    return sorted(breast_roots(bones, byname, children, set(weighted), source_roles))
+    return sorted(breast_roots(bones, byname, children, set(weighted), source_roles, WIDER_DETECTION if wider is None else wider))
 
 
-def hanging_chain(bone, byname, children, weighted, source_roles):
+def side_piece(name, start, byname, children, roles, torso):
+    """A short side piece of a hanging piece: the branch at name has at most
+    SIDE_PIECE_BONES bones, none a role, all within SIDE_PIECE_REACH torso
+    lengths of the bone start it hangs from. Same as secondary_bones.rs side_piece."""
+    distance = lambda a, b: math.sqrt(sum((a[k]-b[k])**2 for k in range(3)))
+    branch, at = [name], 0
+    while at < len(branch) and len(branch) <= SIDE_PIECE_BONES:
+        branch.extend(children.get(branch[at], []))
+        at += 1
+    return (len(branch) <= SIDE_PIECE_BONES
+            and all(n in byname and n not in roles and distance(byname[n]['position'], byname[start]['position']) <= SIDE_PIECE_REACH*torso
+                    for n in branch))
+
+
+def hanging_line(name, byname, children, roles, torso, split=True):
+    """The main line of a hanging piece at name (wider detection): from each bone
+    it goes on to its only child, or to the one child that is not a short side
+    piece (side_piece); it ends where every child is one. One joint may carry
+    several children that are not short side pieces (chains hanging from one
+    shared joint): each must then be such a line without another such joint, and
+    the line goes on along the one whose end lies farthest from name (the first
+    of equals). None for any other shape. Same as secondary_bones.rs hanging_line."""
+    distance = lambda a, b: math.sqrt(sum((a[k]-b[k])**2 for k in range(3)))
+    path, cursor = [name], name
+    while len(path) < MAX_BONES:
+        kids = children.get(cursor, [])
+        if any(k not in byname for k in kids):
+            return None
+        if len(kids) == 1:
+            cursor = kids[0]
+            path.append(cursor)
+            continue
+        long = [k for k in kids if not side_piece(k, cursor, byname, children, roles, torso)]
+        if not long:
+            return path
+        if len(long) == 1:
+            cursor = long[0]
+            path.append(cursor)
+            continue
+        if not split:
+            return None
+        lines = [hanging_line(k, byname, children, roles, torso, False) for k in long]
+        if any(line is None for line in lines):
+            return None
+        far = None
+        for line in lines:
+            if far is None or distance(byname[line[-1]]['position'], byname[name]['position']) > distance(byname[far[-1]]['position'], byname[name]['position']):
+                far = line
+        return path + far
+    return None
+
+
+def limb_piece(chain, branch, limb, byname, source_roles):
+    """A piece hanging from the limb role limb (wider detection) hangs and stands
+    clear of the limb: the end of its main line (chain) lies below its root by at
+    least LIMB_HANG_SHARE of the line's length; every bone of the line after the
+    root lies at least LIMB_GAP limb lengths from the limb's line (LIMB_LINES) and
+    its end at least LIMB_TIP_GAP, and a root on the limb's line lies within
+    LIMB_GAP limb lengths of one of its joints, so twist and helper bones along
+    the limb never count (not as the root of a piece either, unless it sits at
+    one of the limb's joints); from a hand or foot it leaves the limb's direction by at least
+    EXTREMITY_DEGREES (never fingers or toes); and no bone of its branch belongs to
+    a gun. Same as secondary_bones.rs limb_piece."""
+    first, second = (byname.get(source_roles.get(r)) for r in LIMB_LINES[limb])
+    if first is None or second is None:
+        return False
+    start = first['position']
+    axis = [second['position'][k] - start[k] for k in range(3)]
+    size = math.sqrt(sum(v*v for v in axis))
+    if size <= 1e-6:
+        return False
+    unit = [v/size for v in axis]
+
+    def off(p):
+        d = [p[k] - start[k] for k in range(3)]
+        along = sum(d[k]*unit[k] for k in range(3))
+        return math.sqrt(sum((d[k] - along*unit[k])**2 for k in range(3))) / size
+
+    def along(p):
+        return sum((p[k] - start[k])*unit[k] for k in range(3)) / size
+    positions = [b['position'] for b in chain]
+    length = sum(math.sqrt(sum((b[k]-a[k])**2 for k in range(3))) for a, b in zip(positions, positions[1:]))
+    if length <= 1e-6 or positions[0][2] - positions[-1][2] < LIMB_HANG_SHARE*length:
+        return False
+    if any(off(p) < LIMB_GAP for p in positions[1:]) or off(positions[-1]) < LIMB_TIP_GAP:
+        return False
+    # A root on the limb's line away from both of its joints is a twist or helper joint.
+    if off(positions[0]) < LIMB_GAP and LIMB_GAP < along(positions[0]) < 1 - LIMB_GAP:
+        return False
+    if limb.startswith(('hand_', 'foot_')):
+        d = [positions[-1][k] - positions[0][k] for k in range(3)]
+        n = math.sqrt(sum(v*v for v in d))
+        if n <= 1e-9 or math.degrees(math.acos(max(-1., min(1., sum(d[k]*unit[k] for k in range(3))/n)))) < EXTREMITY_DEGREES:
+            return False
+    return not any(gun_marks(byname.get(n)) for n in branch)
+
+
+def hanging_chain(bone, byname, children, weighted, source_roles, wider=False):
     """Unnamed hanging part: a non-role chain of at least three weighted bones on
-    the pelvis/spine/chest/neck/head that spans a quarter of the torso."""
+    the pelvis/spine/chest/neck/head that spans a quarter of the torso. wider: the
+    wider detection (hanging_line, limb_piece): also on an arm or leg joint, with
+    short side pieces or several chains from one shared joint."""
     roles = set(source_roles.values())
     if bone['name'] in roles:
         return False
     parent = bone.get('parent')
-    if not parent or not any(source_roles.get(r) == parent for r in ('pelvis','spine','chest','neck','head')):
+    if not parent:
+        return False
+    body = any(source_roles.get(r) == parent for r in ('pelvis','spine','chest','neck','head'))
+    limb = next((r for r in LIMB_LINES if source_roles.get(r) == parent), None) if wider and not body else None
+    if not body and limb is None:
         return False
     pelvis, head = byname.get(source_roles.get('pelvis')), byname.get(source_roles.get('head'))
     if pelvis is None or head is None:
@@ -474,6 +779,20 @@ def hanging_chain(bone, byname, children, weighted, source_roles):
     torso = distance(pelvis['position'], head['position'])
     if torso <= 1e-6:
         return False
+    if wider:
+        line = hanging_line(bone['name'], byname, children, roles, torso)
+        if line is None:
+            return False
+        branch, at = [bone['name']], 0
+        while at < len(branch) and len(branch) <= MAX_BONES:
+            branch.extend(children.get(branch[at], []))
+            at += 1
+        chain = [byname[n] for n in line]
+        if not (len(chain) >= 3 and sum(1 for b in chain if b['name'] in weighted) >= 3
+                and not any(n in roles for n in branch)
+                and distance(chain[0]['position'], chain[-1]['position']) >= 0.25*torso):
+            return False
+        return limb is None or limb_piece(chain, branch, limb, byname, source_roles)
     chain, cursor = [bone], bone['name']
     while children.get(cursor):
         following = children[cursor]
@@ -486,10 +805,89 @@ def hanging_chain(bone, byname, children, weighted, source_roles):
             and distance(chain[0]['position'], chain[-1]['position']) >= 0.25*torso)
 
 
-def physics_groups(bones, weighted, source_roles, target_roles, breasts=None, butts=None, chest_anchor=CHEST_ANCHOR):
+def drape_fans(bones, weighted, source_roles):
+    """Drape fans: {joint: the joint it hangs from as a chain}. A fan is at least
+    FAN_JOINTS weighted end joints (no children, no role) side by side under one
+    joint that is no role and whose nearest role ancestor is an arm or leg joint
+    (LIMB_LINES); taken by distance from that joint, their heads go down, lie on
+    one line (each within FAN_LINE of the first-to-last span from it), span at
+    least FAN_SPAN torso lengths, and the last one lies at least FAN_OFF_LIMB limb
+    lengths from the limb's line (so twist joints along the limb never count).
+    The chain hangs under the joint's other weighted child (no role) nearest the
+    first head and above it; with none, the fan stays as it is. Same as
+    secondary_bones.rs drape_fans."""
+    byname = {b['name']: b for b in bones}
+    children = {}
+    for bone in bones:
+        children.setdefault(bone.get('parent'), []).append(bone['name'])
+    roles = set(source_roles.values())
+    weighted = set(weighted)
+    distance = lambda a, b: math.sqrt(sum((a[k]-b[k])**2 for k in range(3)))
+    pelvis, head = byname.get(source_roles.get('pelvis')), byname.get(source_roles.get('head'))
+    if pelvis is None or head is None:
+        return {}
+    torso = distance(pelvis['position'], head['position'])
+    if torso <= 1e-6:
+        return {}
+    result = {}
+    for parent in sorted(n for n in children if n is not None):
+        if parent in roles or parent not in byname:
+            continue
+        cursor, seen = byname[parent].get('parent'), {parent}
+        while cursor is not None and cursor not in roles and cursor in byname and cursor not in seen:
+            seen.add(cursor)
+            cursor = byname[cursor].get('parent')
+        limb = next((r for r in LIMB_LINES if cursor is not None and source_roles.get(r) == cursor), None)
+        if limb is None:
+            continue
+        at = byname[parent]['position']
+        leaves = sorted((c for c in children[parent] if c in byname and c in weighted and c not in roles and not children.get(c)),
+                        key=lambda c: (distance(byname[c]['position'], at), c))
+        if len(leaves) < FAN_JOINTS:
+            continue
+        points = [byname[c]['position'] for c in leaves]
+        if any(b[2] >= a[2] for a, b in zip(points, points[1:])):
+            continue
+        span = distance(points[0], points[-1])
+        if span < FAN_SPAN*torso:
+            continue
+        unit = [(points[-1][k] - points[0][k])/span for k in range(3)]
+
+        def off_line(p, start, axis):
+            d = [p[k] - start[k] for k in range(3)]
+            along = sum(d[k]*axis[k] for k in range(3))
+            return math.sqrt(max(0., sum(d[k]*d[k] for k in range(3)) - along*along))
+        if any(off_line(p, points[0], unit) > FAN_LINE*span for p in points):
+            continue
+        first, second = (byname.get(source_roles.get(r)) for r in LIMB_LINES[limb])
+        if first is None or second is None:
+            continue
+        size = distance(first['position'], second['position'])
+        if size <= 1e-6:
+            continue
+        axis = [(second['position'][k] - first['position'][k])/size for k in range(3)]
+        if off_line(points[-1], first['position'], axis) < FAN_OFF_LIMB*size:
+            continue
+        above = [c for c in children[parent] if c in byname and c not in leaves and c in weighted and c not in roles
+                 and byname[c]['position'][2] > points[0][2]]
+        if not above:
+            continue
+        top = min(above, key=lambda c: (distance(byname[c]['position'], points[0]), c))
+        result[leaves[0]] = top
+        for upper, lower in zip(leaves, leaves[1:]):
+            result[lower] = upper
+    return result
+
+
+def physics_groups(bones, weighted, source_roles, target_roles, breasts=None, butts=None, chest_anchor=CHEST_ANCHOR, wider=None, fans=None):
     """chest_anchor: the chest anchor of cloak_rules.rs (chest_carrier).
-    breasts: True adds breast bones as moving parts, False leaves them on the
-    body even when the source gives them physics, None keeps the earlier behavior.
+    wider: the wider detection (WIDER_DETECTION when None).
+    fans: drape fans (DRAPE_FANS when None): each fan's joints are kept as the
+    chain drape_fans gives. Whether a joint is a moving part is judged on the
+    model's own joints; only the bones a part takes along follow the chain, so
+    the joint a fan hangs from never becomes a moving part by it.
+    breasts: True adds breast bones as moving parts; False and None leave them
+    on the body even when the source gives them physics (still_breasts).
     butts: True adds butt bones as moving parts, False leaves them on the hips
     even when the source gives them physics, None keeps the earlier behavior."""
     byname = {b['name']: b for b in bones}
@@ -503,20 +901,27 @@ def physics_groups(bones, weighted, source_roles, target_roles, breasts=None, bu
     for bone in bones:
         children.setdefault(bone.get('parent'), []).append(bone['name'])
     weighted_set = set(weighted)
-    breast_set = breast_roots(bones, byname, children, weighted_set, source_roles)
-    butt_set = butt_roots(bones, byname, children, weighted_set, source_roles)
-    if breasts is False:
-        physical -= breast_set
+    wider = WIDER_DETECTION if wider is None else wider
+    breast_set = breast_roots(bones, byname, children, weighted_set, source_roles, wider)
+    butt_set = butt_roots(bones, byname, children, weighted_set, source_roles, wider)
+    # With breast motion off or unset no breast rule's bone moves, also with the rig's own physics.
+    still = set() if breasts is True else still_breasts(bones, byname, children, weighted_set, source_roles)
+    physical -= still
     if butts is False:
         physical -= butt_set
     verified = set(physical)
+    moved = drape_fans(bones, weighted_set, source_roles) if (DRAPE_FANS if fans is None else fans) else {}
+    chained = {n: dict(b, parent=moved[n]) if n in moved else b for n, b in byname.items()}
+    chained_children = {}
     for bone in bones:
-        if not (named_secondary(bone['name'])
-                or hanging_chain(bone, byname, children, weighted_set, source_roles)
+        chained_children.setdefault(chained[bone['name']].get('parent'), []).append(bone['name'])
+    for bone in bones:
+        if not (named_secondary(bone['name']) or (wider and wider_named(bone['name']))
+                or hanging_chain(bone, byname, children, weighted_set, source_roles, wider)
                 or gun_charm(bone, byname, children, source_roles)):
             continue
         if (rigid_named(bone['name']) or ring_chain(bone, byname, children, source_roles)
-                or bone['name'] in breast_set or (butts is False and bone['name'] in butt_set)):
+                or bone['name'] in breast_set or bone['name'] in still or (butts is False and bone['name'] in butt_set)):
             continue
         branch, pending = set(), [bone['name']]
         while pending:
@@ -524,7 +929,7 @@ def physics_groups(bones, weighted, source_roles, target_roles, breasts=None, bu
             if name in branch or len(branch) >= MAX_BONES:
                 raise ValueError('Secondary chain is cyclic or exceeds 512 bones.')
             branch.add(name)
-            pending.extend(children.get(name, []))
+            pending.extend(chained_children.get(name, []))
         if any(n in verified or n in source_roles.values() or
                any(byname[n].get('physics', {}).get(k) for k in ('dynamic_bodies','kinematic_bodies'))
                for n in branch):
@@ -541,17 +946,17 @@ def physics_groups(bones, weighted, source_roles, target_roles, breasts=None, bu
                 physical.add(root)
     groups = []
     for root in sorted(physical):
-        cursor, seen, has_dynamic_parent = byname[root].get('parent'), {root}, False
+        cursor, seen, has_dynamic_parent = chained[root].get('parent'), {root}, False
         anchor = None
         while cursor is not None:
-            if cursor in seen or cursor not in byname:
+            if cursor in seen or cursor not in chained:
                 raise ValueError('Invalid source physics bone ancestry.')
             seen.add(cursor)
             if cursor in physical:
                 has_dynamic_parent = True
             if anchor is None and cursor in source_roles.values():
                 anchor = cursor
-            cursor = byname[cursor].get('parent')
+            cursor = chained[cursor].get('parent')
         if has_dynamic_parent or anchor is None:
             continue
         names, pending = [], [root]
@@ -560,7 +965,7 @@ def physics_groups(bones, weighted, source_roles, target_roles, breasts=None, bu
             if name in names or len(names) >= MAX_BONES:
                 raise ValueError('Source physics branch is cyclic or exceeds 512 bones.')
             names.append(name)
-            pending.extend(sorted(n for n, b in byname.items() if b.get('parent') == name))
+            pending.extend(sorted(n for n, b in chained.items() if b.get('parent') == name))
         if any(n in source_roles.values() for n in names):
             continue  # Never treat body roles as secondary physics branches.
         used = sorted(set(names) & set(weighted))
@@ -659,11 +1064,13 @@ def kept_bones_problem(groups):
         KEPT_GROUP_SIZE.format(root=g['root'], count=len(g['source_bones'])) for g in largest))
 
 
-def selection(options, bones, weighted, source_roles, target_roles, target, gun=None, chest_anchor=None):
+def selection(options, bones, weighted, source_roles, target_roles, target, gun=None, chest_anchor=None, wider=None, fans=None):
     """gun: the weapon plan of this conversion. Moving parts hanging from a
     replaced gun hang from its main weapon bone (each hand's plan anchor);
-    those on a gun that is left out are left out with it. Keep in sync with
-    secondary_bones.rs."""
+    those on a gun that is left out are left out with it. chest_anchor, wider
+    and fans: the switches the app sends (the constants here when None). Keep in
+    sync with secondary_bones.rs."""
+    wider = WIDER_DETECTION if wider is None else wider
     enabled = options.get('preserve_physics_bones', False)
     if not isinstance(enabled, bool):
         raise ValueError('Keep existing physics bones must be on or off.')
@@ -683,14 +1090,20 @@ def selection(options, bones, weighted, source_roles, target_roles, target, gun=
     butts = options.get('butt_motion')
     if butts is not None and not isinstance(butts, bool):
         raise ValueError('Butt motion must be on or off.')
+    if breasts is not True:
+        # Breast groups saved with breast motion on (or before it was asked) stay on the chest while it is off or unset.
+        chest = set(still_breast_bones(bones, weighted, source_roles))
+        roots = [r for r in roots if r not in chest]
+        if not roots:
+            return None
     if butts is False:
         # Butt groups saved with butt motion on stay on the hips once it is off.
-        hips = set(butt_bones(bones, weighted, source_roles))
+        hips = set(butt_bones(bones, weighted, source_roles, wider))
         roots = [r for r in roots if r not in hips]
         if not roots:
             return None
     choices = {g['root']: g for g in physics_groups(bones, weighted, source_roles, target_roles, breasts, butts,
-                                                     CHEST_ANCHOR if chest_anchor is None else chest_anchor)}
+                                                     CHEST_ANCHOR if chest_anchor is None else chest_anchor, wider, fans)}
     if any(root not in choices for root in roots):
         raise ValueError('Some saved moving parts are no longer found in your model. On the Moving parts tab, press Use the detected groups (or Load and check only if you changed the model file).')
     groups = [choices[n] for n in sorted(roots)]

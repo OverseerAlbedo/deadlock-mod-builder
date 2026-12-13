@@ -65,10 +65,10 @@ const saved = () => JSON.parse(screen.getByTestId("saved").textContent!) as Proj
 const openColors = () => fireEvent.click(screen.getByRole("tab", { name: /Colors/ }));
 const list = () => screen.getByRole("listbox", { name: "Materials" });
 const choose = (name: RegExp) => fireEvent.click(within(list()).getByRole("option", { name }));
-/** Opens one of the editor's steps (Shift keeps the others open). */
+/** Opens one of the editor's three tabs (one is open at a time). */
 const openStep = (name: RegExp) => {
-  const head = screen.getByRole("button", { name });
-  if (head.getAttribute("aria-expanded") !== "true") fireEvent.click(head, { shiftKey: true });
+  const tab = screen.getByRole("tab", { name });
+  if (tab.getAttribute("aria-selected") !== "true") fireEvent.click(tab);
 };
 
 describe("Hero colors", () => {
@@ -92,7 +92,9 @@ describe("Hero colors", () => {
     expect(screen.getByText("1 changed")).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: /Colors/ })).toHaveTextContent("3");
     // Taking every change back drops the color instead of saving an empty one.
+    openStep(/^3\. Tint/);
     fireEvent.click(screen.getByRole("button", { name: "Game color" }));
+    openStep(/^2\. Whole material/);
     fireEvent.change(screen.getByLabelText("Brightness"), { target: { value: "1" } });
     expect(saved().customization.hero_materials?.materials).toEqual([]);
   });
@@ -200,7 +202,7 @@ describe("Colors with a replacement model", () => {
     openStep(/^3\. Tint/);
     fireEvent.click(screen.getByRole("button", { name: "Black" }));
     openStep(/^1\. Recolor parts/);
-    fireEvent.click(screen.getByRole("button", { name: "Add color range" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set a range by hand" }));
     const row = () => saved().customization.appearance?.materials?.[0];
     expect(row()).toMatchObject({ enabled: true, target: cloth, roughness: 0.4, hue: 40, color: [0, 0, 0], ranges: [expect.objectContaining({ hue_width: 180 })] });
     // Remove color takes the colors away and keeps the roughness.
@@ -221,7 +223,7 @@ describe("Colors with a replacement model", () => {
     choose(/skin/);
     openStep(/^1\. Recolor parts: not available/);
     expect(screen.getByText(/This material has a plain base color, not an image/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Add color range" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set a range by hand" })).not.toBeInTheDocument();
     openStep(/^2\. Whole material/);
     fireEvent.change(screen.getByLabelText("Saturation"), { target: { value: "1" } });
     expect(saved().customization.appearance?.materials).toHaveLength(1);

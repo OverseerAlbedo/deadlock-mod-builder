@@ -2,7 +2,7 @@
 //! fades them in (MMD blush, tears ...). Preparation records them as the
 //! material's `face_layer` (blush, tears or other); a game build has no
 //! expressions, so each kind is hidden (fully transparent) unless the user
-//! shows it (Appearance > Face details, `Customization.face_layers`). A shown
+//! shows it (Appearance & weapons → Face → Face details, `Customization.face_layers`). A shown
 //! layer is drawn with soft edges from its own image's alpha. One model's blush
 //! (赤面, 照れ) and tears (涙) were drawn solid and turned the face red.
 use crate::*;
@@ -84,7 +84,11 @@ pub fn patch_face_layers(
 fn alpha_mask(content: &Path, color: &str, cancel: &CancellationToken) -> Result<Option<(String, Vec<u8>)>> {
     cancel.check()?;
     let source = inside(content, color)?;
-    let image = image::load_from_memory(&fs::read(&source)?)
+    // Read in the format its name says: a `.tga` has no signature for a guess to find. A picture
+    // whose bytes are of another format than its name says is still read by a guess, as before.
+    let raw = fs::read(&source)?;
+    let image = crate::color_adjust::decode_picture(&raw, color)
+        .or_else(|named| image::load_from_memory(&raw).map_err(|_| named))
         .map_err(|e| invalid(format!("Face layer image cannot be read ({color}): {e}")))?;
     if !image.color().has_alpha() {
         return Ok(None);
@@ -167,5 +171,36 @@ mod tests {
         state.enabled = Some(false);
         patch_face_layers(dir.path(), &all, &state, &cancel).unwrap();
         assert!(read(&blush).contains("\"TextureTranslucency1\"\t\"[0 0 0 1]\""));
+    }
+
+    /// A `.tga` carries no signature at its start, so a shown face layer's picture is read by its name;
+    /// one whose bytes are of another format than its name says is read by its bytes.
+    #[test]
+    fn a_shown_face_layer_with_a_tga_picture_uses_its_alpha() {
+        let dir = tempfile::tempdir().unwrap();
+        let texture = "models/test/textures/builder/tears.tga";
+        fs::create_dir_all(dir.path().join("models/test/textures/builder")).unwrap();
+        let image = image::RgbaImage::from_fn(4, 4, |x, y| image::Rgba([180, 200, 255, if (x, y) == (2, 1) { 90 } else { 0 }]));
+        image.save_with_format(dir.path().join(texture), image::ImageFormat::Tga).unwrap();
+        // The bytes alone do not tell a reader it is a TGA.
+        assert!(image::load_from_memory(&fs::read(dir.path().join(texture)).unwrap()).is_err());
+        let tears = material(dir.path(), "tears", texture);
+        let all = plans(&[(&tears, Some("tears"))]);
+        let mut state = Customization { enabled: Some(true), ..Default::default() };
+        state.face_layers = Some(FaceLayers { tears: Some(true), ..Default::default() });
+        assert_eq!(patch_face_layers(dir.path(), &all, &state, &CancellationToken::new()).unwrap(), vec![tears.clone()]);
+        let text = fs::read_to_string(dir.path().join(&tears)).unwrap();
+        assert!(text.contains("\"TextureTranslucency1\"\t\"models/test/textures/builder/tears_a.png\""), "{text}");
+        let mask = image::open(dir.path().join("models/test/textures/builder/tears_a.png")).unwrap().to_luma8();
+        assert_eq!((mask.get_pixel(2, 1)[0], mask.get_pixel(0, 0)[0]), (90, 0));
+
+        // A PNG saved under a `.jpg` name is still read by its bytes.
+        let named = "models/test/textures/builder/tears2.jpg";
+        image.save_with_format(dir.path().join(named), image::ImageFormat::Png).unwrap();
+        let other = material(dir.path(), "tears2", named);
+        let all = plans(&[(&other, Some("tears"))]);
+        patch_face_layers(dir.path(), &all, &state, &CancellationToken::new()).unwrap();
+        let text = fs::read_to_string(dir.path().join(&other)).unwrap();
+        assert!(text.contains("\"TextureTranslucency1\"\t\"models/test/textures/builder/tears2_a.png\""), "{text}");
     }
 }

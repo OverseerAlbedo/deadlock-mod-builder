@@ -60,8 +60,9 @@ On the **Gun** tab, click **Flip direction**. See
 
 ### Why does the hair not move?
 
-**Physics mode** is probably **Preserve original physics**. Choose
-**Automatic secondary motion**. See
+**Physics mode** is probably **Preserve original physics**: the hero's own
+cloth moves only parts on the hero's own cloth joints, none of your model's.
+Choose **Automatic secondary motion**. See
 [Step 5: Physics & preview](physics-and-preview.md).
 
 ### The preview and the game look different.

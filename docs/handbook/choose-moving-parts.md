@@ -13,7 +13,7 @@ On **Physics & preview → Physics mode**:
 
 | Mode | What moves | Take it when |
 | --- | --- | --- |
-| **Preserve original physics** | The hero's own hair and cloth. Your model's own hair and clothes stay still. | Your model has no loose parts, or you want them still. |
+| **Preserve original physics** | The hero's own hair and cloth, which moves only parts on the hero's own cloth joints. Your model's own hair and clothes stay still. | Your model has no loose parts, or you want them still. |
 | **Automatic secondary motion** | Your model's hair, ears, tail and clothes, with movement the app makes. | Your model has hair, a skirt, a cape or a tail. Most models. |
 | **Replacement cloth setup** | A tested hair and cloth setup made for your model. | You have such a setup. Rare. |
 

@@ -76,7 +76,8 @@ class Language:
 # The handbook: a hub page (docs/handbook/README.md) and many short pages, one per
 # page, step or choice of the app. Simplified Chinese has every page too
 # (docs/zh-CN/handbook/, CHINESE_HANDBOOK_PAGES below); site/build.py fails when an
-# English page has no Chinese twin or the twin lacks one of its headings, pictures
+# English page has no Chinese twin or the twin lacks one of its headings (not for the
+# glossary, which each language lists in its own order: OWN_ORDER_PAGES), pictures
 # or Handbook links (check_handbook_pairs).
 # (file name without .md, name in the page title, description)
 HANDBOOK_PAGES = [
@@ -451,7 +452,7 @@ CHINESE_HANDBOOK_PAGES = [
     ("choose-moving-parts", "该选哪一项：活动部件和布料",
      "三种物理模式、部件类型、刚性和摆动方式：如何选择头发、布料、尾巴和披风的摆动方式。"),
     ("glossary", "术语表",
-     "用简单的话解释 Deadlock Mod Builder 使用的每个词：从 addons 文件夹和分析到 VPK 槽位和摆动范围。"),
+     "用简单的话解释 Deadlock Mod Builder 使用的每个词，按汉语拼音排列：从 addons 文件夹、安装和摆动范围到准备和自定义。"),
     ("faq", "问答",
      "新手最常问的 Deadlock Mod Builder 问题的简短回答：模型、英雄、枪械、活动部件、安装和更新。"),
     ("whats-new", "本版本的新内容",

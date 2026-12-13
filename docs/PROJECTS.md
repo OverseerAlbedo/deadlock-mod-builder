@@ -68,8 +68,8 @@ section.
   and keeps unsaved work. With the Chinese interface, heroes, items and
   abilities are named as the game's own Chinese text names them, the empty hero
   tag fields show the game's Chinese tags, and the help steps under an error
-  are in Chinese too. The first line of an error message, the build log,
-  Technical details, Copy for support, game names in the Sounds group
+  are in Chinese too. The first line of some error messages, the build
+  log, Technical details, Copy for support, game names in the Sounds group
   headings and in a few notes (where else an effect is used, for example),
   names made from
   the game's file names (sounds, effects, animations, ability objects) and a

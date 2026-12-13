@@ -5,7 +5,7 @@ import { fireEvent,render,screen,within } from '@testing-library/react';
 import { PreviewLinkContext, STOPPED_BEFORE_MOVING_PARTS, type PreviewState } from './previewLink';
 import { describe,it,expect,vi } from 'vitest';
 import { PhysicsPage } from './CustomizationPages';
-import { MotionFineTune, MotionStatus, MotionTools, MovingParts, type MotionProps } from './SecondaryMotion';
+import { BreastMotion, MotionFineTune, MotionStatus, MotionTools, MovingParts, type MotionProps } from './SecondaryMotion';
 /** The Automatic motion controls together: on the page they sit in the top bar and three tabs. */
 function SecondaryMotion(props:MotionProps){return <><MotionTools {...props}/><MotionFineTune {...props}/><MovingParts {...props}/><MotionStatus {...props}/></>;}
 /** Opens one of the page's tabs (Physics mode, Fine-tune, Moving parts, Tested cloth setup). */
@@ -116,14 +116,15 @@ describe('Generated secondary motion',()=>{
    expect(screen.queryByText(/No prepared physics groups/)).not.toBeInTheDocument();
  });
  it('saves the reference preset and restores optional group choices when returning to automatic',()=>{render(<Harness/>);fireEvent.click(screen.getByRole('radio',{name:/Automatic secondary motion/}));tab('Moving parts');fireEvent.change(screen.getByLabelText('Movement for tail'),{target:{value:'soft'}});fireEvent.change(screen.getByLabelText('Secondary motion preset'),{target:{value:'tangtang_reference'}});expect(saved().customization.secondary_motion).toMatchObject({enabled:true,preset:'tangtang_reference',profiles:{tail:'soft'}});tab('Fine-tune');expect(screen.getByText(/flexible along their length, with anti-twist/)).toBeVisible();expect(screen.queryByLabelText('Movement for tail')).not.toBeInTheDocument();expect(saved().customization.audio).toEqual([{source:'sound.vsnd_c'}]);fireEvent.change(screen.getByLabelText('Secondary motion preset'),{target:{value:'automatic'}});expect(screen.getByLabelText('Movement for tail')).toHaveValue('soft');});
- it('switches modes without erasing references, tuning or other changes',()=>{render(<Harness/>);fireEvent.click(screen.getByRole('radio',{name:/Automatic secondary motion/}));expect(saved().customization.physics).toMatchObject({enabled:false,source:'saved.vmdl_c'});expect(saved().customization.audio).toEqual([{source:'sound.vsnd_c'}]);tab('Moving parts');fireEvent.change(screen.getByLabelText('Movement for tail'),{target:{value:'soft'}});fireEvent.change(screen.getByLabelText('Secondary motion preset'),{target:{value:'tangtang_r2'}});tab('Fine-tune');expect(screen.getByText(/exact R2 setup/)).toBeVisible();tab('Physics mode');fireEvent.click(screen.getByRole('radio',{name:/Preserve original physics/}));expect(saved().customization.secondary_motion).toMatchObject({enabled:false,preset:'tangtang_r2',profiles:{tail:'soft'}});fireEvent.click(screen.getByRole('radio',{name:/Automatic secondary motion/}));fireEvent.change(screen.getByLabelText('Secondary motion preset'),{target:{value:'automatic'}});expect(screen.getByLabelText('Movement for tail')).toHaveValue('soft');});
+ it('switches modes without erasing references, tuning or other changes',()=>{render(<Harness/>);fireEvent.click(screen.getByRole('radio',{name:/Automatic secondary motion/}));expect(saved().customization.physics).toMatchObject({enabled:false,source:'saved.vmdl_c'});expect(saved().customization.audio).toEqual([{source:'sound.vsnd_c'}]);tab('Moving parts');fireEvent.change(screen.getByLabelText('Movement for tail'),{target:{value:'soft'}});fireEvent.change(screen.getByLabelText('Secondary motion preset'),{target:{value:'tangtang_r2'}});tab('Fine-tune');expect(screen.getByText(/exact tuned setup/)).toBeVisible();tab('Physics mode');fireEvent.click(screen.getByRole('radio',{name:/Preserve original physics/}));expect(saved().customization.secondary_motion).toMatchObject({enabled:false,preset:'tangtang_r2',profiles:{tail:'soft'}});fireEvent.click(screen.getByRole('radio',{name:/Automatic secondary motion/}));fireEvent.change(screen.getByLabelText('Secondary motion preset'),{target:{value:'automatic'}});expect(screen.getByLabelText('Movement for tail')).toHaveValue('soft');});
  it('explains missing preparation rather than promising a static DMX will move',()=>{const project={...original,preparation_options:{},customization:{enabled:true,secondary_motion:{enabled:true}}};render(<PhysicsPage project={project} update={vi.fn()} disabled={false} fail={vi.fn()} summary={null}/>);expect(screen.getByRole('status')).toHaveTextContent('No prepared physics groups');});
 });
 describe('Breast motion on the Physics tab',()=>{
  const base={...original,preparation_options:{preserve_physics_bones:true,physics_roots:['胸上2.L','胸上2.R','hair']},customization:{enabled:true,secondary_motion:{enabled:true}}} as unknown as Project;
  it('turns existing breast groups on and off and sets their amount together, without a conversion',()=>{
    const update=vi.fn(),preparation=vi.fn();
-   const {rerender}=render(<SecondaryMotion project={base} update={update} preparation={preparation} disabled={false} report={null} fresh={false}/>);
+   const wanted={...base,preparation_options:{...base.preparation_options,breast_motion:true}} as unknown as Project;
+   const {rerender}=render(<SecondaryMotion project={wanted} update={update} preparation={preparation} disabled={false} report={null} fresh={false}/>);
    chip('Breasts');
    const box=screen.getByLabelText('Breast motion');
    expect(box).toBeChecked();
@@ -165,6 +166,60 @@ describe('Breast motion on the Physics tab',()=>{
    fireEvent.click(screen.getByRole('button',{name:'Open Prepare model'}));
    expect(openPreparation).toHaveBeenCalled();
  });
+ it('reads Off for breast groups while Breast motion is off or unset: Analyze holds them still',()=>{
+   for(const breasts of [undefined,false]){
+     const project={...base,preparation_options:{...base.preparation_options,...(breasts===undefined?{}:{breast_motion:breasts})}} as unknown as Project;
+     const {unmount}=render(<SecondaryMotion project={project} update={vi.fn()} preparation={vi.fn()} disabled={false} report={null} fresh={false}/>);
+     chip('Breasts');
+     expect(screen.getByLabelText('Breast motion')).not.toBeChecked();
+     expect(screen.getByText(/Off: 胸上2.L, 胸上2.R follow the chest without bouncing/)).toBeVisible();
+     unmount();
+   }
+ });
+ it('says beside the switch whether the check of the prepared model found a chest pair, with the switch on or off',async()=>{
+   // A model whose check found a pair but whose groups hold no breasts (Breast motion off): green.
+   const noGroups=(breasts?:boolean)=>({...base,preparation_report:'C:/prepared/receipt.json',preparation_options:{preserve_physics_bones:true,physics_roots:['hair'],...(breasts===undefined?{}:{breast_motion:breasts})}}) as unknown as Project;
+   for(const breasts of [undefined,false,true]){
+     const load=vi.fn(async()=>true);
+     const {unmount}=render(<BreastMotion project={noGroups(breasts)} update={vi.fn()} preparation={vi.fn()} disabled={false} report={null} loadChestPair={load}/>);
+     expect(await screen.findByText('Chest pair found')).toHaveClass('chest-pair-notice','found');
+     expect(screen.queryByText('No chest pair found')).not.toBeInTheDocument();
+     expect(load).toHaveBeenCalledWith(noGroups(breasts));
+     unmount();
+   }
+   // None found: red, whatever the switch.
+   for(const breasts of [undefined,false,true]){
+     const {unmount}=render(<BreastMotion project={noGroups(breasts)} update={vi.fn()} preparation={vi.fn()} disabled={false} report={null} loadChestPair={async()=>false}/>);
+     expect(await screen.findByText('No chest pair found')).toHaveClass('chest-pair-notice','none');
+     expect(screen.queryByText('Chest pair found')).not.toBeInTheDocument();
+     unmount();
+   }
+   // Not known (not prepared, or the check cannot be read): no line.
+   const {unmount}=render(<BreastMotion project={noGroups(false)} update={vi.fn()} preparation={vi.fn()} disabled={false} report={null} loadChestPair={async()=>null}/>);
+   await screen.findByLabelText('Breast motion');
+   await Promise.resolve();
+   expect(screen.queryByText('Chest pair found')).not.toBeInTheDocument();
+   expect(screen.queryByText('No chest pair found')).not.toBeInTheDocument();
+   unmount();
+   // Breast groups in the prepared model are a pair found.
+   render(<BreastMotion project={base} update={vi.fn()} preparation={vi.fn()} disabled={false} report={null} loadChestPair={async()=>null}/>);
+   expect(screen.getByText('Chest pair found')).toHaveClass('chest-pair-notice','found');
+ });
+ it('with Breast motion on, does not send the user to prepare again for a found pair that no rule moves',async()=>{
+   const on={...base,preparation_report:'C:/prepared/receipt.json',preparation_options:{preserve_physics_bones:true,physics_roots:['hair'],breast_motion:true}} as unknown as Project;
+   const stays='The chest pair that was found is not a part that can move, so Breast motion changes nothing for this model.';
+   const {unmount}=render(<BreastMotion project={on} update={vi.fn()} preparation={vi.fn()} openPreparation={vi.fn()} disabled={false} report={null} loadChestPair={async()=>true} loadChestPairMoves={async()=>false}/>);
+   expect(await screen.findByText(stays)).toBeVisible();
+   expect(screen.getByText('Chest pair found')).toHaveClass('found');
+   expect(screen.queryByText(/click Prepare model again/)).not.toBeInTheDocument();
+   expect(screen.queryByRole('button',{name:'Open Prepare model'})).not.toBeInTheDocument();
+   unmount();
+   // A pair that would move: the model must be prepared again.
+   render(<BreastMotion project={on} update={vi.fn()} preparation={vi.fn()} openPreparation={vi.fn()} disabled={false} report={null} loadChestPair={async()=>true} loadChestPairMoves={async()=>true}/>);
+   expect(await screen.findByText(/then click Prepare model again/)).toBeVisible();
+   expect(screen.queryByText(stays)).not.toBeInTheDocument();
+   expect(screen.getByRole('button',{name:'Open Prepare model'})).toBeVisible();
+ });
 });
 describe('Gun charm motion on the Physics tab',()=>{
  const base={...original,preparation_options:{preserve_physics_bones:true,physics_roots:['Pistol_Link_00','Key_Chain_00','hair'],physics_kinds:{Pistol_Link_00:'charm'}},customization:{enabled:true,secondary_motion:{enabled:true}}} as unknown as Project;
@@ -198,25 +253,34 @@ describe('Gun charm motion on the Physics tab',()=>{
    expect(screen.getByRole('tab',{name:/^Gun charms/})).toBeInTheDocument();
  });
 });
-describe('Builds without the TangTang presets',()=>{
+describe('Builds without the reference presets',()=>{
  const project={...original,preparation_options:{preserve_physics_bones:true,physics_roots:['hair']},customization:{enabled:true,secondary_motion:{enabled:true}}} as unknown as Project;
  const options=()=>Array.from((screen.getByLabelText('Secondary motion preset') as HTMLSelectElement).options).map(option=>option.value);
  it('lists only Automatic',()=>{
-   render(<SecondaryMotion project={project} update={vi.fn()} disabled={false} report={null} fresh={false} tangtangPresets={false}/>);
+   render(<SecondaryMotion project={project} update={vi.fn()} disabled={false} report={null} fresh={false} referencePresets={false}/>);
    expect(options()).toEqual(['automatic']);
-   expect(screen.queryByText(/built without the TangTang presets/)).toBeNull();
+   expect(screen.queryByText(/built without the reference presets/)).toBeNull();
  });
- it('keeps a saved TangTang choice visible and explains it',()=>{
+ it('keeps a saved reference preset visible and explains it',()=>{
    const saved={...project,customization:{enabled:true,secondary_motion:{enabled:true,preset:'tangtang_reference'}}} as unknown as Project;
-   render(<SecondaryMotion project={saved} update={vi.fn()} disabled={false} report={null} fresh={false} tangtangPresets={false}/>);
+   render(<SecondaryMotion project={saved} update={vi.fn()} disabled={false} report={null} fresh={false} referencePresets={false}/>);
    expect(options()).toEqual(['automatic','tangtang_reference']);
    expect((screen.getByLabelText('Secondary motion preset') as HTMLSelectElement).value).toBe('tangtang_reference');
-   expect(screen.getByText('TangTang — reference hair and cloth (not included in this build)')).toBeInTheDocument();
-   expect(screen.getByText(/built without the TangTang presets/)).toBeVisible();
+   expect(screen.getByText('Reference hair and cloth (not included in this build)')).toBeInTheDocument();
+   expect(screen.getByText(/built without the reference presets/)).toBeVisible();
  });
  it('lists every preset by default',()=>{
    render(<SecondaryMotion project={project} update={vi.fn()} disabled={false} report={null} fresh={false}/>);
    expect(options()).toEqual(['automatic','tangtang_reference','tangtang_r2']);
+ });
+ // The keys projects have always saved stay as they were; only the words shown for them changed.
+ it.each([['tangtang_reference','Reference hair and cloth'],['tangtang_r2','Tuned Haze conversion']])('shows a project saved with %s as %s',(key,label)=>{
+   const saved={...project,customization:{enabled:true,secondary_motion:{enabled:true,preset:key}}} as unknown as Project;
+   render(<SecondaryMotion project={saved} update={vi.fn()} disabled={false} report={null} fresh={false}/>);
+   const select=screen.getByLabelText('Secondary motion preset') as HTMLSelectElement;
+   expect(select.value).toBe(key);
+   expect(select.selectedOptions[0].textContent).toBe(label);
+   expect(Array.from(select.options).map(option=>option.textContent)).toEqual(['Automatic — match movement to each part','Reference hair and cloth','Tuned Haze conversion']);
  });
 });
 describe('Ear motion on the Physics tab',()=>{

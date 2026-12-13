@@ -10,6 +10,14 @@ fn names_with_capitals_and_spaces_round_trip_without_renaming() {
         "Vindicta Balanced",
         "Vindicta V26 R12",
         "My_Skin 2",
+        "角色",
+        "角色 Skin 2",
+        "２号角色",
+        "Ｓｋｉｎ",
+        "Élodie's coat",
+        "キャラクター-2.0",
+        "캐릭터 (old)",
+        "7 Sins",
     ] {
         let mut project = Project::default();
         project.name = name.into();
@@ -42,12 +50,23 @@ fn unsafe_or_empty_names_still_fail_without_overwriting_saved_project() {
         "bad\nname",
         "Bad/Name",
         "A*B",
+        " 角色",
+        "_skin",
+        "角色?",
+        "a|b",
+        "角色\t2",
     ] {
         project.name = name.into();
-        assert!(project.save(&path).is_err(), "{name:?}");
+        let error = project.save(&path).unwrap_err();
+        assert!(error.to_string().contains(deadlock_project::PROJECT_NAME_RULE), "{name:?}: {error}");
         assert_eq!(fs::read(&path).unwrap(), original);
     }
     project.name = "A".repeat(42);
+    assert!(project.validate_draft().is_err());
+    // The limit counts characters: 41 Chinese characters (123 bytes) pass, 42 do not.
+    project.name = "角".repeat(41);
+    assert!(project.validate_draft().is_ok());
+    project.name = "角".repeat(42);
     assert!(project.validate_draft().is_err());
 }
 

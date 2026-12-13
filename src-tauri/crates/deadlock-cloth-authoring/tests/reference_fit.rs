@@ -57,12 +57,12 @@ fn mutate(d: &Dmx, index: usize, name: &str, raw: Vec<u8>) -> Dmx {
 }
 
 #[test]
-#[ignore = "requires DMB_TANG_DMX, DMB_TANG_LAPTOP_DMX and independent DMB_TANG_FIT_ORACLE"]
-fn actual_laptop_conversion_refits_both_presets_and_preserves_tuning() {
-    let old = Dmx::load(Path::new(&std::env::var("DMB_TANG_DMX").unwrap())).unwrap();
-    let d = Dmx::load(Path::new(&std::env::var("DMB_TANG_LAPTOP_DMX").unwrap())).unwrap();
+#[ignore = "requires DMB_REFERENCE_DMX, DMB_REFERENCE_CONVERTED_DMX and independent DMB_REFERENCE_FIT_ORACLE"]
+fn converted_reference_model_refits_both_presets_and_preserves_tuning() {
+    let old = Dmx::load(Path::new(&std::env::var("DMB_REFERENCE_DMX").unwrap())).unwrap();
+    let d = Dmx::load(Path::new(&std::env::var("DMB_REFERENCE_CONVERTED_DMX").unwrap())).unwrap();
     let oracle: serde_json::Value =
-        serde_json::from_slice(&fs::read(std::env::var("DMB_TANG_FIT_ORACLE").unwrap()).unwrap())
+        serde_json::from_slice(&fs::read(std::env::var("DMB_REFERENCE_FIT_ORACLE").unwrap()).unwrap())
             .unwrap();
     let before = d.bytes().to_vec();
     let cancel = CancellationToken::new();
@@ -124,7 +124,7 @@ fn actual_laptop_conversion_refits_both_presets_and_preserves_tuning() {
                 }
             }
         }
-        if let Ok(dir) = std::env::var("DMB_TANG_FIT_OUTPUT") {
+        if let Ok(dir) = std::env::var("DMB_REFERENCE_FIT_OUTPUT") {
             fs::create_dir_all(&dir).unwrap();
             fs::write(Path::new(&dir).join(format!("{preset}.dmx")), &actual.proxy).unwrap();
             fs::write(
@@ -138,9 +138,9 @@ fn actual_laptop_conversion_refits_both_presets_and_preserves_tuning() {
 }
 
 #[test]
-#[ignore = "requires DMB_TANG_LAPTOP_DMX"]
+#[ignore = "requires DMB_REFERENCE_CONVERTED_DMX"]
 fn refit_refuses_changed_weights_internal_bones_body_binds_and_stale_analysis() {
-    let d = Dmx::load(Path::new(&std::env::var("DMB_TANG_LAPTOP_DMX").unwrap())).unwrap();
+    let d = Dmx::load(Path::new(&std::env::var("DMB_REFERENCE_CONVERTED_DMX").unwrap())).unwrap();
     let p = project("tangtang_reference");
     let cancel = CancellationToken::new();
     let mut bad = binding(&d);

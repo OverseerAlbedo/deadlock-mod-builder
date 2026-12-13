@@ -188,6 +188,20 @@ choices!(SecondaryMotion {
 // Fine-tuning of one part type (keyed by type: hair, tail, breast ...): each
 // value from -1 (much less) to 1 (much more); 0 or missing keeps the automatic value.
 choices!(MotionTuning { stiffness: f64, damping: f64, gravity: f64, swing: f64 });
+/// The most moving-part groups a project's automatic motion names (its chosen
+/// groups, and the movement and part type of each); deadlock-preparation's
+/// `MAX_KEPT_GROUPS` is this number.
+pub const MAX_MOTION_GROUPS: usize = 1024;
+/// The saved key of the Reference hair and cloth preset (`secondary_motion.preset`). Projects have
+/// always saved this word, and the motion plan a build checks holds it, so it stays as it is.
+pub const REFERENCE_PRESET: &str = "tangtang_reference";
+/// The saved key of the Tuned Haze conversion preset (kept as projects saved it, as above).
+pub const TUNED_HAZE_PRESET: &str = "tangtang_r2";
+/// Whether a saved preset is one of the two reference presets (they move every kept group with
+/// their own accepted tuning).
+pub fn is_reference_preset(preset: Option<&str>) -> bool {
+    matches!(preset, Some(REFERENCE_PRESET | TUNED_HAZE_PRESET))
+}
 /// Part types the Physics page offers (rigid parts do not move, so they have no tuning).
 pub const PART_KINDS: [&str; 12] = ["hair", "streamer", "tail", "ear", "cloth", "long_skirt", "sheet", "accessory", "breast", "butt", "charm", "rigid"];
 choices!(Appearance { enabled: bool, materials: Vec<AppearanceMaterial> });
@@ -305,7 +319,14 @@ choices!(Customization {
     name_area: crate::name_area::NameArea,
     reload_door: crate::reload_door::ReloadDoor,
     part_effects: crate::part_effects::PartEffects,
-    map_textures: Vec<crate::map_textures::MapTextureRow>
+    map_textures: Vec<crate::map_textures::MapTextureRow>,
+    // A project that keeps the hero's own model carries that model with its
+    // cloth set free on the game's menu scenes, when an animation of a menu
+    // screen is replaced by one that moves the body
+    // (`deadlock_components::menu_cloth`). False switches that off, and the
+    // hero's model stays the game's file. Absent and true are the same.
+    // (No "word, colon" in these lines, reach.test.ts reads the fields here.)
+    menu_cloth_model: bool
 });
 fn error(text: impl Into<String>) -> Error {
     Error::Validation(text.into())
@@ -502,19 +523,19 @@ impl Customization {
             }
         }
         if let Some(motion) = &self.secondary_motion {
-            if motion.preset.as_deref().is_some_and(|v| !["automatic", "tangtang_r2", "tangtang_reference"].contains(&v)) {
+            if motion.preset.as_deref().is_some_and(|v| !["automatic", TUNED_HAZE_PRESET, REFERENCE_PRESET].contains(&v)) {
                 return Err(error("Unknown secondary motion preset."));
             }
             if let Some(roots) = &motion.roots {
-                if roots.is_empty() || roots.len() > 128 || roots.iter().any(|r| r.is_empty() || r.contains('\0'))
+                if roots.is_empty() || roots.len() > MAX_MOTION_GROUPS || roots.iter().any(|r| r.is_empty() || r.contains('\0'))
                     || roots.iter().collect::<BTreeSet<_>>().len() != roots.len() {
-                    return Err(error("Select unique secondary motion groups (1–128)."));
+                    return Err(error(format!("Select unique secondary motion groups (1–{MAX_MOTION_GROUPS}).")));
                 }
             }
-            if motion.profiles.as_ref().is_some_and(|p| p.len() > 128 || p.iter().any(|(k,v)| k.is_empty() || !["automatic", "balanced", "stiff", "soft"].contains(&v.as_str()))) {
+            if motion.profiles.as_ref().is_some_and(|p| p.len() > MAX_MOTION_GROUPS || p.iter().any(|(k,v)| k.is_empty() || !["automatic", "balanced", "stiff", "soft"].contains(&v.as_str()))) {
                 return Err(error("Secondary group movement must be automatic, balanced, stiff or soft."));
             }
-            if motion.part_kinds.as_ref().is_some_and(|p|p.len()>128 || p.iter().any(|(k,v)|k.is_empty() || !PART_KINDS.contains(&v.as_str()))) {
+            if motion.part_kinds.as_ref().is_some_and(|p|p.len()>MAX_MOTION_GROUPS || p.iter().any(|(k,v)|k.is_empty() || !PART_KINDS.contains(&v.as_str()))) {
                 return Err(error("Choose a supported moving-part type."));
             }
             if let Some(tuning) = &motion.tuning {
@@ -1092,6 +1113,21 @@ mod tests {
         // Edited rows keep the 128-row limit.
         let many: Vec<_> = (0..129).map(|i| serde_json::json!({"target": format!("sounds/a/{i}.vsnd_c"), "source": "a.wav", "volume_db": 1.0})).collect();
         assert!(check(serde_json::json!({"audio": many})).unwrap_err().contains("at most 128"));
+    }
+    #[test]
+    fn automatic_motion_names_up_to_the_group_limit() {
+        let check = |count: usize| {
+            let roots: Vec<String> = (0..count).map(|i| format!("ribbon_{i:04}")).collect();
+            let each = |v: &str| serde_json::Value::Object(roots.iter().map(|r| (r.clone(), v.into())).collect());
+            let choice: super::Customization = serde_json::from_value(serde_json::json!({"secondary_motion": {"enabled": true, "preset": "automatic",
+                "roots": roots, "profiles": each("soft"), "part_kinds": each("streamer")}})).unwrap();
+            choice.validate()
+        };
+        // A made-up model with 200 groups, more than the 128 once allowed.
+        assert!(check(200).is_ok());
+        assert!(check(super::MAX_MOTION_GROUPS).is_ok());
+        let over = check(super::MAX_MOTION_GROUPS + 1).unwrap_err().to_string();
+        assert!(over.contains(&format!("Select unique secondary motion groups (1–{}).", super::MAX_MOTION_GROUPS)), "{over}");
     }
     #[test]
     fn every_part_type_the_physics_page_offers_is_accepted() {

@@ -55,6 +55,8 @@ describe('A project that uses the added breast bones on a model with its own',()
     expect(Object.keys(switched.mapping??{})).not.toContain('DMB_Breast_L');
     expect(current.customization.secondary_motion?.profiles).toEqual({Chest_L:'soft',Chest_R:'soft'});
     expect(screen.queryByText(SUGGESTION)).toBeNull();
+    // The check list stays and says the choices changed.
+    expect(within(screen.getByRole('region',{name:'Review results'})).getByText('Choices changed. Check again.')).toBeVisible();
     expect(native.preparationInspect).toHaveBeenCalledTimes(1);
     // The next check inspects the source again (no bones are added now) before it checks.
     fireEvent.click(screen.getByRole('button',{name:'Check for problems'}));

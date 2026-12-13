@@ -46,7 +46,15 @@ Some types have a switch above their sliders:
 
 - **Breast motion**: on or off, and **Breast movement**: **Automatic bounce**,
   **More movement** or **Stiffer**. The model needs breast bones; see
-  [Prepare model: Moving parts](prepare-moving-parts.md).
+  [Prepare model: Moving parts](prepare-moving-parts.md). Under the switch,
+  **Chest pair found** (green) when the check of the prepared model found a
+  chest pair, with the switch on or off, or **No chest pair found** (red) when
+  it found none. With the switch off, no breast bone moves, also not a pair
+  that came with the model's own physics or a part typed Breast; a pair inside
+  another moving part (a garment) moves with that part. A project whose only
+  moving parts are breasts then stops at Analyze: turn **Breast motion** on
+  (on Prepare model → Moving parts, then **Prepare model again**) or choose
+  **Preserve original physics**.
 - **Butt motion**: off by default.
 - **Gun charm motion**: a light swing for charms on the gun.
 - **Ear motion**: on by default; off holds the ears still.

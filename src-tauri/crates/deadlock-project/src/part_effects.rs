@@ -3,7 +3,9 @@
 //! fire): which of them the user keeps as the game has them. Such an effect is
 //! hidden by default with a replacement model (`deadlock_components::part_effects`),
 //! so only the effects turned on are stored, by their top `.vpcf_c`; an absent
-//! choice, and a project saved before it existed, keep every one hidden.
+//! choice, and a project saved before it existed, keep every one hidden, unless
+//! Mesh mapping keeps the hero's part: then an absent choice shows every one, and
+//! a saved choice (an empty one too) is used as saved.
 use crate::effect_edit::{effect_path, MAX_EFFECT_EDITS};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};

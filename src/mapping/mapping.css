@@ -12,6 +12,15 @@
 .mapping-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); gap: 24px; align-items: start; }
 .mapping-view-slot { position: sticky; top: 0; min-width: 0; }
 .mapping-view .studio-view-bar { flex-wrap: wrap; }
+/* The bar's second row holds the switched-off tick, Reset view, Show <hero>'s own parts and the Light backdrop mark at
+   1280 px, for every hero: the group never wraps (a selector of its own, so the order the stylesheets load in does not
+   matter), the tick, Reset view and the mark keep their size, and only the button that names the hero gives way: a
+   long name ends in "…" (the whole text is its tooltip). A little tighter than other bars. */
+.mapping-view .studio-view-bar > .studio-view-bar-end { flex-wrap: nowrap; gap: 4px; min-width: 0; max-width: 100%; }
+.mapping-view .studio-view-bar-end > * { flex: none; white-space: nowrap; }
+.mapping-view .studio-view-bar-end .studio-view-check { margin: 0; font-size: 12px; }
+.studio-workspace .mapping-view .studio-view-bar-end button { padding-inline: 7px; }
+.studio-workspace .mapping-view .studio-view-bar-end button.mapping-hero-parts { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mapping-view-title { font-size: 13px; }
 .mapping-view-sub { font-size: 12px; }
 /* The view, its bar and its footer fit the window, so the legend under it is always seen. */

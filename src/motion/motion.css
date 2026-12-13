@@ -57,8 +57,14 @@
 .clip-player .studio-view-bar { min-height: 46px; }
 .clip-view-title { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; font-size: 13.5px; }
 .clip-view-title strong { overflow-wrap: anywhere; }
-.clip-canvas { height: clamp(320px, calc(100vh - 360px), 680px); background: var(--surface); }
+.clip-canvas { --clip-height: clamp(320px, calc(100vh - 360px), 680px); height: var(--clip-height); background: var(--surface); }
 .clip-canvas canvas { display: block; }
+.clip-frame { position: relative; width: 100%; height: 100%; }
+/* Game view: the picture has the shape of a 16:9 screen, as large as fits the card; the game's fade and the place of the hero grid lie over it. */
+.clip-canvas.game-view { display: grid; place-items: center; background: var(--surface-secondary); }
+.clip-canvas.game-view .clip-frame { width: min(100%, calc(var(--clip-height) * 16 / 9)); height: auto; aspect-ratio: 16 / 9; overflow: hidden; }
+.clip-frame-marks { position: absolute; inset: 0; pointer-events: none; }
+.clip-frame-grid { position: absolute; display: grid; place-items: center; border: 1px dashed currentColor; border-radius: 6px; font-size: 12px; opacity: .55; }
 .clip-wait { display: grid; justify-items: center; gap: 10px; }
 .clip-wait .hint { margin: 0; }
 .clip-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
@@ -72,12 +78,16 @@
 
 /* The card */
 .clip-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.clip-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.clip-card-head h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
-.clip-card-marks { display: inline-flex; flex: none; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
-.clip-also-used { margin: 4px 0 0; }
-.clip-path { margin: 3px 0 0; color: var(--secondary); font-size: 11.5px; overflow-wrap: anywhere; }
-.clip-card h4 { margin: 10px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--secondary); }
+.studio-card.clip-card { padding: 16px 18px; }
+.clip-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.clip-card-head h3 { margin: 0; font-size: 15.5px; font-weight: 650; overflow-wrap: anywhere; }
+.clip-card-head .clip-switch { margin-left: auto; }
+.clip-card-marks { display: inline-flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px; }
+.clip-also-used { margin: 0; }
+/* One line; a path too long for it loses its start, not the file name. */
+.clip-path { margin: -3px 0 0; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.clip-path > span { unicode-bidi: isolate; }
+.clip-card h4 { margin: 10px 0 2px; font-size: 13px; font-weight: 650; letter-spacing: 0; text-transform: none; color: var(--text); }
 .clip-card .hint { margin: 0; font-size: 12.5px; }
 .clip-source-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .clip-source-row > .path-field { flex: 1 1 auto; min-width: 0; }
@@ -97,9 +107,42 @@
 .clip-verdict.attention strong { color: var(--warn-text); }
 .clip-verdict.quiet { background: var(--surface); color: var(--secondary); }
 .clip-verdict.quiet strong { color: var(--text); }
-.clip-include { display: grid; gap: 4px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
-.clip-next { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px !important; }
-.studio-workspace .clip-next button { min-height: 28px; padding: 3px 10px; font-size: 12.5px; }
+/* The card's switch with its name before it (CardSwitch). */
+.motion-switch.clip-switch { gap: 8px; min-height: 22px; font-size: 12.5px; font-weight: 400; color: var(--secondary); white-space: nowrap; }
+.studio-workspace .motion-switch.clip-switch input[type=checkbox], .motion-switch.clip-switch input[type=checkbox] { left: 0; top: 0; width: 100%; height: 100%; min-height: 0; margin: 0; }
+.motion-switch.clip-switch .motion-switch-track { width: 34px; height: 20px; border-radius: 10px; }
+.motion-switch.clip-switch .motion-switch-track::after { top: 2px; left: 2px; width: 14px; height: 14px; }
+.motion-switch.clip-switch input:checked + .motion-switch-track::after { transform: translateX(14px); }
+/* The three ways to replace the clip, as tabs under the name. */
+.clip-tabs { display: flex; flex-wrap: wrap; gap: 0 18px; margin: 6px -18px 0; padding: 0 18px; border-bottom: 1px solid var(--border-subtle); }
+.studio-workspace .clip-tabs > button, .clip-tabs > button { min-height: 0; margin-bottom: -1px; padding: 7px 0 8px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--secondary); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.studio-workspace .clip-tabs > button:hover:not(:disabled), .clip-tabs > button:hover:not(:disabled) { background: transparent; color: var(--text); border-bottom-color: var(--border); }
+.studio-workspace .clip-tabs > button[aria-pressed=true], .clip-tabs > button[aria-pressed=true], .studio-workspace .clip-tabs > button[aria-pressed=true]:hover:not(:disabled) { color: var(--text); border-bottom-color: var(--accent); }
+.clip-tabs + * { margin-top: 6px; }
+/* A part of the card with its heading, and the card's last line. */
+.clip-sect { display: grid; gap: 6px; min-width: 0; margin: 10px -18px 0; padding: 14px 18px 0; border-top: 1px solid var(--border-subtle); }
+.clip-card .clip-sect > h4 { margin: 0 0 2px; }
+.clip-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 10px -18px 0; padding: 9px 18px 0; border-top: 1px solid var(--border-subtle); font-size: 12.5px; color: var(--secondary); }
+.clip-foot-saved { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 0; overflow-wrap: anywhere; }
+.clip-foot-grow { flex: 1 1 auto; }
+.studio-workspace .clip-foot button { min-height: 28px; padding: 3px 10px; font-size: 12.5px; font-weight: 600; }
+.studio-workspace .clip-foot button.clip-build-link { margin-left: auto; margin-right: -10px; color: var(--accent-strong); white-space: nowrap; }
+/* A folded line: its name, then what it holds in a few words. */
+.clip-fold > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; width: auto; min-height: 0; list-style: none; font-size: 12.5px; color: var(--secondary); }
+.clip-fold > summary::-webkit-details-marker { display: none; }
+.clip-fold > summary::before { content: "\25B6"; align-self: center; font-size: 8px; color: var(--muted); transition: transform 120ms ease; }
+.clip-fold[open] > summary::before { transform: rotate(90deg); }
+.clip-fold > summary small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.clip-about-fold { margin-top: 6px; }
+.clip-about-fold .clip-about { margin-top: 8px; }
+/* The hero's cloth on the menu screens (menuCloth.tsx). */
+.clip-cloth-note { display: grid; gap: 6px; margin-top: 8px; padding: 11px 13px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); font-size: 12.5px; overflow-wrap: anywhere; }
+.clip-cloth-note p { margin: 0; color: var(--text); }
+.clip-cloth-note p.hint { color: var(--secondary); line-height: 1.55; }
+.clip-cloth-note.attention { border-color: rgba(var(--warn-rgb), .5); background: rgba(var(--warn-rgb), .1); }
+.clip-cloth-note.attention strong { color: var(--warn-text); }
+.clip-cloth-note .motion-switch.clip-switch { display: flex; font-size: 13px; font-weight: 600; color: var(--text); white-space: normal; }
+.clip-cloth-note .clip-switch-label { flex: 1 1 auto; min-width: 0; }
 .clip-untried { margin-top: 6px !important; }
 .clip-about { display: grid; grid-template-columns: minmax(90px, max-content) minmax(0, 1fr); gap: 6px 16px; margin: 4px 0 0; font-size: 13px; }
 .clip-about dt { color: var(--secondary); }
@@ -136,8 +179,6 @@
    and what the app makes. Theme tokens only. */
 /* Equal columns as wide as the widest choice; on a card narrower than that they share its width
    and the labels wrap inside their buttons. */
-.clip-route { align-self: flex-start; display: inline-grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); max-width: 100%; }
-.studio-workspace .clip-route > button { min-height: 30px; padding: 4px 12px; font-size: 12.5px; white-space: normal; }
 .made-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .made-panel .made-intro { margin: 2px 0 0; }
 .made-panel h4 { margin: 10px 0 2px; }
@@ -223,15 +264,65 @@
 .studio-workspace .taken-set button, .studio-workspace .taken-panel .made-saved button, .studio-workspace .taken-panel .hint button { min-height: 28px; padding: 3px 10px; font-size: 12.5px; }
 .taken-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: var(--secondary); }
 .studio-workspace .taken-start input, .taken-start input { width: 90px; min-height: 28px; padding: 3px 8px; font-size: 13px; }
-.studio-workspace .taken-moment input[type="range"], .taken-moment input[type="range"] { width: min(260px, 100%); padding: 0; }
-.taken-topdown { display: block; margin-top: 6px; color: var(--secondary); }
+.studio-workspace .taken-moment input[type="range"], .taken-moment input[type="range"] { width: min(260px, 100%); padding: 0; accent-color: var(--accent); }
+/* A game animation (TakeClip.tsx): whose animation and which, side by side; a list opens over both. */
+.taken-panel { gap: 6px; }
+.taken-lab { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 8px 0 0; font-size: 12px; font-weight: 600; color: var(--secondary); }
+.taken-lab small { font-size: 12px; font-weight: 400; color: var(--muted); }
+.taken-two { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; align-items: start; }
+.taken-two > .taken-anchor { position: static; }
+.taken-two > .made-line { align-self: center; }
+.clip-card .hint.taken-dim { color: var(--muted); }
+/* A choice of two on one line with its name before it. */
+.taken-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
+.taken-inline-key { flex: none; width: 104px; font-size: 12px; font-weight: 600; color: var(--secondary); }
+.taken-eq { flex: 1 1 220px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-radius: 9px; }
+.studio-workspace .taken-eq > button { min-height: 32px; padding: 4px 10px; font-size: 12.5px; white-space: normal; }
+/* How it plays: one list; each way has a small drawing, and the chosen one its sentence and controls. */
+.taken-ways { display: grid; gap: 6px; }
+.taken-way-group { margin: 6px 0 0; font-size: 11.5px; color: var(--muted); }
+.taken-way { min-width: 0; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); }
+.taken-way.on { border-color: var(--accent-soft-border); background: var(--accent-soft); }
+.studio-workspace .taken-way > button, .taken-way > button { display: grid; grid-template-columns: 58px minmax(0, 1fr) 18px; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 6px 12px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font-weight: 400; text-align: left; white-space: normal; }
+.studio-workspace .taken-way > button:hover:not(:disabled), .taken-way > button:hover:not(:disabled) { background: var(--hover); }
+.studio-workspace .taken-way.on > button:hover:not(:disabled), .taken-way.on > button:hover:not(:disabled) { background: transparent; }
+.taken-way-text { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; min-width: 0; }
+.taken-way-title { font-size: 13px; font-weight: 600; }
+.taken-way.on .taken-way-title { color: var(--accent-strong); }
+.taken-way-line { font-size: 12px; line-height: 1.45; color: var(--secondary); overflow-wrap: anywhere; }
+.taken-way-dot { box-sizing: border-box; width: 16px; height: 16px; border: 1.5px solid var(--border); border-radius: 50%; }
+.taken-way.on .taken-way-dot { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 4px, transparent 4.6px); }
+.taken-way-extra { display: grid; gap: 6px; margin: 0 12px; padding: 8px 0 10px; border-top: 1px solid color-mix(in srgb, var(--accent-soft-border) 55%, transparent); }
+.taken-way-extra:empty { display: none; }
+.taken-way-extra .menu-strip { margin-top: 0; }
+/* A switch under a chosen way (Make it from my animation): its name before it, wrapping on a narrow card. */
+.taken-way-extra .motion-switch.clip-switch { justify-self: start; max-width: 100%; white-space: normal; }
+.taken-way-extra .clip-switch-label { min-width: 0; }
+.made-panel .clip-sect > .made-kv { margin-top: 4px; }
+.taken-glyph { display: block; color: var(--secondary); }
+.taken-glyph-frame { fill: none; stroke: currentColor; stroke-opacity: .6; stroke-width: 1.2; }
+.taken-glyph-fill { fill: var(--accent); opacity: .85; }
+.taken-glyph-line { fill: none; stroke: currentColor; stroke-width: 1.2; }
+.taken-glyph-end { fill: var(--text); }
+/* What you get: what always holds as ticked chips, the notes, the bone counts behind a fold. */
+.taken-gets { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.taken-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border: 1px solid var(--ok-border); border-radius: 999px; background: var(--ok-faint); color: var(--text); font-size: 12px; }
+.taken-chip > span { font-weight: 700; color: var(--ok-text); }
+.taken-note { flex: 1 1 100%; display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: baseline; gap: 8px; padding: 1px 0; font-size: 12.5px; color: var(--secondary); }
+.taken-note.ok { color: var(--text); }
+.taken-note-mark { text-align: center; font-weight: 700; color: var(--muted); }
+.taken-note.ok .taken-note-mark { color: var(--ok-text); }
+.taken-note.warn { padding: 7px 10px 7px 8px; border: 1px solid rgba(var(--warn-rgb), .4); border-radius: 8px; background: rgba(var(--warn-rgb), .1); color: var(--text); }
+.taken-note.warn .taken-note-mark { color: var(--warn-text); }
+.taken-bones { flex: 1 1 100%; }
+.taken-bones ul { display: grid; gap: 4px; margin: 6px 0 0 16px; padding: 0; list-style: none; font-size: 12.5px; color: var(--secondary); overflow-wrap: anywhere; }
 /* The strip of a menu animation (MenuStrip.tsx): the whole animation, the game's length, the held moment. */
 .menu-strip { margin-top: 8px; display: grid; gap: 4px; }
 .menu-strip-bar { position: relative; height: 10px; border-radius: 5px; background: var(--surface); border: 1px solid var(--border); overflow: hidden; }
 .menu-strip-part { position: absolute; left: 0; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 35%, transparent); }
 .menu-strip-game { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: var(--text); }
 .menu-strip-held { position: absolute; top: -1px; bottom: -1px; width: 3px; margin-left: -1px; background: var(--accent); }
-.menu-strip input[type="range"] { width: 100%; margin: 0; }
+.menu-strip input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
 .menu-strip-scale { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--secondary); }
 .menu-strip-limits { margin: 2px 0 0; padding-left: 16px; font-size: 12px; }
 /* the hero's own animations: kind buttons with counts over the list */

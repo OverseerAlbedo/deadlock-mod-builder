@@ -12,7 +12,13 @@ The four buttons are in the top bar:
   the app asks first.
 - **Open…** opens a saved project.
 - **Save** saves the project. The first time, it asks where.
-- **Save as…** saves it under a new name or in another folder.
+- **Save as…** saves it under a new name or in another folder. To another
+  file it saves a copy that is a project of its own: the copy does not share
+  the prepared model of the project it was saved from, so prepare the model
+  again for the copy. Its ability objects, reload door and clips made from
+  your animation keep their choices but not what was prepared for them:
+  prepare those again too. The project you saved it from and its files stay
+  as they were.
 
 A dot ● next to the project's name means there are unsaved changes. When you
 close the window with unsaved changes, the app asks **Close without saving**
@@ -36,8 +42,8 @@ again. The keys are **Ctrl+Z** (Undo) and **Ctrl+Y** or **Ctrl+Shift+Z**
 
 ## The project's name
 
-The **Project name** field is on **Character & model**. Start with a letter;
-use up to 41 letters, numbers, spaces or underscores.
+The **Project name** field is on **Character & model**. Start with a letter or
+a number, in any language; use up to 41 characters, without `\ / : * ? " < > |`.
 
 ## Customization presets
 

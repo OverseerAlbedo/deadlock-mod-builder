@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { cleanup,fireEvent,render,screen } from '@testing-library/react';
 import { describe,expect,it,vi } from 'vitest';
 import { PhysicsBoneChoices } from './PhysicsBoneChoices';
-import { physicsGroups,keptPhysicsBones,automaticPhysicsOptions,breastBones,breastMotionOptions,buttBones,buttMotionOptions,namedBreast,namedButt,charmNamed,gunChoiceOptions,hangsFromGun,ownBreastsSuggestion,ownChestBreasts,sidedChest,switchToOwnBreasts,usesGeneratedBreasts,PHYSICS_BINDING_POLICY,CHEST_ANCHOR } from './secondary-bones';
+import { chestPairBones,heldBreastRoots,movingBreasts,stillBreastBones,physicsGroups,keptPhysicsBones,automaticPhysicsOptions,breastBones,breastMotionOptions,buttBones,buttMotionOptions,namedBreast,namedButt,charmNamed,gunChoiceOptions,hangsFromGun,ownBreastsSuggestion,ownChestBreasts,sidedChest,switchToOwnBreasts,usesGeneratedBreasts,PHYSICS_BINDING_POLICY,CHEST_ANCHOR,WIDER_DETECTION,DRAPE_FANS,drapeFans } from './secondary-bones';
 import type { Bone,PreparationOptions } from './models';
+import { undetectedRoots } from './savedChoices';
 import type { Project } from '../models';
 import hanging from '../../src-tauri/crates/deadlock-preparation/tests/fixtures/hanging-chains.json';
 const physical={policy:PHYSICS_BINDING_POLICY,dynamic_bodies:['saved rigid'],kinematic_bodies:[]};
@@ -152,7 +153,7 @@ describe('optional breast motion',()=>{
     render(<PhysicsBoneChoices groups={[]} options={base} change={vi.fn()} busy={false} breasts={{count:2,toggle}}/>);
     fireEvent.click(screen.getByLabelText('Keep or add breast bones (for breast motion)'));
     expect(toggle).toHaveBeenCalledWith(true);
-    expect(screen.getByText(/2 breast bones were found; they follow the chest/)).toBeVisible();
+    expect(screen.getByText(/2 breast bones were found; they do not bounce/)).toBeVisible();
     cleanup();
     render(<PhysicsBoneChoices groups={[]} options={base} change={vi.fn()} busy={false} breasts={{count:0,toggle}}/>);
     expect(screen.getByText(/turning this on adds them where the chest has breasts/)).toBeVisible();
@@ -168,6 +169,45 @@ describe('optional breast motion',()=>{
     cleanup();
     render(<PhysicsBoneChoices groups={[]} options={{...base,breast_motion:true}} change={vi.fn()} busy={false} breasts={{count:2,toggle,added:true}}/>);
     expect(screen.getByText(/Breast bones were added where the chest has breasts. Turn the bounce on or off/)).toBeVisible();
+    cleanup();
+    // A pair found that no rule moves: the hint counts only the bones that move, and says when none does.
+    render(<PhysicsBoneChoices groups={[]} options={{...base,breast_motion:true}} change={vi.fn()} busy={false} breasts={{count:2,moving:0,toggle,result:{status:'present',reason:'this rig already has breast bones (Breast_L, Breast_R).'}}}/>);
+    expect(screen.getByText('The chest pair that was found is not a part that can move, so Breast motion changes nothing for this model.')).toBeVisible();
+    expect(screen.queryByText(/Kept:/)).toBeNull();
+    expect(screen.getByText('Chest pair found')).toHaveClass('found');
+    cleanup();
+    render(<PhysicsBoneChoices groups={[]} options={{...base,breast_motion:true}} change={vi.fn()} busy={false} breasts={{count:3,moving:2,toggle}}/>);
+    expect(screen.getByText(/Kept: 2 breast bones\./)).toBeVisible();
+  });
+  it('holds a chest pair with the rig’s own physics still while Breast motion is off or unset, and keeps it with it on',()=>{
+    const own=(hanging.bones as Bone[]).map(b=>hanging.breast_bones.includes(b.name)?{...b,physics:physical}:b);
+    const fresh:PreparationOptions={source_roles:roles,target_roles:roles};
+    // No choice saved (a project from before the choice): the pair follows the chest too.
+    expect((automaticPhysicsOptions(own,hanging.weighted,fresh).physics_roots??[]).filter(root=>hanging.breast_bones.includes(root))).toEqual([]);
+    // On: kept as moving parts.
+    expect(physicsGroups(own,hanging.weighted,{...fresh,breast_motion:true}).map(g=>g.root)).toEqual(expect.arrayContaining(hanging.breast_bones));
+    // Off, as a new model starts with Breast motion for new models off: the pair follows the chest.
+    const off=automaticPhysicsOptions(own,hanging.weighted,{...fresh,breast_motion:false});
+    expect((off.physics_roots??[]).filter(root=>hanging.breast_bones.includes(root))).toEqual([]);
+    expect(off.breast_motion).toBe(false);
+  });
+  it('says next to the switch whether the check found a chest pair, in green or red',()=>{
+    const toggle=vi.fn();
+    render(<PhysicsBoneChoices groups={[]} options={base} change={vi.fn()} busy={false} breasts={{count:2,toggle}}/>);
+    expect(screen.getByText('Chest pair found')).toHaveClass('chest-pair-notice','found');
+    expect(screen.queryByText(/No chest pair found/)).toBeNull();
+    cleanup();
+    render(<PhysicsBoneChoices groups={[]} options={{...base,breast_motion:true}} change={vi.fn()} busy={false} breasts={{count:2,toggle,added:true}}/>);
+    expect(screen.getByText('Chest pair found')).toHaveClass('found');
+    cleanup();
+    for(const chosen of [base,{...base,breast_motion:true}]){
+      render(<PhysicsBoneChoices groups={[]} options={chosen} change={vi.fn()} busy={false} breasts={{count:0,toggle,reinspect:vi.fn()}}/>);
+      expect(screen.getByText('No chest pair found')).toHaveClass('chest-pair-notice','none');
+      cleanup();
+    }
+    // On, and the check could add none: the switch does nothing for this model.
+    render(<PhysicsBoneChoices groups={[]} options={{...base,breast_motion:true}} change={vi.fn()} busy={false} breasts={{count:0,toggle,result:{status:'flat',reason:'The chest is too flat for breast motion.'}}}/>);
+    expect(screen.getByText('No chest pair found: this does nothing for this model')).toHaveClass('none');
   });
   it('returns added breast bones to the chest when breast motion is turned off',()=>{
     const bones=[...hanging.bones as Bone[],{name:'DMB_Breast_L',parent:'Bip001_Spine1',position:[0.05,-0.03,1.23]},{name:'DMB_Breast_R',parent:'Bip001_Spine1',position:[-0.05,-0.03,1.23]}] as Bone[];
@@ -176,6 +216,68 @@ describe('optional breast motion',()=>{
   });
 });
 
+describe('Breast motion off or unset keeps every breast bone still (the same fixture case as tests/still_breasts.rs)',()=>{
+  const sorted=(a:string[])=>[...a].sort();
+  const with_=(rig:{bones:unknown[]},physics:string[])=>(rig.bones as Bone[]).map(b=>physics.includes(b.name)?{...b,physics:physical}:b);
+  const groupsOf=(rig:{bones:unknown[];weighted:string[];roles:Record<string,string>},physics:string[],breasts:boolean|undefined,wider:boolean)=>
+    physicsGroups(with_(rig,physics),rig.weighted,{source_roles:rig.roles,target_roles:rig.roles,...(breasts===undefined?{}:{breast_motion:breasts})},true,wider);
+  const still=hanging.still_breasts;
+  it('a breast pair with the rig’s own physics on a joint of its own moves only with Breast motion on',()=>{
+    expect(stillBreastBones(with_(still,still.physics),still.weighted,still.roles)).toEqual(still.still_bones);
+    expect(chestPairBones(still.bones as Bone[],still.weighted,still.roles)).toEqual(still.chest_pair_bones);
+    for(const wider of [false,true]){
+      for(const breasts of [undefined,false]){
+        const found=groupsOf(still,still.physics,breasts,wider);
+        expect(sorted(found.map(g=>g.root))).toEqual(still.roots_off);
+        expect(found.some(g=>g.source_bones.some(b=>still.still_bones.includes(b)))).toBe(false);
+      }
+      expect(sorted(groupsOf(still,still.physics,true,wider).map(g=>g.root))).toEqual(still.roots_on);
+    }
+    // The joint without rigid bodies of its own: the pair itself moves with Breast motion on.
+    const plain=still.physics.filter(n=>n!=='FrontJoint');
+    expect(sorted(groupsOf(still,plain,undefined,true).map(g=>g.root))).toEqual(still.roots_off);
+    expect(groupsOf(still,plain,true,true).map(g=>g.root)).toEqual(expect.arrayContaining(['左胸','右胸']));
+  });
+  it('pairs either setting of the wider detection takes stay still, also with rigid bodies',()=>{
+    const wide=hanging.wider_detection,off=wide.breast_bones_off;
+    expect(stillBreastBones(with_(wide,off),wide.weighted,wide.roles)).toEqual(expect.arrayContaining([...off,...wide.breast_bones_on]));
+    for(const wider of [false,true])for(const breasts of [undefined,false]){
+      expect(groupsOf(wide,off,breasts,wider).some(g=>g.source_bones.some(b=>off.includes(b)||wide.breast_bones_on.includes(b)))).toBe(false);
+    }
+    expect(groupsOf(wide,off,true,true).map(g=>g.root)).toEqual(expect.arrayContaining(off));
+  });
+  it('turning Breast motion on brings back a pair kept only by the rig’s own physics, and off drops it',()=>{
+    const bones=with_(still,still.physics),base:PreparationOptions={source_roles:still.roles,target_roles:still.roles,preserve_physics_bones:true,physics_roots:['胸布.L']};
+    const on=breastMotionOptions(bones,still.weighted,base,true);
+    expect(sorted(on.physics_roots??[])).toEqual(still.roots_on);
+    expect(on.physics_kinds).toEqual({FrontJoint:'breast'});
+    const off=breastMotionOptions(bones,still.weighted,on,false);
+    expect(off.physics_roots).toEqual(['胸布.L']);
+    expect(off.breast_motion).toBe(false);
+  });
+  it('a new model whose only moving part is a chest pair keeps nothing with Breast motion off, as a model without moving parts',()=>{
+    const pairOnly=(still.bones as Bone[]).filter(b=>!['胸布.L','胸布先.L','Sash.L','Sash.L_1','Sash.L_2'].includes(b.name));
+    const bones=pairOnly.map(b=>still.physics.includes(b.name)?{...b,physics:physical}:b);
+    const weighted=still.weighted.filter(n=>bones.some(b=>b.name===n));
+    const fresh=automaticPhysicsOptions(bones,weighted,{source_roles:still.roles,target_roles:still.roles,breast_motion:false});
+    expect(fresh.physics_roots).toBeUndefined();
+    expect(fresh.preserve_physics_bones).toBeUndefined();
+    expect(fresh.automatic_secondary_motion).toBeUndefined();
+    // With Breast motion on the pair is a moving part (the bones that would move).
+    expect(movingBreasts(bones,weighted,{source_roles:still.roles,target_roles:still.roles})).toEqual(['FrontJoint']);
+  });
+  it('does not report saved breast groups as no longer detected while Breast motion is off or unset',()=>{
+    const bones=with_(still,still.physics);
+    for(const breasts of [undefined,false]){
+      const options:PreparationOptions={source_roles:still.roles,target_roles:still.roles,preserve_physics_bones:true,physics_roots:still.roots_on,...(breasts===undefined?{}:{breast_motion:breasts})};
+      const groups=physicsGroups(bones,still.weighted,options);
+      expect(heldBreastRoots(bones,still.weighted,options)).toEqual(['FrontJoint']);
+      expect(undetectedRoots(groups,options,heldBreastRoots(bones,still.weighted,options))).toEqual([]);
+      expect(undetectedRoots(groups,options)).toEqual(['FrontJoint']);
+    }
+    expect(heldBreastRoots(bones,still.weighted,{source_roles:still.roles,physics_roots:still.roots_on,breast_motion:true})).toEqual([]);
+  });
+});
 describe('long pieces hanging from the shoulder (the chest anchor)',()=>{
   const rig=hanging.chest_anchor,source=rig.bones as Bone[],roles=rig.roles as PreparationOptions['source_roles'],targets=rig.target_roles as PreparationOptions['target_roles'];
   const anchors=(groups:ReturnType<typeof physicsGroups>)=>Object.fromEntries(groups.map(g=>[g.root,g.source_anchor]));
@@ -189,6 +291,127 @@ describe('long pieces hanging from the shoulder (the chest anchor)',()=>{
     for(const g of on){const role=Object.keys(roles!).find(k=>roles![k as keyof typeof roles]===g.source_anchor) as keyof typeof targets;expect(g.target_anchor).toBe(targets![role]);}
     const noChest={...roles};delete noChest.chest;
     expect(anchors(physicsGroups(source,rig.weighted,{source_roles:noChest,target_roles:targets},true))).toEqual(rig.source_anchors_off);
+  });
+});
+
+describe('the wider moving-part detection (switched on)',()=>{
+  const rig=hanging.wider_detection,source=rig.bones as Bone[],roles=rig.roles as PreparationOptions['source_roles'];
+  const options={source_roles:roles,target_roles:roles};
+  const roots=(wider:boolean,bones=source)=>physicsGroups(bones,rig.weighted,options,CHEST_ANCHOR,wider).map(g=>g.root);
+  it('matches the native rule: limb pieces, side pieces, shared joints, coat and sleeve, and the real breasts only when switched on',()=>{
+    expect(WIDER_DETECTION).toBe(true);
+    expect(physicsGroups(source,rig.weighted,options).map(g=>g.root)).toEqual(rig.roots_on);
+    expect(roots(false)).toEqual(rig.roots_off);
+    const on=physicsGroups(source,rig.weighted,options,CHEST_ANCHOR,true);
+    expect(on.map(g=>g.root)).toEqual(rig.roots_on);
+    const limbs=new Set(Object.entries(roles!).filter(([r])=>!['pelvis','spine','chest','neck','head'].includes(r)).map(([,n])=>n));
+    expect(Object.fromEntries(on.filter(g=>limbs.has(g.source_anchor)).map(g=>[g.root,g.source_anchor]))).toEqual(rig.limb_anchors_on);
+    expect(on.find(g=>g.root==='Drape_L_0')!.source_bones).toContain('Drape_L_1b');
+    expect(on.find(g=>g.root==='Panel_0')!.source_bones).toEqual(expect.arrayContaining(['Panel_L_2','Panel_R_2']));
+    expect(breastBones(source,rig.weighted,roles!,false)).toEqual(rig.breast_bones_off);
+    expect(breastBones(source,rig.weighted,roles!,true)).toEqual(rig.breast_bones_on);
+    expect(breastBones(source,rig.weighted,roles!)).toEqual(rig.breast_bones_on);
+    expect(buttBones(source,rig.weighted,roles!,true)).toEqual(buttBones(source,rig.weighted,roles!,false));
+  });
+  it('gives a breast pair it finds for the first time the breast part type when breast motion is on',()=>{
+    // A project saved before the wider detection, with breast motion on: the pairs found then are kept as breasts.
+    const before:PreparationOptions={...options,breast_motion:true};
+    const kept=physicsGroups(source,rig.weighted,before,CHEST_ANCHOR,false).map(g=>g.root);
+    const saved:PreparationOptions={...before,preserve_physics_bones:true,automatic_secondary_motion:true,physics_roots:kept,physics_offered:kept,
+      physics_kinds:Object.fromEntries(rig.breast_bones_off.map(root=>[root,'breast']))};
+    // Switched off: nothing new is found, nothing changes.
+    expect(automaticPhysicsOptions(source,rig.weighted,saved,false)).toEqual(saved);
+    // Switched on (the app): the new pair is added with the breast part type; the other new groups get none; the saved ones are as they were.
+    const on=automaticPhysicsOptions(source,rig.weighted,saved,true);
+    expect(automaticPhysicsOptions(source,rig.weighted,saved)).toEqual(on);
+    expect(on.physics_roots).toEqual(expect.arrayContaining([...kept,...rig.breast_bones_on,...rig.roots_on]));
+    expect(on.physics_kinds).toEqual({...saved.physics_kinds,...Object.fromEntries(rig.breast_bones_on.map(root=>[root,'breast']))});
+    // A type already chosen for the new pair stays.
+    const chosen=automaticPhysicsOptions(source,rig.weighted,{...saved,physics_kinds:{...saved.physics_kinds,[rig.breast_bones_on[0]]:'cloth'}},true);
+    expect(chosen.physics_kinds![rig.breast_bones_on[0]]).toBe('cloth');
+    expect(chosen.physics_kinds![rig.breast_bones_on[1]]).toBe('breast');
+    // Breast motion off: the pair is not kept and gets no type.
+    const off=automaticPhysicsOptions(source,rig.weighted,{...saved,breast_motion:false},true);
+    expect((off.physics_roots??[]).filter(root=>rig.breast_bones_on.includes(root))).toEqual([]);
+    expect(Object.keys(off.physics_kinds??{}).filter(root=>rig.breast_bones_on.includes(root))).toEqual([]);
+  });
+  it('never turns breast motion on by itself: a pair it finds follows the saved choice, on or off or none',()=>{
+    for(const wider of [false,true])for(const breasts of [undefined,false,true]){
+      const chosen:PreparationOptions=breasts===undefined?{...options}:{...options,breast_motion:breasts};
+      // A new model (nothing kept yet) and a project with automatic motion already on.
+      const kept=physicsGroups(source,rig.weighted,chosen,CHEST_ANCHOR,false).map(g=>g.root);
+      for(const start of [chosen,{...chosen,preserve_physics_bones:true,automatic_secondary_motion:true,physics_roots:kept,physics_offered:kept}]){
+        const next=automaticPhysicsOptions(source,rig.weighted,start,wider);
+        expect(next.breast_motion).toBe(breasts);
+        if(breasts!==true){
+          const found=breastBones(source,rig.weighted,roles!,wider);
+          expect((next.physics_roots??[]).filter(root=>found.includes(root))).toEqual([]);
+          expect(Object.values(next.physics_kinds??{})).not.toContain('breast');
+        }
+      }
+    }
+  });
+  it('finds every earlier case of the fixture the same either way',()=>{
+    for(const rigOf of [hanging,hanging.branched_breasts,hanging.chest_anchor] as {bones:unknown;weighted:string[];roles:unknown}[]){
+      const r=rigOf.roles as PreparationOptions['source_roles'],b=rigOf.bones as Bone[];
+      for(const extra of [{},{breast_motion:true},{butt_motion:true},{breast_motion:false,butt_motion:false}]){
+        const o={source_roles:r,target_roles:r,...extra};
+        expect(physicsGroups(b,rigOf.weighted,o,CHEST_ANCHOR,true)).toEqual(physicsGroups(b,rigOf.weighted,o,CHEST_ANCHOR,false));
+      }
+      expect(breastBones(b,rigOf.weighted,r!,true)).toEqual(breastBones(b,rigOf.weighted,r!,false));
+    }
+  });
+  it('leaves out a gun piece on the hand and keeps each near miss at its own limit',()=>{
+    const marked=source.map(b=>b.name.startsWith('Pennon_')?{...b,weapon:['gun_1']}:b);
+    expect(roots(true,marked)).not.toContain('Pennon_L_0');
+    const moved=(names:string[],by:[number,number,number])=>source.map(b=>names.includes(b.name)?{...b,position:b.position.map((v,k)=>v+by[k]) as [number,number,number]}:b);
+    expect(roots(true)).not.toContain('KneeHelper_L');
+    expect(roots(true,moved(['Band_L_A_0','Band_L_A_1','Band_L_B_0','Band_L_B_1'],[0,-0.3,0]))).toContain('KneeHelper_L');
+    expect(roots(true)).not.toContain('ForearmTwist_R_0');
+    expect(roots(true,moved(['ForearmTwist_R_1','ForearmTwist_R_2'],[0,0.08,0]))).toContain('ForearmTwist_R_0');
+    const down=source.map(b=>/^Finger_L_[123]$/.test(b.name)?{...b,position:[0.53,0,1.03-0.06*Number(b.name.slice(9))] as [number,number,number]}:b);
+    expect(roots(true)).not.toContain('Finger_L_0');
+    expect(roots(true,down)).toContain('Finger_L_0');
+  });
+});
+
+describe('a twist joint on a limb (the same fixture case as tests/wider_detection.rs)',()=>{
+  it('is never the root of a moving part: the named ribbon below it is, with the wider detection on or off',()=>{
+    const rig=hanging.twist_root,options:PreparationOptions={source_roles:rig.roles,target_roles:rig.roles};
+    const found=(wider:boolean)=>physicsGroups(rig.bones as Bone[],rig.weighted,options,true,wider);
+    expect(found(true).map(g=>g.root)).toEqual(rig.roots);
+    expect(found(true)).toEqual(found(false));
+  });
+});
+describe('drape fans (switched on)',()=>{
+  const rig=hanging.drape_fans,source=rig.bones as Bone[],roles=rig.roles as PreparationOptions['source_roles'];
+  const options={source_roles:roles,target_roles:roles};
+  const found=(wider:boolean,fans:boolean)=>Object.fromEntries(physicsGroups(source,rig.weighted,options,CHEST_ANCHOR,wider,fans).map(g=>[g.root,g.source_bones]));
+  it('matches the native rule: the fan joints hang as one chain under the piece above them, the helper never moves',()=>{
+    expect(DRAPE_FANS).toBe(true);
+    expect(Object.fromEntries(drapeFans(source,rig.weighted,roles!))).toEqual(rig.fans);
+    expect(found(false,false)).toEqual(rig.bones_off);
+    expect(found(false,true)).toEqual(rig.bones_on);
+    expect(found(true,true)).toEqual(rig.bones_wider_on);
+    expect(Object.fromEntries(physicsGroups(source,rig.weighted,options,CHEST_ANCHOR,true,false).map(g=>[g.root,g.source_bones]))).toEqual(found(true,false));
+    // The app: both on.
+    expect(Object.fromEntries(physicsGroups(source,rig.weighted,options).map(g=>[g.root,g.source_bones]))).toEqual(found(true,true));
+    for(const wider of [false,true])for(const g of physicsGroups(source,rig.weighted,options,CHEST_ANCHOR,wider,true)){
+      expect(g.source_bones.some(b=>b.startsWith('ArmHelper')||b.startsWith('Shin'))).toBe(false);
+    }
+  });
+  it('never makes a fan of single joints along a limb, and leaves every other case as it was',()=>{
+    expect(drapeFans(source,rig.weighted,roles!).has('ShinTwist_L_1')).toBe(false);
+    const off=source.map(b=>b.name.startsWith('ShinTwist_L_')?{...b,position:[b.position[0],b.position[1]+0.25,b.position[2]] as [number,number,number]}:b);
+    expect(drapeFans(off,rig.weighted,roles!).get('ShinTwist_L_1')).toBe('ShinPad_L');
+    for(const rigOf of [hanging,hanging.branched_breasts,hanging.chest_anchor,hanging.wider_detection] as {bones:unknown;weighted:string[];roles:unknown}[]){
+      const r=rigOf.roles as PreparationOptions['source_roles'],b=rigOf.bones as Bone[];
+      expect(drapeFans(b,rigOf.weighted,r!).size).toBe(0);
+      for(const wider of [false,true])for(const extra of [{},{breast_motion:true},{butt_motion:true},{breast_motion:false,butt_motion:false}]){
+        const o={source_roles:r,target_roles:r,...extra};
+        expect(physicsGroups(b,rigOf.weighted,o,CHEST_ANCHOR,wider,true)).toEqual(physicsGroups(b,rigOf.weighted,o,CHEST_ANCHOR,wider,false));
+      }
+    }
   });
 });
 

@@ -21,7 +21,10 @@
 //!   folded shut and laid flat about that edge, merged over every such edge
 //!   as the smallest and largest (weight by inverse mass);
 //! - inverse mass of a moving point: 1 / (8 × the length of its edges);
-//! - per point: attraction g²/(1+g²) of the pose pull, damping 30 × drag,
+//! - per point: attraction g²/(1+g²) of the pose pull (with a goal damping d,
+//!   position attraction (k+c)/(1+k+c) and force attraction k/(1+k+c), k = g²,
+//!   c = 2·g·d; the page's solver moves points by the position attraction),
+//!   damping 30 × drag,
 //!   gravity 360 × the gravity scale, travel limits of 0.03 in and more kept;
 //! - collision layers from the `cloth_collision_layer_0..3` streams.
 //!
@@ -84,6 +87,14 @@ pub struct PointMotion {
     pub travel: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub caps: Vec<Cap>,
+    /// The goal damping of the point (`cloth_switches` split_pull; 0 for
+    /// every other point): it splits the force pull below the position pull
+    /// ([`pulls`]).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub goal_damping: f64,
+}
+fn is_zero(v: &f64) -> bool {
+    *v == 0.
 }
 
 /// The game's per-node values (compiled units: attraction 0–1 per step,
@@ -109,6 +120,16 @@ pub fn game_values(goal: f64, drag: f64, gravity: f64, travel: f64) -> GameValue
     }
 }
 
+/// The compiled position (vertex) and force attraction of a pose pull `goal`
+/// with a goal damping `goal_damping` (inputs rounded to float32): with
+/// k = g² and c = 2·g·d, (k + c) / (1 + k + c) and k / (1 + k + c); without
+/// goal damping both are [`game_values`]' attraction.
+pub fn pulls(goal: f64, goal_damping: f64) -> (f64, f64) {
+    let (g, d) = (goal as f32 as f64, goal_damping as f32 as f64);
+    let (k, c) = (g * g, 2. * g * d);
+    ((k + c) / (1. + k + c), k / (1. + k + c))
+}
+
 /// An attachment limit the build adds after compiling (`attachment_limits`):
 /// in compiled units.
 pub const ATTACHMENT_ATTRACTION: f64 = 0.5;
@@ -129,6 +150,9 @@ pub fn node_values(m: &PointMotion, tuning: Option<&MotionTuning>, attachment: O
         };
     }
     let mut v = game_values(maps[0], maps[1], maps[3], maps[4]);
+    if m.goal_damping > 0. {
+        v.attraction = pulls(maps[0], m.goal_damping).0;
+    }
     if let Some(radius) = attachment {
         let f = |x: f64| x as f32 as f64;
         v.attraction = v.attraction.max(ATTACHMENT_ATTRACTION);
@@ -532,15 +556,19 @@ pub fn predict(setup: &Setup) -> Result<Option<Prediction>> {
     let mut integrators = vec![];
     let mut strays = vec![];
     for (c, ctrl) in ctrls.iter().enumerate() {
-        let (att, damp, grav) = match *ctrl {
+        let (att, force, damp, grav) = match *ctrl {
             Ctrl::Point(i) if c >= static_count => {
                 let g = game_values(stream("cloth_goal_strength$0", i), stream("cloth_drag$0", i), stream("cloth_gravity$0", i) / GAME_GRAVITY, stream("cloth_stray_radius$0", i));
                 if g.travel > 0. { strays.push((c, g.travel)); }
-                (g.attraction, g.damping, stream("cloth_gravity$0", i))
+                let (vertex, force) = match stream("cloth_goal_damping$0", i) {
+                    d if d > 0. => pulls(stream("cloth_goal_strength$0", i), d),
+                    _ => (g.attraction, g.attraction),
+                };
+                (vertex, force, g.damping, stream("cloth_gravity$0", i))
             }
-            _ => (0., 0., 0.),
+            _ => (0., 0., 0., 0.),
         };
-        integrators.push(obj(vec![("flAnimationForceAttraction", f(att)), ("flAnimationVertexAttraction", f(att)), ("flGravity", f(grav)), ("flPointDamping", f(damp))]));
+        integrators.push(obj(vec![("flAnimationForceAttraction", f(force)), ("flAnimationVertexAttraction", f(att)), ("flGravity", f(grav)), ("flPointDamping", f(damp))]));
     }
     let layers: Vec<u16> = (0..ctrls.len()).map(|c| match ctrls[c] {
         Ctrl::Point(i) => (0..4).fold(ALL_LAYERS, |m, l| match p.streams.get(&format!("cloth_collision_layer_{l}$0")) {
@@ -718,7 +746,7 @@ mod tests {
     }
     #[test]
     fn held_and_attachment_caps_follow_the_build() {
-        let m = PointMotion { kind: Some(Kind::Hair), goal: 1., drag: 0., gravity: 0., travel: 0.2, caps: vec![Cap::Held] };
+        let m = PointMotion { kind: Some(Kind::Hair), goal: 1., drag: 0., gravity: 0., travel: 0.2, caps: vec![Cap::Held], goal_damping: 0. };
         let swing = MotionTuning { swing: Some(1.), ..Default::default() };
         assert!((node_values(&m, Some(&swing), None).travel - 0.03).abs() < 1e-7);
         let free = PointMotion { travel: 0., caps: vec![], ..m.clone() };

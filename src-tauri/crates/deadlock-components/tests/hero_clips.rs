@@ -663,6 +663,26 @@ fn menu_archive(dir: &Path) -> Vpk {
 }
 /// `menu_archive` with `hovered` as the clip of the hovered hero.
 fn menu_archive_with(dir: &Path, hovered: &'static str) -> Vpk {
+    menu_archive_model(dir, hovered, &|model| model)
+}
+/// Key values of a compiled model that has no scene settings.
+const MODEL_KEYS: &str = "<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:generic:version{7412167c-06e9-4698-aff2-e63eb59037e7} -->\n{\n\tBoneConstraintList = \n\t[\n\t]\n}\n";
+/// `model` with one cloth piece (a physics block of its own) and `keys` as
+/// the key values of its model info.
+fn clothed(model: &[u8], keys: &str) -> Vec<u8> {
+    let s = |t: &str| Value::new(Kind::String(t.into()));
+    let mut blocks: Vec<(String, Vec<u8>)> = container::layout(model).unwrap().blocks.iter().map(|b| (b.name.clone(), container::payload(model, b).unwrap().to_vec())).collect();
+    let data = blocks.iter_mut().find(|b| b.0 == "DATA").unwrap();
+    let doc = binary::decode(&data.1).unwrap();
+    let Kind::Object(mut rows) = doc.root.kind.clone() else { panic!("the model's data is not an object") };
+    rows.push(("m_modelInfo".into(), Value::new(Kind::Object(vec![("m_keyValueText".into(), s(keys))]))));
+    data.1 = binary::encode(&Value::new(Kind::Object(rows)), doc.format_guid).unwrap();
+    let piece = Value::new(Kind::Object(vec![("m_CtrlName".into(), Value::new(Kind::Array(vec![s("strap_0")])))]));
+    blocks.push(("PHYS".into(), binary::encode(&Value::new(Kind::Object(vec![("m_pFeModel".into(), piece)])), doc.format_guid).unwrap()));
+    container_of(&blocks)
+}
+/// The same with the roster hero's model passed through `model`.
+fn menu_archive_model(dir: &Path, hovered: &'static str, model: &dyn Fn(Vec<u8>) -> Vec<u8>) -> Vpk {
     archive_with(dir, HALF, 1., &|one, count, _| {
         let still = clip_bytes(one, &vec![rest(); count], false);
         let seconds = Clip::decode(&still).unwrap().duration;
@@ -673,31 +693,37 @@ fn menu_archive_with(dir: &Path, hovered: &'static str) -> Vpk {
             (OTHER_SHOP.to_string(), sized_clip(&still, 4 * count, 4. * seconds, &|n| vec![rest(); n])),
             (OTHER_MAIN.to_string(), sized_clip(&still, 1, seconds, &|n| vec![rest(); n])),
             (OTHER_LONG.to_string(), sized_clip(&still, 3 * count, 3. * seconds, &waving)),
-            (format!("{OTHER}_c"), with_menu_graph(&fixture_archive.read(MODEL).unwrap(), one, MENU_GRAPH)),
+            (format!("{OTHER}_c"), model(with_menu_graph(&fixture_archive.read(MODEL).unwrap(), one, MENU_GRAPH))),
             (format!("{MENU_GRAPH}_c"), graph_file(one, &states)),
         ]
     })
 }
+/// The tests that open other switches for themselves run one at a time (the
+/// switches are the whole process's).
+#[cfg(feature = "taken-clip-test-switches")]
+static OTHER_SWITCHES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn way(clip: &str, way: deadlock_project::taken_clip::TakenWay, hold: Option<f64>) -> TakenClip {
     let mut taken = TakenClip::new(OTHER, clip);
     taken.way = Some(way);
     taken.hold_seconds = hold;
     taken
 }
-/// The taken-clip switches with the ways and the turn towards the camera off.
+/// The taken-clip switches with the ways, the turn towards the camera and the
+/// loop while the hero is hovered off.
 fn ways_off() -> hero_clips::TakenSwitches {
-    hero_clips::TakenSwitches { menu_ways: false, held_toward_camera: false, ..hero_clips::TAKEN_SWITCHES }
+    hero_clips::TakenSwitches { menu_ways: false, held_toward_camera: false, hover_loop: false, ..hero_clips::TAKEN_SWITCHES }
 }
-/// The same with the ways on and the turn off.
+/// The same with the ways on, the turn and the hover loop off.
 fn ways_on() -> hero_clips::TakenSwitches {
     hero_clips::TakenSwitches { menu_ways: true, ..ways_off() }
 }
 
-/// The app's own set plays the ways and lets a row ask for the turn.
+/// The app's own set plays the ways, lets a row ask for the turn and lets
+/// an animation repeat while the hero is hovered.
 #[test]
 fn the_app_plays_the_menu_ways_and_offers_the_turn() {
-    assert!(hero_clips::TAKEN_SWITCHES.menu_ways && hero_clips::TAKEN_SWITCHES.held_toward_camera);
-    assert_eq!(hero_clips::TakenSwitches { held_toward_camera: true, ..ways_on() }, hero_clips::TAKEN_SWITCHES);
+    assert!(hero_clips::TAKEN_SWITCHES.menu_ways && hero_clips::TAKEN_SWITCHES.held_toward_camera && hero_clips::TAKEN_SWITCHES.hover_loop);
+    assert_eq!(hero_clips::TakenSwitches { held_toward_camera: true, hover_loop: true, ..ways_on() }, hero_clips::TAKEN_SWITCHES);
     assert!(deadlock_components::made_clips::MENU_WAYS);
 }
 
@@ -785,11 +811,12 @@ fn a_way_is_refused_off_the_menu_and_against_its_place_with_its_own_sentence() {
     assert!(refused(ways_on(), OTHER_INFO, &hold).contains(hero_clips::WAY_HOLD_NOT_OFFERED));
     assert!(refused(ways_on(), OTHER_SHOP, &once).contains(hero_clips::WAY_ONCE_LOOPING));
     assert!(refused(ways_on(), OTHER_SHOP, &hold).contains(hero_clips::WAY_HOLD_NOT_OFFERED));
-    let refused_one = try_in(&one_frame, ways_on(), OTHER_MAIN, &once).err().unwrap().to_string();
+    // A single-frame pose plays the animation once only with its own switch, which the app's set opens.
+    let closed = hero_clips::TakenSwitches { ways_on_one_frame: false, ..ways_on() };
+    let refused_one = try_in(&one_frame, closed, OTHER_MAIN, &once).err().unwrap().to_string();
     assert!(refused_one.contains(hero_clips::WAY_ONE_FRAME), "{refused_one}");
-    // A single-frame pose plays the animation once only with its own switch.
-    let one = hero_clips::TakenSwitches { ways_on_one_frame: true, ..ways_on() };
-    let out = try_in(&one_frame, one, OTHER_MAIN, &once).unwrap();
+    assert!(hero_clips::TAKEN_SWITCHES.ways_on_one_frame && ways_on().ways_on_one_frame);
+    let out = try_in(&one_frame, ways_on(), OTHER_MAIN, &once).unwrap();
     assert_eq!(Clip::decode(&out.bytes).unwrap().frames.len(), Clip::decode(&archive.read(OTHER_CLIP).unwrap()).unwrap().frames.len());
     // The places come from the graph: the hovered pose stands where the hero's own pose does, the moment of the pick on the floor.
     let (hovered, picked) = (try_with(ways_on(), OTHER_SELECT, &once).unwrap(), try_with(ways_on(), OTHER_INFO, &once).unwrap());
@@ -855,6 +882,9 @@ fn a_hovered_pose_can_be_turned_to_face_the_camera_of_the_hero_s_selection_map()
 fn the_page_is_offered_the_ways_of_the_clip_s_places_and_the_turn_where_a_camera_is_known() {
     use deadlock_components::motion::MenuPlace;
     use deadlock_project::taken_clip::TakenWay;
+    // The offer of a made clip reads the switches in force: no other test may have its own open meanwhile.
+    #[cfg(feature = "taken-clip-test-switches")]
+    let _alone = OTHER_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
     let archive = menu_archive(dir.path());
     let cancel = CancellationToken::new();
@@ -871,10 +901,11 @@ fn the_page_is_offered_the_ways_of_the_clip_s_places_and_the_turn_where_a_camera
     assert_eq!(offer(open, OTHER_STAND), hero_clips::MenuOffer::default());
     let json = serde_json::to_value(offer(open, OTHER_SELECT)).unwrap();
     assert_eq!(json, serde_json::json!({"places": ["hover"], "ways": ["once", "hold"], "turn": true}));
-    // A clip made from an animation: the same places and ways, never a turn; nothing while its switch is off.
+    // A clip made from an animation: the same places, the ways of the app's own set (with the loop while
+    // the hero is hovered), never a turn; nothing while its switch is off.
     let made = |ways, target: &str| deadlock_components::made_clips::menu_offer(&archive, OTHER, target, ways, &cancel).unwrap();
     assert_eq!(made(false, OTHER_SELECT), hero_clips::MenuOffer::default());
-    assert_eq!(made(true, OTHER_SELECT), hero_clips::MenuOffer { places: vec![MenuPlace::Hover], ways: vec![TakenWay::Once, TakenWay::Hold], turn: false });
+    assert_eq!(made(true, OTHER_SELECT), hero_clips::MenuOffer { places: vec![MenuPlace::Hover], ways: vec![TakenWay::Loop, TakenWay::Once, TakenWay::Hold], turn: false });
     assert_eq!(made(true, OTHER_SHOP), hero_clips::MenuOffer { places: vec![MenuPlace::Shop], ways: vec![TakenWay::Loop], turn: false });
     assert_eq!(made(true, OTHER_STAND), hero_clips::MenuOffer::default());
 }
@@ -913,6 +944,7 @@ fn a_lengthened_menu_clip_passes_the_build_and_install_checks_and_its_way_is_com
     let dir = tempfile::tempdir().unwrap();
     let archive = menu_archive(dir.path());
     let cancel = CancellationToken::new();
+    let _alone = OTHER_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
     hero_clips::open_for_test(Some(ways_on()));
     let model = format!("{OTHER}_c");
     let menu_row = |taken: TakenClip| ResourceReplacement { enabled: Some(true), target: Some(OTHER_SELECT.into()), allow_shared: Some(false), taken: Some(taken), ..Default::default() };
@@ -929,5 +961,477 @@ fn a_lengthened_menu_clip_passes_the_build_and_install_checks_and_its_way_is_com
     let held = motion::stage_with(&archive, &model, &[menu_row(way(OTHER_LONG, TakenWay::Hold, Some(0.1)))], &dir.path().join("c2"), &dir.path().join("g2"), &cancel, false, None).unwrap();
     assert!(hero_clips::same_rows(&[menu_row(way(OTHER_LONG, TakenWay::Hold, Some(0.1)))], &held.replacements));
     assert!(!hero_clips::same_rows(&[menu_row(way(OTHER_LONG, TakenWay::Hold, Some(0.2)))], &held.replacements), "another moment");
+
+    // With the loop open where the hero is hovered, a row that repeats there
+    // brings the hero's menu graph into the build, and the install check
+    // compares that file with the one the app writes from the game's.
+    hero_clips::open_for_test(Some(hero_clips::TakenSwitches { hover_loop: true, ..ways_on() }));
+    let looped = way(OTHER_LONG, TakenWay::Loop, None);
+    let (c3, g3) = (dir.path().join("c3"), dir.path().join("g3"));
+    let carried = motion::stage_with(&archive, &model, &[menu_row(looped.clone())], &c3, &g3, &cancel, false, None).unwrap();
+    assert_eq!(carried.graphs.len(), 1);
+    let graph = carried.graphs[0].clone();
+    assert_eq!((graph.target.clone(), graph.clip.as_str()), (format!("{MENU_GRAPH}_c"), OTHER_SELECT));
+    assert_eq!(carried.files, [OTHER_SELECT.to_string(), graph.target.clone()]);
+    assert_eq!(fs::read(g3.join(OTHER_SELECT)).unwrap(), fs::read(game.join(OTHER_SELECT)).unwrap(), "the clip is the one played once");
+    assert_eq!(motion::verify_compiled(&archive, &carried, &g3, &cancel).unwrap().len(), 1);
+    motion::verify_graphs(&archive, &model, &carried, &g3, &cancel).unwrap();
+    assert!(hero_clips::same_rows(&[menu_row(looped.clone())], &carried.replacements));
+    assert!(!hero_clips::same_rows(&[menu_row(once.clone())], &carried.replacements), "once is another build");
+    // A build without such a row carries no graph, and its receipt does not name one.
+    assert!(receipt.graphs.is_empty() && !serde_json::to_string(&receipt).unwrap().contains("graphs"));
+    motion::verify_graphs(&archive, &model, &receipt, &game, &cancel).unwrap();
+    // The game's own file in its place, a receipt without the graph, and a graph no row asks for: all refused.
+    let changed = |receipt: &motion::AnimationReceipt, game: &Path| motion::verify_graphs(&archive, &model, receipt, game, &cancel).err().map(|e| e.to_string()).unwrap_or_default();
+    let staged_graph = g3.join(&graph.target);
+    let written = fs::read(&staged_graph).unwrap();
+    fs::write(&staged_graph, archive.read(&graph.target).unwrap()).unwrap();
+    assert!(changed(&carried, &g3).contains(motion::HOVER_LOOP_CHANGED));
+    fs::write(&staged_graph, &written).unwrap();
+    motion::verify_graphs(&archive, &model, &carried, &g3, &cancel).unwrap();
+    let mut without = carried.clone();
+    without.graphs.clear();
+    assert!(changed(&without, &g3).contains(motion::HOVER_LOOP_CHANGED));
+    let mut extra = receipt.clone();
+    extra.graphs = carried.graphs.clone();
+    assert!(changed(&extra, &g3).contains(motion::HOVER_LOOP_CHANGED));
+    // A dry run names the graph and writes nothing.
+    let g4 = dir.path().join("g4");
+    let dry = motion::stage_with(&archive, &model, &[menu_row(looped.clone())], &dir.path().join("c4"), &g4, &cancel, true, None).unwrap();
+    assert_eq!(dry.graphs, carried.graphs);
+    assert!(!g4.join(&graph.target).exists());
+    // With the loop closed, the same row is refused.
+    hero_clips::open_for_test(Some(ways_on()));
+    let refused = motion::stage_with(&archive, &model, &[menu_row(looped)], &dir.path().join("c5"), &dir.path().join("g5"), &cancel, true, None).err().unwrap().to_string();
     hero_clips::open_for_test(None);
+    assert!(refused.contains(hero_clips::WAY_LOOP_HELD), "{refused}");
+}
+
+/// With the loop open where the hero is hovered: the clip is the one "once"
+/// writes there, the moment of the pick still refuses a loop in its own
+/// words, and the menu graph for the build differs from the game's in one
+/// value, the hovered state's own clip node, never another state that plays
+/// the same file.
+#[test]
+fn with_the_hover_loop_open_a_loop_is_the_once_clip_and_only_the_hovered_state_repeats() {
+    use deadlock_project::taken_clip::TakenWay::{Hold, Loop, Once};
+    let dir = tempfile::tempdir().unwrap();
+    let archive = menu_archive(dir.path());
+    let cancel = CancellationToken::new();
+    let open = hero_clips::TakenSwitches { hover_loop: true, ..ways_on() };
+    let made = |opened: hero_clips::TakenSwitches, target: &str, taken: &TakenClip| hero_clips::author_opened(&archive, OTHER, target, taken, deadlock_preparation::clip_making::SWITCHES, opened, &cancel);
+    let (once, looped) = (way(OTHER_LONG, Once, None), way(OTHER_LONG, Loop, None));
+    let (a, b) = (made(open, OTHER_SELECT, &once).unwrap(), made(open, OTHER_SELECT, &looped).unwrap());
+    assert_eq!(a.bytes, b.bytes, "the same animation, placed the same");
+    assert!(b.report.held_pose.is_some(), "it stands where the hero's own pose does");
+    assert_ne!(a.entry.policy, b.entry.policy, "the way is told apart");
+    assert!(made(ways_on(), OTHER_SELECT, &looped).err().unwrap().to_string().contains(hero_clips::WAY_LOOP_HELD), "closed: refused as before");
+    assert!(made(open, OTHER_INFO, &looped).err().unwrap().to_string().contains(hero_clips::WAY_LOOP_PICKED));
+    assert_eq!(hero_clips::menu_offer(&archive, OTHER, OTHER_SELECT, open, &cancel).unwrap().ways, [Loop, Once, Hold]);
+    assert_eq!(hero_clips::menu_offer(&archive, OTHER, OTHER_SELECT, ways_on(), &cancel).unwrap().ways, [Once, Hold]);
+    assert_eq!(hero_clips::menu_offer(&archive, OTHER, OTHER_INFO, open, &cancel).unwrap().ways, [Once]);
+
+    // The graph: found from the model, changed in one value.
+    let (path, raw) = motion::hover_graph(&archive, OTHER, OTHER_SELECT, &cancel).unwrap();
+    assert_eq!(path, format!("{MENU_GRAPH}_c"));
+    let bytes = motion::looped_on_hover(&raw, OTHER_SELECT).unwrap().expect("the game plays it once there");
+    let data = |raw: &[u8]| {
+        let layout = container::layout(raw).unwrap();
+        binary::decode(container::payload(raw, container::unique(&layout.blocks, "DATA").unwrap()).unwrap()).unwrap().root
+    };
+    let (before, mut after) = (data(&raw), data(&bytes));
+    let hovered: Vec<motion::MenuState> = motion::menu_states(&before).into_iter().filter(|s| s.places.contains(&motion::MenuPlace::Hover)).collect();
+    assert_eq!(hovered.len(), 1);
+    assert_eq!(hovered[0].looping, Some(false));
+    let nodes = |v: &Value| v.get("m_nodes").unwrap().array().unwrap().to_vec();
+    let differing: Vec<usize> = nodes(&before).iter().zip(&nodes(&after)).enumerate().filter(|(_, (x, y))| !x.canonical_eq(y)).map(|(n, _)| n).collect();
+    assert_eq!(differing, [hovered[0].node], "only the hovered state's clip node");
+    // The main menu state plays the same file from its own node, which stays as it is.
+    let repeating = |v: &Value| nodes(v).iter().filter(|n| matches!(n.get("m_bAllowLooping").map(|l| &l.kind), Some(Kind::Bool(true)))).count();
+    assert_eq!((repeating(&before), repeating(&after)), (0, 1));
+    // That node with the value set back is the game's data again.
+    match &mut after.get_mut("m_nodes").unwrap().kind {
+        Kind::Array(list) => list[hovered[0].node].get_mut("m_bAllowLooping").unwrap().kind = Kind::Bool(false),
+        _ => unreachable!(),
+    }
+    assert!(after.canonical_eq(&before));
+    // Every other block is the game's own bytes.
+    let (was, now) = (container::layout(&raw).unwrap(), container::layout(&bytes).unwrap());
+    assert_eq!(was.blocks.iter().map(|b| b.name.clone()).collect::<Vec<_>>(), now.blocks.iter().map(|b| b.name.clone()).collect::<Vec<_>>());
+    for (x, y) in was.blocks.iter().zip(&now.blocks).filter(|(x, _)| x.name != "DATA") {
+        assert_eq!(container::payload(&raw, x).unwrap(), container::payload(&bytes, y).unwrap(), "{}", x.name);
+    }
+    assert_eq!(deadlock_vpk::resource_references(&bytes).unwrap(), deadlock_vpk::resource_references(&raw).unwrap());
+    // Asked of the changed file there is nothing to do; a clip the hovered state does not play is refused.
+    assert!(motion::looped_on_hover(&bytes, OTHER_SELECT).unwrap().is_none());
+    for other in [OTHER_SHOP, OTHER_INFO, OTHER_MAIN] {
+        assert!(motion::looped_on_hover(&raw, other).err().unwrap().to_string().contains(motion::HOVER_LOOP_NO_STATE), "{other}");
+    }
+    // For the build: one graph for the row's clip, none without such a row.
+    let graphs = motion::hover_loop_graphs(&archive, OTHER, &[OTHER_SELECT.to_string()], &cancel).unwrap();
+    assert_eq!(graphs.len(), 1);
+    assert_eq!((graphs[0].0.target.as_str(), &graphs[0].1), (path.as_str(), &bytes));
+    assert!(motion::hover_loop_graphs(&archive, OTHER, &[], &cancel).unwrap().is_empty());
+    assert!(motion::hover_loop_graphs(&archive, OTHER, &[OTHER_SHOP.to_string()], &cancel).err().unwrap().to_string().contains(motion::HOVER_LOOP_NO_STATE));
+}
+
+/// The menu graph follows a row that repeats, taken or made: a receipt whose
+/// repeating row is a clip made from an animation names the same graph, and
+/// the install check asks for it.
+#[test]
+fn a_made_clip_that_repeats_while_hovered_carries_the_menu_graph_too() {
+    use deadlock_components::made_clips::MadeEntry;
+    use deadlock_project::made_clip::MadeClip;
+    use deadlock_project::taken_clip::TakenWay;
+    let dir = tempfile::tempdir().unwrap();
+    let archive = menu_archive(dir.path());
+    let cancel = CancellationToken::new();
+    let entry = |way: Option<TakenWay>| {
+        let mut made = MadeClip::new("wave");
+        made.way = way;
+        motion::AnimationEntry {
+            target: OTHER_SELECT.into(),
+            source: "wave.blend".into(),
+            source_sha256: "a".into(),
+            original_sha256: "b".into(),
+            output_sha256: Some("c".into()),
+            status: "verified".into(),
+            made: Some(MadeEntry { made, switches: deadlock_preparation::clip_making::SWITCHES, packet_sha256: "d".into(), fit_sha256: "e".into(), shape: None }),
+            taken: None,
+            face: None,
+        }
+    };
+    assert_eq!(motion::hover_loops(&archive, OTHER, &[entry(Some(TakenWay::Loop))], &cancel).unwrap(), [OTHER_SELECT]);
+    for other in [None, Some(TakenWay::Once), Some(TakenWay::Hold)] {
+        assert!(motion::hover_loops(&archive, OTHER, &[entry(other)], &cancel).unwrap().is_empty(), "{other:?}");
+    }
+    // The install check: the receipt's graph is the one written for that row, staged as written.
+    let graphs = motion::hover_loop_graphs(&archive, OTHER, &[OTHER_SELECT.to_string()], &cancel).unwrap();
+    let game = dir.path().join("staged");
+    let place = game.join(&graphs[0].0.target);
+    std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+    std::fs::write(&place, &graphs[0].1).unwrap();
+    let mut receipt = motion::AnimationReceipt { replacements: vec![entry(Some(TakenWay::Loop))], graphs: vec![graphs[0].0.clone()], ..Default::default() };
+    motion::verify_graphs(&archive, OTHER, &receipt, &game, &cancel).unwrap();
+    // Installed mods' read-only check: nothing changed since the build; a receipt made from another game
+    // graph (a game update since) is named, and the install check refuses it too.
+    assert_eq!(motion::changed_originals(&archive, &receipt), motion::ChangedOriginals::default());
+    let mut older = receipt.clone();
+    older.graphs[0].original_sha256 = "0".repeat(64);
+    assert_eq!(motion::changed_originals(&archive, &older), motion::ChangedOriginals { graphs: vec![graphs[0].0.target.clone()], models: vec![] });
+    assert!(motion::verify_graphs(&archive, OTHER, &older, &game, &cancel).err().unwrap().to_string().contains(motion::HOVER_LOOP_CHANGED));
+    receipt.graphs.clear();
+    assert!(motion::verify_graphs(&archive, OTHER, &receipt, &game, &cancel).err().unwrap().to_string().contains(motion::HOVER_LOOP_CHANGED));
+    // A row that no longer repeats must not keep a graph.
+    let stale = motion::AnimationReceipt { replacements: vec![entry(Some(TakenWay::Once))], graphs: vec![graphs[0].0.clone()], ..Default::default() };
+    assert!(motion::verify_graphs(&archive, OTHER, &stale, &game, &cancel).err().unwrap().to_string().contains(motion::HOVER_LOOP_CHANGED));
+}
+
+/// A build that keeps the hero's own model carries that model, with its cloth
+/// set free on the menu scenes, when a row replaces an animation of a menu
+/// screen with one that moves the body; the install check writes the file
+/// again from the game's model and compares.
+#[cfg(feature = "taken-clip-test-switches")]
+#[test]
+fn the_heros_own_model_is_carried_for_its_cloth_under_a_moving_menu_animation() {
+    use deadlock_components::menu_cloth;
+    let dir = tempfile::tempdir().unwrap();
+    let archive = menu_archive_model(dir.path(), OTHER_SELECT, &|model| clothed(&model, MODEL_KEYS));
+    let cancel = CancellationToken::new();
+    let _alone = OTHER_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+    // The app's own switches carry the model; `closed` is a version that carries none.
+    let open = || hero_clips::open_for_test(None);
+    let closed = || hero_clips::open_for_test(Some(hero_clips::TakenSwitches { menu_cloth_model: false, ..hero_clips::TAKEN_SWITCHES }));
+    open();
+    let model = format!("{OTHER}_c");
+    let row = |target: &str| ResourceReplacement { enabled: Some(true), target: Some(target.into()), allow_shared: Some(false), taken: Some(TakenClip::new(OTHER, OTHER_LONG)), ..Default::default() };
+    let staged = |name: &str, target: &str, wanted: bool, dry_run: bool| {
+        let game = dir.path().join(name);
+        let mut receipt = motion::stage_with(&archive, &model, &[row(target)], &dir.path().join(format!("{name}-content")), &game, &cancel, dry_run, None).unwrap();
+        motion::stage_model(&archive, &model, &mut receipt, wanted, &game, &cancel, dry_run).unwrap();
+        (receipt, game)
+    };
+    // The page's facts: the game holds the hero's cloth, and its model can be carried.
+    let clips = motion::catalog(&archive, &model, &cancel, |_| {}).unwrap();
+    assert_eq!(motion::menu_cloth_facts(&archive, &model, &clips), motion::MenuCloth { held: true, carry: true, refused: false });
+
+    // Wanted, with a menu animation replaced: the model is in the build, as the writer gives it.
+    let (carried, game) = staged("g1", OTHER_SELECT, true, false);
+    let (entry, bytes) = menu_cloth::carried(&archive, &model).unwrap().unwrap();
+    assert!(carried.carry_model);
+    assert_eq!(carried.models, [entry.clone()]);
+    assert_eq!((entry.target.as_str(), entry.scenes), (model.as_str(), menu_cloth::SCENES.len()));
+    assert_eq!(carried.files, [OTHER_SELECT.to_string(), model.clone()]);
+    assert_eq!(fs::read(game.join(&model)).unwrap(), bytes);
+    assert_ne!(bytes, archive.read(&model).unwrap());
+    motion::verify_models(&archive, &model, &carried, true, &game, &cancel).unwrap();
+    // Its key values are the game's with the menu scenes written in.
+    let layout = container::layout(&bytes).unwrap();
+    let data = binary::decode(container::payload(&bytes, container::unique(&layout.blocks, "DATA").unwrap()).unwrap()).unwrap().root;
+    assert_eq!(data.get("m_modelInfo").unwrap().get("m_keyValueText").unwrap().string().unwrap(), menu_cloth::with_live_cloth_compiled(MODEL_KEYS).unwrap().0);
+
+    // Not wanted: nothing is carried, the receipt says nothing of it, and the check reads nothing.
+    let (plain, plain_game) = staged("g2", OTHER_SELECT, false, false);
+    assert!(!plain.carry_model && plain.models.is_empty() && !plain_game.join(&model).exists());
+    let text = serde_json::to_string(&plain).unwrap();
+    assert!(!text.contains("\"carry_model\"") && !text.contains("\"models\""), "{text}");
+    motion::verify_models(&archive, &model, &plain, true, &plain_game, &cancel).unwrap();
+    // Wanted, but no animation of a menu screen is replaced: the choice is kept, no model is carried.
+    let (other, other_game) = staged("g3", OTHER_STAND, true, false);
+    assert!(other.carry_model && other.models.is_empty() && !other_game.join(&model).exists());
+    motion::verify_models(&archive, &model, &other, true, &other_game, &cancel).unwrap();
+    // A dry run names the model and writes nothing.
+    let (dry, dry_game) = staged("g4", OTHER_SELECT, true, true);
+    assert_eq!(dry.models, carried.models);
+    assert!(!dry_game.join(&model).exists());
+
+    // Which replacement moves the body: by its way, or without one by the game's clip it fills; never a
+    // clip that only got the face movement. The page's table is the same (SelectScreenPage.test.tsx).
+    {
+        use deadlock_components::face_clips::FaceEntry;
+        use deadlock_components::made_clips::MadeEntry;
+        use deadlock_project::made_clip::MadeClip;
+        use deadlock_project::taken_clip::TakenWay::{self, Hold, Loop, Once};
+        let taken = |way: Option<TakenWay>| {
+            let mut entry = carried.replacements[0].clone();
+            entry.taken.as_mut().unwrap().taken.way = way;
+            entry
+        };
+        let made = |way: Option<TakenWay>| {
+            let mut made = MadeClip::new("wave");
+            made.way = way;
+            motion::AnimationEntry { taken: None, made: Some(MadeEntry { made, switches: deadlock_preparation::clip_making::SWITCHES, packet_sha256: "d".into(), fit_sha256: "e".into(), shape: None }), ..carried.replacements[0].clone() }
+        };
+        let file = || motion::AnimationEntry { taken: None, ..carried.replacements[0].clone() };
+        let face = || motion::AnimationEntry { face: Some(FaceEntry { policy: "test".into(), moves: Default::default(), report: Default::default() }), ..file() };
+        for (name, entry, frames, moves) in [
+            ("taken, loop", taken(Some(Loop)), 1, true),
+            ("taken, once", taken(Some(Once)), 1, true),
+            ("taken, held", taken(Some(Hold)), 60, false),
+            ("taken, no way", taken(None), 11, true),
+            ("taken, no way, one frame", taken(None), 1, false),
+            ("made, loop", made(Some(Loop)), 1, true),
+            ("made, held", made(Some(Hold)), 60, false),
+            ("made, no way", made(None), 11, true),
+            ("made, no way, one frame", made(None), 1, false),
+            ("file", file(), 11, true),
+            ("file, one frame", file(), 1, false),
+            ("face only", face(), 11, false),
+        ] {
+            assert_eq!(motion::replacement_moves(&entry, frames), moves, "{name}");
+        }
+        // So a held moment on a menu screen, a clip of one frame and a clip with only the face movement
+        // carry no model, and neither does a build that does not want one.
+        let carries = |entries: &[motion::AnimationEntry], wanted: bool| motion::carries_model(&archive, &model, entries, wanted, &cancel).unwrap();
+        assert!(carries(&[taken(Some(Loop))], true) && carries(&[taken(None)], true) && carries(&[taken(Some(Hold)), taken(Some(Once))], true));
+        assert!(!carries(&[taken(Some(Hold))], true) && !carries(&[], true) && !carries(&[face()], true));
+        assert!(!carries(&[motion::AnimationEntry { target: OTHER_MAIN.into(), ..taken(None) }], true), "the main menu clip has one frame");
+        assert!(!carries(&[taken(Some(Loop))], false));
+    }
+
+    // The install check refuses: the game's own file in its place, a receipt without the model, a model
+    // nobody asked for, a build with a model of its own, and a version that does not carry models.
+    let changed = |receipt: &motion::AnimationReceipt, keeps: bool, game: &Path| motion::verify_models(&archive, &model, receipt, keeps, game, &cancel).err().map(|e| e.to_string()).unwrap_or_default();
+    fs::write(game.join(&model), archive.read(&model).unwrap()).unwrap();
+    assert!(changed(&carried, true, &game).contains(menu_cloth::MODEL_CHANGED));
+    fs::write(game.join(&model), &bytes).unwrap();
+    assert_eq!(changed(&carried, true, &game), "");
+    // Installed mods' read-only check: nothing changed since the build; a receipt made from another game
+    // model (a game update since) is named, and the install check refuses it too.
+    assert_eq!(motion::changed_originals(&archive, &carried), motion::ChangedOriginals::default());
+    let mut older = carried.clone();
+    older.models[0].original_sha256 = "0".repeat(64);
+    assert_eq!(motion::changed_originals(&archive, &older).models, [carried.models[0].target.clone()]);
+    assert!(changed(&older, true, &game).contains(menu_cloth::MODEL_CHANGED));
+    let mut without = carried.clone();
+    without.models.clear();
+    assert!(changed(&without, true, &game).contains(menu_cloth::MODEL_CHANGED));
+    let mut unasked = carried.clone();
+    unasked.carry_model = false;
+    assert!(changed(&unasked, true, &game).contains(menu_cloth::MODEL_CHANGED));
+    let mut stray = other.clone();
+    stray.models = carried.models.clone();
+    assert!(changed(&stray, true, &game).contains(menu_cloth::MODEL_CHANGED));
+    assert!(changed(&carried, false, &game).contains(menu_cloth::MODEL_CHANGED));
+    closed();
+    assert!(changed(&carried, true, &game).contains(menu_cloth::MODEL_CHANGED));
+    // A version that carries no model: the page offers nothing, and a build without one still passes.
+    assert_eq!(motion::menu_cloth_facts(&archive, &model, &clips), motion::MenuCloth { held: true, carry: false, refused: false });
+    motion::verify_models(&archive, &model, &plain, true, &plain_game, &cancel).unwrap();
+
+    // A hero without cloth, and one whose model has the settings already: nothing to carry.
+    open();
+    let bare = menu_archive(&dir.path().join("bare"));
+    assert_eq!(motion::menu_cloth_facts(&bare, &model, &motion::catalog(&bare, &model, &cancel, |_| {}).unwrap()), motion::MenuCloth::default());
+    assert_eq!(menu_cloth::carried(&bare, &model).unwrap(), None);
+    let live = menu_cloth::with_live_cloth_compiled(MODEL_KEYS).unwrap().0;
+    let done = menu_archive_model(&dir.path().join("done"), OTHER_SELECT, &|model| clothed(&model, &live));
+    assert_eq!(motion::menu_cloth_facts(&done, &model, &motion::catalog(&done, &model, &cancel, |_| {}).unwrap()), motion::MenuCloth::default());
+    assert_eq!(menu_cloth::carried(&done, &model).unwrap(), None);
+    // A model the settings cannot be written into: held, and the page says the app cannot change it. A
+    // build goes on with the game's model left alone, and its install check passes.
+    let odd = menu_archive_model(&dir.path().join("odd"), OTHER_SELECT, &|model| clothed(&model, "not key values"));
+    let odd_clips = motion::catalog(&odd, &model, &cancel, |_| {}).unwrap();
+    assert_eq!(motion::menu_cloth_facts(&odd, &model, &odd_clips), motion::MenuCloth { held: true, carry: false, refused: true });
+    assert_eq!(menu_cloth::carried(&odd, &model).unwrap(), None);
+    let odd_game = dir.path().join("odd-game");
+    let mut left = motion::stage_with(&odd, &model, &[row(OTHER_SELECT)], &dir.path().join("odd-content"), &odd_game, &cancel, false, None).unwrap();
+    motion::stage_model(&odd, &model, &mut left, true, &odd_game, &cancel, false).unwrap();
+    assert!(left.carry_model && left.models.is_empty() && !odd_game.join(&model).exists());
+    motion::verify_models(&odd, &model, &left, true, &odd_game, &cancel).unwrap();
+    closed();
+    assert_eq!(motion::menu_cloth_facts(&odd, &model, &odd_clips), motion::MenuCloth { held: true, carry: false, refused: false });
+    hero_clips::open_for_test(None);
+}
+
+/// The same through the component service: a project that keeps the hero's
+/// own model gets that model in its build and receipt unless it switched this
+/// off, and a choice changed since the build, or a changed model of the game,
+/// is refused at the install check. A package from a version that carried no
+/// model still installs when a build would carry none today.
+#[cfg(feature = "taken-clip-test-switches")]
+#[test]
+fn a_project_that_keeps_the_heros_model_carries_it_through_the_component_service() {
+    use deadlock_components::menu_cloth;
+    use deadlock_components::service::ComponentService;
+    use deadlock_core::{process::{Runner, RunnerOptions}, TimingRecorder};
+    let dir = tempfile::tempdir().unwrap();
+    let archive = menu_archive_model(dir.path(), OTHER_SELECT, &|model| clothed(&model, MODEL_KEYS));
+    let settings = deadlock_project::Settings { workspace: dir.path().join("workspace").to_string_lossy().into(), pak: archive.path.to_string_lossy().into(), ..Default::default() };
+    let cancel = CancellationToken::new();
+    let runner = Runner::new(dir.path().join("logs"), cancel.clone(), RunnerOptions::default()).unwrap();
+    let clock = TimingRecorder::new("carried model");
+    let log = |_: &str| {};
+    let service = ComponentService { settings: &settings, runner: &runner, cancel: &cancel, clock: &clock, log: &log };
+    let _alone = OTHER_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+    // The app's own switches carry the model; `closed` is a version that carries none.
+    let closed = hero_clips::TakenSwitches { menu_cloth_model: false, ..hero_clips::TAKEN_SWITCHES };
+    hero_clips::open_for_test(None);
+    let model = format!("{OTHER}_c");
+    let replacing = |target: &str| {
+        let mut project = deadlock_project::Project::default();
+        project.original_model = OTHER.into();
+        project.customization.enabled = Some(true);
+        project.customization.model_enabled = Some(false);
+        project.customization.animations = Some(vec![ResourceReplacement { enabled: Some(true), target: Some(target.into()), allow_shared: Some(false), taken: Some(TakenClip::new(OTHER, OTHER_LONG)), ..Default::default() }]);
+        project
+    };
+    // `asked`: nothing chosen, which is on. `plain`: switched off in the project.
+    let asked = replacing(OTHER_SELECT);
+    let mut plain = asked.clone();
+    plain.customization.menu_cloth_model = Some(false);
+    let mut ticked = asked.clone();
+    ticked.customization.menu_cloth_model = Some(true);
+    assert!(menu_cloth::carry_wanted(&asked.customization) && menu_cloth::carry_wanted(&ticked.customization) && !menu_cloth::carry_wanted(&plain.customization));
+    // Switched off, the choice is saved and read back as it is.
+    let saved = serde_json::to_string(&plain.customization).unwrap();
+    assert!(saved.contains("\"menu_cloth_model\":false") && !serde_json::to_string(&asked.customization).unwrap().contains("menu_cloth_model"), "{saved}");
+    assert_eq!(serde_json::from_str::<deadlock_project::customization::Customization>(&saved).unwrap().menu_cloth_model, Some(false));
+    // A build with a model of its own never carries the hero's.
+    let mut own = asked.clone();
+    own.customization.model_enabled = Some(true);
+    assert!(!menu_cloth::carry_wanted(&own.customization));
+    let built = |project: &deadlock_project::Project, name: &str| {
+        let output = dir.path().join(name);
+        let receipt = service.compile(project, &output).unwrap().unwrap();
+        service.verify_snapshot(project, &receipt, &output).unwrap();
+        let package = dir.path().join(format!("{name}-pak18_dir.vpk"));
+        deadlock_vpk::write_vpk(&output, &receipt.files.keys().cloned().collect::<Vec<_>>(), &package, Some(&receipt.files), 2, &mut || Ok(())).unwrap();
+        (receipt, Vpk::open(&package).unwrap())
+    };
+    // Switched off: the animation only. As a project is: the hero's model too.
+    let (without, without_pack) = built(&plain, "plain");
+    assert_eq!(without.files.keys().map(String::as_str).collect::<Vec<_>>(), [OTHER_SELECT]);
+    assert!(!without.animations.carry_model && without.animations.models.is_empty());
+    service.verify_install(&plain, &without, &without_pack, &archive).unwrap();
+    let (receipt, pack) = built(&asked, "asked");
+    assert_eq!(receipt.files.keys().map(String::as_str).collect::<Vec<_>>(), [model.as_str(), OTHER_SELECT]);
+    assert!(receipt.animations.carry_model);
+    assert_eq!(receipt.animations.models.iter().map(|m| m.target.as_str()).collect::<Vec<_>>(), [model.as_str()]);
+    assert_eq!(pack.read(&model).unwrap(), menu_cloth::carried(&archive, &model).unwrap().unwrap().1);
+    service.verify_install(&asked, &receipt, &pack, &archive).unwrap();
+    // The choice switched off since the build, and switched on since a build without it.
+    let refused = |project: &deadlock_project::Project, receipt: &_, pack: &Vpk, game: &Vpk| service.verify_install(project, receipt, pack, game).err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(refused(&plain, &receipt, &pack, &archive).contains("Character extras changed since this VPK was built"), "{}", refused(&plain, &receipt, &pack, &archive));
+    assert!(refused(&asked, &without, &without_pack, &archive).contains("Character extras changed since this VPK was built"), "{}", refused(&asked, &without, &without_pack, &archive));
+    // The game's model changed since the build.
+    let other_keys = MODEL_KEYS.replace("\tBoneConstraintList", "\tm_nNewKey = 1\n\tBoneConstraintList");
+    let updated = menu_archive_model(&dir.path().join("updated"), OTHER_SELECT, &|model| clothed(&model, &other_keys));
+    assert_ne!(refused(&asked, &receipt, &pack, &updated), "");
+    // A project that replaces no menu animation: nothing is carried.
+    let stand = replacing(OTHER_STAND);
+    let (stood, stood_pack) = built(&stand, "stand");
+    assert_eq!(stood.files.keys().map(String::as_str).collect::<Vec<_>>(), [OTHER_STAND]);
+    assert!(stood.animations.carry_model && stood.animations.models.is_empty());
+    service.verify_install(&stand, &stood, &stood_pack, &archive).unwrap();
+
+    // A version that carries no model: the project carries nothing, and the build with a model is refused.
+    hero_clips::open_for_test(Some(closed));
+    assert!(!menu_cloth::carry_wanted(&asked.customization));
+    let (old, old_pack) = built(&asked, "closed");
+    assert_eq!(old.files.keys().map(String::as_str).collect::<Vec<_>>(), [OTHER_SELECT]);
+    assert!(!serde_json::to_string(&old.animations).unwrap().contains("carry_model"));
+    service.verify_install(&asked, &old, &old_pack, &archive).unwrap();
+    assert_ne!(refused(&asked, &receipt, &pack, &archive), "");
+    let (old_stand, old_stand_pack) = built(&stand, "closed-stand");
+    assert!(!serde_json::to_string(&old_stand.animations).unwrap().contains("carry_model"));
+    hero_clips::open_for_test(None);
+    // Packages of that version in this one: the one that replaces no menu animation installs as it is (a
+    // build would hold the same today), the one that moves a menu animation is to be built again (a build
+    // would now carry the model), unless the project switches that off.
+    service.verify_install(&stand, &old_stand, &old_stand_pack, &archive).unwrap();
+    assert!(refused(&asked, &old, &old_pack, &archive).contains("Character extras changed since this VPK was built"));
+    service.verify_install(&plain, &old, &old_pack, &archive).unwrap();
+
+    // A model the settings cannot be written into stops no build: the animation only, and it installs.
+    let odd = menu_archive_model(&dir.path().join("odd"), OTHER_SELECT, &|model| clothed(&model, "not key values"));
+    let odd_settings = deadlock_project::Settings { workspace: dir.path().join("odd-workspace").to_string_lossy().into(), pak: odd.path.to_string_lossy().into(), ..Default::default() };
+    let odd_service = ComponentService { settings: &odd_settings, runner: &runner, cancel: &cancel, clock: &clock, log: &log };
+    let output = dir.path().join("odd-out");
+    let left = odd_service.compile(&asked, &output).unwrap().unwrap();
+    assert_eq!(left.files.keys().map(String::as_str).collect::<Vec<_>>(), [OTHER_SELECT]);
+    assert!(left.animations.carry_model && left.animations.models.is_empty());
+    odd_service.verify_snapshot(&asked, &left, &output).unwrap();
+}
+
+/// One file the game plays hovered and at the moment of the pick, each from
+/// its own state: with the hover loop open it may loop. The clip is the
+/// "once" clip, and the graph changes only the hovered state's node, so the
+/// pick plays as before.
+#[test]
+fn a_file_hovered_and_picked_repeats_only_while_hovered() {
+    use deadlock_project::taken_clip::TakenWay::{Loop, Once};
+    let dir = tempfile::tempdir().unwrap();
+    let archive = menu_archive_with(dir.path(), OTHER_INFO);
+    let cancel = CancellationToken::new();
+    let open = hero_clips::TakenSwitches { hover_loop: true, ..ways_on() };
+    assert_eq!(hero_clips::menu_places(&archive, OTHER, OTHER_INFO, &cancel).unwrap(), [motion::MenuPlace::Hover, motion::MenuPlace::Click]);
+    assert_eq!(hero_clips::menu_offer(&archive, OTHER, OTHER_INFO, open, &cancel).unwrap().ways, [Loop, Once]);
+    assert_eq!(hero_clips::menu_offer(&archive, OTHER, OTHER_INFO, ways_on(), &cancel).unwrap().ways, [Once]);
+    let made = |opened: hero_clips::TakenSwitches, taken: &TakenClip| hero_clips::author_opened(&archive, OTHER, OTHER_INFO, taken, deadlock_preparation::clip_making::SWITCHES, opened, &cancel);
+    let (once, looped) = (made(open, &way(OTHER_LONG, Once, None)).unwrap(), made(open, &way(OTHER_LONG, Loop, None)).unwrap());
+    assert_eq!(once.bytes, looped.bytes, "at the pick it plays as once does");
+    assert!(made(ways_on(), &way(OTHER_LONG, Loop, None)).err().unwrap().to_string().contains(hero_clips::WAY_LOOP_HELD), "closed: refused as before");
+
+    let (_, raw) = motion::hover_graph(&archive, OTHER, OTHER_INFO, &cancel).unwrap();
+    let bytes = motion::looped_on_hover(&raw, OTHER_INFO).unwrap().expect("the game plays it once there");
+    let data = |raw: &[u8]| {
+        let layout = container::layout(raw).unwrap();
+        binary::decode(container::payload(raw, container::unique(&layout.blocks, "DATA").unwrap()).unwrap()).unwrap().root
+    };
+    let (before, after) = (data(&raw), data(&bytes));
+    let states = motion::menu_states(&before);
+    let node_of = |place: motion::MenuPlace| {
+        let found: Vec<usize> = states.iter().filter(|s| s.places.contains(&place)).map(|s| s.node).collect();
+        assert_eq!(found.len(), 1, "{place:?}");
+        found[0]
+    };
+    let (hovered, picked) = (node_of(motion::MenuPlace::Hover), node_of(motion::MenuPlace::Click));
+    assert_ne!(hovered, picked);
+    let loops = |v: &Value, node: usize| matches!(v.get("m_nodes").unwrap().array().unwrap()[node].get("m_bAllowLooping").map(|l| &l.kind), Some(Kind::Bool(true)));
+    assert_eq!((loops(&before, hovered), loops(&after, hovered)), (false, true));
+    assert_eq!((loops(&before, picked), loops(&after, picked)), (false, false), "the pick's own node stays as the game has it");
+    let nodes = |v: &Value| v.get("m_nodes").unwrap().array().unwrap().to_vec();
+    let differing: Vec<usize> = nodes(&before).iter().zip(&nodes(&after)).enumerate().filter(|(_, (x, y))| !x.canonical_eq(y)).map(|(n, _)| n).collect();
+    assert_eq!(differing, [hovered]);
 }

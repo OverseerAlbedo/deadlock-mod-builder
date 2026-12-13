@@ -12,6 +12,7 @@ import { forgetObjects, Objects } from "./Objects";
 import { daggerPacket, fitAnswer, hazeObjects, wandPacket } from "./objectFixtures";
 import { HeroColors } from "./HeroColors";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
+import colorTexts from "../i18n/locales/zh-CN/colors.json";
 
 // The Colors, Items and Objects tabs driven in Chinese: their flows work by their Chinese
 // names, and what they save stays as numbers, targets, paths and the names the user typed.
@@ -155,8 +156,10 @@ describe("Extras in Chinese", () => {
     expect(operate.mock.calls[0][0]).toBe("The game's object could not be shown");
     expect(await screen.findByText("游戏的物体，半透明，边缘为虚线。选择一个文件即可在旁边查看你的物体。")).toBeInTheDocument();
     const details = within(screen.getByRole("complementary", { name: "物体详情" }));
+    native.prepareAbilityObject.mockImplementationOnce(async (_p, target, source) => ({ target, source, root: "models/dmb_objects/x", prepared: { counts: { meshes: 1, vertices: 24, triangles: 12, materials: 1 }, warnings: ["The file has several armatures; their bones are listed together.", "Polygons without a material use a plain grey one."] } }));
     fireEvent.click(details.getByRole("button", { name: "选择文件…" }));
     await waitFor(() => expect(native.prepareAbilityObject).toHaveBeenCalled());
+    expect(await screen.findByText(/此文件有多个骨架；它们的骨骼列在一起。没有材质的多边形使用纯灰色材质。$/)).not.toHaveTextContent(/[A-Za-z]/);
     expect(dialog.openFor.mock.calls[0][1]).toMatchObject({ title: "选择你的物体的模型文件" });
     expect(operate.mock.calls.map((call) => call[0])).toContain("Your object file could not be prepared");
     fireEvent.click(await details.findByRole("button", { name: "保持我的大小" }));
@@ -181,11 +184,10 @@ describe("Extras in Chinese", () => {
     // The 3D view cannot be read here: the page says so in Chinese and offers the Texture tab.
     expect(await screen.findByText(/^无法在 3D 中显示英雄的模型：/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "重试" })).toBeInTheDocument();
-    const tint = screen.getByRole("button", { name: /^3\. 色调：/ });
-    if (tint.getAttribute("aria-expanded") !== "true") fireEvent.click(tint, { shiftKey: true });
+    // The editor's three tabs, one open at a time.
+    fireEvent.click(screen.getByRole("tab", { name: /^3\. 色调：/ }));
     fireEvent.click(screen.getByRole("button", { name: "黑色" }));
-    const whole = screen.getByRole("button", { name: /^2\. 整个材质：/ });
-    if (whole.getAttribute("aria-expanded") !== "true") fireEvent.click(whole, { shiftKey: true });
+    fireEvent.click(screen.getByRole("tab", { name: /^2\. 整个材质：/ }));
     fireEvent.change(screen.getByLabelText("亮度"), { target: { value: "0.5" } });
     expect(saved().customization.hero_materials).toEqual({
       enabled: true,
@@ -193,10 +195,10 @@ describe("Extras in Chinese", () => {
     });
     expect(screen.getByRole("option", { name: /hazev2/ })).toHaveTextContent("色调 · 亮度 50%");
     expect(screen.getByText("已更改 1 项")).toBeInTheDocument();
-    // A color range added by hand keeps only numbers in the project.
-    const first = screen.getByRole("button", { name: /^1\. 局部改色：/ });
-    if (first.getAttribute("aria-expanded") !== "true") fireEvent.click(first, { shiftKey: true });
-    fireEvent.click(screen.getByRole("button", { name: "添加颜色范围" }));
+    // A color range set by hand keeps only numbers in the project (the button by its Chinese name).
+    fireEvent.click(screen.getByRole("tab", { name: /^1\. 局部改色：/ }));
+    expect(colorTexts["Set a range by hand"]).not.toMatch(/[a-z]/i);
+    fireEvent.click(screen.getByRole("button", { name: colorTexts["Set a range by hand"] }));
     const range = saved().customization.hero_materials?.materials?.[0].ranges?.[0] ?? {};
     for (const value of Object.values(range)) expect(typeof value === "string").toBe(false);
     expect(screen.getByRole("group", { name: "范围 1" })).toBeInTheDocument();

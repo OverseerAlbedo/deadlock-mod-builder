@@ -21,7 +21,9 @@ pub struct Chain {
     pub per_joint_reference: bool,
     /// A long strip inside a cloth part: without a well-conditioned reference
     /// it keeps its own ring orientation (listed in `Proof::skipped`) instead
-    /// of stopping the build.
+    /// of stopping the build. An optional chain may be a single joint: its
+    /// line then runs from the nearest joint above it that has a position
+    /// support of its own (a short branch hung from a held column).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
 }
@@ -152,7 +154,7 @@ pub fn apply(fe: &Value, skeleton: &Skeleton, chains: &[Chain]) -> Result<Patch>
     let mut bases = field(fe, "m_NodeBases")?.array()?.to_vec();
     for chain in chains {
         let attempt = (|| -> Result<(Vec<(usize, usize, Value)>, ChainProof)> {
-        if chain.bones.len() < 2 || chain.bones.len() > 512 {
+        if chain.bones.is_empty() || (chain.bones.len() < 2 && !chain.optional) || chain.bones.len() > 512 {
             return Err(invalid(
                 "Strand needs a connected chain of at least two weighted joints.",
             ));
@@ -211,6 +213,26 @@ pub fn apply(fe: &Value, skeleton: &Skeleton, chains: &[Chain]) -> Result<Patch>
                 return Err(invalid("Strand position support belongs to another part."));
             }
         }
+        // A single joint's line starts at the nearest joint above it with a
+        // compact position support (optional chains only, checked above).
+        let lead = if points.len() == 1 {
+            let mut at = sk[chain.bones[0].as_str()];
+            let mut found = None;
+            while skeleton.parents[at] >= 0 && at != anchor {
+                at = skeleton.parents[at] as usize;
+                if let Some(&p) = ctrl.get(skeleton.names[at].as_str()).and_then(|c| reverse.get(c)) {
+                    found = Some(p);
+                    break;
+                }
+            }
+            let p = found.ok_or_else(|| invalid("Strand needs a connected chain of at least two weighted joints."))?;
+            if p < static_ || p >= driven || number(&masses[p])? <= 0. {
+                return Err(invalid("Strand position support belongs to another part."));
+            }
+            Some(p)
+        } else {
+            None
+        };
         let mut connected = BTreeSet::new();
         let mut pending = vec![points[0]];
         while let Some(i) = pending.pop() {
@@ -218,7 +240,7 @@ pub fn apply(fe: &Value, skeleton: &Skeleton, chains: &[Chain]) -> Result<Patch>
                 pending.extend(edges[i].iter().copied());
             }
         }
-        if points.iter().any(|i| !connected.contains(i)) {
+        if points.iter().chain(&lead).any(|i| !connected.contains(i)) {
             return Err(invalid("Strand position supports are disconnected."));
         }
         let fixed = connected
@@ -230,7 +252,8 @@ pub fn apply(fe: &Value, skeleton: &Skeleton, chains: &[Chain]) -> Result<Patch>
                     && parents[i].integer().ok() == Some(anchor_ctrl as i128)
             })
             .collect::<Vec<_>>();
-        let directions = points
+        let line: Vec<usize> = lead.iter().chain(&points).copied().collect();
+        let directions = line
             .windows(2)
             .map(|p| unit(sub(pos(p[1])?, pos(p[0])?)))
             .collect::<Result<Vec<_>>>()?;
@@ -288,10 +311,10 @@ pub fn apply(fe: &Value, skeleton: &Skeleton, chains: &[Chain]) -> Result<Patch>
             minimum_pole = minimum_pole.min(pole);
             references.push(reference);
             let raw_x = sub(pos(reference[1])?, pos(reference[0])?);
-            let pair = if j + 1 < points.len() {
-                [points[j], points[j + 1]]
-            } else {
-                [points[j - 1], points[j]]
+            let pair = match lead {
+                Some(lead) => [lead, points[j]],
+                None if j + 1 < points.len() => [points[j], points[j + 1]],
+                None => [points[j - 1], points[j]],
             };
             let y = unit(sub(pos(pair[1])?, pos(pair[0])?))?;
             let x = unit(sub(raw_x, y.map(|v| v * dot(raw_x, y))))?;

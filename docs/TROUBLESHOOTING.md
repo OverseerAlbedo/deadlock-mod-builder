@@ -85,7 +85,7 @@ These come from **Prepare model → Fit & review**. Each change needs **Prepare 
 
 ## Moving parts do not move
 
-- **Physics & preview → Physics mode** must be **Automatic secondary motion**: **Preserve original physics** (the default) keeps the hero's own hair and cloth movement and leaves your model's own hair and clothes still.
+- **Physics & preview → Physics mode** must be **Automatic secondary motion**: **Preserve original physics** (the default) keeps the hero's own hair and cloth movement, which moves only parts on the hero's own cloth joints, and leaves your model's own hair and clothes still. With kept moving parts the page says how many stay still.
 - Your model's hair, cloth and tail bones must be kept: **Prepare model → Moving parts → Keep existing physics bones (rig only)** on, then **Prepare model** again.
 - A part set to **Rigid — follows its bone** on the **Moving parts** tab is not simulated.
 - After a change, **Analyze project** again (the page offers **Analyze now**), then build.

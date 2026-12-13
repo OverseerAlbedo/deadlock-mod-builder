@@ -333,6 +333,7 @@
     "other": "“替换文件”中有 {count} 个文件"
   },
   "Hidden by default in a mod with a replacement model, which has no such part. Turn on any of them to keep it as the game has it.": "在使用替换模型的模组中默认隐藏，因为替换模型没有这个部件。打开其中任意一个，即可保留游戏中的原样。",
+  "Shown by default: Mesh mapping keeps this part of the hero. Turn off any of them to hide it in your mod.": "默认显示：网格映射保留了英雄的这个部件。关闭其中任意一个，即可在你的模组中隐藏它。",
   "An effect can have more than one tag, so these numbers can add up to more than the list holds.": "一个特效可以有多个标签，因此这些数字相加可能多于列表中的特效数。",
   "#|{count} parts keep the game's look because they lie outside the hero's own folders; Advanced can include them.": {
     "other": "{count} 个部件位于英雄自己的文件夹之外，因此保持原版外观；可在“高级”中包含它们。"

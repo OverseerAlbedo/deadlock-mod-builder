@@ -17,6 +17,107 @@ pub const ON_JOINTS_FLOORS: [&str; 2] = ["ankles", "shins"];
 /// ankles (`own_arms::add_own_ankles`). It needs a Leg joints choice in
 /// `LEGS_ON_HERO_JOINTS` (Preserve source proportions).
 pub const SHINS: &str = "shins";
+/// Feet on the floor → Shorten the shins on a model whose knee (or ankle)
+/// joints carry no skin of their own, its leg skin hanging from helper joints
+/// beside them: the worker finds a knee only from a joint with skin, so it
+/// leaves such a model's shins as they are and its note says why. With this
+/// switch the worker takes that joint's own fitted place instead (the rest
+/// maps of joints without skin, `floor_fit` `extra`), the place the helper
+/// joints beside it have. Off in this version: with it off every preparation
+/// is what it was. The worker is told the switch with every conversion
+/// (`blender::Request::Prepare` `knees_from_joints`, written only when on);
+/// a test build turns it on here.
+pub const KNEES_FROM_JOINTS: bool = false;
+/// Thigh twist skinning: the hero's thighs carry two twist joints that the
+/// hero's own model turns back against the thigh's twist while the leg swings,
+/// and the hero's skin near the hip sits mostly on the first of them. With
+/// this switch a model's thigh skin is moved the same way
+/// (`arm_skinning.py thigh_weights`): near the hip most of it onto the first
+/// twist joint, then onto the second, back to the thigh at the knee, only
+/// where the hero has exactly two twist joints along the thigh, never on kept
+/// moving-part skin or past the influence limit. It cuts collapsed triangles
+/// around the hip in runs and landings; it does not change the crease at the
+/// top of a jump. Off in this version: with it off every preparation is what
+/// it was. The worker is told the switch with every conversion
+/// (`blender::Request::Prepare` `thigh_twist`, written only when on); a test
+/// build turns it on here.
+pub const THIGH_TWIST: bool = false;
+/// Hip helper skinning. Some models carry helper joints by each hip, hung
+/// from their own pelvis, that their own rig turns with the thigh; the hero
+/// has none, so the mapping folds them into the pelvis and the skin they hold
+/// at the top of the thigh stays with the pelvis when the thigh rises. With
+/// this on, half of such a helper's skin follows its thigh, as a helper
+/// turning halfway with it would (`arm_skinning.py hip_helper_plan` and
+/// `hip_helper_rows`): a joint with no children hung straight from the
+/// model's pelvis, mapped to the hero's pelvis, not a kept moving part,
+/// within 0.35 of a thigh's length from that thigh's joint and on that
+/// thigh's side of the body's middle. Weights only: the rest shape is made
+/// from the model's own weights as before. A choice of each project
+/// (Fit & review → Legs → Smoother hips → Hip details, `hip_helpers`), off
+/// unless chosen; the worker is told it with each conversion that is not a
+/// correction (`blender::Request::Prepare` `hip_helpers`, written only when
+/// on).
+pub const HIP_HELPERS: &str = "fit_hip_helpers";
+/// Hip blend skinning. Where a model's own skin passes from the pelvis to the
+/// thigh in a narrow band at the hip, the top of the thigh stays with the
+/// pelvis when the thigh rises high and the hip dents. With this on, on a
+/// vertex held by the pelvis and one thigh alone, near that thigh (within
+/// 0.6 of its length of its line, not below its knee) and on its side of
+/// the body's middle, the thigh's share is raised to at least a
+/// share read from its height above the hip joint: 0.9 at 0.45 of the
+/// thigh's length below it, 0.75 at 0.2 below, 0.45 at the joint, 0.15 at
+/// 0.12 above and none from 0.2 above, faded out toward the body's middle, as
+/// the hero's own skin shares the hip over a wider band (`arm_skinning.py
+/// hip_blend_plan` and `hip_blend_rows`). A share is never lowered, kept
+/// moving parts keep their weights, and it works with or without hip helper
+/// joints (with `HIP_HELPERS` chosen as well, it raises what the helpers
+/// leave). Weights only: the rest shape is made from the model's own weights
+/// as before. A choice of each project (`hip_blend`), off unless chosen; the
+/// worker is told it with each conversion that is not a correction
+/// (`blender::Request::Prepare` `hip_blend`, written only when on).
+pub const HIP_BLEND: &str = "fit_hip_blend";
+/// Hip push-out helpers. When a thigh rises high, the skin at the front of
+/// the hip that the pelvis holds stays behind and the hip dents. With this
+/// on, a model given its own arm or ankle bones also gets, per side, a helper
+/// joint under the pelvis and a marker joint under the thigh, both at a point
+/// on the thigh's rest line 3 in below the hip joint, and one point
+/// constraint that keeps the helper on the marker; up to 0.45 of the
+/// pelvis's share of the skin at the front of the hip moves to the helper
+/// (in full within 20 degrees of straight ahead, none past 50; in full from
+/// 4 in to 3.5 in below the hip joint, fading smoothly to none at 8 in below
+/// it and at 1.5 in above it, so the area has no sharp edge; faded out
+/// toward the body's middle), so the deepest part of the dent, a few inches
+/// down the thigh, is carried out a little with the rising thigh without
+/// the crease at the joint standing out as a lump
+/// (`own_arms::add_hip_push`). The helper turns with the pelvis, so a game
+/// that does not apply the constraint shows the hip exactly as without the
+/// helpers. Standing at rest nothing moves. A hero whose pelvis or leg bones
+/// go by other names gets no helpers. A choice of each project
+/// (`hip_push`), off unless chosen.
+pub const HIP_PUSH: &str = "fit_hip_push";
+/// The three hip fixes of Smoother hips, each a project's own choice stored
+/// under its key (`HIP_HELPERS`, `HIP_BLEND`, `HIP_PUSH`): `true` is on;
+/// `false` (the page's unticked box) and absent (every project and mapping
+/// preset saved before a new model started with them ticked) are off, so such
+/// a project prepares exactly as before. Any other value is read as off. The
+/// page ticks all three for a model new to its project (`PreparationPage.tsx
+/// newHipChoice`); nothing here sets them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HipFixes {
+    pub helpers: bool,
+    pub blend: bool,
+    pub push: bool,
+}
+impl HipFixes {
+    pub fn any(self) -> bool {
+        self.helpers || self.blend || self.push
+    }
+}
+/// The hip fixes a project chose (`HipFixes`).
+pub fn hip_fixes(options: &PreparationOptions) -> HipFixes {
+    let on = |key: &str| options.values.get(key).and_then(serde_json::Value::as_bool) == Some(true);
+    HipFixes { helpers: on(HIP_HELPERS), blend: on(HIP_BLEND), push: on(HIP_PUSH) }
+}
 /// Leg joints choices (Preserve source proportions only); must equal
 /// `retarget.py LEG_JOINT_MODES` and `models.ts LEG_JOINT_MODES`. "pelvis" is
 /// the fit as before (the default and every older project).
@@ -176,15 +277,32 @@ pub fn mode(options: &PreparationOptions) -> Result<&str> {
 /// receipt before Analyze and Build (`check_unchanged`, `check_policy`): as
 /// `mode`, but it also takes Move the whole character up or down with the legs
 /// on the hero's joints, which version 0.14.6 prepared, so such a project keeps
-/// building until it is prepared again. A new preparation (and a corrected
-/// scene, which runs the review and the worker's own check) does not offer it.
+/// building until it is prepared again. A new preparation does not offer it; a
+/// corrected scene of such a model takes it (`correction_mode`).
 fn prepared_mode(options: &PreparationOptions) -> Result<&str> {
     checked_mode(options, true)
 }
 
+/// The Model fitting way of a corrected scene's review (`service::correction_review_issues`):
+/// as `prepared_mode`. A corrected scene keeps the exact bind of the model it corrects
+/// and has no Feet on the floor step (`worker.py`), so the way that model was prepared
+/// with is kept, not chosen again; `check_unchanged` against its receipt refuses any
+/// other choice before Blender runs.
+pub fn correction_mode(options: &PreparationOptions) -> Result<&str> {
+    prepared_mode(options)
+}
+
 /// The Feet on the floor choice outside `ON_JOINTS_FLOORS` that version 0.14.6
-/// prepared with the legs on the hero's joints (`prepared_mode`).
-const EARLIER_ON_JOINTS_FLOOR: &str = "lift";
+/// prepared with the legs on the hero's joints (`prepared_mode`; `retarget.py`
+/// `EARLIER_ON_JOINTS_FLOOR`, which the worker takes in a correction only).
+pub const EARLIER_ON_JOINTS_FLOOR: &str = "lift";
+
+/// Whether `mode` refuses these choices only because they hold
+/// `EARLIER_ON_JOINTS_FLOOR` with the legs on the hero's joints, the pair
+/// version 0.14.6 prepared and saved in mapping presets (`mapping_presets::restore_noted`).
+pub fn earlier_on_joints_floor(options: &PreparationOptions) -> bool {
+    matches!(floor(options), Ok(EARLIER_ON_JOINTS_FLOOR)) && mode(options).is_err() && prepared_mode(options).is_ok()
+}
 
 fn checked_mode(options: &PreparationOptions, prepared: bool) -> Result<&str> {
     arm_joints(options)?;
@@ -229,7 +347,7 @@ pub fn check_policy(options: &PreparationOptions, policy: &str) -> Result<()> {
 }
 
 pub fn check_unchanged(previous: &PreparationOptions, current: &PreparationOptions) -> Result<()> {
-    if prepared_mode(previous)? != prepared_mode(current)? || arm_skinning(previous)? != arm_skinning(current)? || floor(previous)? != floor(current)? || (prepared_mode(current)? == PRESERVE_PROPORTIONS && (arms_on_hero_joints(previous)? != arms_on_hero_joints(current)? || own_arms(previous)? != own_arms(current)? || leg_joints(previous)? != leg_joints(current)? || finger_joints_apply(previous)? != finger_joints_apply(current)? || foot_turn(previous)? != foot_turn(current)?)) {
+    if prepared_mode(previous)? != prepared_mode(current)? || arm_skinning(previous)? != arm_skinning(current)? || floor(previous)? != floor(current)? || hip_fixes(previous) != hip_fixes(current) || (prepared_mode(current)? == PRESERVE_PROPORTIONS && (arms_on_hero_joints(previous)? != arms_on_hero_joints(current)? || own_arms(previous)? != own_arms(current)? || leg_joints(previous)? != leg_joints(current)? || finger_joints_apply(previous)? != finger_joints_apply(current)? || foot_turn(previous)? != foot_turn(current)?)) {
         return Err(invalid("Model fitting changed since this model was prepared. Open Prepare model and click Prepare model again before building or exporting a corrected scene."));
     }
     Ok(())

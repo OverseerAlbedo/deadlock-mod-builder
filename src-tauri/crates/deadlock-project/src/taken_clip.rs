@@ -26,7 +26,7 @@ pub const BAD_START: &str = "The part of the other hero's clip that plays must s
 /// The refusal of a way to play out of range, or beside a timing or a start.
 pub const BAD_WAY: &str = "A taken animation on a menu screen plays in a loop, once, or held at one moment from 0 to 3600 seconds into it. A way plays the whole animation at its own speed, so it has no timing or start of its own.";
 /// The refusal of a turn beside a way that is not once or hold.
-pub const BAD_TURN: &str = "A taken animation is turned towards the camera only when it plays once or holds one moment on a menu screen. Choose again how it plays, or keep it as the animation is made.";
+pub const BAD_TURN: &str = "A taken animation is turned towards the camera only when it plays once, plays in a loop or holds one moment on a menu screen. Choose again how it plays, or keep it as the animation is made.";
 
 /// How the other hero's clip fills this hero's clip, whose length the game fixes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,7 +157,10 @@ impl TakenClip {
         if !hold_ok || (self.way.is_some() && (self.timing != TakenTiming::Stretched || self.start_seconds.is_some())) {
             return Err(error(BAD_WAY));
         }
-        if self.turn.is_some() && !matches!(self.way, Some(TakenWay::Once | TakenWay::Hold)) {
+        // A turn goes with a way that plays on the hero selection screen: once or one
+        // moment held, and a loop where the app can make one play there (the build
+        // refuses a turned loop anywhere else).
+        if self.turn.is_some() && self.way.is_none() {
             return Err(error(BAD_TURN));
         }
         Ok(())
@@ -256,7 +259,9 @@ mod tests {
             assert_eq!(serde_json::to_value(&taken).unwrap(), value);
         }
         assert!(serde_json::from_value::<TakenClip>(json!({"hero": HERO, "clip": CLIP, "way": "once", "turn": "chest"})).is_err());
-        for bad in [json!({"hero": HERO, "clip": CLIP, "turn": "camera"}), json!({"hero": HERO, "clip": CLIP, "way": "loop", "turn": "camera"})] {
+        // A loop may carry the turn too (the build decides where a loop can be turned).
+        serde_json::from_value::<TakenClip>(json!({"hero": HERO, "clip": CLIP, "way": "loop", "turn": "camera"})).unwrap().validate().unwrap();
+        for bad in [json!({"hero": HERO, "clip": CLIP, "turn": "camera"})] {
             let error = serde_json::from_value::<TakenClip>(bad.clone()).unwrap().validate().unwrap_err().to_string();
             assert_eq!(error, BAD_TURN, "{bad}");
         }

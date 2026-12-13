@@ -213,10 +213,20 @@ impl ModelPipeline<'_> {
             });
             for changed in self.clock.measure("Apply material customization",Some(parent.id()),|_|{/* Color ranges for one part read the prepared model's meshes (only when there are some). */let parts=crate::hero_meshes::PreparedPartMeshes::new(&p.dmx,self.cancel);deadlock_materials::patch_materials_with(&content,&report.materials,&p.customization,Some(&parts),self.cancel).map_err(material_error)})?{if !created.contains(&changed){created.push(changed);}}
             // Face layers the source keeps transparent (blush, tears): hidden
-            // unless shown in Appearance > Face details.
+            // unless shown in Appearance & weapons → Face → Face details.
             let face_layers=self.clock.measure("Apply face layers",Some(parent.id()),|_|deadlock_materials::patch_face_layers(&content,&report.materials,&p.customization,self.cancel).map_err(material_error))?;
-            if !face_layers.is_empty(){(self.log)(&format!("Face layers: {} hidden or shown as chosen in Appearance > Face details.",face_layers.len()));}
+            if !face_layers.is_empty(){(self.log)(&format!("Face layers: {} hidden or shown as chosen in Appearance & weapons → Face → Face details.",face_layers.len()));}
             for changed in face_layers{if !created.contains(&changed){created.push(changed);}}
+            // Surfaces from the model's file (each behind its switch: deadlock_project::source_surfaces).
+            let surfaces=deadlock_project::source_surfaces::switches();
+            if p.generate_materials&&(surfaces.two_sided||surfaces.color_alpha){
+                let inward:BTreeSet<String>=report.inward_materials.keys().cloned().collect();
+                let written=self.clock.measure("Apply surfaces from the model's file",Some(parent.id()),|_|deadlock_materials::patch_source_surfaces(&content,&report.materials,&inward,self.cancel).map_err(material_error))?;
+                if !written.materials.is_empty(){(self.log)(&format!("Surfaces from the model's file: {} materials drawn from both sides or with their colour picture's transparency.",written.materials.len()));}
+                // The transparency pictures are pictures, not materials: listed here, compiled through the materials that name them.
+                if !written.masks.is_empty(){(self.log)(&format!("Surfaces from the model's file: {} transparency pictures written: {}.",written.masks.len(),written.masks.join(", ")));}
+                for changed in written.materials{if !created.contains(&changed){created.push(changed);}}
+            }
             let texture_sizes=self.clock.measure("Adapt texture dimensions",Some(parent.id()),|_|deadlock_materials::normalize_staged_textures(&content,&report.materials.keys().cloned().collect::<Vec<_>>(),self.cancel).map_err(material_error))?;
             safety::write_json(&root.join("texture-dimensions.json"),&texture_sizes)?;
             if !texture_sizes.resized.is_empty(){(self.log)(&format!("Resized {} copied textures to power-of-two dimensions for the native compiler; original images and UVs are unchanged.",texture_sizes.resized.len()));}

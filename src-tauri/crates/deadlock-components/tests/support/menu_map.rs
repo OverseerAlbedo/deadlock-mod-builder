@@ -5,15 +5,33 @@
 use deadlock_resource::{binary, Kind, Value};
 use std::path::Path;
 
-/// One entity: class, model (may be empty), origin and angles ("x y z").
+/// One entity: class, model (may be empty), origin and angles ("x y z"), and any further keys.
 pub struct Entity<'a> {
     pub class: &'a str,
     pub model: &'a str,
     pub origin: [f64; 3],
     pub angles: [f64; 3],
+    pub more: Vec<(&'a str, Value)>,
 }
 pub fn entity<'a>(class: &'a str, model: &'a str, origin: [f64; 3], yaw: f64) -> Entity<'a> {
-    Entity { class, model, origin, angles: [0., yaw, 0.] }
+    Entity { class, model, origin, angles: [0., yaw, 0.], more: vec![] }
+}
+impl<'a> Entity<'a> {
+    /// With all three angles (pitch, yaw, roll).
+    pub fn angled(mut self, angles: [f64; 3]) -> Self {
+        self.angles = angles;
+        self
+    }
+    /// With one more key kept as text.
+    pub fn with(mut self, key: &'a str, text: &str) -> Self {
+        self.more.push((key, s(text)));
+        self
+    }
+    /// With one more key kept as a number.
+    pub fn with_number(mut self, key: &'a str, number: f64) -> Self {
+        self.more.push((key, Value::new(Kind::F64(number))));
+        self
+    }
 }
 
 fn s(text: &str) -> Value {
@@ -43,6 +61,7 @@ fn lump_as(entities: &[Entity], arrays: bool) -> Value {
             if !e.model.is_empty() {
                 values.push(("model", s(e.model)));
             }
+            values.extend(e.more.iter().map(|(key, value)| (*key, value.clone())));
             obj(vec![("m_connections", Value::new(Kind::Array(vec![]))), ("keyValues3Data", obj(vec![("version", Value::new(Kind::I64(1))), ("values", obj(values))]))])
         })
         .collect();
@@ -50,7 +69,7 @@ fn lump_as(entities: &[Entity], arrays: bool) -> Value {
 }
 
 /// A resource file holding only `data` as its DATA block.
-fn resource(data: &Value) -> Vec<u8> {
+pub fn resource(data: &Value) -> Vec<u8> {
     let bytes = binary::encode(data, [7; 16]).unwrap();
     let mut out = vec![0u8; 16 + 12];
     out[4..6].copy_from_slice(&12u16.to_le_bytes());

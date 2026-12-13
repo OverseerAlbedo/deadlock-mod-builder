@@ -137,7 +137,7 @@ pub struct Strip {
 }
 /// Torso lengths (head to pelvis) a strip reaches at least: one model's shoulder
 /// capes R_capeC/D (0.67) count, skirt panels of 10–12 in (0.4) do not.
-const STRIP_REACH: f64 = 0.6;
+pub(crate) const STRIP_REACH: f64 = 0.6;
 /// Long hanging strips inside a cloth part (one model's cloak panels L/R_capeB and
 /// ribbonC, its shoulder capes R_capeC/D, the capes hanging from its breast
 /// bones), which move like streamers, as floor-length sleeves do: each
@@ -428,7 +428,7 @@ fn group_semantic(group: &Group) -> (Option<Kind>, bool) {
 /// butt-named group may reach from its root and still be a breast or butt.
 /// Small pieces on a breast (about 0.2 on one model) swing as its charms;
 /// a cape or garment hanging from it reaches much farther (one MMD model's
-/// 胸上2.R carries a cape to the knees, about 2; TangTang's clothes about 1.3).
+/// 胸上2.R carries a cape to the knees, about 2; another model's clothes about 1.3).
 const BODY_PART_REACH: f64 = 0.5;
 /// The part type of what hangs from a breast or butt bone that carries a
 /// longer part: the type its other bones are named for when they agree, Cloth
@@ -466,11 +466,81 @@ struct Basis {
     group_bones: usize,
 }
 const JOINED_PANEL: &str = "Weighted mesh joins adjacent moving groups into one cloth panel";
-const NO_IDENTITY: &str = "No unambiguous part identity; conservative accessory support";
+pub(crate) const NO_IDENTITY: &str = "No unambiguous part identity; conservative accessory support";
 /// Typed by the last fallback alone: an accessory nobody chose, for no reason
 /// but [`NO_IDENTITY`]. Only such a part has no evidence of its own.
-fn typed_by_fallback(explicit: bool, kind: Kind, reason: &str) -> bool {
+pub(crate) fn typed_by_fallback(explicit: bool, kind: Kind, reason: &str) -> bool {
     !explicit && kind == Kind::Accessory && reason.starts_with(NO_IDENTITY)
+}
+
+/// Why a part typed Breast stays still while Breast motion is off or unset.
+pub const BREAST_MOTION_OFF: &str = "Breast part; Breast motion is off, so it stays still";
+/// With Breast motion off or unset (`breast_motion` not true) every part typed
+/// Breast, by its name or by a saved part type, and every part whose root is
+/// `held` (a breast rule takes it on the prepared model's inspection,
+/// `deadlock_preparation::service::held_breast_roots`), stays still: no
+/// simulated points, its bones follow the body. A model prepared while breast
+/// groups were kept therefore moves no breast until Breast motion is turned on.
+pub fn still_breasts(parts: &mut [Part], breast_motion: Option<bool>, held: &std::collections::BTreeSet<String>) {
+    if breast_motion == Some(true) { return; }
+    for part in parts.iter_mut().filter(|p| p.kind == Kind::Breast || held.contains(&p.root)) {
+        part.kind = Kind::Rigid;
+        part.reason = BREAST_MOTION_OFF.into();
+        part.review_recommended = false;
+        part.roll_locked = false;
+        part.strips.clear();
+        part.level_rest = None;
+    }
+}
+
+/// With `cloth_switches` shoulder_still: why a stiff piece on a shoulder stays still.
+pub(crate) const SHOULDER_PIECE: &str = "Short stiff piece standing out from the shoulder; follows its bone without motion";
+/// With `cloth_switches` shoulder_still: the most a shoulder piece reaches
+/// from its root, in torso lengths (head to pelvis).
+pub(crate) const SHOULDER_PIECE_REACH: f64 = 0.35;
+/// ...and the most its lowest bone may hang below its root, as a share of
+/// its reach: a piece that hangs is cloth that swings, not a stiff piece.
+pub(crate) const SHOULDER_PIECE_HANG: f64 = 0.5;
+/// With `cloth_switches` shoulder_still: a group hung on a shoulder or an
+/// upper arm (`clavicle_*`, `arm_upper_*` or the twin the model's own arms
+/// add) that is short ([`SHOULDER_PIECE_REACH`] of the torso at most), solid
+/// (its weighted mesh neither flat nor slender, as a strip or a sheet is) and
+/// does not hang ([`SHOULDER_PIECE_HANG`]): a spike, a crystal or a plate
+/// standing out from the shoulder. `root` and `bones` are rest positions,
+/// `up` the model's up axis, `shape` the radii of its weighted mesh.
+pub(crate) fn shoulder_piece(anchor: &str, root: [f64; 3], bones: &[[f64; 3]], shape: [f64; 3], up: [f64; 3], torso: f64) -> bool {
+    let anchor = anchor.strip_prefix(deadlock_preparation::own_arms::PREFIX).unwrap_or(anchor);
+    if !["clavicle_", "arm_upper_"].iter().any(|p| anchor.starts_with(p)) || torso <= 1e-4 || shape[1] <= 1e-5 {
+        return false;
+    }
+    let solid = shape[0] / shape[1] < 3. && shape[2] / shape[1] > 0.35;
+    let reach = bones.iter().map(|&p| norm(sub(p, root))).fold(0., f64::max);
+    let below = bones.iter().map(|&p| crate::surface_geometry::dot(sub(root, p), up)).fold(0., f64::max);
+    solid && reach > 1e-4 && reach <= SHOULDER_PIECE_REACH * torso && below <= SHOULDER_PIECE_HANG * reach
+}
+/// With `cloth_switches` shoulder_still (in `on`): the parts typed accessory only by the
+/// last fallback ([`typed_by_fallback`]) that `is_piece` names a shoulder
+/// piece ([`shoulder_piece`]) become rigid: no simulated points, their bones
+/// follow the bone they hang from, so the piece turns with the arm and
+/// nothing else. A part the user typed keeps its type, and when that would
+/// leave nothing moving the parts keep their types.
+pub(crate) fn still_shoulder_pieces(parts: &mut [Part], on: crate::cloth_switches::Switches, is_piece: impl Fn(usize) -> bool) {
+    if !on.shoulder_still {
+        return;
+    }
+    let found: Vec<usize> = (0..parts.len()).filter(|&i| typed_by_fallback(false, parts[i].kind, &parts[i].reason) && is_piece(i)).collect();
+    if found.is_empty() || parts.iter().filter(|p| p.kind == Kind::Rigid).count() + found.len() >= parts.len() {
+        return;
+    }
+    for i in found {
+        let part = &mut parts[i];
+        part.kind = Kind::Rigid;
+        part.reason = SHOULDER_PIECE.into();
+        part.roll_locked = false;
+        part.review_recommended = false;
+        part.strips.clear();
+        part.level_rest = None;
+    }
 }
 
 /// The name with its side marker replaced (L/R, Left/Right as a word, 左/右),
@@ -555,6 +625,16 @@ pub fn analyze(
     d: &Dmx,
     groups: &[Group],
     overrides: &BTreeMap<String, String>,
+    cancel: &CancellationToken,
+) -> Result<Vec<Part>> {
+    analyze_with(d, groups, overrides, crate::cloth_switches::switches(), cancel)
+}
+/// [`analyze`] with the cloth switches `on`.
+pub fn analyze_with(
+    d: &Dmx,
+    groups: &[Group],
+    overrides: &BTreeMap<String, String>,
+    on: crate::cloth_switches::Switches,
     cancel: &CancellationToken,
 ) -> Result<Vec<Part>> {
     let bind = surface::binds(d)?;
@@ -698,7 +778,21 @@ pub fn analyze(
         }
         Ok((Part{root:g.source_root.clone(),kind,reason,weighted_chain:chain,chain_length_inches:length,shape_radii_inches:shape,roll_locked:kind==Kind::Streamer||(strand&&supported),review_recommended:review,strips,level_rest},basis))
     }).collect::<Result<Vec<_>>>()?;
-    Ok(harmonize_mirrors(decided))
+    let mut parts = harmonize_mirrors(decided);
+    // Stiff pieces standing out from a shoulder stay still
+    // (`cloth_switches` shoulder_still, on in this version).
+    let spine = if torso > 1e-4 { sub(position("head"), position("pelvis")) } else { [0., 0., 1.] };
+    let axis = (0..3).max_by(|&a, &b| spine[a].abs().total_cmp(&spine[b].abs())).unwrap_or(2);
+    let up: [f64; 3] = std::array::from_fn(|r| if r == axis { spine[r].signum() } else { 0. });
+    let at = |n: &str| lookup.get(n).map(|&i| -> [f64; 3] { std::array::from_fn(|r| state.world[i][r][3]) });
+    let piece = |i: usize| {
+        let g = &groups[i];
+        let (Some(root), Some(bones)) = (at(&g.root), g.bones.iter().map(|n| at(n)).collect::<Option<Vec<_>>>()) else { return false };
+        shoulder_piece(&g.anchor, root, &bones, parts[i].shape_radii_inches, up, torso)
+    };
+    let found: Vec<bool> = (0..parts.len()).map(piece).collect();
+    still_shoulder_pieces(&mut parts, on, |i| found[i]);
+    Ok(parts)
 }
 
 #[cfg(test)]
@@ -770,11 +864,72 @@ mod tests {
         // carries ribbons, a phone and a clip.
         assert_eq!(hanging_hint(&group(&["胸上2.R", "R_capeA__jnt1", "R_capeA__jnt5", "胸先.R"])), Some(Kind::Cloth));
         assert_eq!(hanging_hint(&group(&["胸上2.L", "L_capeA__jnt1", "ribbonE_01_jnt", "phone_jnt", "clipA_jnt", "ribbonJ_01_jnt", "胸先.L"])), Some(Kind::Cloth));
-        // TangTang: front clothes flaps with spikes at their ends.
+        // Front clothes flaps with spikes at their ends.
         assert_eq!(hanging_hint(&group(&["胸上2.L", "clothes_base_L_a_01_jnt", "spike_base_L_a_01_jnt"])), Some(Kind::Cloth));
         assert_eq!(hanging_hint(&group(&["胸上2.L", "ribbon_L_01", "ribbon_L_02"])), Some(Kind::Streamer));
         // Unnamed pieces leave it to the mesh; the breast's own tip never counts.
         assert_eq!(hanging_hint(&group(&["胸上2.L", "Bone_012", "胸先.L"])), None);
+    }
+    #[test]
+    fn a_short_solid_piece_standing_out_from_a_shoulder_is_a_shoulder_piece() {
+        const UP: [f64; 3] = [0., 0., 1.];
+        const SOLID: [f64; 3] = [3.7, 1.9, 1.3];
+        let root = [0., 13., 70.];
+        // Five joints running back from the shoulder, rising a little: about 6 in on a 24 in torso.
+        let level: Vec<[f64; 3]> = (0..5).map(|k| [-1.5 * k as f64, 13., 70. + 0.25 * k as f64]).collect();
+        for anchor in ["arm_upper_L", "clavicle_R", "dmb_own_arm_upper_L"] {
+            assert!(shoulder_piece(anchor, root, &level, SOLID, UP, 24.), "{anchor}");
+        }
+        // Elsewhere on the body, or further down the arm, it is not.
+        for anchor in ["spine_3", "head", "pelvis", "arm_lower_L", "hand_R"] {
+            assert!(!shoulder_piece(anchor, root, &level, SOLID, UP, 24.), "{anchor}");
+        }
+        // A piece that hangs, a long one, a flat or a slender one is cloth or a strip.
+        let hangs: Vec<[f64; 3]> = (0..5).map(|k| [-0.5 * k as f64, 13., 70. - 1.5 * k as f64]).collect();
+        assert!(!shoulder_piece("arm_upper_L", root, &hangs, SOLID, UP, 24.));
+        let long: Vec<[f64; 3]> = (0..5).map(|k| [-3. * k as f64, 13., 70.]).collect();
+        assert!(!shoulder_piece("arm_upper_L", root, &long, SOLID, UP, 24.));
+        assert!(!shoulder_piece("arm_upper_L", root, &level, [3.7, 1.9, 0.4], UP, 24.));
+        assert!(!shoulder_piece("arm_upper_L", root, &level, [6., 1.9, 1.3], UP, 24.));
+        // Without a torso to measure by, nothing is.
+        assert!(!shoulder_piece("arm_upper_L", root, &level, SOLID, UP, 0.));
+    }
+    #[test]
+    fn with_shoulder_still_only_fallback_shoulder_pieces_become_rigid() {
+        // The rules as they were before the cloth switches: every switch off.
+        crate::cloth_switches::with(crate::cloth_switches::Switches::OFF, || {
+            use crate::cloth_switches::Switches;
+            let typed = |root: &str, kind: Kind, reason: &str| Part { reason: reason.into(), ..part(root, kind) };
+            let model = || vec![
+                typed("spike_L", Kind::Accessory, NO_IDENTITY),
+                typed("spike_named", Kind::Accessory, "Part name checked against its weighted mesh and attachment hierarchy"),
+                typed("spike_chosen", Kind::Accessory, "Selected part type"),
+                typed("sleeve_L", Kind::Cloth, JOINED_PANEL),
+            ];
+            let every = |_: usize| true;
+            let json = |parts: &[Part]| serde_json::to_value(parts).unwrap();
+            // Off: nothing changes.
+            let mut off = model();
+            still_shoulder_pieces(&mut off, Switches::OFF, every);
+            assert_eq!(json(&off), json(&model()));
+            // On: only the piece nothing names becomes rigid, with its reason.
+            let on = Switches { shoulder_still: true, ..Switches::OFF };
+            let mut parts = model();
+            still_shoulder_pieces(&mut parts, on, every);
+            assert_eq!(parts[0].kind, Kind::Rigid);
+            assert_eq!(parts[0].reason, SHOULDER_PIECE);
+            assert!(!parts[0].roll_locked && !parts[0].review_recommended);
+            assert_eq!(json(&parts[1..]), json(&model()[1..]));
+            // Only where the shape says so.
+            let mut parts = model();
+            still_shoulder_pieces(&mut parts, on, |i| i != 0);
+            assert_eq!(json(&parts), json(&model()));
+            // Never every part of a model: then nothing would move.
+            let alone = || vec![typed("spike_L", Kind::Accessory, NO_IDENTITY), typed("spike_R", Kind::Accessory, NO_IDENTITY)];
+            let mut parts = alone();
+            still_shoulder_pieces(&mut parts, on, every);
+            assert_eq!(json(&parts), json(&alone()));
+        })
     }
     #[test]
     fn hair_buns_are_round_one_bone_pieces_or_bun_names() {

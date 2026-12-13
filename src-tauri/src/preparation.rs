@@ -104,17 +104,21 @@ impl Application {
                 .join("mapping-presets")
                 .join(format!("{key}.json"));
             if path.is_file() {
-                let load = || -> deadlock_preparation::Result<PreparationOptions> {
+                let load = || -> deadlock_preparation::Result<deadlock_preparation::mapping_presets::Restored> {
                     let bytes = std::fs::read(&path)?;
-                    deadlock_preparation::mapping_presets::restore(
+                    deadlock_preparation::mapping_presets::restore_noted(
                         serde_json::from_slice(&bytes)?,
                         &key,
                     )
                 };
                 match load() {
                     Ok(saved) => {
-                        choices = saved;
-                        preset_note = Some("Saved mapping for this rig pair loaded. Review the model before conversion.".into());
+                        choices = saved.options;
+                        preset_note = Some(if saved.feet_way_changed {
+                            deadlock_preparation::mapping_presets::FEET_WAY_CHANGED.into()
+                        } else {
+                            "Saved mapping for this rig pair loaded. Review the model before conversion.".into()
+                        });
                     }
                     Err(_) => {
                         preset_note = Some(
@@ -312,6 +316,16 @@ impl Application {
         service::review_issues(project, analysis, options)
             .map_err(|e| AppError::validation("Preparation review failed", e))
     }
+    /// The review before a corrected scene is exported (`service::correction_review_issues`).
+    pub fn preparation_correction_review(
+        &self,
+        project: &Project,
+        analysis: &Analysis,
+        options: &PreparationOptions,
+    ) -> Result<Vec<ReviewIssue>> {
+        service::correction_review_issues(project, analysis, options)
+            .map_err(|e| AppError::validation("Preparation review failed", e))
+    }
     pub fn preparation_convert(
         &self,
         mut project: Project,
@@ -381,6 +395,19 @@ impl Application {
             let _ = self.append_log("warning", &format!("The bones of the moving parts could not be read from the prepared model: {error}"));
             vec![]
         })
+    }
+    /// Whether the prepared model's check found a chest pair, for the notice
+    /// beside Breast motion on the Physics & preview page
+    /// (`service::chest_pair_found`). It only reads the saved preparation, so
+    /// it takes no lease; None when it cannot be read (no notice then).
+    pub fn chest_pair_found(&self, project: &Project) -> Option<bool> {
+        service::chest_pair_found(project)
+    }
+    /// Whether that chest pair would move with Breast motion on
+    /// (`service::chest_pair_moves`), for the hint beside Breast motion on the
+    /// Physics & preview page; read like `chest_pair_found`.
+    pub fn chest_pair_moves(&self, project: &Project) -> Option<bool> {
+        service::chest_pair_moves(project)
     }
     pub fn preparation_resume(&self, project: Project) -> Result<ResumedPreparation> {
         self.operation("Resume preparation review", |clock, cancel| {
@@ -507,8 +534,12 @@ pub mod commands {
         project: Project,
         analysis: Analysis,
         options: PreparationOptions,
+        correction: Option<bool>,
     ) -> Result<Vec<ReviewIssue>> {
         let app = state.inner().clone();
+        if correction == Some(true) {
+            return background(move || app.preparation_correction_review(&project, &analysis, &options)).await;
+        }
         background(move || app.preparation_review(&project, &analysis, &options)).await
     }
     #[tauri::command]
@@ -539,6 +570,16 @@ pub mod commands {
     pub async fn moving_part_bones(state: AppState<'_>, project: Project) -> Result<Vec<service::PartBones>> {
         let app = state.inner().clone();
         background(move || Ok(app.moving_part_bones(&project))).await
+    }
+    #[tauri::command]
+    pub async fn chest_pair_found(state: AppState<'_>, project: Project) -> Result<Option<bool>> {
+        let app = state.inner().clone();
+        background(move || Ok(app.chest_pair_found(&project))).await
+    }
+    #[tauri::command]
+    pub async fn chest_pair_moves(state: AppState<'_>, project: Project) -> Result<Option<bool>> {
+        let app = state.inner().clone();
+        background(move || Ok(app.chest_pair_moves(&project))).await
     }
     #[tauri::command]
     pub async fn preparation_resume(

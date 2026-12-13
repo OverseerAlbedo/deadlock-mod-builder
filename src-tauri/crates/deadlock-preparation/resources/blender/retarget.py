@@ -68,6 +68,10 @@ LEG_JOINT_MODES = ('pelvis', 'hips', 'scaled', 'scaled_joints', 'joints')
 LEGS_ON_HERO_JOINTS = ('scaled_joints', 'joints')
 # Must equal fitting.rs ON_JOINTS_FLOORS and models.ts ON_JOINTS_FLOORS.
 ON_JOINTS_FLOORS = ('ankles', 'shins')
+# The other choice version 0.14.6 prepared with them ('lift'): taken in a correction
+# only, which keeps the prepared bind and has no floor step. Must equal fitting.rs
+# EARLIER_ON_JOINTS_FLOOR.
+EARLIER_ON_JOINTS_FLOOR = 'lift'
 # Choices that scale the whole character by the leg-length ratio.
 EVENLY_SCALED = ('scaled', 'scaled_joints')
 LEG_FLOOR_REFUSED = ('Feet on the floor -> Shorten or lengthen the legs and Move the whole character up or down cannot '

@@ -8,10 +8,10 @@ import type { EarlierLegWay, PreparationAnalysis, PreparationOptions, Preparatio
 import type { BuildResponse, InspectionResult, OriginalValidation, PrepareResult } from './build/models';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { withoutTranslations } from './errorDetails';
-import type { HeroCopy } from './models';
+import type { HeroCopy, SavedAs } from './models';
 import type { ItemPackKind, ItemsCheck, ItemsCounts, ItemsListRow, ItemsProjectState } from './models';
 import type { MapCheck, MapCounts, MapFit, MapPack, MapPictureList, MapProjectState } from './models';
-import type { Capabilities, InstalledMod, ModUpdateReport, TagsCheck, TagsResetDone, ThemePreset, AnalysisResult, Autosave, ErrorHelp, ErrorTranslations, FieldCheck, HeroRecord, LogEntry, PathKind, PhysicsChoices, PhysicsPreset, Project, ProjectDocument, Settings, SessionRecovery, SetupStatus, SetupTest, StorageClearRequest, StorageClearResult, StorageReport, TimingReport } from './models';
+import type { Capabilities, InstalledMod, ModUpdateReport, TagsCheck, TagsResetDone, ThemePreset, AnalysisResult, Autosave, ErrorHelp, ErrorTranslations, FieldCheck, HeroRecord, LogEntry, PathKind, PhysicsChoices, PhysicsPreset, Project, ProjectDocument, Settings, SessionRecovery, SetupStatus, SetupTest, StorageClearRequest, StorageClearResult, StorageReport, TimingReport, TimingRun } from './models';
 
 export const isDesktop = () => isTauri();
 /** An install: the installed file, and the line about the hero tags (the app's shared package) when there is one;
@@ -89,7 +89,8 @@ export const api = {
   preparationSaveMappingPreset: (analysis:PreparationAnalysis,options:PreparationOptions) => invoke<void>('preparation_save_mapping_preset',{analysis,options}),
   /** A project prepared with another Feet on the floor way than a new preparation would use, or null (`earlierVersion.ts`). */
   preparationEarlierLegWay: (project:Project) => invoke<EarlierLegWay|null>('preparation_earlier_leg_way',{project}),
-  preparationReview: (project:Project,analysis:PreparationAnalysis,options:PreparationOptions) => invoke<ReviewIssue[]>('preparation_review',{project,analysis,options}),
+  /** `correction`: the review before a corrected scene is exported (Rust `service::correction_review_issues`). */
+  preparationReview: (project:Project,analysis:PreparationAnalysis,options:PreparationOptions,correction?:boolean) => invoke<ReviewIssue[]>('preparation_review',correction?{project,analysis,options,correction}:{project,analysis,options}),
   preparationWeaponPreview: (project:Project,analysis:PreparationAnalysis,options:PreparationOptions) => invoke<WeaponPreview>('preparation_weapon_preview',{project,analysis,options}),
   discoverWeaponModels: (project:Project) => invoke<WeaponModel[]>('discover_weapon_models',{project}),
   preparationConvert: (project:Project,analysis:PreparationAnalysis,options:PreparationOptions,correction=false,correctionBlend?:string) => invoke<PreparationResult>('preparation_convert',{project,analysis,options,correction,correctionBlend}),
@@ -97,6 +98,10 @@ export const api = {
   preparationResume: (project:Project) => invoke<ResumedPreparation>('preparation_resume',{project}),
   /** The bones of each kept moving part, read from the saved preparation (empty when it cannot be read). */
   movingPartBones: (project:Project) => invoke<PartBones[]>('moving_part_bones',{project}),
+  /** Whether the prepared model's check found a chest pair (none: not prepared, or not readable). */
+  chestPairFound: (project:Project) => invoke<boolean|null>('chest_pair_found',{project}),
+  /** Whether that chest pair would move with Breast motion on (none: not prepared, or not readable). */
+  chestPairMoves: (project:Project) => invoke<boolean|null>('chest_pair_moves',{project}),
   preparationOpenBlend: (project:Project) => invoke<void>('preparation_open_blend',{project}),
   outfitSave: (project:Project,path:string,name:string) => invoke<void>('outfit_save',{project,path,name}),
   outfitLoad: (project:Project,path:string) => invoke<Project>('outfit_load',{project,path}),
@@ -107,7 +112,7 @@ export const api = {
   importSourcePackage: (path: string, project: Project) => invoke<Project>('import_source_package', { path, project }),
   detectSettings: (settings: Settings, extraRoots: string[] = []) => invoke<Settings>('detect_settings', { settings, extraRoots }),
   setupStatus: (settings: Settings) => invoke<SetupStatus>('get_setup_status', { settings }),
-  /** What this build includes; the Physics page hides the TangTang presets when they are not compiled in. */
+  /** What this build includes; the Physics page hides the reference presets when they are not compiled in. */
   capabilities: () => invoke<Capabilities>('get_capabilities'),
   /** Every VPK in the game's addons folder with the state of its hero models (game update of October 16, 2026). */
   scanInstalledMods: () => invoke<InstalledMod[]>('scan_installed_mods'),
@@ -228,10 +233,18 @@ export const api = {
   newProject: () => invoke<ProjectDocument>('new_project'),
   openProject: (path: string) => invoke<ProjectDocument>('open_project', { path }),
   saveProject: (path: string, project: Project) => invoke<ProjectDocument>('save_project', { path, project }),
+  /** Save as…: `current` is the project's own file; to another file a copy with its own id is saved (prepared again). */
+  saveProjectAs: (path: string, project: Project, current: string | null) => invoke<SavedAs>('save_project_as', { path, project, current }),
   analyze: (path: string) => invoke<AnalysisResult>('analyze_dmx', { path }),
   cancel: () => invoke<void>('cancel_operation'),
   latestTimings: () => invoke<TimingReport | null>('get_timing_report'),
   timings: (path: string) => invoke<TimingReport>('read_timing_report', { path }),
+  /** Step timings → Run: the open project, whose runs the back end keeps from now on. */
+  timingProject: (project: string | null) => invoke<void>('set_timing_project', { project }),
+  /** The kept runs of a project, newest first. */
+  timingRuns: (project: string) => invoke<TimingRun[]>('get_timing_runs', { project }),
+  /** The saved report of a kept run. */
+  timingRun: (runId: string) => invoke<TimingReport>('read_timing_run', { runId }),
   logs: () => invoke<LogEntry[]>('get_log_entries'),
   logText: () => invoke<string>('get_log_text'),
   saveLog: (path: string) => invoke<void>('save_log', { path }),

@@ -14,6 +14,10 @@ export interface Material {
   candidates?: Record<string,string[]>;
   /** Set by preparation: a layer the source keeps fully transparent until an expression shows it. */
   face_layer?: FaceLayerKind;
+  /** Set by preparation while its switch is on (`preview/sourceSurfaces.ts`): the model's file draws
+   * the material from both sides, or takes its transparency from its colour picture's alpha. */
+  two_sided?: boolean;
+  color_alpha?: boolean;
   [key: string]: JsonValue | undefined;
 }
 export type FaceLayerKind = 'blush' | 'tears' | 'other';
@@ -64,6 +68,8 @@ export interface Project {
   copied_report?: string;
 }
 export interface ProjectDocument { path: string | null; project: Project }
+/** What Save as… saved: a copy with its own project id (`copy`), which must be prepared again (`prepare_again`). */
+export interface SavedAs { document: ProjectDocument; copy: boolean; prepare_again: boolean }
 export interface Settings {
   steam: string;
   deadlock: string;
@@ -95,6 +101,8 @@ export interface Settings {
   default_fit_mode?: string;
   /** Arms a model checked for the first time in a project gets: "own" (the model's own arms; also when absent) or "fitted" (arms fitted to the hero). Saved at once. */
   default_arms?: string;
+  /** Breast motion a model checked for the first time in a project (or a new model file in a project without the choice) starts with: true starts it on where Prepare model finds a chest pair; false or absent starts it off. Saved at once. */
+  default_breast_motion?: boolean;
   /** Load the 3D previews by themselves when their page is shown (absent: off). Saved at once. */
   auto_previews?: boolean;
   /** Settings → Appearance → Effect: a palette theme's pattern behind the pages (absent: on). Saved at once. */
@@ -116,10 +124,12 @@ export const defaultFit = (settings: Pick<Settings, 'default_fit_mode'> | null |
 export type DefaultArms = 'own' | 'fitted';
 /** Settings → Appearance → Arms for new models, read like Rust `Settings::default_arms`. */
 export const defaultArms = (settings: Pick<Settings, 'default_arms'> | null | undefined): DefaultArms => settings?.default_arms === 'fitted' ? 'fitted' : 'own';
+/** Settings → General → Breast motion for new models (off unless saved on), read like Rust `Settings::default_breast_motion`. */
+export const defaultBreastMotion = (settings: Pick<Settings, 'default_breast_motion'> | null | undefined): boolean => settings?.default_breast_motion === true;
 export interface ThemePreset { id: string; name: string; icon?: string; base?: Record<string, string> | null; tokens: Record<string, string> }
 export type StorageKind = 'preparation' | 'originals' | 'backups' | 'output' | 'build_data' | 'compiler' | 'temporary' | 'records';
 export interface StorageUsage { kind: StorageKind; bytes: number; reclaimable: number }
-export interface StorageProject { id: string; name: string; hero: string; project_file: string | null; open: boolean; locked: boolean; workspace: string | null; modified: number | null; bytes: number; reclaimable: number; usage: StorageUsage[] }
+export interface StorageProject { id: string; name: string; hero: string; project_file: string | null; open: boolean; locked: boolean; workspace: string | null; modified: number | null; saved: number | null; bytes: number; reclaimable: number; usage: StorageUsage[] }
 export interface StorageShared { key: string; model: string; bytes: number; used_by: string[] }
 export interface StorageReport { workspace: string; bytes: number; reclaimable: number; projects: StorageProject[]; shared: StorageShared[]; other_bytes: number }
 /** `projects`: remove these projects whole in one operation, each as `remove_project` removes one. */
@@ -141,7 +151,7 @@ export interface SetupTestStep { name: string; passed: boolean; detail: string; 
 /** `notes`: optional tools that are not set, and what cannot be done until they are (the test may still pass). */
 export interface SetupTest { passed: boolean; steps: SetupTestStep[]; notes?: string[] }
 /** What this copy of the app was built with (backend get_capabilities). */
-export interface Capabilities { tangtang_presets: boolean; vindicta_reference: boolean }
+export interface Capabilities { reference_presets: boolean; vindicta_reference: boolean }
 /** Installed mods after a game update (backend mod_update.rs): a VPK in the game's addons folder and its hero models. */
 export type AttachmentConvention = 'current' | 'previous' | 'unknown' | 'no_attachments';
 export interface ModModel { path: string; hero?: string | null; convention: AttachmentConvention }
@@ -183,6 +193,10 @@ export interface InstalledMod {
   map_file?: boolean;
   /** How large it is and what takes the space; absent when it could not be read. */
   size?: ModSize;
+  /** What the app's own record of the build says of a file made here, only when that record is of this very file
+   * (backend `installed_mods::BuildFacts`): the hero's own models it carries only for their cloth, and the carried
+   * menu files and models whose game original a game update changed since. */
+  build?: { cloth_models?: string[]; old_menu_files?: string[]; old_models?: string[] } | null;
 }
 /** A mod named in a reason of the hero tags check: its name and heroes. */
 export interface TagsNamedMod { source: string; heroes: string[] }
@@ -205,6 +219,9 @@ export interface TagsCheck {
   /** Loaded files with a lower number that also carry the name's two style files while the app's file holds a name area:
    * the game reads their copy, so the name area does not show (Rust `TagsCheck::area_lost_to`). */
   area_lost_to?: string[];
+  /** Loaded files of other makers with a lower number that also carry the game's hero text while the app's file holds tag
+   * words: the game reads their copy, so those tag words do not show (Rust `TagsCheck::text_lost_to`). */
+  text_lost_to?: string[];
   doubt: string | null;
   /** Loaded mods built by an earlier version of the app, which carry the hero text themselves
    * (their tag words are read back from it); `shows`: their words show in the game now. */
@@ -345,6 +362,8 @@ export interface TimingReport {
   steps: TimingStep[];
   events: TimingEvent[];
 }
+/** Step timings → Run: one kept run of the open project (the last 10 runs a person started on it). */
+export interface TimingRun { run_id: string; operation: string; started_utc: string; status: OperationStatus; total_ns: number }
 export interface LogEntry {
   sequence: number;
   timestamp_utc: string;
@@ -397,7 +416,13 @@ export interface ResourceReplacement {
   taken?: import('./motion/takenTypes').TakenClip;
   [key: string]: JsonValue | undefined;
 }
-export interface SecondaryMotionChoices { enabled?: boolean; preset?: 'automatic'|'tangtang_r2'|'tangtang_reference'; roots?: string[]; profiles?: Record<string,'automatic'|'balanced'|'stiff'|'soft'>; part_kinds?:Record<string,'hair'|'streamer'|'tail'|'ear'|'cloth'|'long_skirt'|'sheet'|'accessory'|'breast'|'butt'|'charm'|'rigid'>; /** Fine-tuning per part type (hair, tail …): stiffness, damping, gravity, swing from -1 to 1, 0 = automatic. */tuning?:Record<string,Record<string,number>>;/** Start each moving part from the source rig's own MMD/VRM spring settings (preparation_options.physics_springs). */use_source_springs?:boolean;/** Bones left out of a part, by its root (named as in the model): each moves with the bone above it. Absent when none is left out. */left_out_bones?:Record<string,string[]>; [key:string]: JsonValue|undefined }
+/** The saved keys of the two reference presets (Physics & preview → Preset, shown as "Reference hair and cloth" and
+ * "Tuned Haze conversion"). Projects have always saved these words, so they stay as they are. */
+export const REFERENCE_PRESET = 'tangtang_reference' as const;
+export const TUNED_HAZE_PRESET = 'tangtang_r2' as const;
+/** Whether a saved preset is one of the two reference presets (they move every kept group with their own tuning). */
+export const isReferencePreset = (preset: string | null | undefined): boolean => preset === REFERENCE_PRESET || preset === TUNED_HAZE_PRESET;
+export interface SecondaryMotionChoices { enabled?: boolean; preset?: 'automatic'|typeof TUNED_HAZE_PRESET|typeof REFERENCE_PRESET; roots?: string[]; profiles?: Record<string,'automatic'|'balanced'|'stiff'|'soft'>; part_kinds?:Record<string,'hair'|'streamer'|'tail'|'ear'|'cloth'|'long_skirt'|'sheet'|'accessory'|'breast'|'butt'|'charm'|'rigid'>; /** Fine-tuning per part type (hair, tail …): stiffness, damping, gravity, swing from -1 to 1, 0 = automatic. */tuning?:Record<string,Record<string,number>>;/** Start each moving part from the source rig's own MMD/VRM spring settings (preparation_options.physics_springs). */use_source_springs?:boolean;/** Bones left out of a part, by its root (named as in the model): each moves with the bone above it. Absent when none is left out. */left_out_bones?:Record<string,string[]>; [key:string]: JsonValue|undefined }
 export type MotionTuning = Partial<Record<'stiffness'|'damping'|'gravity'|'swing', number>>;
 /** A named set of fine-tuning values saved on this PC. */
 export interface PhysicsPreset { name: string; tuning: Record<string, Record<string, number>> }
@@ -461,6 +486,9 @@ export interface Customization {
   ability_objects?: import('./extras/objectTypes').AbilityObjectRow[];
   /** Extras → Items: renamed shop items, the same for every hero (absent unless set; kept when the hero changes). */
   item_names?: import('./extras/itemNames').ItemNameRow[];
+  /** Carry the hero's own model, so that its cloth keeps moving on the game's menu screens under a replaced menu
+   * animation (absent unless set; dropped when the hero changes; read only by a project that keeps the hero's model). */
+  menu_cloth_model?: boolean;
   /** The hero's tags on the select screen (absent unless set; emptied when the hero changes). */
   hero_tags?: import('./extras/heroTags').HeroTagRow[];
   /** The hero's name picture on the select screen (absent unless set; emptied when the hero changes). */
@@ -472,7 +500,8 @@ export interface Customization {
   /** The hero's reload prop: ONE choice (Rust `deadlock_project::reload_door`); absent = left out. */
   reload_door?: import('./build/reloadDoor').ReloadDoorChoice;
   /** Extras → Effects: the effects on a part of the hero turned on (Rust `deadlock_project::part_effects`);
-   * absent = every one hidden with a replacement model. Cleared when the hero changes. */
+   * absent = every one hidden with a replacement model, or every one shown when Mesh mapping keeps the hero's
+   * part (then `{}` saves "all off"). Cleared when the hero changes. */
   part_effects?: { shown?: string[] };
   /** Extras → Map textures: pictures of the map itself (absent unless set; kept when the hero changes). */
   map_textures?: MapTextureRow[];

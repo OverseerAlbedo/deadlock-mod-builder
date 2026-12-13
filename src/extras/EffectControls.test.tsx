@@ -232,3 +232,21 @@ describe("effectEdits: the per-part map", () => {
     expect([LIGHT_MIN, LIGHT_MAX]).toEqual([0, 50]);
   });
 });
+
+describe("Extras → Effects: a 3D part's Tint in the color square", () => {
+  it("chooses the tint in a color square with the hue strip, the sliders folded under Exact values, saved as bytes", async () => {
+    localStorage.setItem("dmb.effectsMode", "advanced");
+    await openDagger();
+    fireEvent.click(modelRow().getByRole("button", { name: /This part/ }));
+    const panel = within(modelRow().getByRole("group", { name: "This part" }));
+    const square = panel.getByRole("slider", { name: "Tint saturation and brightness" });
+    expect(square).toHaveClass("color-square");
+    expect(panel.getByRole("slider", { name: "Tint hue" }).closest(".color-picker-sliders")).toHaveClass("hue-only");
+    expect(panel.getByText("Exact values").closest("details")!.open).toBe(false);
+    // No tint is white: End takes the saturation to full at full brightness, in the strip's hue (red).
+    fireEvent.keyDown(square, { key: "End" });
+    expect(rowEdit()).toEqual({ parts: { [DAGGER_MODEL]: { tint: [255, 0, 0] } } });
+    fireEvent.keyDown(square, { key: "ArrowDown", shiftKey: true });
+    expect(rowEdit()!.parts![DAGGER_MODEL].tint).toEqual([230, 0, 0]);
+  });
+});

@@ -58,6 +58,18 @@ describe('The setup lines of the back end', () => {
     expect(shownSetupLine('Something the list does not know.')).toBe('Something the list does not know.');
   });
 
+  it('read the model toolset\'s missing files in Chinese, with the path and the reason in place', async () => {
+    const tail = ' Open Settings → Advanced → Downloaded model toolset (older setups) → Set up model compiler…, download or verify the toolset, then click Use this toolset in settings and save.';
+    const compiler = String.raw`C:\Tools\cs2\game\bin\win64\resourcecompiler.exe`;
+    const plain = `Model compiler is missing: ${compiler}.${tail}`;
+    const elsewhere = String.raw`Model compiler is missing: ${compiler}. The toolset itself is C:\Tools\cs2; choose that folder.` + tail;
+    const game = String.raw`Model game configuration is missing: C:\Tools\cs2\game\csgo\gameinfo.gi. The toolset is incomplete; run Verify existing acquisition in Set up model compiler… and download again if files are missing.`;
+    await act(() => setLanguage('zh-CN'));
+    expect(shownSetupLine(plain)).toBe(`缺少模型编译器：${compiler}。请打开“设置 → 高级 → 下载的模型工具集（旧版设置） → 设置模型编译器…”，下载或验证工具集，然后点击“在设置中使用此工具集”并保存。`);
+    expect(shownSetupLine(elsewhere)).toContain(String.raw`${compiler}。工具集本身是 C:\Tools\cs2；请选择那个文件夹。请打开`);
+    expect(shownSetupLine(game)).toBe(String.raw`缺少模型的游戏配置：C:\Tools\cs2\game\csgo\gameinfo.gi。工具集不完整；请在“设置模型编译器…”中运行“验证已获取的文件”，如有文件缺失请重新下载。`);
+  });
+
   it('are drawn in Chinese under the tool fields', async () => {
     await act(() => setLanguage('zh-CN'));
     render(<SettingsPage update={noop} persist={noop} busy={false} dirty={false} fail={noop} detect={noop} check={noop} settings={empty} status={null} fields={checks}/>);

@@ -49,6 +49,7 @@ pub mod body_colliders;
 mod secondary_auto;
 mod hair_motion;
 pub mod hair_fork;
+pub mod cloth_switches;
 pub mod hair_limits;
 pub mod long_skirt;
 mod sheets;
@@ -56,6 +57,6 @@ pub mod attachments;
 pub mod preview_cloth;
 mod fabric_cohesion;
 mod skirt_surface;
-mod tangtang_fit;
-/// The optional TangTang data behind the presets, when compiled in.
-pub mod tangtang_assets;
+mod reference_fit;
+/// The optional data behind the reference presets, when compiled in.
+pub mod reference_assets;

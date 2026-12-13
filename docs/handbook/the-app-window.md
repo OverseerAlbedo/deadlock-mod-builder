@@ -86,8 +86,13 @@ stopped.
 
 ## Step timings (Expert)
 
-**Step timings** shows how long each step of the last operation took. It is
-useful when something is slow or stops halfway.
+**Step timings** shows how long each step of an operation took: the last one,
+or an earlier run of the open project. It is useful when something is slow or
+stops halfway.
+
+**Run** under the page title lists the latest run and the last 10 runs of the open project (analyze, prepare,
+build and the like), newest first, by date, time and kind of run. Choose one to see its summary and full list.
+The previews and reads that pages make on their own are not kept.
 
 It opens on **Summary**: the total time and the result, a bar of where the time went by phase (Analyze,
 Prepare, Compile, Package & install, and the like) with **Not measured** for the time between steps, the five

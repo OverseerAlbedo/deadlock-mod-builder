@@ -19,7 +19,7 @@ import { GradientSlider, percentUnit, shiftUnit } from "./GradientSlider";
 import { cssColor, fromHsb, textOn, toHsb } from "./colorMath";
 import { previewError } from "./media";
 import { treesKey, useEffectTrees, loadedTrees, forgetTrees } from "./effectTreesLoad";
-import type { AmbientPart, EffectEdit, EffectEditRow, EffectPart, EffectPartSetting, EffectPick, EffectPickRequest, EffectPreview, EffectSiteCounts, EffectTag, EffectTree, Rgb } from "./effectTypes";
+import type { AmbientPart, EffectEdit, EffectEditRow, EffectPart, EffectPartGroup, EffectPartSetting, EffectPick, EffectPickRequest, EffectPreview, EffectSiteCounts, EffectTag, EffectTree, Rgb } from "./effectTypes";
 import { useHistory } from "../history/useProjectHistory";
 import { EFFECTS_GAME_CHANGED, EFFECTS_NOT_LOADED, EFFECT_UNKNOWN_PREFIX, LIGHT_MAX, LIGHT_MIN, NO_OWN_COLOR_NOTE } from "./effectTypes";
 import {
@@ -95,6 +95,7 @@ import {
   withPartEffectsHidden,
   partEffectsHidden,
   partEffectsApply,
+  partGroupKept,
   joinAnd,
   type EffectsMode,
   type StripStop,
@@ -102,7 +103,7 @@ import {
 import { EffectPlayer, desktopBridge, type PlayerBridge } from "./EffectPlayer";
 import { closed, nameList, sentences } from "../build/words";
 import "./effects.css";
-import { showEffectGroup, showPartEffectText, showPartKind, showPartNote, showStripRole, shownTreeName } from "./effectTexts";
+import { showEffectGroup, showPartEffectText, showPartKind, showPartNote, showPickText, showStripRole, shownTreeName } from "./effectTexts";
 import { ReachBadge } from "../components/ReachBadge";
 import { rowBadge } from "../components/reach";
 
@@ -527,15 +528,16 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
   }
   // Effects on a part of the hero (a jetpack's fire): hidden with a replacement model unless turned on.
   const partGroups = modelOn ? data?.part_groups ?? [] : [];
-  const shownParts = new Set(shownPartEffects(project).map(fold));
+  // Shown by default when Mesh mapping keeps the hero's part; a saved choice is used as saved.
+  const shownParts = new Set(partGroups.flatMap((g) => shownPartEffects(project, g)).map(fold));
   const hiddenGroup = tree ? partGroups.find((g) => g.effects.some((e) => fold(e.target) === fold(tree.target) && !shownParts.has(fold(e.target)))) : undefined;
   // What a build hides of the selected effect by default: the moving preview plays that, and Advanced says so.
   const defaultHidden = tree && hiddenGroup ? partEffectsHidden(project, data, tree.target) : [];
   const byDefault = hiddenGroup ? { group: showPartEffectText(hiddenGroup.name), parts: new Set(defaultHidden.map(fold)) } : undefined;
   // Parts outside the hero's folders that keep the game's look (a part the mod hides by default is not one).
   const sharedKept = tree ? sharedLeftOut(tree, edit).filter((p) => !byDefault?.parts.has(fold(p.path))).length : 0;
-  function setPartEffects(targets: string[], shown: boolean) {
-    const next = withPartEffectsShown(projectRef.current, targets, shown);
+  function setPartEffects(group: EffectPartGroup, targets: string[], shown: boolean) {
+    const next = withPartEffectsShown(projectRef.current, targets, shown, group);
     if (next === projectRef.current) return;
     projectRef.current = next;
     updateRef.current(next);
@@ -658,23 +660,24 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
       {partGroups.map((group) => {
         const allOn = group.effects.every((e) => shownParts.has(fold(e.target)));
         const name = showPartEffectText(group.name);
+        const kept = partGroupKept(project, group);
         return (
           <div key={group.id} className="effects-ambient-note effects-part-group" role="group" aria-label={name}>
             <div className="effects-part-group-text">
               <strong>{name}</strong>
-              <p>{t("Hidden by default in a mod with a replacement model, which has no such part. Turn on any of them to keep it as the game has it.")}</p>
+              <p>{kept ? t("Shown by default: Mesh mapping keeps this part of the hero. Turn off any of them to hide it in your mod.") : t("Hidden by default in a mod with a replacement model, which has no such part. Turn on any of them to keep it as the game has it.")}</p>
               <div className="effects-part-group-switches">
                 {group.effects.map((effect) => {
                   const on = shownParts.has(fold(effect.target));
                   return (
-                    <button key={effect.target} type="button" role="switch" aria-checked={on} className="sounds-filter" disabled={disabled} onClick={() => setPartEffects([effect.target], !on)}>
+                    <button key={effect.target} type="button" role="switch" aria-checked={on} className="sounds-filter" disabled={disabled} onClick={() => setPartEffects(group, [effect.target], !on)}>
                       {showPartEffectText(effect.label)}
                     </button>
                   );
                 })}
               </div>
             </div>
-            <button type="button" className="extra-secondary" disabled={disabled} onClick={() => setPartEffects(group.effects.map((e) => e.target), !allOn)}>
+            <button type="button" className="extra-secondary" disabled={disabled} onClick={() => setPartEffects(group, group.effects.map((e) => e.target), !allOn)}>
               {allOn ? t("Turn all off") : t("Turn all on")}
             </button>
           </div>
@@ -793,6 +796,7 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
                       disabled={disabled}
                       onChange={pick}
                       onReset={() => { clearPick(); commit(tree.target, withoutShift(edit)); }}
+                      square
                     />
                   ) : (
                     <p className="hint">{t("This effect has no main color to follow: its colors are black, white or grey, or its parts have no color of their own.")} {tree.palette.length ? t("Choose one of its colors below as the main color, or use Advanced to change single colors.") : ""}</p>
@@ -1176,17 +1180,18 @@ function PartPanel({ part, after, setting, excluded, disabled, setPart }: {
             onDrag={drag}
             onChange={(c) => setPart({ tint: toByte(c) })}
             onReset={() => setPart({ tint: undefined })}
+            square
           />
           <div className="row-actions">
             <button type="button" className="extra-secondary" disabled={disabled || excluded || !setting.tint} onClick={() => setPart({ tint: undefined })}>{t("Remove tint")}</button>
           </div>
           {setting.tint && !offers.tint.player_shows && <small className="effects-player-gap">{t(NOT_IN_PLAYER)}</small>}
-          {why("tint") && <small className="effects-reach none">{why("tint")}.</small>}
+          {why("tint") && <small className="effects-reach none">{showPartNote(why("tint")!)}{tc("sentence end", ".")}</small>}
         </div>
       )}
       {model && (["size", "opacity"] as const).map((key) => {
         const label = key === "size" ? t("Size") : t("Opacity");
-        if (!offers[key].offered) return <p key={key} className="hint">{t("{setting}: {reason}.", { setting: label, reason: offers[key].reason ?? "" })}</p>;
+        if (!offers[key].offered) return <p key={key} className="hint">{t("{setting}: {reason}.", { setting: label, reason: showPartNote(offers[key].reason ?? "") })}</p>;
         return (
           <div key={key} className="effects-multiplier">
             <GradientSlider
@@ -1235,7 +1240,7 @@ function PartPanel({ part, after, setting, excluded, disabled, setPart }: {
             onChange={(v) => setPart({ light: v })}
           />
           {setting.light !== undefined && !light.player_shows && <small className="effects-player-gap">{t(NOT_IN_PLAYER)}</small>}
-          {light.note && <small className="effects-reach none">{light.note}.</small>}
+          {light.note && <small className="effects-reach none">{showPartNote(light.note)}{tc("sentence end", ".")}</small>}
           <p className="hint">{t("Changes how strongly this light shines on its surroundings. At 0 the light is dimmer but may not go out; to remove it, hide the part.")}</p>
         </div>
       )}
@@ -1288,10 +1293,10 @@ function PickResult({ pick }: { pick: EffectPick }) {
       {!pick.exact && (
         <p>
           <span className="effects-chip" style={{ background: cssColor(unit(pick.result)), color: textOn(unit(pick.result)) }}>{pick.result_hex}</span>
-          {pick.reason ? t("The main color can only get to {hex}: {reason}", { hex: pick.result_hex, reason: pick.reason }) : t("The main color can only get to {hex}.", { hex: pick.result_hex })}
+          {pick.reason ? t("The main color can only get to {hex}: {reason}", { hex: pick.result_hex, reason: showPickText(pick.reason) }) : t("The main color can only get to {hex}.", { hex: pick.result_hex })}
         </p>
       )}
-      {pick.warning && <p className="effects-warning"><ExtraIcon name="warning" size={14} />{pick.warning}</p>}
+      {pick.warning && <p className="effects-warning"><ExtraIcon name="warning" size={14} />{showPickText(pick.warning)}</p>}
     </div>
   );
 }
@@ -1367,6 +1372,7 @@ function Palette({ tree, preview, edit, mainAt, selected, select, disabled, chan
             disabled={disabled}
             onChange={(c) => change(withColor(edit, swatch.rgb, toByte(c)))}
             onReset={() => change(withColor(edit, swatch.rgb, swatch.rgb))}
+            square
           />
           <label className="hero-color-check">
             <input type="checkbox" checked={Boolean(replacement?.near)} disabled={disabled || !replacement} onChange={(e) => replacement && change(withColor(edit, swatch.rgb, replacement.to, e.target.checked))} />

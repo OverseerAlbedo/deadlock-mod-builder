@@ -7,6 +7,7 @@ import { weaponLike } from '../../components/WeaponModels';
 import { SelectField } from '../../components/CustomizationPages';
 import { PrepIcon } from '../PreparationChrome';
 import { preparedNote } from '../preparedNotes';
+import { presetNote } from '../presetNotes';
 import { asOptions } from '../preparationShared';
 import { MissingSkeletonNotice, type SkeletonChoice } from './MissingSkeletonNotice';
 import { BUTTON_NAMES, TAB_NAMES } from '../pageNames';
@@ -58,7 +59,7 @@ export function NotesPanel({details,busy,suggestions,unmapped,analysis,prepared=
   const notes=noteCount(analysis);
   return <div className="prep-notes-panel">
     <p className="prep-notes-summary"><PrepIcon name={analysis.analysis.missing_skeleton||unmapped?'info':'check'} size={16}/>{foundSummary(analysis,unmapped,prepared)}</p>
-    {analysis.suggestions.assistance?.preset&&<p className="prep-preset-status" role="status"><PrepIcon name="check" size={15}/>{analysis.suggestions.assistance.preset}</p>}
+    {analysis.suggestions.assistance?.preset&&<p className="prep-preset-status" role="status"><PrepIcon name="check" size={15}/>{presetNote(analysis.suggestions.assistance.preset)}</p>}
     {details&&<><details className="prep-inspection-details"><summary><PrepIcon name="info" size={16}/>{t('Inspection details & notes')}{notes>0&&<span className="prep-count">{notes}</span>}</summary>
       <p>{t('Auto-map uses names, hierarchy, sides, joint positions and skin-region evidence. Existing direct choices are retained. Review the suggested assignments and any remaining groups.')}</p>
       {(analysis.analysis.warnings?.length??0)>0&&<ul aria-label={t('Source import notes')}>{analysis.analysis.warnings!.map((warning,index)=><li key={index}>{preparedNote(warning)}</li>)}</ul>}

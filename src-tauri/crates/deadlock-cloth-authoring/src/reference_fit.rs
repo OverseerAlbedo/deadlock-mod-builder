@@ -1,4 +1,4 @@
-//! Refit the reviewed TangTang proxy after a source-proportions conversion.
+//! Refit the reviewed reference proxy after a source-proportions conversion.
 //! Only rigid placement of complete secondary groups is supported. The render
 //! DMX is immutable, and all proxy skinning, topology and motion maps survive.
 use crate::{
@@ -39,6 +39,7 @@ fn put(h: &mut Sha256, raw: &[u8]) {
 // and fitted coordinates/directions are not model identity.
 pub(crate) fn topology(d: &Dmx, cancel: &CancellationToken) -> Result<String> {
     let mut h = Sha256::new();
+    // Kept word for word: `TOPOLOGY` is the hash this seed starts.
     put(&mut h, b"tangtang-fit-topology-v1");
     for s in &d.strings {
         put(&mut h, s.as_bytes());
@@ -61,7 +62,7 @@ pub(crate) fn topology(d: &Dmx, cancel: &CancellationToken) -> Result<String> {
                 put(
                     &mut h,
                     raw.get(..4)
-                        .ok_or_else(|| invalid("Invalid TangTang fit stream"))?,
+                        .ok_or_else(|| invalid("Invalid reference fit stream"))?,
                 );
             } else {
                 put(&mut h, raw);
@@ -103,12 +104,12 @@ pub(crate) fn rebind(
 ) -> Result<(Vec<u8>, FitReceipt)> {
     let signature = topology(source, cancel)?;
     if signature != TOPOLOGY {
-        return Err(invalid("This TangTang conversion has different topology, skin weights or model data. Use Automatic for a modified model."));
+        return Err(invalid("This conversion has different topology, skin weights or model data than the reference model. Use Automatic for a modified model."));
     }
     let a = surface::binds(proxy)?.skeleton;
     let b = surface::binds(source)?.skeleton;
     if a.names != b.names || a.parents != b.parents || a.scales != b.scales {
-        return Err(invalid("TangTang preset fitting requires the same bone names, parents and scales. Use Automatic for a changed rig."));
+        return Err(invalid("Reference preset fitting requires the same bone names, parents and scales. Use Automatic for a changed rig."));
     }
     let lookup = a.indices();
     let old = transforms::bind_state(&a)?;
@@ -118,11 +119,11 @@ pub(crate) fn rebind(
             && (a.positions[i] != b.positions[i] || a.rotations[i] != b.rotations[i])
         {
             return Err(invalid(
-                "TangTang preset fitting requires unchanged original Haze body binds.",
+                "Reference preset fitting requires unchanged original Haze body binds.",
             ));
         }
     }
-    let groups = crate::tangtang_assets::GROUPS.ok_or_else(|| invalid(crate::tangtang_assets::NOT_INCLUDED))?;
+    let groups = crate::reference_assets::GROUPS.ok_or_else(|| invalid(crate::reference_assets::NOT_INCLUDED))?;
     let saved: Saved = serde_json::from_str(groups)?;
     let mut matrices = vec![];
     let mut owners = vec![None; 900];
@@ -143,21 +144,21 @@ pub(crate) fn rebind(
             }
         }
         if max_position > POSITION_TOLERANCE || max_basis > BASIS_TOLERANCE {
-            return Err(invalid(format!("TangTang group {} changed shape or bone orientation. Use Automatic for a changed rig.", row.group.source_root)));
+            return Err(invalid(format!("Reference group {} changed shape or bone orientation. Use Automatic for a changed rig.", row.group.source_root)));
         }
         let [start, end] = row.dynamic_point_range;
         for i in row.fixed_points.iter().copied().chain(start..end) {
             let slot = owners
                 .get_mut(i)
-                .ok_or_else(|| invalid("Invalid bundled TangTang fit range"))?;
+                .ok_or_else(|| invalid("Invalid bundled reference fit range"))?;
             if slot.replace(g).is_some() {
-                return Err(invalid("Overlapping TangTang fit ranges"));
+                return Err(invalid("Overlapping reference fit ranges"));
             }
         }
         matrices.push(m);
     }
     if owners.iter().any(Option::is_none) {
-        return Err(invalid("Incomplete TangTang fit ranges"));
+        return Err(invalid("Incomplete reference fit ranges"));
     }
     let owners = owners.into_iter().map(Option::unwrap).collect::<Vec<_>>();
     let mut edit = Editable::new(proxy);
@@ -168,12 +169,12 @@ pub(crate) fn rebind(
         .filter(|(_, e)| e.kind == "DmeVertexData" && e.get("cloth_enable$0").is_some())
         .collect::<Vec<_>>();
     if states.len() != 1 {
-        return Err(invalid("Invalid bundled TangTang proxy state"));
+        return Err(invalid("Invalid bundled reference proxy state"));
     }
     let (state_index, state) = states[0];
     let positions = surface::floats(proxy, state, "position$0", 42, 3)?;
     if positions.len() != owners.len() * 3 {
-        return Err(invalid("Invalid TangTang proxy position count"));
+        return Err(invalid("Invalid reference proxy position count"));
     }
     let fitted = positions
         .chunks_exact(3)
@@ -187,26 +188,26 @@ pub(crate) fn rebind(
     let normal_indices = surface::ints(proxy, state, "normal$0Indices", 34)?;
     let normals = surface::floats(proxy, state, "normal$0", 42, 3)?;
     if corners.len() != normal_indices.len() {
-        return Err(invalid("Invalid bundled TangTang corner normals"));
+        return Err(invalid("Invalid bundled reference corner normals"));
     }
     let mut normal_owners = vec![None; normals.len() / 3];
     for (&corner, &normal) in corners.iter().zip(&normal_indices) {
         let owner = *usize::try_from(corner)
             .ok()
             .and_then(|i| owners.get(i))
-            .ok_or_else(|| invalid("Invalid TangTang proxy corner"))?;
+            .ok_or_else(|| invalid("Invalid reference proxy corner"))?;
         let slot = usize::try_from(normal)
             .ok()
             .and_then(|i| normal_owners.get_mut(i))
-            .ok_or_else(|| invalid("Invalid TangTang normal index"))?;
+            .ok_or_else(|| invalid("Invalid reference normal index"))?;
         if slot.is_some_and(|previous| previous != owner) {
-            return Err(invalid("TangTang proxy normal crosses independent groups"));
+            return Err(invalid("Reference proxy normal crosses independent groups"));
         }
         *slot = Some(owner);
     }
     let mut fitted_normals = vec![];
     for (normal, owner) in normals.chunks_exact(3).zip(normal_owners) {
-        let owner = owner.ok_or_else(|| invalid("Unreferenced TangTang proxy normal"))?;
+        let owner = owner.ok_or_else(|| invalid("Unreferenced reference proxy normal"))?;
         // The accepted matrices are rigid; no normalization or resynthesis of
         // normals, topology, skinning or motion maps is necessary.
         fitted_normals.push(vector(&matrices[owner], normal, false));
@@ -226,7 +227,7 @@ pub(crate) fn rebind(
                 .attributes
                 .iter()
                 .find(|a| a.name == name)
-                .ok_or_else(|| invalid("Missing TangTang source bind"))?;
+                .ok_or_else(|| invalid("Missing reference source bind"))?;
             edit.set(
                 target,
                 name,
@@ -243,6 +244,7 @@ pub(crate) fn rebind(
     Ok((
         result,
         FitReceipt {
+            // Kept word for word: the motion plan a build checks holds it.
             policy: "tangtang-rigid-group-refit-v1",
             topology_sha256: signature,
             groups_rebound: saved.groups.len(),

@@ -267,7 +267,7 @@ fn leave_out_diagonals(links: &mut Vec<Link>, hops: &BTreeMap<String, f64>, look
 /// parent exists, the bone's own child or parent in the sheet. A frame only
 /// where the width stands at least [`MIN_FRAME_SINE`] off the bone's line
 /// ([`MIN_CORNER_FRAME_SINE`] for the other choices).
-fn frames<'a>(links: &'a [Link], sheet: &'a BTreeSet<String>, lookup: &BTreeMap<&str, usize>, parents: &[i32], names: &'a [String],
+pub(crate) fn frames<'a>(links: &'a [Link], sheet: &'a BTreeSet<String>, lookup: &BTreeMap<&str, usize>, parents: &[i32], names: &'a [String],
     pos: &dyn Fn(usize) -> [f64; 3]) -> Vec<deadlock_cloth::generated::sheet_frames::Frame> {
     let mut neighbors = BTreeMap::<&str, Vec<&str>>::new();
     for link in links {

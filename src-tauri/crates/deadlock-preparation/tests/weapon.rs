@@ -265,7 +265,7 @@ fn heroes_without_gun_meshes_use_their_weapon_and_muzzle_bones() {
     assert!(dist(frame.muzzle, find("muzzle_fx")) < 1e-9);
     assert_eq!(frame.confidence, "low");
     assert_eq!(weapon::weapon_root(&bones).as_deref(), Some("weapon"));
-    // TangTang-style rigs carry a weapon_bone under the hand.
+    // Some rigs carry a weapon_bone under the hand.
     let Some(text) = common::private_text("fixtures/tangtang-rig.json") else { return };
     let value: Value = serde_json::from_str(&text).unwrap();
     let other: Vec<Bone> = serde_json::from_value(value["target"].clone()).unwrap();
@@ -360,4 +360,26 @@ fn decompiled_guns_without_a_bind_list_or_with_a_null_bind_state_are_still_read(
     assert_eq!(reference.source, "meshes", "{:?}", reference.notes);
     assert_eq!(reference.meshes, vec!["quirk_gun".to_string()]);
     assert!(reference.notes.iter().all(|n| !n.contains("separate model")), "{:?}", reference.notes);
+}
+
+#[test]
+fn a_body_object_whose_faces_all_go_into_a_gun_part_leaves_the_body_meshes() {
+    // A gun inside the body meshes is moved into an object of its own; an object weighted wholly to the gun bone
+    // has no faces left, so it leaves the scene and the body list before anything reads them (GitHub #14: the
+    // material step refused the empty object, "Every polygon must have a named material slot").
+    let fit = include_str!("../resources/blender/weapon_fit.py");
+    let worker = include_str!("../resources/blender/worker.py");
+    assert!(fit.contains("had_faces = {obj.name for obj in meshes if obj.name in masks and len(obj.data.polygons)}"));
+    assert!(fit.contains("gone = [obj for obj in meshes if obj.name in had_faces and obj.name not in wanted and not len(obj.data.polygons)]"));
+    assert!(fit.contains("bpy.data.objects.remove(obj, do_unlink=True)"));
+    assert!(fit.contains("return meshes, emptied"));
+    // A part with vertices but no faces joins in as an empty slot: the joined gun keeps only the slots its faces use.
+    let joined = fit.find("                bpy.ops.object.join()\n            # A part with vertices but no faces").expect("join");
+    let dropped = fit.find("            _drop_slots(parts[0], None)\n        part = parts[0]").expect("slots dropped after the join");
+    assert!(joined < dropped);
+    // Separated first, then split into the hands; the gun receipt names the emptied objects only when there are any.
+    let separated = worker.find("meshes,emptied=weapon_fit.separate_bone_parts(bpy,meshes,rigs,weapon_plan)").expect("separation");
+    let split = worker.find("meshes,gun_hands=weapon_fit.split_hands(bpy,meshes,weapon_plan)").expect("split");
+    assert!(separated < split);
+    assert!(worker.contains("if weapon_receipt is not None and emptied:\n        weapon_receipt['emptied']=sorted(emptied)"));
 }

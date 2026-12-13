@@ -15,9 +15,9 @@ the mod.
    **Ability**, **Weapon** or **Hero**.
 3. Keep **Simple** chosen under **Editor**.
 4. Click a color preset (**Red**, **Orange**, **Yellow**, **Green**, **Teal**,
-   **Blue**, **Neon purple**, **Pink**, **White**), or pick any color under
-   **Or pick any color**. The effect's main color becomes yours; the others
-   follow.
+   **Blue**, **Neon purple**, **Pink**, **White**), or pick any color in the
+   color square under **Or pick any color**. The effect's main color becomes
+   yours; the others follow.
 5. Under **Shape and strength**, change **Size**, **Brightness** or
    **Opacity** if you like.
 6. Watch the moving preview. **Compare with the game effect** shows the game's
@@ -62,12 +62,18 @@ they belong and are not offered for hiding.
 
 Some abilities draw their effects on a part of the hero, such as Deadman
 Danny's jetpack: its fire while standing, its thrust while flying, the launch
-while cooling down, the overheat fire and the lockout's smoke and sparks. With
+while cooling down, the overheat fire, the lockout's smoke and sparks and the
+burst on an air dash or a wall jump. With
 a replacement model these are hidden in your mod by default. A box above the
 effect list, **Jetpack effects**, shows each of them with its own switch.
 
 - Switch on any effect to keep it as the game has it.
 - **Turn all on** switches every one on; **Turn all off** hides them again.
+
+When Mesh mapping keeps the jetpack (Danny's body part kept with **Keep
+original**, or one of his jetpack pieces with its **Keep** switch on), the
+effects start shown instead, and the box says so; switch off any effect to hide
+it. A choice you made is kept either way.
 
 The selected effect says **Hidden in your mod** while it is off; in Advanced
 its parts say **Hidden**, and the moving preview plays it as your mod has it.

@@ -53,7 +53,7 @@ Blender、FBX、glTF 或 MMD 模型会直接进入第 2 步，并自动准备。
 
 在**适配与检查**中，默认设置适合大多数模型。选择**保留原模型比例**（Preserve source proportions，默认）时，你的模型会保留自己的手臂：肩部和手臂长度保持不变，手则跟随英雄的手，让枪械落在掌心（**手臂 → 适配到英雄的手臂**（Arms → Arms fitted to the hero）会改为把手臂放到英雄的关节上）。如果膝盖在深度弯曲时被拉伸，可以试试**腿部关节 → 按髋关节放置，腿放在英雄的关节上（不缩放）**（Leg joints → Hip joints, and legs on the hero’s joints (no resizing)）。如果鞋子伸到地面以下，**双脚贴地 → 缩短小腿**（Feet on the floor → Shorten the shins）只缩短小腿，让鞋底站在地面上；只要提供了这个选项，它就是默认选项。手册中的[该选哪一项](handbook/choose-feet-on-the-floor.md)页面解释了每个选择。
 
-打开用旧版本应用准备的项目时，“准备模型”可能会显示卡片“你的模型是用旧版本的应用准备的。”（Your model was prepared with an earlier version of the app.）你的模型仍然可以照原样构建；**重新准备**（Prepare again）会用上应用现在做得更好的地方。
+打开用旧版本应用准备的项目时，“准备模型”可能会显示卡片“你的模型是用旧版本的应用准备的。”（Your model was prepared with an earlier version of the app.）你的模型仍然可以照原样构建；**重新准备模型**（Prepare model again）会用上应用现在做得更好的地方。
 
 ## 第 3 步：外观与武器（Appearance & weapons）
 

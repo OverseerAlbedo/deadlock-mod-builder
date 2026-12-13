@@ -302,7 +302,6 @@ fn a_made_clip_plays_on_a_menu_screen_as_its_way_says_only_with_its_switch() {
     let stopped = motion::stage_with(&archive, MODEL, &[with(TakenWay::Once, None)], &content, &staged, &cancel, false, Some(&inputs)).unwrap_err().to_string();
     assert!(stopped.contains(made_clips::WAY_NOT_HERE), "{stopped}");
     assert!(error(made_clips::author_opened(&archive, MODEL, TARGET, &with(TakenWay::Once, None), &inputs, SWITCHES, true, &cancel)).contains(made_clips::WAY_NOT_HERE));
-    assert!(error(made_clips::author_in(&archive, TARGET, &with(TakenWay::Loop, None), &inputs, SWITCHES, &[MenuPlace::Hover], &cancel)).contains(made_clips::WAY_NOT_HERE));
     // Once where the hero is hovered: the whole action (2 s) at its own speed, its last pose the turn.
     let once = made_clips::author_in(&archive, TARGET, &with(TakenWay::Once, None), &inputs, SWITCHES, &[MenuPlace::Hover], &cancel).unwrap();
     let played = Clip::decode(&once.bytes).unwrap();
@@ -345,6 +344,29 @@ fn a_made_clip_plays_on_a_menu_screen_as_its_way_says_only_with_its_switch() {
     let mut plain = row.clone();
     plain.made.as_mut().unwrap().pose_height = Some(deadlock_project::made_clip::PoseHeight::Head);
     assert!(error(made_clips::author_with(&archive, TARGET, &plain, &inputs, SWITCHES, &cancel)).contains(made_clips::HEIGHT_NOT_HELD), "not a held menu clip");
+    // A made clip may loop where the hero is hovered: it is the clip "once"
+    // makes, also on a file that plays at the pick too; a clip that plays only
+    // at the pick still refuses it, and so does one the shop plays as well.
+    {
+        let make = |way: TakenWay, places: &[MenuPlace]| made_clips::author_in(&archive, TARGET, &with(way, None), &inputs, SWITCHES, places, &cancel);
+        let hovered = make(TakenWay::Loop, &[MenuPlace::Hover]).unwrap();
+        assert_eq!(hovered.bytes, once.bytes, "the loop is the once clip");
+        assert_eq!(hovered.shape, once.shape);
+        assert_eq!(made_clips::entry(&hovered, SWITCHES).made.way, Some(TakenWay::Loop), "the receipt tells the way");
+        assert_eq!(make(TakenWay::Loop, &[MenuPlace::Hover, MenuPlace::Click]).unwrap().bytes, make(TakenWay::Once, &[MenuPlace::Hover, MenuPlace::Click]).unwrap().bytes, "hovered and picked: as once");
+        let refused = error(make(TakenWay::Loop, &[MenuPlace::Click]));
+        assert!(refused.contains(made_clips::WAY_NOT_HERE) && refused.contains("picked"), "{refused}");
+        assert!(error(make(TakenWay::Loop, &[MenuPlace::Hover, MenuPlace::Shop])).contains(made_clips::WAY_NOT_HERE));
+    }
+    // With that loop closed, a loop where the hero is hovered is refused.
+    #[cfg(feature = "taken-clip-test-switches")]
+    {
+        use deadlock_components::hero_clips;
+        hero_clips::open_for_test(Some(hero_clips::TakenSwitches { hover_loop: false, ..hero_clips::TAKEN_SWITCHES }));
+        let closed = made_clips::author_in(&archive, TARGET, &with(TakenWay::Loop, None), &inputs, SWITCHES, &[MenuPlace::Hover], &cancel);
+        hero_clips::open_for_test(None);
+        assert!(error(closed).contains(made_clips::WAY_NOT_HERE));
+    }
 }
 
 /// A blink on a made row (off unless set) needs the hero's own upper eyelid

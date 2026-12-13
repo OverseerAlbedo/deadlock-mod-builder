@@ -1,6 +1,6 @@
 [package]
 name = "deadlock-pipeline"
-version = "0.15.1"
+version = "0.16.0"
 edition = "2021"
 publish = false
 license = "AGPL-3.0-or-later"
@@ -10,6 +10,10 @@ license = "AGPL-3.0-or-later"
 # the kept moving parts (kept_parts_follow.rs; never in the app's own build;
 # enabled through the app crate's dev-dependencies).
 parts-follow-test-switch = []
+# Test builds only: tests may run with their own cloth switches
+# (deadlock-cloth-authoring cloth_switches.rs `with`; never in the app's own
+# build; enabled through the app crate's dev-dependencies).
+cloth-test-switches = ["deadlock-cloth-authoring/cloth-test-switches"]
 
 [dependencies]
 deadlock-core = { path = "../deadlock-core" }
@@ -30,3 +34,8 @@ serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
 tempfile = "3"
 sha2 = "0.10"
+
+[dev-dependencies]
+# Tests only: the packaging check of a carried hero model is tried with its
+# switched-off switch opened (hero_clips.rs `open_for_test`).
+deadlock-components = { path = "../deadlock-components", features = ["taken-clip-test-switches"] }

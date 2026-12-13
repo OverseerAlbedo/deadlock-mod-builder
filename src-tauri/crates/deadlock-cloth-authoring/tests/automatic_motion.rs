@@ -54,156 +54,202 @@ fn stream(d: &Dmx, key: &str) -> Vec<f32> {
         .map(|a| f32::from_le_bytes(a.try_into().unwrap()))
         .collect()
 }
+/// The rules as they were before the cloth switches: `f` with every switch off
+/// (`cloth_switches::with`, built with the feature `cloth-test-switches`, as the
+/// workspace tests are; without it the tests that need it are ignored).
+#[cfg(feature = "cloth-test-switches")]
+fn switches_off<T>(f: impl FnOnce() -> T) -> T {
+    use deadlock_cloth_authoring::cloth_switches::{with, Switches};
+    with(Switches::OFF, f)
+}
+#[cfg(not(feature = "cloth-test-switches"))]
+fn switches_off<T>(f: impl FnOnce() -> T) -> T {
+    f()
+}
+
+/// A set-up model under the shipped cloth rules: it has moving points, no more
+/// than the cloth takes, the preview predicts it, and every proxy value is a
+/// number inside its range (pull and drag 0 to 1, travel and gravity not below
+/// 0, gravity at most one and a half g in the game's unit).
+fn within_limits(setup: &secondary::Setup, what: &str) {
+    assert!(setup.dynamic_positions > 0 && setup.dynamic_positions <= secondary::MAX_CLOTH_POINTS, "{what}: {} points", setup.dynamic_positions);
+    deadlock_cloth_authoring::preview_cloth::predict(setup).unwrap_or_else(|e| panic!("{what}: {e}"));
+    let proxy = Dmx::parse(setup.proxy.clone()).unwrap();
+    for (key, low, high) in [("cloth_goal_strength$0", 0., 1.), ("cloth_drag$0", 0., 1.), ("cloth_stray_radius$0", 0., f32::MAX), ("cloth_gravity$0", 0., 540.)] {
+        assert!(stream(&proxy, key).iter().all(|v| v.is_finite() && *v >= low && *v <= high), "{what}: {key}");
+    }
+}
+/// The chain of the test below under the shipped cloth rules: every moving
+/// part type sets up, predicts and stays inside the limits.
 #[test]
-fn automatic_parts_have_distinct_motion_and_streamers_have_three_point_ribbon_fits() {
-    let d = Dmx::parse(
-        fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/secondary/chain.dmx"))
-            .unwrap(),
-    )
-    .unwrap();
+fn every_part_type_on_the_chain_sets_up_and_predicts_inside_the_limits_under_the_shipped_cloth_rules() {
+    let d = Dmx::parse(fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/secondary/chain.dmx")).unwrap()).unwrap();
     let source = binding(&d, b"test authority");
     let mut p = project(vec!["garment_root".into()]);
-    let mut settings = BTreeMap::new();
-    for kind in ["hair", "tail", "ear", "cloth", "streamer", "accessory", "breast", "butt", "charm", "rigid"] {
-        p.customization
-            .secondary_motion
-            .as_mut()
-            .unwrap()
-            .part_kinds = Some(BTreeMap::from([("garment_root".into(), kind.into())]));
-        if kind == "rigid" {
-            // A part set to stay still is not simulated at all; with nothing
-            // else moving, motion has to be turned off instead.
-            let error = secondary::setup(&p, &d, Some(&source), &CancellationToken::new()).unwrap_err();
-            assert!(error.to_string().contains("Every moving part is set to stay still"), "{error}");
-            continue;
-        }
-        let setup = secondary::setup(&p, &d, Some(&source), &CancellationToken::new())
-            .unwrap()
-            .unwrap();
+    p.preparation_options.values.insert("breast_motion".into(), true.into());
+    for kind in ["hair", "tail", "ear", "cloth", "streamer", "accessory", "breast", "butt", "charm"] {
+        p.customization.secondary_motion.as_mut().unwrap().part_kinds = Some(BTreeMap::from([("garment_root".into(), kind.into())]));
+        let setup = secondary::setup(&p, &d, Some(&source), &CancellationToken::new()).unwrap().unwrap();
         assert_eq!(setup.parts[0].kind, Kind::parse(kind).unwrap());
-        // The fixture's chain is straight and level: chosen as a tail, it hangs.
-        assert_eq!(setup.parts[0].level_rest.is_some(), kind == "tail");
-        assert_eq!(
-            setup.roll_lock_chains.len(),
-            usize::from(["streamer", "hair", "tail"].contains(&kind))
-        );
-        let proxy = Dmx::parse(setup.proxy).unwrap();
-        assert_eq!(
-            surface::binds(&proxy).unwrap().skeleton,
-            surface::binds(&d).unwrap().skeleton
-        );
-        let enable = stream(&proxy, "cloth_enable$0");
-        // Only a breast writes collision layer maps; every other part type's
-        // proxy has none (as before).
-        let has_layers = proxy.elements.iter().any(|e| e.kind == "DmeVertexData" && e.get("cloth_collision_layer_0$0").is_some());
-        assert_eq!(has_layers, kind == "breast", "{kind}");
-        let goals = stream(&proxy, "cloth_goal_strength$0");
-        let gravity = stream(&proxy, "cloth_gravity$0");
-        assert_eq!(enable.len(), goals.len());
-        assert_eq!(enable.len(), gravity.len());
-        let active = enable
-            .iter()
-            .zip(&gravity)
-            .filter(|(v, _)| **v > 0.)
-            .map(|(_, g)| *g)
-            .collect::<Vec<_>>();
-        // A breast group's hanging parts swing like charms (checked below).
-        // Gravity is written in the game's unit (1 g = 360, as Valve's own cloth).
-        assert!(kind == "breast" || kind == "butt" || active.iter().all(|g| *g
-            == if ["hair", "ear", "charm", "rigid"].contains(&kind) {
-                0.
-            } else {
-                360.
-            }));
-        if kind == "streamer" {
-            assert_eq!(
-                setup.dynamic_positions,
-                3 * setup.groups[0].weighted_bones.len()
-            );
-            assert!(stream(&proxy, "cloth_stray_radius$0")
-                .iter()
-                .any(|v| *v > 0.));
-            let tethers=stream(&proxy,"cloth_suspenders$0");
-            let stretch=stream(&proxy,"cloth_stretch$0");
-            let radius=stream(&proxy,"cloth_stray_radius$0");
-            for i in 0..enable.len() {if enable[i]>0. {
-                assert_eq!(tethers[i],1.);assert_eq!(stretch[i],0.);
-                assert!(goals[i]>=0.0599,"Streamers must not use the old 0.02 tip return");
-                assert!(radius[i] as f64 <= setup.parts[0].chain_length_inches*0.60+0.451);
-            }}
-        }
-        if kind == "tail" {
-            assert!(setup.parts[0].reason.ends_with("straight, level tail in the rest pose: it hangs under gravity"));
-            let tethers = stream(&proxy, "cloth_suspenders$0");
-            let radius = stream(&proxy, "cloth_stray_radius$0");
-            assert!((0..enable.len()).filter(|&i| enable[i] > 0.).all(|i| tethers[i] == 1. && radius[i] > 0.));
-            assert!(setup.preview_nodes.iter().all(|n| n.travel > 0.));
-        }
-        if kind == "breast" {
-            // One breast-sized ring (a slow, soft bounce with bounded travel, no
-            // sag); every other bone of the group, such as a ribbon hanging
-            // from the breast, still gets its own moving nodes.
-            assert_eq!(setup.dynamic_positions, 3 * setup.groups[0].bones.len());
-            let drag = stream(&proxy, "cloth_drag$0");
-            let radius = stream(&proxy, "cloth_stray_radius$0");
-            let breast = (0..enable.len())
-                .filter(|i| enable[*i] > 0. && (goals[*i] - 0.14).abs() < 1e-6)
-                .collect::<Vec<_>>();
-            assert_eq!(breast.len(), 3);
-            // The breast ring collides with no body collider (0 on every
-            // layer); every other point keeps every layer.
-            for layer in 0..4 {
-                let layers = stream(&proxy, &format!("cloth_collision_layer_{layer}$0"));
-                assert_eq!(layers.len(), enable.len());
-                assert!((0..enable.len()).all(|i| layers[i] == if breast.contains(&i) { 0. } else { 1. }));
-            }
-            for &i in &breast {
-                assert!((drag[i] - 0.24).abs() < 1e-6 && gravity[i] == 0. && radius[i] >= 0.38 && radius[i] <= 1.5);
-            }
-            // Pieces hanging from the breast swing like charms: no gravity (a strip
-            // on the chest must not sag through the body) and a bounded swing.
-            let hanging = (0..enable.len()).filter(|i| enable[*i] > 0. && !breast.contains(i)).collect::<Vec<_>>();
-            assert!(!hanging.is_empty());
-            assert!(hanging.iter().all(|&i| gravity[i] == 0. && radius[i] > 0. && radius[i] <= 1.6));
-        }
-        if kind == "butt" {
-            // A small, stiffer bounce than breasts, without gravity, bounded.
-            let radius = stream(&proxy, "cloth_stray_radius$0");
-            let butt = (0..enable.len()).filter(|i| enable[*i] > 0. && (goals[*i] - 0.6).abs() < 1e-6).collect::<Vec<_>>();
-            assert_eq!(butt.len(), 3);
-            assert!(butt.iter().all(|&i| gravity[i] == 0. && radius[i] >= 0.25 && radius[i] <= 1.1));
-            assert!((0..enable.len()).filter(|i| enable[*i] > 0.).all(|i| gravity[i] == 0.));
-        }
-        if kind == "charm" {
-            // A light, quick-settling swing: the pivot stays on its anchor, the
-            // rest swings with damping, no gravity and a small travel limit.
-            let drag = stream(&proxy, "cloth_drag$0");
-            let radius = stream(&proxy, "cloth_stray_radius$0");
-            let swinging = (0..enable.len()).filter(|i| enable[*i] > 0. && goals[*i] < 1.).collect::<Vec<_>>();
-            assert!(!swinging.is_empty());
-            for &i in &swinging {
-                assert!(goals[i] >= 0.3 && goals[i] <= 0.5 + 1e-6 && drag[i] >= 0.3 - 1e-6 && radius[i] >= 0.2 && radius[i] <= 1.6, "{i}");
-            }
-        }
-        settings.insert(kind, goals);
+        within_limits(&setup, kind);
     }
-    assert_ne!(settings["hair"], settings["streamer"]);
-    assert_ne!(settings["tail"], settings["cloth"]);
-    assert_eq!(
-        parts::analyze(
-            &d,
-            &secondary::reviewed_groups(&d, &["garment_root".into()], &source).unwrap(),
-            &BTreeMap::new(),
-            &CancellationToken::new()
+}
+
+#[test]
+#[cfg_attr(not(feature = "cloth-test-switches"), ignore = "needs the feature cloth-test-switches")]
+fn automatic_parts_have_distinct_motion_and_streamers_have_three_point_ribbon_fits_with_the_cloth_rules_off() {
+    switches_off(|| {
+        let d = Dmx::parse(
+            fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/secondary/chain.dmx"))
+                .unwrap(),
         )
-        .unwrap()[0]
-            .kind,
-        Kind::Cloth
-    );
+        .unwrap();
+        let source = binding(&d, b"test authority");
+        let mut p = project(vec!["garment_root".into()]);
+        // A part typed Breast moves only with Breast motion on.
+        p.preparation_options.values.insert("breast_motion".into(), true.into());
+        let mut settings = BTreeMap::new();
+        for kind in ["hair", "tail", "ear", "cloth", "streamer", "accessory", "breast", "butt", "charm", "rigid"] {
+            p.customization
+                .secondary_motion
+                .as_mut()
+                .unwrap()
+                .part_kinds = Some(BTreeMap::from([("garment_root".into(), kind.into())]));
+            if kind == "rigid" {
+                // A part set to stay still is not simulated at all; with nothing
+                // else moving, motion has to be turned off instead.
+                let error = secondary::setup(&p, &d, Some(&source), &CancellationToken::new()).unwrap_err();
+                assert!(error.to_string().contains("Every moving part is set to stay still"), "{error}");
+                continue;
+            }
+            let setup = secondary::setup(&p, &d, Some(&source), &CancellationToken::new())
+                .unwrap()
+                .unwrap();
+            assert_eq!(setup.parts[0].kind, Kind::parse(kind).unwrap());
+            // The fixture's chain is straight and level: chosen as a tail, it hangs.
+            assert_eq!(setup.parts[0].level_rest.is_some(), kind == "tail");
+            assert_eq!(
+                setup.roll_lock_chains.len(),
+                usize::from(["streamer", "hair", "tail"].contains(&kind))
+            );
+            let proxy = Dmx::parse(setup.proxy).unwrap();
+            assert_eq!(
+                surface::binds(&proxy).unwrap().skeleton,
+                surface::binds(&d).unwrap().skeleton
+            );
+            let enable = stream(&proxy, "cloth_enable$0");
+            // Only a breast writes collision layer maps; every other part type's
+            // proxy has none (as before).
+            let has_layers = proxy.elements.iter().any(|e| e.kind == "DmeVertexData" && e.get("cloth_collision_layer_0$0").is_some());
+            assert_eq!(has_layers, kind == "breast", "{kind}");
+            let goals = stream(&proxy, "cloth_goal_strength$0");
+            let gravity = stream(&proxy, "cloth_gravity$0");
+            assert_eq!(enable.len(), goals.len());
+            assert_eq!(enable.len(), gravity.len());
+            let active = enable
+                .iter()
+                .zip(&gravity)
+                .filter(|(v, _)| **v > 0.)
+                .map(|(_, g)| *g)
+                .collect::<Vec<_>>();
+            // A breast group's hanging parts swing like charms (checked below).
+            // Gravity is written in the game's unit (1 g = 360, as Valve's own cloth).
+            assert!(kind == "breast" || kind == "butt" || active.iter().all(|g| *g
+                == if ["hair", "ear", "charm", "rigid"].contains(&kind) {
+                    0.
+                } else {
+                    360.
+                }));
+            if kind == "streamer" {
+                assert_eq!(
+                    setup.dynamic_positions,
+                    3 * setup.groups[0].weighted_bones.len()
+                );
+                assert!(stream(&proxy, "cloth_stray_radius$0")
+                    .iter()
+                    .any(|v| *v > 0.));
+                let tethers=stream(&proxy,"cloth_suspenders$0");
+                let stretch=stream(&proxy,"cloth_stretch$0");
+                let radius=stream(&proxy,"cloth_stray_radius$0");
+                for i in 0..enable.len() {if enable[i]>0. {
+                    assert_eq!(tethers[i],1.);assert_eq!(stretch[i],0.);
+                    assert!(goals[i]>=0.0599,"Streamers must not use the old 0.02 tip return");
+                    assert!(radius[i] as f64 <= setup.parts[0].chain_length_inches*0.60+0.451);
+                }}
+            }
+            if kind == "tail" {
+                assert!(setup.parts[0].reason.ends_with("straight, level tail in the rest pose: it hangs under gravity"));
+                let tethers = stream(&proxy, "cloth_suspenders$0");
+                let radius = stream(&proxy, "cloth_stray_radius$0");
+                assert!((0..enable.len()).filter(|&i| enable[i] > 0.).all(|i| tethers[i] == 1. && radius[i] > 0.));
+                assert!(setup.preview_nodes.iter().all(|n| n.travel > 0.));
+            }
+            if kind == "breast" {
+                // One breast-sized ring (a slow, soft bounce with bounded travel, no
+                // sag); every other bone of the group, such as a ribbon hanging
+                // from the breast, still gets its own moving nodes.
+                assert_eq!(setup.dynamic_positions, 3 * setup.groups[0].bones.len());
+                let drag = stream(&proxy, "cloth_drag$0");
+                let radius = stream(&proxy, "cloth_stray_radius$0");
+                let breast = (0..enable.len())
+                    .filter(|i| enable[*i] > 0. && (goals[*i] - 0.14).abs() < 1e-6)
+                    .collect::<Vec<_>>();
+                assert_eq!(breast.len(), 3);
+                // The breast ring collides with no body collider (0 on every
+                // layer); every other point keeps every layer.
+                for layer in 0..4 {
+                    let layers = stream(&proxy, &format!("cloth_collision_layer_{layer}$0"));
+                    assert_eq!(layers.len(), enable.len());
+                    assert!((0..enable.len()).all(|i| layers[i] == if breast.contains(&i) { 0. } else { 1. }));
+                }
+                for &i in &breast {
+                    assert!((drag[i] - 0.24).abs() < 1e-6 && gravity[i] == 0. && radius[i] >= 0.38 && radius[i] <= 1.5);
+                }
+                // Pieces hanging from the breast swing like charms: no gravity (a strip
+                // on the chest must not sag through the body) and a bounded swing.
+                let hanging = (0..enable.len()).filter(|i| enable[*i] > 0. && !breast.contains(i)).collect::<Vec<_>>();
+                assert!(!hanging.is_empty());
+                assert!(hanging.iter().all(|&i| gravity[i] == 0. && radius[i] > 0. && radius[i] <= 1.6));
+            }
+            if kind == "butt" {
+                // A small, stiffer bounce than breasts, without gravity, bounded.
+                let radius = stream(&proxy, "cloth_stray_radius$0");
+                let butt = (0..enable.len()).filter(|i| enable[*i] > 0. && (goals[*i] - 0.6).abs() < 1e-6).collect::<Vec<_>>();
+                assert_eq!(butt.len(), 3);
+                assert!(butt.iter().all(|&i| gravity[i] == 0. && radius[i] >= 0.25 && radius[i] <= 1.1));
+                assert!((0..enable.len()).filter(|i| enable[*i] > 0.).all(|i| gravity[i] == 0.));
+            }
+            if kind == "charm" {
+                // A light, quick-settling swing: the pivot stays on its anchor, the
+                // rest swings with damping, no gravity and a small travel limit.
+                let drag = stream(&proxy, "cloth_drag$0");
+                let radius = stream(&proxy, "cloth_stray_radius$0");
+                let swinging = (0..enable.len()).filter(|i| enable[*i] > 0. && goals[*i] < 1.).collect::<Vec<_>>();
+                assert!(!swinging.is_empty());
+                for &i in &swinging {
+                    assert!(goals[i] >= 0.3 && goals[i] <= 0.5 + 1e-6 && drag[i] >= 0.3 - 1e-6 && radius[i] >= 0.2 && radius[i] <= 1.6, "{i}");
+                }
+            }
+            settings.insert(kind, goals);
+        }
+        assert_ne!(settings["hair"], settings["streamer"]);
+        assert_ne!(settings["tail"], settings["cloth"]);
+        assert_eq!(
+            parts::analyze(
+                &d,
+                &secondary::reviewed_groups(&d, &["garment_root".into()], &source).unwrap(),
+                &BTreeMap::new(),
+                &CancellationToken::new()
+            )
+            .unwrap()[0]
+                .kind,
+            Kind::Cloth
+        );
+    })
 }
 #[test]
-#[ignore = "requires supplied accepted TangTang DMX, native output and original authority"]
-fn accepted_tangtang_automatic_replay() {
+#[ignore = "requires supplied accepted reference DMX, native output and original authority"]
+fn accepted_reference_automatic_replay() {
     let d = Dmx::parse(fs::read(std::env::var("DMB_AUTO_DMX").unwrap()).unwrap()).unwrap();
     let original = fs::read(std::env::var("DMB_AUTO_ORIGINAL").unwrap()).unwrap();
     let native = fs::read(std::env::var("DMB_AUTO_NATIVE").unwrap()).unwrap();
@@ -226,7 +272,7 @@ fn accepted_tangtang_automatic_replay() {
     assert!(setup.reused_accepted_reference);
     assert_eq!(setup.groups.len(), 38);
     assert_eq!(setup.roll_lock_chains.len(), 2);
-    assert_eq!(setup.proxy_sha256, secondary::TANG_REFERENCE_PROXY);
+    assert_eq!(setup.proxy_sha256, secondary::REFERENCE_PROXY_SHA256);
     let selected = setup
         .groups
         .iter()

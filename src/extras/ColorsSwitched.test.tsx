@@ -1,6 +1,7 @@
 /** Extras → Colors with the color switches on, as in the app (heroColorRanges.ts COLOR_SWITCHES): a
  * grey pick given a new color and This part only / Everywhere this color; and what the page shows
- * when a switch is turned off (test override only). The 3D view is a stub; the scene is a made-up mesh of two separate
+ * when a switch is turned off (test override only). The image is ready for a click at once (no
+ * button starts a pick). The 3D view is a stub; the scene is a made-up mesh of two separate
  * quads over a 16 × 16 fake texture (rows 0–7 blue, 8–11 red, 12–15 grey). */
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -43,14 +44,9 @@ const scene = vi.hoisted(() => {
 });
 vi.mock("./colorScenes", async (original) => {
   const actual = await original<typeof import("./colorScenes")>();
-  return {
-    ...actual,
-    useScene: () => ({
-      status: "ready",
-      message: "",
-      scene: { buffer: scene.buffer, dataOffset: 0, metadata: { meshes: [{ material: "models/heroes_staging/haze/materials/hazev2.vmat", target: "models/heroes_staging/haze/materials/hazev2.vmat_c", positions: scene.positions, uvs: scene.uvs, indices: scene.indices }], bounds: { min: [0, 0, 0], max: [11, 1, 1] } } },
-    }),
-  };
+  // One object for every draw, as the page keeps a loaded scene.
+  const packet = { buffer: scene.buffer, dataOffset: 0, metadata: { meshes: [{ material: "models/heroes_staging/haze/materials/hazev2.vmat", target: "models/heroes_staging/haze/materials/hazev2.vmat_c", positions: scene.positions, uvs: scene.uvs, indices: scene.indices }], bounds: { min: [0, 0, 0], max: [11, 1, 1] } } };
+  return { ...actual, useScene: () => ({ status: "ready", message: "", scene: packet }) };
 });
 vi.mock("./ColorScene", () => ({ default: () => <div data-testid="scene" /> }));
 
@@ -96,6 +92,8 @@ async function openTexture(project: Project) {
   fireEvent.click(screen.getByRole("tab", { name: /Colors/ }));
   fireEvent.click(within(screen.getByRole("listbox", { name: "Materials" })).getByRole("option", { name: /hazev2/ }));
   await screen.findByTestId("scene");
+  // The material's image is read (its thumbnail shows) before anything is clicked in it.
+  await waitFor(() => expect(within(screen.getByRole("listbox", { name: "Materials" })).getByRole("option", { selected: true }).querySelector("img")).not.toBeNull());
   fireEvent.click(screen.getByRole("radio", { name: "Texture" }));
 }
 function chooseColor(hex: string) {
@@ -108,7 +106,6 @@ function chooseColor(hex: string) {
 describe("Colors: give a grey a new color (switch set_colour)", () => {
   it("accepts a grey pick, says it is given the color, and saves a range that turns the grey into it", async () => {
     await openTexture(heroWith({}));
-    fireEvent.click(screen.getByRole("button", { name: "Recolor another color" }));
     fireEvent.click(document.querySelectorAll(".color-texture-stage")[0], { clientX: 10, clientY: 35 });
     expect(screen.queryByText(/That spot is grey/)).not.toBeInTheDocument();
     expect(screen.getByText(/has no hue of its own/)).toBeInTheDocument();
@@ -128,7 +125,6 @@ describe("Colors: give a grey a new color (switch set_colour)", () => {
 describe("Colors: This part only (switch part_only)", () => {
   it("offers This part only and Everywhere this color with their shares and saves the spot only for the part", async () => {
     await openTexture(heroWith({}));
-    fireEvent.click(screen.getByRole("button", { name: "Recolor another color" }));
     fireEvent.click(document.querySelectorAll(".color-texture-stage")[0], { clientX: 10, clientY: 10 });
     const choice = screen.getByRole("radiogroup", { name: "The new color: what it changes" });
     // Quad A is pixels 2–5 across and 1–6 down; with one pixel of reach 6 × 8 of the 256: 19%.
@@ -146,15 +142,29 @@ describe("Colors: This part only (switch part_only)", () => {
     fireEvent.click(within(scope).getByRole("radio", { name: /This part only/ }));
     expect(ranges()![0].part).toEqual({ u: 0.25, v: 0.25 });
   });
+  it("says at the pointer whether a click recolors this part or the color everywhere", async () => {
+    await openTexture(heroWith({}));
+    const image = document.querySelectorAll(".color-texture-stage")[0];
+    const label = () => document.querySelector(".color-point-label");
+    fireEvent.pointerMove(image, { clientX: 10, clientY: 10 });
+    await waitFor(() => expect(label()).toHaveTextContent("This blue on this part"));
+    await waitFor(() => expect(screen.getByText("what a click here recolors · 19% of hazev2")).toBeInTheDocument());
+    expect(label()).toHaveTextContent("19% of hazev2");
+    // u 0.5 lies between the quads: no part there, so a click recolors the color everywhere.
+    fireEvent.pointerMove(image, { clientX: 20, clientY: 10 });
+    await waitFor(() => expect(label()).toHaveTextContent("This blue everywhere"));
+    await waitFor(() => expect(screen.getByText("what a click here recolors · 50% of hazev2")).toBeInTheDocument());
+    fireEvent.pointerLeave(image);
+    expect(label()).toBeNull();
+  });
   it("picks everywhere when the spot is on no part, and a choice of Everywhere saves no spot", async () => {
     await openTexture(heroWith({}));
-    fireEvent.click(screen.getByRole("button", { name: "Recolor another color" }));
     // u 0.5 lies between the quads.
     fireEvent.click(document.querySelectorAll(".color-texture-stage")[0], { clientX: 20, clientY: 10 });
     expect(screen.getByText(/That spot is on no part of the model/)).toBeInTheDocument();
     chooseColor("#E2B23A");
     expect(ranges()![0]).not.toHaveProperty("part");
-    fireEvent.click(screen.getByRole("button", { name: "Recolor another color" }));
+    // The image is ready for the next click as soon as the first is kept.
     fireEvent.click(document.querySelectorAll(".color-texture-stage")[0], { clientX: 10, clientY: 10 });
     fireEvent.click(within(screen.getByRole("radiogroup", { name: "The new color: what it changes" })).getByRole("radio", { name: /Everywhere this color/ }));
     chooseColor("#00C040");
@@ -169,11 +179,9 @@ describe("Colors: a switch turned off (the test override; both are on in the app
     expect(within(screen.getByRole("group", { name: "Range 1" })).getByText(/keeps This part only switched off/)).toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "Range 2" })).getByText(/keeps new colors for grey, white and black switched off/)).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup", { name: /what it changes/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Recolor another color" }));
     fireEvent.click(document.querySelectorAll(".color-texture-stage")[0], { clientX: 10, clientY: 10 });
     expect(screen.queryByRole("radiogroup", { name: /what it changes/ })).not.toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
-    fireEvent.click(screen.getByRole("button", { name: "Recolor another color" }));
     fireEvent.click(document.querySelectorAll(".color-texture-stage")[0], { clientX: 10, clientY: 35 });
     expect(screen.getByText("That spot is grey or white: it has no hue to select or shift.")).toBeInTheDocument();
     expect(hsv(200 / 255, 200 / 255, 200 / 255)[1]).toBe(0);

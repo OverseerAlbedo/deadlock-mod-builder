@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../../src-tauri/crates/deadlock-components/tests/fixtures/color-parts.json";
-import { area, atSpot, mask, MaterialParts, pieces, rangeMasks, type PartMesh } from "./colorParts";
+import { area, atSpot, inside as insideNow, mask, MASK_REACH, MaterialParts, MAX_REPEATS, pieces, rangeMasks, type PartMesh, type UvTriangle } from "./colorParts";
 import { applyRecipe, selectionPixels } from "./colorPixels";
 import { selectionOutline } from "./ColorTextureView";
 import { rangeCoverage } from "./colorCoverage";
@@ -61,5 +61,55 @@ describe("Colors: the part rule", () => {
     const first = parts.mask(0.25, 0.25, 16, 16)!;
     expect(parts.mask(0.25, 0.25, 16, 16)).toBe(first);
     expect(rows(first, 16)).toEqual(fixture.spots[0].masks[0].rows);
+    // Another spot on the same pieces has the same mask, and it is made once.
+    expect(parts.piecesAt(0.26, 0.24)).toEqual(parts.piecesAt(0.25, 0.25));
+    expect(parts.mask(0.26, 0.24, 16, 16)).toBe(first);
+  });
+  it("marks exactly the pixels the rule marks when every pixel of each triangle's box is tested", () => {
+    // The rule as written: every pixel of the box, each asked whether it is inside or within reach.
+    const asWritten = (t: UvTriangle, px: number, py: number, reach: number) => {
+      const [ax, ay, bx, by, cx, cy] = t;
+      const size = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+      if (size === 0 || !Number.isFinite(size)) return false;
+      const sign = size > 0 ? 1 : -1;
+      const edges: [number, number, number, number][] = [[ax, ay, bx, by], [bx, by, cx, cy], [cx, cy, ax, ay]];
+      if (edges.every(([x0, y0, x1, y1]) => ((x1 - x0) * (py - y0) - (y1 - y0) * (px - x0)) * sign >= 0)) return true;
+      return edges.some(([x0, y0, x1, y1]) => {
+        const dx = x1 - x0, dy = y1 - y0, length = dx * dx + dy * dy;
+        if (length === 0) return false;
+        const along = Math.min(1, Math.max(0, ((px - x0) * dx + (py - y0) * dy) / length));
+        const ex = x0 + along * dx - px, ey = y0 + along * dy - py;
+        return ex * ex + ey * ey <= reach * reach;
+      });
+    };
+    const inside = (t: UvTriangle, px: number, py: number, reach: number) => { const answer = asWritten(t, px, py, reach); expect(insideNow(t, px, py, reach)).toBe(answer); return answer; };
+    const byTheBox = (triangles: UvTriangle[], width: number, height: number) => {
+      const out = new Uint8Array(width * height);
+      const wrap = (x: number, size: number) => ((x % size) + size) % size;
+      for (const t of triangles) {
+        const p: UvTriangle = [t[0] * width, t[1] * height, t[2] * width, t[3] * height, t[4] * width, t[5] * height];
+        if (!p.every(Number.isFinite)) continue;
+        const x0 = Math.floor(Math.min(p[0], p[2], p[4]) - MASK_REACH), x1 = Math.min(Math.floor(Math.max(p[0], p[2], p[4]) + MASK_REACH), x0 + MAX_REPEATS * width);
+        const y0 = Math.floor(Math.min(p[1], p[3], p[5]) - MASK_REACH), y1 = Math.min(Math.floor(Math.max(p[1], p[3], p[5]) + MASK_REACH), y0 + MAX_REPEATS * height);
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (inside(p, x + 0.5, y + 0.5, MASK_REACH)) out[wrap(y, height) * width + wrap(x, width)] = 1;
+      }
+      return out;
+    };
+    // A fixed sequence of numbers in 0..1 (the same on every run).
+    let seed = 12345;
+    const next = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    const cases: UvTriangle[][] = [
+      // Small triangles, as most of a model's are.
+      Array.from({ length: 60 }, () => { const u = next(), v = next(); return [u, v, u + next() * 0.06, v + next() * 0.06, u + next() * 0.06, v - next() * 0.06] as UvTriangle; }),
+      // Large and slanted ones, some reaching past the image's edges and some far outside it.
+      Array.from({ length: 24 }, () => [next() * 3 - 1, next() * 3 - 1, next() * 3 - 1, next() * 3 - 1, next() * 3 - 1, next() * 3 - 1] as UvTriangle),
+      // Slivers, flat edges, a triangle with no area, one of a single point and one that is not a number.
+      [[0.1, 0.5, 0.9, 0.5, 0.5, 0.5001], [0.2, 0.2, 0.8, 0.2, 0.5, 0.6], [0.3, 0.1, 0.3, 0.9, 0.31, 0.5], [0.4, 0.4, 0.6, 0.6, 0.8, 0.8], [0.5, 0.5, 0.5, 0.5, 0.5, 0.5], [0.1, 0.1, Number.NaN, 0.2, 0.3, 0.3], [-5.2, 7.9, 9.4, -3.1, 0.5, 0.5]],
+    ];
+    for (const triangles of cases) for (const [width, height] of [[64, 64], [37, 21], [8, 128]]) {
+      expect([...mask(triangles, width, height)], `${triangles.length} triangles at ${width}x${height}`).toEqual([...byTheBox(triangles, width, height)]);
+    }
+    // One triangle at a time too, so no mark of one hides a missing mark of another.
+    for (const triangle of [...cases[1], ...cases[2]]) expect([...mask([triangle], 48, 40)]).toEqual([...byTheBox([triangle], 48, 40)]);
   });
 });

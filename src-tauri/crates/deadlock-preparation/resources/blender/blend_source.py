@@ -44,7 +44,7 @@ def snapshot_blend(bpy, source, destination):
         if not image.users or image.source == 'VIEWER':
             continue
         if image.source not in {'FILE', 'GENERATED'} or getattr(image, 'is_multiview', False):
-            warnings.append('Skipped texture '+image.name+': image sequences, movies, tiled (UDIM) and multiview textures are not imported. Choose an image for that material in Appearance.')
+            warnings.append('Skipped texture '+image.name+': image sequences, movies, tiled (UDIM) and multiview textures are not imported. Choose an image for that material in Appearance & weapons.')
             continue
         if image.packed_file:
             raw = bytes(image.packed_file.data)
@@ -65,10 +65,10 @@ def snapshot_blend(bpy, source, destination):
             warnings.append('Texture file '+str(path)+' for '+image.name+' has a path too long for Blender ('
                             +str(len(str(path).encode('utf-16-le')) // 2)+' characters; Blender can only open paths shorter than 260). '
                             'Its material keeps a flat colour; move the model\'s folder to a shorter path and import again, '
-                            'or choose an image in Appearance.')
+                            'or choose an image in Appearance & weapons.')
             continue
         if not path.is_file():
-            warnings.append('Missing texture file '+str(path)+' for '+image.name+'. Its material keeps a flat colour; choose an image in Appearance or restore the file and import again.')
+            warnings.append('Missing texture file '+str(path)+' for '+image.name+'. Its material keeps a flat colour; choose an image in Appearance & weapons or restore the file and import again.')
             continue
         before = hashlib.sha256(path.read_bytes()).hexdigest()
         image.reload()

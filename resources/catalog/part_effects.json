@@ -3,6 +3,10 @@
     "id": "jetpack",
     "model": "models/heroes_wip/deadpack/deadpack.vmdl",
     "name": "Jetpack effects",
+    "kept_by": {
+      "node": "deadpack_model",
+      "materials": ["deadpack_jetpack", "deadpack_jetpack_glass"]
+    },
     "effects": [
       {
         "top": "particles/abilities/airheart/airheart_jetpack_ambient.vpcf_c",
@@ -56,6 +60,15 @@
           "particles/abilities/airheart/airheart_cooldown_smoke.vpcf_c",
           "particles/abilities/airheart/airheart_cooldown_sparks.vpcf_c",
           "particles/abilities/airheart/airheart_cooldown_sputter.vpcf_c"
+        ]
+      },
+      {
+        "top": "particles/abilities/airheart/airheart_air_dash.vpcf_c",
+        "label": "Burst on an air dash and a wall jump",
+        "parts": [
+          "particles/abilities/airheart/airheart_air_dash.vpcf_c",
+          "particles/abilities/airheart/airheart_air_dash_thruster.vpcf_c",
+          "particles/abilities/airheart/airheart_air_dash_sparks.vpcf_c"
         ]
       }
     ]

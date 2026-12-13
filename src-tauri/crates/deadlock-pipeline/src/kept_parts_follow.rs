@@ -304,7 +304,7 @@ mod tests {
     /// A tested cloth setup (a preset, or a reused tested reference) gets none.
     #[test]
     fn tested_cloth_setups_are_not_changed() {
-        for preset in ["tangtang_reference", "tangtang_r2"] {
+        for preset in [deadlock_project::customization::REFERENCE_PRESET, deadlock_project::customization::TUNED_HAZE_PRESET] {
             assert!(chains(preset, false, &groups(), &[]).is_empty(), "{preset}");
         }
         assert!(chains("automatic", true, &groups(), &[]).is_empty());

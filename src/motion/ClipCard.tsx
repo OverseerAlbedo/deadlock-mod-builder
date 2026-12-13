@@ -4,11 +4,9 @@ import { shownClipName } from './clipNameTexts';
 import { m, mc, t, tc, tp, useT } from '../i18n';
 import { T } from '../i18n/T';
 import { sentences } from '../build/words';
-import type { ResourceReplacement } from '../models';
 import { openFor } from '../dialogs';
 import { api } from '../api';
 import { extensions } from '../components/FilePathInput';
-import { Check } from '../components/CustomizationPages';
 import type { FitReport } from './motionTypes';
 import { seconds, shortPath, STATE_WORDS, type ClipItem, type ClipState } from './motionCatalog';
 import { ReachBadge } from '../components/ReachBadge';
@@ -117,13 +115,14 @@ function FitList({fit}: {fit: FitReport | 'checking' | Error | undefined}) {
   </>;
 }
 
-/** The selected clip's card: replace it, its fit checks, Include in build, Remove, and what the
- * clip is. Writes only through `choose`, `remove` and `include` (the saved row format). */
+/** The selected clip's card: its name with Include in build, the three ways to replace it as tabs,
+ * the shown way's own part, the way on to Build & install, and what the clip is behind a fold.
+ * Writes only through `choose`, `remove` and `include` (the saved row format). */
 /** How the replacement is made: a compiled clip file, made from the user's animation, or taken from an animation already in the game (this hero's own or another hero's). */
 export type ReplacementRoute = 'file' | 'make' | 'taken';
 const ROUTES: readonly [ReplacementRoute, string][] = [['file', m('A compiled clip file')], ['make', m('Make it from my animation')], ['taken', m('A game animation')]];
 
-export function ClipCard({item, state, fit, nothingReplaced, disabled, fail, choose, remove, include, next, route = 'file', setRoute, makePanel, takenPanel}: {
+export function ClipCard({item, state, fit, nothingReplaced, disabled, fail, choose, remove, include, next, route = 'file', setRoute, makePanel, takenPanel, clothNote}: {
   item: ClipItem | null; state: ClipState; fit: FitReport | 'checking' | Error | undefined; nothingReplaced: boolean; disabled: boolean;
   fail: (title: string, error: unknown) => void; choose: (path: string) => void; remove: () => void; include: (on: boolean) => void;
   next?: () => void;
@@ -131,8 +130,11 @@ export function ClipCard({item, state, fit, nothingReplaced, disabled, fail, cho
   route?: ReplacementRoute; setRoute?: (route: ReplacementRoute) => void;
   /** "Make it from my animation", shown on the make route. */
   makePanel?: ReactNode;
-  /** "A game animation", shown on the taken route. */
-  takenPanel?: ReactNode;
+  /** "A game animation", shown on the taken route: given the card's note and its way on, which it
+   * shows at its own end (the note above its last line, the way on at that line's end). */
+  takenPanel?: (slots: {after: ReactNode; link: ReactNode}) => ReactNode;
+  /** The note that the hero's cloth can stay behind under this replacement (`ClothNote`), when it can. */
+  clothNote?: ReactNode;
 }) {
   const t = useT();
   useGameNames();
@@ -144,66 +146,58 @@ export function ClipCard({item, state, fit, nothingReplaced, disabled, fail, cho
   const shownRoute: ReplacementRoute = setRoute ? route : 'file';
   const elsewhere = t('An animation in a Blender, FBX or glTF file can be made into this clip instead (Make it from my animation), or the move taken from an animation already in the game (A game animation).');
   const tone = state === 'replaced' ? 'changed' : state === 'does_not_fit' ? 'attention' : state === 'off' ? 'quiet' : 'ok';
-  const switcher = setRoute && <span className="studio-view-group clip-route" role="group" aria-label={t('How the replacement is made')}>
+  const switcher = setRoute && <div className="clip-tabs" role="group" aria-label={t('How the replacement is made')}>
     {ROUTES.map(([id, label]) => <button key={id} type="button" aria-pressed={shownRoute === id} onClick={() => setRoute(id)}>{t(label)}</button>)}
-  </span>;
-  const heading = row ? t('Your replacement') : t('Replace this clip');
+  </div>;
+  // A saved row is used by the next build: the way on to Build & install ends the card's last line.
+  const link = row && next ? <button type="button" className="tertiary clip-build-link" onClick={next}>{t('Open Build & install')} <span aria-hidden="true">→</span></button> : null;
+  const foot = <>{clothNote}{link && <div className="clip-foot"><span className="clip-foot-grow"/>{link}</div>}</>;
   return <section className="studio-card clip-card" aria-label={t('Clip {name}', {name: shownClipName(entry.name)})}>
     <div className="clip-card-head">
-      <div><h3>{shownClipName(entry.name)}</h3><p className="mono clip-path" title={entry.target}>{shortPath(entry.target)}</p></div>
+      <h3>{shownClipName(entry.name)}</h3>
       <span className="clip-card-marks">{users.length > 0 && CLIP_BADGE && <ReachBadge kind={CLIP_BADGE}/>}<span className={`studio-badge ${tone}`}>{tc('clip state', STATE_WORDS[state])}</span></span>
+      {row && <CardSwitch label={t('Include in build')} value={row.enabled ?? true} onChange={include} disabled={disabled}/>}
     </div>
+    <p className="mono clip-path" title={entry.target}><span dir="ltr">{shortPath(entry.target)}</span></p>
     {users.length > 0 && <p className="hint clip-also-used">{t(ALSO_USED_BY, {heroes: nameList(users.map(shownHero))})}</p>}
+    {switcher}
     {!row && nothingReplaced && <div className="clip-verdict ok"><T text="<strong>Original movement, ready to keep.</strong> Your character uses the hero’s own animations; nothing needs to be done on this page."/></div>}
-    {shownRoute === 'taken' ? <>
-      <h4>{heading}</h4>
-      {switcher}
-      {takenPanel}
-      {row && <ClipInclude row={row} disabled={disabled} include={include} next={next}/>}
-    </> : shownRoute === 'make' ? <>
-      <h4>{heading}</h4>
-      {switcher}
+    {shownRoute === 'taken' ? takenPanel?.({after: clothNote, link}) : shownRoute === 'make' ? <>
       {makePanel}
-      {row && <ClipInclude row={row} disabled={disabled} include={include} next={next}/>}
+      {foot}
     </> : row && !made && !taken ? <>
-      <h4>{t('Your replacement')}</h4>
-      {switcher}
       <ReplacementFile path={row.source ?? ''} label={t('Replacement clip for {name}', {name: shownClipName(entry.name)})} disabled={disabled} choose={choose} remove={remove} fail={fail}/>
       <p className="hint">{sentences(t('A compiled clip (.vnmclip_c), or a .vnmclip that names your animation DMX, made for this hero’s skeleton.'), setRoute ? elsewhere : '')}</p>
       <h4>{t('Does it fit the original?')}</h4>
       <FitList fit={fit}/>
       {authoredSource(row.source) && <p className="hint clip-untried">{t(AUTHORED_UNTRIED)}</p>}
-      <ClipInclude row={row} disabled={disabled} include={include} next={next}/>
+      {foot}
     </> : <>
-      <h4>{heading}</h4>
-      {switcher}
+      {!row && <h4>{t('Replace this clip')}</h4>}
       {made && <p className="hint">{t('This clip is made from your animation now. A compiled clip file chosen here replaces that.')}</p>}
       {taken && <p className="hint">{t('This clip is taken from a game animation now. A compiled clip file chosen here replaces that.')}</p>}
       <ReplaceDrop disabled={disabled} choose={choose} fail={fail}/>
       <p className="hint">{sentences(t('The clip must be made for this hero’s skeleton, with the same length, events and root motion as the original: only the poses may differ.'), setRoute ? elsewhere : '')}</p>
-      {row && <ClipInclude row={row} disabled={disabled} include={include} next={next}/>}
+      {foot}
     </>}
     {item.derived && <p className="hint">{t('The game also keeps a full-pose copy of this clip that its compiler derived from it; that copy stays the game’s.')}</p>}
     {item.unnamed && <p className="hint">{t('No animation graph of this hero names this clip.')}</p>}
-    <h4>{t('About this clip')}</h4>
-    <dl className="clip-about">
-      <dt>{t('Length')}</dt><dd>{seconds(entry.duration)} · {tp(entry.frames, {one: '{count} frame', other: '{count} frames'})}</dd>
-      <dt>{t('Bone tracks')}</dt><dd>{entry.tracks}</dd>
-      <dt>{t('Events')}</dt><dd>{entry.events}</dd>
-      {entry.additive && <><dt>{tc('clip about', 'Kind')}</dt><dd>{t('An additive layer (the game plays it over another pose)')}</dd></>}
-      {entry.ends_where_starts && <><dt>{t('Ends')}</dt><dd>{t('Ends where it starts')}</dd></>}
-      <dt>{t('Clip name')}</dt><dd className="mono">{entry.label}</dd>
-    </dl>
+    <details className="clip-fold clip-about-fold">
+      <summary><span>{t('About this clip')}</span> <small>{seconds(entry.duration)} · {tp(entry.frames, {one: '{count} frame', other: '{count} frames'})} · {tp(entry.tracks, {one: '{count} bone track', other: '{count} bone tracks'})}</small></summary>
+      <dl className="clip-about">
+        <dt>{t('Length')}</dt><dd>{seconds(entry.duration)} · {tp(entry.frames, {one: '{count} frame', other: '{count} frames'})}</dd>
+        <dt>{t('Bone tracks')}</dt><dd>{entry.tracks}</dd>
+        <dt>{t('Events')}</dt><dd>{entry.events}</dd>
+        {entry.additive && <><dt>{tc('clip about', 'Kind')}</dt><dd>{t('An additive layer (the game plays it over another pose)')}</dd></>}
+        {entry.ends_where_starts && <><dt>{t('Ends')}</dt><dd>{t('Ends where it starts')}</dd></>}
+        <dt>{t('Clip name')}</dt><dd className="mono">{entry.label}</dd>
+      </dl>
+    </details>
   </section>;
 }
 
-/** Include in build and the way to Build & install, for any saved row. */
-function ClipInclude({row, disabled, include, next}: {row: ResourceReplacement; disabled: boolean; include: (on: boolean) => void; next?: () => void}) {
-  const t = useT();
-  return <>
-      <div className="clip-include">
-        <Check label={t('Include in build')} value={row.enabled ?? true} onChange={include} disabled={disabled}/>
-      </div>
-      {next && <p className="clip-next hint">{t('Used by the next build.')} <button type="button" onClick={next}>{t('Open Build & install')} <span aria-hidden="true">→</span></button></p>}
-  </>;
+/** A switch of the card with its name before it: a real tick box announced as a switch, named by
+ * its visible label (the look is this card's own). */
+export function CardSwitch({label, value, onChange, disabled}: {label: string; value: boolean; onChange: (value: boolean) => void; disabled: boolean}) {
+  return <label className="motion-switch clip-switch"><span className="clip-switch-label">{label}</span><input type="checkbox" role="switch" checked={value} disabled={disabled} onChange={event => onChange(event.target.checked)}/><span className="motion-switch-track" aria-hidden="true"/></label>;
 }

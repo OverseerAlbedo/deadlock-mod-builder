@@ -60,7 +60,7 @@ export function SeparateGun({project,options,busy,operate,projectPath,saveProjec
       if(!parentPath)throw new Error('Save your project first, so the gun project can be saved next to it.');
       const path=linked?.model===model&&linked.project?linked.project:gunProjectPath(parentPath,model);
       const existing=linked?.model===model&&linked.project?(await api.openProject(linked.project).catch(()=>null))?.project:null;
-      let child=existing??await api.selectHero({...(await api.newProject()).project,name:`${project.name||'character'}_gun`.slice(0,41)},model);
+      let child=existing??await api.selectHero({...(await api.newProject()).project,name:Array.from(`${project.name||'character'}_gun`).slice(0,41).join('')},model);
       const source=gunFile||project.preparation_source;
       child={...child,model_input_mode:'weapon',preparation_source:source,preparation_options:gunFile?{}:asOptions({scene:options.scene}),vpk_number:project.vpk_number,install:false,compile_model:true,build_vpk:true};
       const childAnalysis=await api.preparationInspect(child,source,[0,0,0]);

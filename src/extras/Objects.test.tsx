@@ -5,7 +5,7 @@ import type { Project } from "../models";
 import type { ComponentCatalog } from "../components/AssetCatalog";
 import { HistoryContext, useProjectHistory, useUndoKeys } from "../history/useProjectHistory";
 import { ExtrasWorkspace } from "./ExtrasPage";
-import { COLLISION_NOTE, FIRST_KIND_KEPT, forgetObjects, OWN_COLORS_SHOW } from "./Objects";
+import { COLLISION_NOTE, FIRST_KIND_KEPT, forgetObjects, NO_GAME_LINE, OWN_COLORS_SHOW, SCENERY_LINE } from "./Objects";
 import { CANISTER, canisterAnswer, mcginnisObjects, motionAnswer, blockPacket, BREAK_PIECES_REASON, FOLDERS_REASON, DAGGER, daggerPacket, fitAnswer, greyTalonObjects, hazeObjects, hollidayObjects, KEG, kegAnswer, KEG_KIND, kelvinObjects, solomonObjects, wandPacket, ICE_DOME, NOT_DRAWN_REASON, CUBE, CUBE_KIND, cubeAnswer, viscousObjects, OWL_KIND, TRIANGLE, KEPT_GAME_COLLISION, BISHOP_KIND, KEPT_BREAK_PIECES, FILE_DETAIL_LINES, mcginnisTurretObjects, TURRET_KIND, KEPT_RANGE_MARKERS, KEPT_BODY_GROUP_PARTS } from "./objectFixtures";
 import { BRIEFCASE, BRIEFCASE_KIND, KEPT_GLOW_SHELL, pocketObjects } from "./objectFixtures";
 import { ICE_PATH, ICE_PATH_KIND, KEPT_SHAPE } from "./objectFixtures";
@@ -15,7 +15,7 @@ import { ASSISTANT, ASSISTANT_KIND, KEPT_COLLISION, sinclairObjects } from "./ob
 import { deadmanDannyObjects, MISSILE, MISSILE_KIND, missileAnswer, PER_STATE_LINE } from "./objectFixtures";
 import { abramsObjects, doormanObjects, DOOR, DOOR_FRAME_KIND, DOOR_KIND, GROUND_IMPACT, GROUND_IMPACT_KIND, gravesHandObjects, HAND, HAND_KIND, KEPT_DOOR_FRAME, KEPT_DOOR_PORTAL, KEPT_PIECES } from "./objectFixtures";
 import { GAME_LOOK_ALWAYS, GAME_LOOK_SOMETIMES, KEPT_GAME_ANIMATIONS, KEPT_MATERIAL_ANIMATION_JITTER, LAUNCHPAD, LAUNCHPAD_KIND, mcginnisWallObjects, WALL, WALL_FOUND_BY, WALL_KIND, WALL_PHYSICS } from "./objectFixtures";
-import { OBJECT_MOTION_NOT_READ, OBJECT_NOT_PREPARED, SCENERY_NOTE, type AbilityObjectRow, type ObjectFit, type ObjectMovingView } from "./objectTypes";
+import { OBJECTS_NO_GAME, OBJECT_MOTION_NOT_READ, OBJECT_NOT_PREPARED, SCENERY_NOTE, type AbilityObjectRow, type ObjectFit, type ObjectMovingView } from "./objectTypes";
 import { OBJECT_MOTION_KEPT, ObjectPlayer } from "./ObjectMoving";
 import { itemCatalogFixture } from "./itemFixtures";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
@@ -877,5 +877,12 @@ describe("the player of an object whose animation the build keeps as the game's 
     cleanup();
     render(<ObjectPlayer target="models/abilities/sample_trap.vmdl" load={load} onMotion={() => {}} onFrame={() => {}} onClips={() => {}} plays="yours" />);
     expect(await screen.findByText(/^The game's own animations of this object, played on your model, so you can see each part move before you build\./)).toBeInTheDocument();
+  });
+});
+
+describe("Objects' own lines", () => {
+  it("draw the scenery note and the missing-game line as the back end and the tests name them", () => {
+    expect(SCENERY_LINE).toBe(SCENERY_NOTE);
+    expect(NO_GAME_LINE).toBe(`${OBJECTS_NO_GAME}.`);
   });
 });

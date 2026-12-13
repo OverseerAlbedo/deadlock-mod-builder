@@ -12,7 +12,7 @@ import { nameList, sentences } from './words';
 import { askResetTwice } from './resetQuestions';
 import './installedMods.css';
 
-/** `writes`: how many resets have ended (Installed mods reads its list again after each). `kept`: the line
+/** `writes`: how many resets and rebuilds have ended (Installed mods reads its list again after each). `kept`: the line
  * is a reset's, shown even while the file is out of line (a reset whose write stopped says why, as an install does).
  * `lineState`: the file's state the check right after the line's write found; a later check that finds
  * another state (the file written again by an install, or gone) drops the line, which then no longer holds. */
@@ -57,6 +57,8 @@ export async function rebuildHeroTags(): Promise<void> {
   finally { set({ working: false }); }
   await refreshHeroTags();
   holdLine();
+  // A rebuild may write the file or remove it: the list is read again (as after a reset).
+  set({ writes: store.writes + 1 });
 }
 
 /** Reset all to default…'s first question: how many mods' tags and colors go back (`count`), and, when

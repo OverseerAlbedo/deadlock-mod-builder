@@ -20,7 +20,9 @@ move is set later, on [Step 5: Physics & preview](physics-and-preview.md).
   Physics & preview.
 - **Keep or add breast bones (for breast motion)**: keeps your model's breast
   bones, or adds two where the chest has breasts. If none were found, click
-  **Inspect again to add breast bones**.
+  **Inspect again to add breast bones**. Off for a new model unless
+  **Settings → General → Breast motion for new models** is on. A line under it
+  says **Chest pair found** in green or **No chest pair found** in red.
 - **Keep butt bones (for butt motion)**: shows only when your model has them.
   Off by default.
 

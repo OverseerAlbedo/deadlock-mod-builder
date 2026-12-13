@@ -284,6 +284,46 @@ pub enum Request {
         /// follows the switch in force (its own default is not used).
         #[serde(default)]
         chest_anchor: bool,
+        /// The wider moving-part detection (`wider_detection`), written only
+        /// when on; the worker takes its absence as off, whatever its own
+        /// default.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        wider_detection: bool,
+        /// Shorten the shins finds a knee without skin by its joint
+        /// (`fitting::KNEES_FROM_JOINTS`), written only when on; the worker
+        /// takes its absence as off.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        knees_from_joints: bool,
+        /// Drape fans are kept as chains (`wider_detection::DRAPE_FANS`),
+        /// written only when on; the worker takes its absence as off.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        drape_fans: bool,
+        /// Thigh skin moves onto the hero's thigh twist joints
+        /// (`fitting::THIGH_TWIST`), written only when on; the worker takes
+        /// its absence as off.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        thigh_twist: bool,
+        /// Half of the skin on a model's hip helper joints follows the thigh
+        /// (the project's choice `fitting::HIP_HELPERS`, never in a
+        /// correction), written only when on; the worker takes its absence as
+        /// off.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hip_helpers: bool,
+        /// The thigh's share of the skin at the hip is widened and smoothed
+        /// (the project's choice `fitting::HIP_BLEND`, never in a
+        /// correction), written only when on; the worker takes its absence as
+        /// off.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hip_blend: bool,
+        /// The surface values taken from the model's file
+        /// (`deadlock_project::source_surfaces`), each written only when on;
+        /// the worker takes an absent one as off.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        plain_metal: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        two_sided: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        color_alpha: bool,
         /// The sheet plan the inspection used, repeated here (absent without sheets).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sheets: Option<serde_json::Value>,

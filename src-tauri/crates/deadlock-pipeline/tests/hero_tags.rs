@@ -112,6 +112,19 @@ fn hero_tags_build_without_hero_text_and_hand_their_values_to_the_install() {
     assert!(error.contains("values not saved"), "{error}");
     assert!(!installed.exists());
     service.install(&mut project, &output, false).unwrap();
+    // A slot that is taken, with replacing not allowed, stops the install before the values are saved:
+    // nothing is written, so the app's record keeps no mark of a stopped install.
+    let present = fs::read(&installed).unwrap();
+    let saved: Rc<RefCell<u32>> = Rc::default();
+    let counted = saved.clone();
+    let hook: Rc<shared_package::BeforeCopy> = Rc::new(move |_: &InstallValues| {
+        *counted.borrow_mut() += 1;
+        Ok(())
+    });
+    let error = shared_package::with_before_copy(hook, || service.install(&mut project, &output, false)).unwrap_err().to_string();
+    assert!(error.contains("and replacing it is not allowed"), "{error}");
+    assert_eq!(*saved.borrow(), 0, "no values saved for an install that the taken slot stops");
+    assert_eq!(fs::read(&installed).unwrap(), present, "the installed file is left as it was");
 
     // Another tag stops a reinstall: the package's saved project is checked first.
     let mut changed = project.clone();
@@ -121,7 +134,15 @@ fn hero_tags_build_without_hero_text_and_hand_their_values_to_the_install() {
     // A game update that changed a text file no longer stops it: the app's shared package is made from the current text.
     let folder = hero_tags::folder(Path::new(&w.settings.pak));
     fs::write(folder.join("citadel_heroes_german.txt"), text("German", ["Scharf", "Fliegend", "Neu"])).unwrap();
-    service.install(&mut project, &output, true).unwrap();
+    // Replacing allowed, the taken slot is no stop: the values are saved once, as for a free slot.
+    let replaced: Rc<RefCell<u32>> = Rc::default();
+    let counted = replaced.clone();
+    let hook: Rc<shared_package::BeforeCopy> = Rc::new(move |_: &InstallValues| {
+        *counted.borrow_mut() += 1;
+        Ok(())
+    });
+    shared_package::with_before_copy(hook, || service.install(&mut project, &output, true)).unwrap();
+    assert_eq!(*replaced.borrow(), 1);
     // A build that installs hands the values over in the same way.
     project.install = true;
     let calls: Rc<RefCell<Vec<usize>>> = Rc::default();

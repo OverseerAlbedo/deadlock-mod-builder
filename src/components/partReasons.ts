@@ -1,5 +1,5 @@
 // i18n-area: backend-prepare
-import { getLanguage, m, tc } from '../i18n';
+import { getLanguage, m, t, tc } from '../i18n';
 import { backendTexts } from '../i18n/backendText';
 import { closed } from '../build/words';
 
@@ -22,6 +22,8 @@ export const PART_REASONS = [
   m('Thin, elongated weighted mesh on one connected joint chain'),
   m('No unambiguous part identity; conservative accessory support'),
   m('Hair bun (one round piece of hair, or a bun name); stays still'),
+  m('Breast part; Breast motion is off, so it stays still'),
+  m('Short stiff piece standing out from the shoulder; follows its bone without motion'),
   m('A longer part hangs from this {carrier} bone (reaching {reach} in); it moves with that part, not as a {carrier}'),
   m('Same type as its mirror twin {twin}: a thin, elongated chain whose mesh also touches a moving group the other side does not have'),
   m('Same type as its mirror twin {twin}, a cloth panel'),
@@ -39,8 +41,12 @@ const none = () => '';
 const shown: (reason: string) => string = backendTexts(PART_REASONS, {
   values: { reason: value => shown(value), carrier: value => tc('part kind', value), s: none, v: none },
 });
+/** The reason Analyze gives every part of the Reference hair and cloth preset. It stays word for word in the
+ * analysis (the motion plan a build checks holds it), and the page shows the plain words after it instead. */
+const REFERENCE_PART = 'Complete accepted TangTang rig and streamer reference';
+const REFERENCE_PART_SHOWN = m('Complete accepted reference rig and streamers');
 /** A part's reason in the interface language (as it came when it is not known). */
-export const partReason = (reason: string) => (getLanguage() === 'en' ? reason : shown(reason));
+export const partReason = (reason: string) => (reason === REFERENCE_PART ? t(REFERENCE_PART_SHOWN) : getLanguage() === 'en' ? reason : shown(reason));
 /** The reason as the sentence the part's line starts with: closed with the stop of its own language. */
 export const partReasonSentence = (reason: string) => {
   const text = partReason(reason);

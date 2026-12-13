@@ -26,5 +26,5 @@ export const BUTTON_NAMES={
   checkForProblems:m('Check for problems'),
   prepareModel:m('Prepare model'),
   /** Fit & review after a preparation: prepare again with the current choices. */
-  prepareAgain:m('Prepare again'),
+  prepareAgain:m('Prepare model again'),
 } as const;

@@ -7,7 +7,7 @@ import type { EffectTrees } from "./effectTypes";
 import { ExtrasWorkspace } from "./ExtrasPage";
 import { clearExtraMediaCache } from "./media";
 import { forgetTrees } from "./effectTreesLoad";
-import { partEffectsHidden, shownPartEffects, withPartEffectsHidden, withPartEffectsShown } from "./effectEdits";
+import { partEffectsHidden, partGroupKept, shownPartEffects, withPartEffectsHidden, withPartEffectsShown } from "./effectEdits";
 import { BOMB, CORE, DEBRIS, SMOKE, TRACER, effectTrees, previewAll } from "./effectFixtures";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
 
@@ -27,6 +27,9 @@ const withGroup: EffectTrees = {
   ...effectTrees,
   part_groups: [{ id: "pack", name: "Jetpack effects", effects: [{ target: BOMB, label: "Standing fire", parts: [CORE] }, { target: TRACER, label: "Thrust while flying", parts: [DEBRIS] }] }],
 };
+/** The same group, its part kept when Mesh mapping keeps the node `body` or a piece drawing `pack_metal`. */
+const KEPT_BY = { node: "body", materials: ["pack_metal", "pack_glass"] };
+const keptGroup: EffectTrees = { ...withGroup, part_groups: [{ ...withGroup.part_groups![0], kept_by: KEPT_BY }] };
 const initial = {
   ...reference.cases[1].expected,
   hero_name: "Test hero",
@@ -189,5 +192,71 @@ describe("the saved choice", () => {
     // Paused extras stay paused: the default belongs to the replacement model.
     const paused = { ...initial, customization: { enabled: false } } as unknown as Project;
     expect(withPartEffectsShown(paused, [BOMB], true).customization.enabled).toBe(false);
+  });
+});
+
+/** `project` with the node `body` mapped to `body` and the hero pieces `pieces` (id → switch). */
+const mapped = (body: string | string[], pieces: Record<string, boolean> = {}, project: Project = initial) =>
+  ({ ...project, meshes: { ...project.meshes, body, gun: "@keep" }, ...(Object.keys(pieces).length ? { mesh_pieces: { body: pieces } } : {}) }) as Project;
+const NOZZLE = "pack_metal:pack_nozzles_L";
+
+describe("effects on a part of the hero that Mesh mapping keeps", () => {
+  it("counts the part kept by its node kept whole or a piece of its materials switched on (the Rust cases of part_effects::kept)", () => {
+    const cases: [Project, boolean][] = [
+      [mapped("my_body"), false],
+      [mapped("@keep"), true],
+      [mapped("@disable", { [NOZZLE]: true }), false],
+      [mapped("my_body", { [NOZZLE]: true }), true],
+      [mapped("my_body", { "Pack_Metal+lenses:pack_core": true }), true],
+      [mapped("my_body", { [NOZZLE]: false }), false],
+      [mapped("my_body", { "gun_glass:weapon": true, "head:jaw_0": true }), false],
+      [mapped("my_body", { "head:pack_core": true }), false],
+      [initial, false],
+    ];
+    cases.forEach(([project, expected], index) => expect([index, partGroupKept(project, { kept_by: KEPT_BY })]).toEqual([index, expected]));
+    expect(partGroupKept(mapped("@keep"), {})).toBe(false);
+    expect(partGroupKept(mapped(["a", "b"], { [NOZZLE]: true }), { kept_by: KEPT_BY })).toBe(true);
+  });
+  it("starts every effect shown, stores only what differs from that, and keeps a saved choice", () => {
+    const group = keptGroup.part_groups![0];
+    const kept = mapped("my_body", { [NOZZLE]: true });
+    expect(shownPartEffects(kept, group)).toEqual([BOMB, TRACER]);
+    expect(partEffectsHidden(kept, keptGroup, BOMB)).toEqual([]);
+    // Turning one off saves the one still on; both off saves an empty choice, not nothing.
+    const oneOff = withPartEffectsShown(kept, [BOMB], false, group);
+    expect(oneOff.customization.part_effects).toEqual({ shown: [TRACER] });
+    expect(partEffectsHidden(oneOff, keptGroup, BOMB)).toEqual([CORE]);
+    const allOff = withPartEffectsShown(oneOff, [TRACER], false, group);
+    expect(allOff.customization.part_effects).toEqual({});
+    expect(shownPartEffects(allOff, group)).toEqual([]);
+    // All on again: the default, nothing stored.
+    expect(withPartEffectsShown(allOff, [BOMB, TRACER], true, group).customization).not.toHaveProperty("part_effects");
+    expect(withPartEffectsShown(kept, [BOMB], true, group)).toBe(kept);
+    // A choice saved while the part was not kept stays as saved.
+    const thrustOnly = withPartEffectsShown(initial, [TRACER], true, group);
+    expect(thrustOnly.customization.part_effects).toEqual({ shown: [TRACER] });
+    expect(shownPartEffects(mapped("my_body", { [NOZZLE]: true }, thrustOnly), group)).toEqual([TRACER]);
+    // Not kept: as before.
+    expect(shownPartEffects(mapped("my_body"), group)).toEqual([]);
+  });
+  it("shows the switches on with the sentence that says so, and turning one off is saved", async () => {
+    native.effectTrees.mockResolvedValue(keptGroup);
+    await openEffects(mapped("my_body", { [NOZZLE]: true }));
+    expect(await within(await screen.findByRole("group", { name: "Jetpack effects" })).findByText("Shown by default: Mesh mapping keeps this part of the hero. Turn off any of them to hide it in your mod.")).toBeVisible();
+    expect(switchOf("Standing fire")).toHaveAttribute("aria-checked", "true");
+    expect(switchOf("Thrust while flying")).toHaveAttribute("aria-checked", "true");
+    expect(within(card()).getByRole("button", { name: "Turn all off" })).toBeVisible();
+    expect(updates).toHaveLength(0);
+    fireEvent.click(screen.getByRole("option", { name: /Explode/ }));
+    expect(screen.queryByText(/Hidden in your mod: /)).toBeNull();
+    fireEvent.click(switchOf("Standing fire"));
+    expect(saved().customization.part_effects).toEqual({ shown: [TRACER] });
+    expect(await screen.findByText(/Hidden in your mod: Jetpack effects above turns it on./)).toBeVisible();
+    // One off: Turn all on puts back the default, nothing stored; Turn all off saves the empty choice.
+    fireEvent.click(within(card()).getByRole("button", { name: "Turn all on" }));
+    expect(saved().customization).not.toHaveProperty("part_effects");
+    fireEvent.click(within(card()).getByRole("button", { name: "Turn all off" }));
+    expect(saved().customization.part_effects).toEqual({});
+    expect(switchOf("Thrust while flying")).toHaveAttribute("aria-checked", "false");
   });
 });

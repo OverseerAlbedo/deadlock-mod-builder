@@ -39,11 +39,11 @@ describe('A model prepared with an earlier version of the app',()=>{
     const keep=vi.fn(),next=vi.fn();
     render(<Harness earlier={shins} keep={keep} next={next}/>);
     const card=screen.getByRole('status',{name:'Your model was prepared with an earlier version of the app.'});
-    expect(card).toHaveTextContent('Prepare again');
+    expect(card).toHaveTextContent('Prepare model again');
     expect(card.querySelector('.prep-earlier-badge')).toHaveTextContent('Earlier version');
     expect(card).toHaveTextContent('my_model.dmx still works and builds as it is. Since then the app prepares a model like yours better:');
     expect(card).toHaveTextContent('Feet: with the legs on the hero’s joints, only the shins get shorter now');
-    expect(card).toHaveTextContent('Prepare again to use them. Your other choices stay as they are.');
+    expect(card).toHaveTextContent('Click Prepare model again to use them. Your other choices stay as they are.');
     expect(card.textContent).not.toMatch(/earlier way/);
     expect(screen.queryByText('Your model is prepared.')).toBeNull();
     fireEvent.click(screen.getByRole('button',{name:'Keep it as it is'}));
@@ -51,15 +51,15 @@ describe('A model prepared with an earlier version of the app',()=>{
     fireEvent.click(screen.getByRole('button',{name:/Continue to Appearance & weapons/}));
     expect(next).toHaveBeenCalledOnce();
     native.preparationResume.mockReturnValue(new Promise(()=>{}));
-    fireEvent.click(screen.getByRole('button',{name:'Prepare again'}));
+    fireEvent.click(screen.getByRole('button',{name:'Prepare model again'}));
     expect(native.preparationResume).toHaveBeenCalledOnce();
   });
-  it('prepares again with the current choices from the card’s Prepare again, then the card and the dot are gone',async()=>{
+  it('prepares again with the current choices from the card’s Prepare model again, then the card and the dot are gone',async()=>{
     live();const next=vi.fn();
     render(<Live next={next}/>);
     expect(await screen.findByRole('status',{name:'Your model was prepared with an earlier version of the app.'})).toBeVisible();
     expect(screen.getByTitle('dot')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button',{name:'Prepare again'}));
+    fireEvent.click(screen.getByRole('button',{name:'Prepare model again'}));
     await waitFor(()=>expect(native.preparationAccept).toHaveBeenCalledOnce());
     expect(native.preparationResume).toHaveBeenCalledOnce();
     expect(native.preparationResume.mock.invocationCallOrder[0]).toBeLessThan(native.preparationConvert.mock.invocationCallOrder[0]);
@@ -73,7 +73,7 @@ describe('A model prepared with an earlier version of the app',()=>{
   it('keeps the card and the dot when the preparation stops at a question or fails',async()=>{
     live();native.preparationReview.mockResolvedValue([{tab:'Mapping',message:'Map weighted source bone mixamorig:Hips.'}]);
     const view=render(<Live/>);
-    fireEvent.click(await screen.findByRole('button',{name:'Prepare again'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Prepare model again'}));
     expect(await screen.findByText(/Map weighted source bone mixamorig:Hips\./)).toBeVisible();
     expect(native.preparationConvert).not.toHaveBeenCalled();
     expect(screen.getByRole('status',{name:'Your model was prepared with an earlier version of the app.'})).toBeVisible();
@@ -81,7 +81,7 @@ describe('A model prepared with an earlier version of the app',()=>{
     view.unmount();
     live();native.preparationConvert.mockRejectedValue(new Error('Blender stopped'));
     render(<Live/>);
-    fireEvent.click(await screen.findByRole('button',{name:'Prepare again'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Prepare model again'}));
     await waitFor(()=>expect(native.preparationConvert).toHaveBeenCalledOnce());
     await act(async()=>{await Promise.resolve();});
     expect(native.preparationAccept).not.toHaveBeenCalled();
@@ -98,8 +98,8 @@ describe('A model prepared with an earlier version of the app',()=>{
     expect(lines).toEqual(['Feet: with the legs on the hero’s joints, only the shins get shorter now, so shoes taller than the hero’s feet stand on the floor (Shorten the shins).',
       'Moving parts: long panels that hang from the upper arm (front_L, front_R) are now carried by the chest, so they swing with the body instead of with the arm.']);
     expect(card).toHaveTextContent('my_model.dmx still works and builds as it is. Since then the app prepares a model like yours better:');
-    expect(card).toHaveTextContent('Prepare again to use them. Your other choices stay as they are.');
-    for(const name of ['Prepare again','Keep it as it is']) expect(screen.getByRole('button',{name})).toBeVisible();
+    expect(card).toHaveTextContent('Click Prepare model again to use them. Your other choices stay as they are.');
+    for(const name of ['Prepare model again','Keep it as it is']) expect(screen.getByRole('button',{name})).toBeVisible();
   });
   it('Keep it as it is holds the moving parts too: other parts bring the mark back',async()=>{
     const panels={...shins,moving_parts:['front_L']};

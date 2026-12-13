@@ -94,5 +94,10 @@
   "Every required path in Settings points at the right file or folder. {notes}": "设置中每个必需的路径都指向正确的文件或文件夹。{notes}",
   "Blender is not set: Blender, FBX, glTF and MMD models cannot be prepared until it is.": "尚未设置 Blender：设置之前无法准备 Blender、FBX、glTF 和 MMD 模型。",
   "Blender is not found at its path in Settings: Blender, FBX, glTF and MMD models cannot be prepared until it is.": "在设置中的路径上找不到 Blender：找到之前无法准备 Blender、FBX、glTF 和 MMD 模型。",
-  "Settings → Resource compiler is empty. Choose the Community SDK's own material compiler: {path}.": "“设置 → 资源编译器”为空。请选择社区 SDK 自带的材质编译器：{path}。"
+  "Settings → Resource compiler is empty. Choose the Community SDK's own material compiler: {path}.": "“设置 → 资源编译器”为空。请选择社区 SDK 自带的材质编译器：{path}。",
+  "Model compiler is missing: {path}. Open Settings → Advanced → Downloaded model toolset (older setups) → Set up model compiler…, download or verify the toolset, then click Use this toolset in settings and save.": "缺少模型编译器：{path}。请打开“设置 → 高级 → 下载的模型工具集（旧版设置） → 设置模型编译器…”，下载或验证工具集，然后点击“在设置中使用此工具集”并保存。",
+  "Model compiler is missing: {path}. {why} Open Settings → Advanced → Downloaded model toolset (older setups) → Set up model compiler…, download or verify the toolset, then click Use this toolset in settings and save.": "缺少模型编译器：{path}。{why}请打开“设置 → 高级 → 下载的模型工具集（旧版设置） → 设置模型编译器…”，下载或验证工具集，然后点击“在设置中使用此工具集”并保存。",
+  "Model game configuration is missing: {path}. {why}": "缺少模型的游戏配置：{path}。{why}",
+  "The toolset is incomplete; run Verify existing acquisition in Set up model compiler… and download again if files are missing.": "工具集不完整；请在“设置模型编译器…”中运行“验证已获取的文件”，如有文件缺失请重新下载。",
+  "The toolset itself is {path}; choose that folder.": "工具集本身是 {path}；请选择那个文件夹。"
 }

@@ -18,6 +18,8 @@ pub mod name_pictures;
 pub mod part_effects;
 pub mod presets;
 pub mod reload_door;
+pub mod save_copy;
+pub mod source_surfaces;
 pub mod taken_clip;
 
 use asset_paths::{decode, encode, is_absolute, relative_asset, relative_to, resolve, text};
@@ -92,6 +94,11 @@ pub struct Settings {
     /// "own" (the model's own arms; also when the field is absent) or "fitted"
     /// (arms fitted to the hero). Saved projects keep their own.
     pub default_arms: String,
+    /// Breast motion for a model checked for the first time in a project, or a new model
+    /// file in a project without that choice (Settings → General → Breast motion for new
+    /// models): false (also when the field is absent) starts it off; true starts it on
+    /// where Prepare model finds a chest pair. Saved projects keep their own.
+    pub default_breast_motion: bool,
     /// Load the 3D previews by themselves when their page is shown (off by default).
     pub auto_previews: bool,
     /// The interface language (Settings → Appearance → Language): a language tag such as
@@ -118,6 +125,19 @@ pub const DEFAULT_THEME_GRADIENT: bool = true;
 pub const DEFAULT_FIT_MODES: [&str; 2] = ["preserve_proportions", "match_target"];
 /// The choices of Arms for new models.
 pub const DEFAULT_ARMS: [&str; 2] = ["own", "fitted"];
+/// The refusal of a name `project_name_allowed` does not take.
+pub const PROJECT_NAME_RULE: &str = "Project name must start with a letter or a number and have 1–41 characters, without line breaks or any of \\ / : * ? \" < > |.";
+/// The longest project name, in characters (a character of any script counts one).
+pub const PROJECT_NAME_MAX: usize = 41;
+/// A project name: 1–41 characters of any script, the first a letter or a number, no
+/// control character and none of the characters Windows refuses in a file name (the Save
+/// window suggests `<name>.dmb.json`). The name is display text and a JSON value only:
+/// workspace folders, autosaves and pack names come from the project id and the VPK number.
+pub fn project_name_allowed(name: &str) -> bool {
+    (1..=PROJECT_NAME_MAX).contains(&name.chars().count())
+        && name.chars().next().is_some_and(char::is_alphanumeric)
+        && !name.chars().any(|c| c.is_control() || matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+}
 /// A custom theme: its tokens by name (as the UI's Theme Manager reads them),
 /// the three base colors it was derived from, and which built-in D is its icon.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -157,6 +177,7 @@ impl Default for Settings {
             custom_themes: vec![],
             default_fit_mode: DEFAULT_FIT_MODES[0].into(),
             default_arms: DEFAULT_ARMS[0].into(),
+            default_breast_motion: false,
             auto_previews: false,
             language: String::new(),
             theme_effect: DEFAULT_THEME_EFFECT,
@@ -355,16 +376,8 @@ impl Project {
         {
             return Err(Error::Validation("Invalid project identifier.".into()));
         }
-        if !(1..=41).contains(&self.name.len())
-            || !self.name.as_bytes()[0].is_ascii_alphabetic()
-            || !self
-                .name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b' ')
-        {
-            return Err(Error::Validation(
-                "Project name must start with a letter and contain 1–41 letters, numbers, spaces or underscores.".into(),
-            ));
+        if !project_name_allowed(&self.name) {
+            return Err(Error::Validation(PROJECT_NAME_RULE.into()));
         }
         if self.original_model.is_empty() {
             if require_original {
@@ -685,7 +698,12 @@ impl Project {
             self.original_compiled.clear();
             self.preparation_report.clear();
             self.preparation_blend.clear();
+            // Smoother hips is the model's choice, not the hero's: kept as stored (ticked, unticked
+            // or never chosen), as Make a copy for another hero carries it.
+            let hips: Vec<_> = ["fit_hip_helpers", "fit_hip_blend", "fit_hip_push"].into_iter()
+                .filter_map(|key| self.preparation_options.values.get(key).map(|value| (key.to_owned(), value.clone()))).collect();
             self.preparation_options = PreparationOptions::default();
+            self.preparation_options.values.extend(hips);
         }
         self.hero_name = name;
         self.original_model = path;

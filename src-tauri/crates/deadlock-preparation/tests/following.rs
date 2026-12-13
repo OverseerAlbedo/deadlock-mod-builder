@@ -5,7 +5,7 @@ use deadlock_preparation::{
 use deadlock_project::PreparationOptions;
 use serde_json::{Value, json};
 mod common;
-/// The captured TangTang rig (private assets), or `None` when it is not checked out.
+/// The captured reference rig (optional data), or `None` when it is not checked out.
 fn fixture() -> Option<(Vec<Bone>, Vec<String>, Vec<Bone>)> {
     let v: Value = serde_json::from_str(&common::private_text("fixtures/tangtang-rig.json")?).unwrap();
     Some((
@@ -15,7 +15,7 @@ fn fixture() -> Option<(Vec<Bone>, Vec<String>, Vec<Bone>)> {
     ))
 }
 #[test]
-fn tangtang_groups_resolve_weights_only_after_explicit_secondary_choices() {
+fn reference_rig_groups_resolve_weights_only_after_explicit_secondary_choices() {
     let Some((source, weighted, target)) = fixture() else { return };
     let result =
         automap::suggest(&source, &weighted, &target, &PreparationOptions::default()).unwrap();
@@ -57,7 +57,7 @@ fn tangtang_groups_resolve_weights_only_after_explicit_secondary_choices() {
         .is_empty()
     );
     eprintln!(
-        "TangTang rig: {first}/{} weighted bones assigned initially; {} review groups resolve the rest. This is a rig test, not a converted-model or game test.",
+        "Reference rig: {first}/{} weighted bones assigned initially; {} review groups resolve the rest. This is a rig test, not a converted-model or game test.",
         weighted.len(),
         groups.len()
     );

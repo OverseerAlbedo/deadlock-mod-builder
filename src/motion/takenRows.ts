@@ -36,7 +36,8 @@ export function cleanTaken(taken: TakenClip): TakenClip {
     const at = typeof taken.hold_seconds === 'number' && Number.isFinite(taken.hold_seconds) ? taken.hold_seconds : 0;
     out.hold_seconds = ms(clamp(at, 0, MAX_TAKEN_START));
   }
-  if ((way === 'once' || way === 'hold') && taken.turn === 'camera') out.turn = 'camera';
+  // A turn goes with a way (the build refuses it where the hero is not hovered).
+  if (way && taken.turn === 'camera') out.turn = 'camera';
   return out;
 }
 const WAYS: readonly TakenWay[] = ['loop', 'once', 'hold'];

@@ -16,6 +16,7 @@ import { m, tp, useT } from '../i18n';
 import { nameList } from '../build/words';
 import type { MappingDraw, MappingPick, PartLook } from './MappingScene';
 import { pieceKey, scenePieces } from './pieces';
+import { plainShells } from './gameMeshes';
 import { doorChoice, withDoorChoice } from '../build/reloadDoor';
 import './mapping.css';
 const MappingScene = lazy(() => import('./MappingScene'));
@@ -137,7 +138,8 @@ export function MappingPage({project, update, report, fresh, busy, analyzing = f
   const viewEnd = <>
     {shown && <label className="studio-view-check"><input type="checkbox" checked={showOff} onChange={event => setShowOff(event.target.checked)}/>{t('Show switched-off parts')}</label>}
     {yours && <button type="button" onClick={() => setReset(value => value + 1)}>{t('Reset view')}</button>}
-    {shown && yours && heroKey && heroScene.status === 'idle' && <button type="button" disabled={busy} onClick={() => setHeroWanted(true)}>{t('Show {hero}’s own parts', {hero})}</button>}
+    {/* A long hero name gives way in the bar (mapping.css): the whole text stays its tooltip. */}
+    {shown && yours && heroKey && heroScene.status === 'idle' && <button type="button" className="mapping-hero-parts" title={t('Show {hero}’s own parts', {hero})} disabled={busy} onClick={() => setHeroWanted(true)}>{t('Show {hero}’s own parts', {hero})}</button>}
     {project.dmx && !yours && <button type="button" className="primary" disabled={busy} onClick={() => void load()}>{t('Show my model')}</button>}
   </>;
   const kept = listed ? [...listed.kept, ...listed.choice.filter(name => !shown?.model.meshes.find(node => node.name === name)?.lower_lod)] : [];
@@ -146,6 +148,8 @@ export function MappingPage({project, update, report, fresh, busy, analyzing = f
   // A kept piece the loaded hero's parts hold no faces for is said not to be drawn.
   const piecesNotDrawn = heroScene.status === 'ready' && listed ? listed.pieces.filter(piece => !drawnPieces.has(pieceKey(piece.node, piece.piece.id))) : [];
   // Kept nodes, plus the hero's own pieces kept beside your meshes in the "Kept" group.
+  // Your shown meshes the game draws as a plain shell (no picture, no UV map): often a helper mesh.
+  const shells = listed && yours ? plainShells(yours, project.materials, listed.yours) : [];
   const count = (key: keyof Omit<InGame, 'shows' | 'pieces'>) => !listed ? 0 : key === 'kept' ? listed.kept.length + listed.pieces.length : listed[key].length;
   const legend = listed && <ul className="mapping-legend" aria-label={t('What the colours mean')}>
     {GROUPS.filter(group => group.key !== 'off' || showOff).map(group => <li key={group.key}><span className={`mapping-swatch ${LOOKS[group.key]}`} aria-hidden="true"/>{t(group.label, {hero})}<span className="mapping-count">{count(group.key)}</span></li>)}
@@ -158,6 +162,7 @@ export function MappingPage({project, update, report, fresh, busy, analyzing = f
     {shown && yours && heroScene.status !== 'ready' && heroScene.status !== 'loading' && heroScene.status !== 'failed' && (kept.length > 0 || (listed?.pieces.length ?? 0) > 0) && <p className="hint">{t('{hero}’s own parts (kept, or still needing a choice) are drawn once they are loaded.', {hero})}</p>}
     {carried.length > 0 && <p className="hint">{t('Not drawn here: {parts}. {hero} shows them only while carrying them (another body-group choice).', {parts: nameList(carried), hero})}</p>}
     {notDrawn.length > 0 && <p className="hint">{t('Not drawn here: {parts}. The hero’s 3D view does not show them at first (a gun the game places by animation, or a glow layer).', {parts: nameList(notDrawn)})}</p>}
+    {shells.length > 0 && <p className="hint mapping-plain-shells" role="note">{tp(shells.length, {one: 'Drawn in the game as a plain shell: {meshes}. It has no image and no UV map. If it is a helper mesh (such as a shadow or outline shell), untick it in every row that shows it.', other: 'Drawn in the game as plain shells: {meshes}. They have no image and no UV map. If one is a helper mesh (such as a shadow or outline shell), untick it in every row that shows it.'}, {meshes: nameList(shells)})}</p>}
     {piecesNotDrawn.length > 0 && <p className="hint">{t('Not drawn here: the hero’s own pieces kept beside your meshes ({pieces}). The game draws them with {hero}’s bones and materials.', {pieces: nameList(piecesNotDrawn.map(kept => kept.piece.label)), hero})}</p>}
   </>;
   const view = <StudioView title={t('How your model looks in game')} className="mapping-view" bar={viewBar} barEnd={viewEnd} footer={footer}>
@@ -206,7 +211,7 @@ export function MappingPage({project, update, report, fresh, busy, analyzing = f
   const levels = shown && <section className="mapping-levels" id="build-settings" aria-label={t('Detail levels')}>
     <h2>{t('Detail levels')}</h2>
     <SelectField label={t('LOD strategy')} value={project.lod_strategy} values={[['choose', t('Choose a strategy…')], ['reuse', t('Reuse replacement at original levels')], ['preserve', t('Preserve original lower-detail meshes')], ['single', t('Single level')], ['disable', t('Disable additional levels')], ['custom', t('Use custom mesh mappings')]]} onChange={lod_strategy => update({...project, lod_strategy: lod_strategy as Project['lod_strategy'], review_lods: false})} disabled={busy}/>
-    <Check id="lod-review" label={t('I have reviewed the LOD appearance and performance tradeoffs')} value={project.review_lods} onChange={review_lods => update({...project, review_lods})} disabled={busy}/>
+    <Check id="lod-review" label={t('I have reviewed the detail levels')} value={project.review_lods} onChange={review_lods => update({...project, review_lods})} disabled={busy}/>
     <p className="hint">{t('No simplified geometry is generated by changing this strategy. Original lower-detail meshes can restore the original appearance at a distance.')}</p>
   </section>;
   const explain = shown && <Disclosure title={t('What the suggestion does')} hint={t('Your meshes on the body, the hero’s other parts off, its gun and carried objects kept')}>

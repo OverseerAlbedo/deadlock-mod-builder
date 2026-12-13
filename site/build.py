@@ -18,7 +18,9 @@ and its own pages below its prefix (zh-cn/). Pages that exist in several
 languages point at each other with hreflang links, and every page has a
 language menu in its header. Every page of docs/handbook/ needs its Chinese twin in
 docs/zh-CN/handbook/ with the same headings, pictures and Handbook links
-(check_handbook_pairs); the twin takes the English page's heading ids.
+(check_handbook_pairs); the twin takes the English page's heading ids. The glossary
+is the exception for headings: each language lists its words in its own order under
+its own letters (OWN_ORDER_PAGES).
 """
 
 from __future__ import annotations
@@ -107,6 +109,9 @@ def tutorial_of(lang: Language) -> Page:
 
 HANDBOOK_DIR = "docs/handbook"
 ZH_HANDBOOK_DIR = "docs/zh-CN/handbook"
+# Handbook pages whose Chinese twin lists its entries in Chinese (pinyin) order under its
+# own letter headings: their headings are not compared and keep their own ids.
+OWN_ORDER_PAGES = {"glossary.md"}
 
 
 def handbook_twins() -> list[tuple[str, str]]:
@@ -145,8 +150,8 @@ def handbook_outline(text: str, source: str, own_dir: str) -> tuple[list[str], l
 
 def check_handbook_pairs() -> None:
     """Every English Handbook page has a Chinese twin with the same headings (count
-    and level, in order), the same pictures and the same links to other Handbook
-    pages (with their #fragments), and both are site pages."""
+    and level, in order; not for OWN_ORDER_PAGES), the same pictures and the same
+    links to other Handbook pages (with their #fragments), and both are site pages."""
     problems = []
     english_pages = {s for s in ENGLISH.docs if s.startswith(HANDBOOK_DIR + "/")}
     chinese_pages = {s for lang in LANGUAGES if lang is not ENGLISH for s in lang.docs if s.startswith(ZH_HANDBOOK_DIR + "/")}
@@ -160,7 +165,7 @@ def check_handbook_pairs() -> None:
             continue
         en = handbook_outline(read_text(english), english, HANDBOOK_DIR)
         zh = handbook_outline(read_text(chinese), chinese, ZH_HANDBOOK_DIR)
-        if en[0] != zh[0]:
+        if en[0] != zh[0] and posixpath.basename(english) not in OWN_ORDER_PAGES:
             problems.append(f"{chinese}: headings {' '.join(zh[0])}; {english} has {' '.join(en[0])}")
         for what, a, b in (("pictures", en[1], zh[1]), ("Handbook links", en[2], zh[2])):
             if sorted(a) != sorted(b):
@@ -177,8 +182,9 @@ def check_handbook_pairs() -> None:
 
 def english_heading_ids(md: MarkdownIt, source: str) -> list[str]:
     """The heading ids of a Chinese Handbook page's English twin, in order: the
-    Chinese page gets the same ids, so #fragments work in both languages."""
-    if not source.startswith(ZH_HANDBOOK_DIR + "/"):
+    Chinese page gets the same ids, so #fragments work in both languages. None for
+    OWN_ORDER_PAGES: their headings are their own."""
+    if not source.startswith(ZH_HANDBOOK_DIR + "/") or posixpath.basename(source) in OWN_ORDER_PAGES:
         return []
     english = f"{HANDBOOK_DIR}/{posixpath.basename(source)}"
     tokens = md.parse(read_text(english), make_env(english, DOC_PAGES[english].path, ENGLISH))

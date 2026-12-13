@@ -46,6 +46,35 @@ floor → Shorten the shins** (and **Line up the ankles**). The other Feet on th
 floor ways would take the legs off the hero's joints again, so they are not
 offered then. See [Which choice: Feet on the floor](choose-feet-on-the-floor.md).
 
+## Smoother hips
+
+Under the Leg joints cards is **Smoother hips when a thigh rises high**, marked
+**recommended**. It keeps the shape of the top of the thigh by the hip when the
+thigh is raised; without it, that part can stand out or dent in. It works with
+either Model fitting choice, on a model with its own skeleton.
+
+A model checked for the first time in a project, or a new model file in a
+project that never had the choice, starts with it ticked. A project made with
+an earlier version keeps it unticked, so its model is prepared as before: a
+line under the box then says that it is recommended. Tick it and click
+**Prepare model again**. The **Legs** chip shows whether it is on, partly on or
+off. Unticked, it stays unticked when the project is saved and opened again.
+
+**Hip details** (closed at first) holds its three fixes; the main box ticks or
+unticks all three:
+
+- **Hip helper joints follow the thigh**: for models that have their own hip
+  helper joints, hung from the pelvis or one joint below it (from a lower-body
+  joint, as many MMD models have them).
+- **Wider skin hand-over from hips to thighs**: also for models without them.
+- **Push-out helper at the front of the hip**: only when your model gets its
+  own arm or ankle bones (**Your model's own arms**, or **Feet on the floor →
+  Shorten the shins**).
+
+After the next conversion, **Prepared output** says in one line which fixes
+were applied, how many hip helper joints were found, and which could not reach
+your model, and why.
+
 ## After changing it
 
 Click **Prepare model** again. The card **Last conversion** then says how far

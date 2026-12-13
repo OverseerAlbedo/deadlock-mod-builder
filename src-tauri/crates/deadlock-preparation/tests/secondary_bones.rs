@@ -528,3 +528,27 @@ fn kept_bones_the_compiler_would_merge_get_distinct_names() {
     // The bones are named as the model names them, without the prefix of kept bones.
     assert!(!error.contains(secondary::PREFIX) && error.contains("Bones 侧裙_0_0 and 前裙_0_0 "), "{error}");
 }
+
+/// A kept bone the model hangs outside its group (a drape fan's joint) is
+/// exported under the bone the preparation hung it from, and only so.
+#[test]
+fn a_kept_bone_hung_in_its_kept_chain_exports_only_with_that_chain() {
+    let data = fixture();
+    let mut source: Vec<Bone> = serde_json::from_value(data["inspection"]["bones"].clone()).unwrap();
+    let weighted: Vec<String> = serde_json::from_value(data["inspection"]["weighted_bones"].clone()).unwrap();
+    let target: Vec<PreparedBone> = serde_json::from_value(data["target"].clone()).unwrap();
+    let options: PreparationOptions = serde_json::from_value(data["options"].clone()).unwrap();
+    let plan = secondary::selection(&source, &weighted, &target.iter().map(Bone::from).collect::<Vec<_>>(), &options).unwrap().unwrap();
+    let prepared: Vec<PreparedBone> = serde_json::from_value(data["report"]["target"].clone()).unwrap();
+    let original = skeleton(&target);
+    let combined = secondary::export_skeleton(&original, &target, &prepared, &source, Some(&plan)).unwrap();
+    // The switch is off: no fans for any choice.
+    assert!(secondary::kept_fans(&source, &weighted, &options).unwrap().is_empty());
+    let tip = source.iter().position(|b| b.name == "tip").unwrap();
+    source[tip].parent = Some("pelvis".into());
+    assert!(secondary::export_skeleton(&original, &target, &prepared, &source, Some(&plan)).is_err());
+    let fans = BTreeMap::from([("tip".to_string(), "helper".to_string())]);
+    assert_eq!(secondary::export_chained_skeleton(&original, &target, &prepared, &source, Some(&plan), &fans).unwrap(), combined);
+    let wrong = BTreeMap::from([("tip".to_string(), "appendage".to_string())]);
+    assert!(secondary::export_chained_skeleton(&original, &target, &prepared, &source, Some(&plan), &wrong).is_err());
+}

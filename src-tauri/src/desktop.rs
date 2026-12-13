@@ -88,8 +88,8 @@ fn get_setup_status(state: AppState<'_>, settings: Settings) -> SetupStatus {
 /// What this copy of the app was built with; the UI hides choices that are not compiled in.
 #[derive(serde::Serialize)]
 pub struct Capabilities {
-    /// The TangTang presets (private data; see deadlock-cloth-authoring/build.rs).
-    pub tangtang_presets: bool,
+    /// The reference presets (optional data; see deadlock-cloth-authoring/build.rs).
+    pub reference_presets: bool,
     /// The included Vindicta cloth reference (optional; copied in by scripts/sync-private-assets.mjs).
     pub vindicta_reference: bool,
 }
@@ -106,7 +106,7 @@ async fn update_installed_mods(state: AppState<'_>, paths: Vec<PathBuf>) -> Resu
 }
 #[tauri::command]
 fn get_capabilities(state: AppState<'_>) -> Capabilities {
-    Capabilities { tangtang_presets: deadlock_pipeline::TANGTANG_PRESETS, vindicta_reference: state.included_reference_available() }
+    Capabilities { reference_presets: deadlock_pipeline::REFERENCE_PRESETS, vindicta_reference: state.included_reference_available() }
 }
 /// Whether the hero has extreme proportions (Shiv, Wraith), for a notice at selection.
 #[tauri::command]
@@ -223,6 +223,16 @@ async fn save_project(
     background(move || app.save_project(&path, project)).await
 }
 #[tauri::command]
+async fn save_project_as(
+    state: AppState<'_>,
+    path: PathBuf,
+    project: Project,
+    current: Option<PathBuf>,
+) -> Result<crate::app::SavedAs> {
+    let app = state.inner().clone();
+    background(move || app.save_project_as(&path, project, current.as_deref())).await
+}
+#[tauri::command]
 async fn analyze_dmx(state: AppState<'_>, path: PathBuf) -> Result<AnalysisResult> {
     let app = state.inner().clone();
     background(move || app.analyze_dmx(&path)).await
@@ -272,6 +282,21 @@ fn get_timing_report(state: AppState<'_>) -> Option<TimingReport> {
 #[tauri::command]
 async fn read_timing_report(path: PathBuf) -> Result<TimingReport> {
     background(move || deadlock_core::timing::read_report(&path).map_err(AppError::from)).await
+}
+/// Step timings → Run: the open project, whose runs are kept from now on.
+#[tauri::command]
+fn set_timing_project(state: AppState<'_>, project: Option<String>) {
+    state.set_timing_project(project);
+}
+#[tauri::command]
+async fn get_timing_runs(state: AppState<'_>, project: String) -> Result<Vec<crate::timing_runs::TimingRun>> {
+    let app = state.inner().clone();
+    background(move || Ok(app.timing_runs(&project))).await
+}
+#[tauri::command]
+async fn read_timing_run(state: AppState<'_>, run_id: String) -> Result<TimingReport> {
+    let app = state.inner().clone();
+    background(move || app.timing_run(&run_id)).await
 }
 #[tauri::command]
 fn get_log_entries(state: AppState<'_>) -> Vec<LogEntry> {
@@ -464,6 +489,7 @@ pub fn run() {
             new_project,
             open_project,
             save_project,
+            save_project_as,
             analyze_dmx,
             preview_dmx,
             preview_source,
@@ -475,6 +501,9 @@ pub fn run() {
             cancel_operation,
             get_timing_report,
             read_timing_report,
+            set_timing_project,
+            get_timing_runs,
+            read_timing_run,
             get_log_entries,
             get_log_text,
             save_log,
@@ -495,6 +524,8 @@ pub fn run() {
             crate::preparation::commands::preparation_accept,
             crate::preparation::commands::preparation_resume,
             crate::preparation::commands::moving_part_bones,
+            crate::preparation::commands::chest_pair_found,
+            crate::preparation::commands::chest_pair_moves,
             crate::preparation::commands::preparation_open_blend,
             crate::preparation::commands::outfit_save,
             crate::preparation::commands::outfit_load,

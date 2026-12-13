@@ -80,7 +80,11 @@ model also refreshes them by itself before it converts.
 
 After a check that passes, **Save mapping preset** on **Fit & review** saves
 your matches. The next time the same rig is prepared for the same hero, the app
-offers them by itself.
+offers them by itself. A preset saved in version 0.14.6 with **Move the whole
+character up or down** and the legs on the hero's joints, a pair that can no
+longer be chosen, loads its matches; the project keeps its own **Feet on the
+floor** choice, and **Notes** says that the preset's pair can no longer be
+chosen.
 
 > **If it goes wrong**
 >

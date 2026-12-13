@@ -14,17 +14,24 @@ export const FADE_IN = 0.12;
 export const FADE_OUT = 0.3;
 /** How much the rest of the character is darkened at most (0.3: to 70%). */
 export const DIM = 0.3;
+/** What the pointer is on before a click (a soft highlight): a steady level without pulses,
+ * reached over FADE_IN, and the rest of the character darkened less. Its map is an outline (the
+ * border at full strength, the inside faint), so the level is that of the border. */
+export const POINT_LEVEL = 0.45;
+export const POINT_DIM = 0.16;
+export const pointLevel = (t: number) => (t <= 0 ? 0 : POINT_LEVEL * Math.min(1, t / FADE_IN));
 /** Bright cyan, and yellow for materials that are already blue-green. */
 export const GLOW_CYAN: Rgb = [0.24, 0.95, 1];
 export const GLOW_YELLOW: Rgb = [1, 0.86, 0.18];
 
-/** The glow level (0–1) `t` seconds after pointing started. */
-export function glowLevel(t: number, reduced: boolean): number {
+/** The glow level (0–1) `t` seconds after pointing started; `steady` is the level kept after
+ * the pulses. */
+export function glowLevel(t: number, reduced: boolean, steady = STEADY): number {
   if (t <= 0) return 0;
   const fade = Math.min(1, t / FADE_IN);
-  if (reduced || t >= PULSE_SECONDS * PULSES) return STEADY * fade;
+  if (reduced || t >= PULSE_SECONDS * PULSES) return steady * fade;
   const phase = (t % PULSE_SECONDS) / PULSE_SECONDS;
-  return (STEADY + (1 - STEADY) * Math.sin(Math.PI * phase)) * fade;
+  return (steady + (1 - steady) * Math.sin(Math.PI * phase)) * fade;
 }
 /** The pulses are still running (the view must keep drawing frames). */
 export const pulsing = (t: number, reduced: boolean) => t < (reduced ? FADE_IN : PULSE_SECONDS * PULSES);

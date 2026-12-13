@@ -13,9 +13,10 @@ own animations. The three buttons under **Replace this clip** choose the way:
 *Motion: the hero's clips in groups on the left, the selected clip playing on your character.*
 
 Opening the page, selecting a clip or switching a view never changes your
-project. The animations of the hero's menu screens (hero select, main menu,
-matchmaking, hero info, shop and the like) are not listed here: they are on the
-[Select screen](#select-screen) page, which edits them the same three ways.
+project. The animations of the hero's menu screens (the hero hovered and
+picked on the hero selection screen, and the shop during a match) are not
+listed here: they are on the [Select screen](#select-screen) page, which edits
+them the same three ways.
 
 ## Browsing and playing clips
 
@@ -23,7 +24,9 @@ The list is read from your game when the page opens (**Load the animation
 list** if it did not). Clips are grouped as **Movement**, **Jumping and
 falling**, **Weapon**, **Abilities**, **Hits and deaths** and **Emotes and
 other**, with readable names made from the game's clip names (the clip name is
-shown under each), a search, and **All** / **Replaced**. Clips that no
+shown under each), a search, and **All** / **Replaced**. A few game clips move
+another way than the direction in their name: their name keeps that direction and
+says how they move after it, as in "Zoomed crouch run, forward left (moves left)". Clips that no
 animation graph of the hero names are folded at the end of their group.
 
 The **Clip player** plays the selected clip on your prepared character, so
@@ -33,18 +36,17 @@ chooses **The game's clip**, **Your clip** (**Your animation** for one made
 from your animation, **Yours** for a game animation) or **Both**,
 where yours plays in full and the game's clip is a see-through figure in step.
 Under the view are Play and Pause, the speeds 1×, ½× and ¼×, the time bar
-(its marks are the clip's events) and **Loop**. The clip plays in place, and hair and cloth are not
+(its marks are the clip's events) and **Repeat preview**. The clip plays in place, and hair and cloth are not
 simulated here; [Physics & preview](MODEL_PREPARATION.md#movement-preview) shows
 them moving.
 
-**About this clip** gives its length and frames, bone tracks, events, whether it
+**About this clip**, a folded line at the end of the card, gives its length and frames, bone tracks, events, whether it
 is an additive layer (the game plays it over another pose) and whether it ends
 where it starts.
 
 ## Replacing a clip with a compiled clip file
 
-1. Select the clip, and under **Replace this clip** keep **A compiled clip
-   file**.
+1. Select the clip and keep the tab **A compiled clip file**.
 2. Drop a compiled clip (`.vnmclip_c`), or a `.vnmclip` that names your
    animation DMX, or choose it with **Choose a file…**. The clip must be made
    for this hero's skeleton, with the same length, events and root motion as
@@ -52,7 +54,7 @@ where it starts.
 3. **Does it fit the original?** lists the checks. The build stops on a clip
    that does not fit. A `.vnmclip` is compiled at build, so its last checks run
    then.
-4. Leave **Include in build** on. A clip that other heroes' own animations play
+4. Leave **Include in build**, at the top of the card, on. A clip that other heroes' own animations play
    too is marked **Also used**, with their names: the game uses one file for
    them all, so they show your replacement as well.
 
@@ -91,12 +93,15 @@ animation moves** and an animation that does not move the hips, the body stays
 where the hero's is: the height rows are greyed and say why. These choices
 shape it:
 
-- **Part that plays:** **All of it, fitted to** the clip's length, or **A part
-  at its own speed**, where you drag where the part starts.
+- **How it plays:** one list, as for a game animation: **Fit it to this
+  animation's length**, or **Play a part at its own speed**, where you drag
+  where the part starts. The chosen way says in one sentence what it does and
+  holds its own controls.
+- **Blend the end into the start** (under the chosen way, also under **Loop** on
+  a menu clip): blends the last part of your animation into its start, so a
+  repeat has no jump; **Blend length** sets how long.
 - **Stay in place** (on by default): travel across the floor is removed,
   because the game moves the hero itself; crouching and hopping stay.
-- **Loop:** blends the last part of your animation into its start, so the loop
-  has no jump; **Blend length** sets how long.
 - **How your pose is carried over:** **As it looks** (arms, legs and head point
   the way they do in your animation) or **Change from my rest pose** (for a rig
   that rests in the hero's own pose: the change from your rest pose is added to
@@ -134,23 +139,25 @@ Blender nor a prepared model; only the player needs your prepared character to
 show the result.
 
 1. Select the clip and choose **A game animation**.
-2. **Take it from:** **Another hero**, or this hero's **own animations**.
-3. **Hero** (another hero only): choose the hero to take the move from. Heroes
-   whose body cannot be carried over to this hero are greyed out with the reason.
-4. **Animation:** choose one of that hero's animations. The same move is listed
+2. **Animation**, the first drop-down: choose whose animation to take, this
+   hero's **own** (the first entry) or another hero. Heroes whose body cannot
+   be carried over to this hero are greyed out with the reason.
+3. The second drop-down: choose one of that hero's animations. The same move is listed
    first (**Same move**, suggested first), then similar moves, the same group
    and the others; animations that cannot be used are at the end with the
    reason. This hero's own animations are listed by kind (menu screens,
    movement, weapon, abilities and so on, each with its count; the buttons over
    the search show one kind), without the clip being replaced and without the
    layers; the search finds a name or a file name.
-5. **Timing:** **Fit it to this animation’s length** plays the whole animation
-   faster or slower to fill the clip; **Play a part at its own speed** plays
-   it at its own speed from **Starts at**, for as long as the clip lasts.
-6. **Arms and hands** (another hero only): **From** the other hero (its arms and
+4. **Arms and hands** (another hero only): **From** the other hero (its arms and
    hands pose as if holding that hero's own weapon) or **Keep** this hero's
    **own** (for this hero's grip on its own weapon). With this hero's own
    animation the whole body follows it.
+5. **How it plays:** **Fit it to this animation’s length** plays the whole
+   animation faster or slower to fill the clip; **Play a part at its own
+   speed** plays it at its own speed from **Starts at**, for as long as the
+   clip lasts. The chosen way says in one sentence what it means for this
+   animation.
 
 The clip keeps this hero's length, events, sounds and travel (how far and how
 fast the move goes), so it always fits the game's clip; **What you get** lists
@@ -161,8 +168,8 @@ three) says so, and **Take all** takes every one of them from the other hero in
 one step.
 
 The body is placed so the feet stand on this hero's floor, except on the menu
-poses the game plays once and holds (hero select, main menu, matchmaking, hero
-reveal and the menu pose some heroes use for them; not the shop and hero info,
+poses the game plays once and holds (hero select, hero reveal and the menu
+pose some heroes use for them; not the shop and hero info,
 which loop). There the body is placed where this hero's own menu pose has it:
 the head at the same height and the hips over the same spot, so the camera of
 this hero's menu scene frames it. Another hero's menu pose may sit or stand on
@@ -171,21 +178,28 @@ something in its own scene; on this hero it then sits or stands on nothing, and
 
 A menu pose the game stores as a single frame (several heroes' hero select or
 menu pose) holds the last pose of the other hero's animation; it has no timing
-to choose, and the player shows it still.
+to choose, and the player shows it still. Where the hero is hovered, the
+animation can also play there once or in a loop at its own length (see below).
 
 ### How a menu clip plays
 
 On a menu clip, a clip made from your animation or taken from a game animation
-has **How it plays**, with only the ways that suit where the game plays the
-clip: **As the game plays it** (fitted to the game's clip, the default), **Play
-once, then stop at the end** (while the hero is hovered on the hero selection
-screen, or at the moment the hero is picked), **Hold one moment** (while the
-hero is hovered; a slider chooses the moment) and **Loop** (in the shop during
-a match). Once and Loop play the whole animation at its own speed and length.
-A bar shows the whole animation, the game's own length and the held moment.
-A game animation held or played once while the hero is hovered can also be
-turned **Towards the camera** under **Turn**, so its chest faces the camera of
-the hero selection screen.
+can also play at its own length. **How it plays** then lists the ways that suit
+where the game plays the clip, after the ones that keep the game's length
+(**Fit it to this animation's length**, the default, and **Play a part at its
+own speed**):
+**Play once, then stop at the end** (while the hero is hovered on the hero
+selection screen, or at the moment the hero is picked), **Loop** (while the
+hero is hovered, and in the shop during a match) and **Hold one moment** (while
+the hero is hovered; a slider chooses the moment). Once and Loop play the whole
+animation at its own speed and length. For a loop while the hero is hovered the
+mod also carries a copy of the hero's menu file from the game with that one
+clip set to repeat: build the mod again after a game update that changes that
+file. A bar under the chosen way shows the whole animation, the game's own
+length and the held moment. A game animation held, played once or looped while
+the hero is hovered can also be turned **Towards the camera** under **Turn**,
+so its chest faces the camera of the hero selection screen; **What you get**
+says by how much it was turned.
 
 Some clips cannot be taken: additive clips (a lean or a layer the game adds on
 top of other clips), and clips the game stores as a single pose (other than the
@@ -226,10 +240,11 @@ drawing itself, or by using its card below lights its box. Opening the page or
 selecting a part never changes your project.
 
 - **Menu animations** lists the clips the game's menu animation graph plays for
-  this hero: the poses it plays once and holds (hero select, main menu,
-  matchmaking) and the moving ones (hero info, shop). A hero has only the ones
-  the game gives it. Each is replaced exactly as on the Motion page, with the same
-  player and the same three ways.
+  this hero: the poses it plays once and holds (hero select) and the moving
+  ones (hero info, shop). A hero has only the ones the game gives it; an
+  animation the game is not known to show on any screen is listed only while
+  your project replaces it. Each is replaced exactly as on the Motion page, with
+  the same player and the same three ways.
 - **Roster picture** is the hero's picture in the hero grid on the left of the
   screen. Replace it with a picture of your own as in Extras → Icons (drop a file,
   choose how it fits). The normal, gloat and injured card pictures stay in

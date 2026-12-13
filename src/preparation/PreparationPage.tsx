@@ -4,9 +4,9 @@ import { m, tp, tpc, useLanguage, useT } from '../i18n';
 import { shownHero } from '../i18n/gameNames';
 import { openFor } from '../dialogs';
 import { api, basename } from '../api';
-import type { DefaultArms, DefaultFit, Project } from '../models';
+import { isReferencePreset, type DefaultArms, type DefaultFit, type Project } from '../models';
 import { idOf, useAutoLoad } from '../preview/autoLoad';
-import { EARLIER_VERSION, floorDefault, floorFor, LEGS_ON_HERO_JOINTS, legFitLine, ownAnklesFor, ROLES, type EarlierLegWay, type FaceReach, type IssueKind, type MappingEntry, type PreparationAnalysis, type PreparationOptions, type PreparationResult, type ReviewIssue, type Role, type Suggestions, type Vec3 } from './models';
+import { EARLIER_VERSION, floorDefault, HIP_FIX_KEYS, floorFor, LEGS_ON_HERO_JOINTS, legFitLine, ownAnklesFor, ROLES, type EarlierLegWay, type FaceReach, type IssueKind, type MappingEntry, type PreparationAnalysis, type PreparationOptions, type PreparationResult, type ReviewIssue, type Role, type Suggestions, type Vec3 } from './models';
 import { earlierLines, earlierValues } from './earlierVersion';
 import { applySuggestions, boneLabelText, changeRole, entryMatchesSearch, pendingFollowing, roleLabel, roleWarnings } from './mapping';
 import type { ModelLabelSet } from '../studio/ModelLabels';
@@ -16,7 +16,7 @@ import { matchRowId } from './panels/MappingPanel';
 import { groupRowId } from './PhysicsBoneChoices';
 import { samePath, weaponDefaults } from './WeaponPanel';
 import { partSprings } from './springs';
-import { physicsGroups, keptPhysicsBones, ownBreastsSuggestion, staleAddedBreasts, switchToOwnBreasts } from './secondary-bones';
+import { chestPairBones, breastMotionOptions, heldBreastRoots, physicsGroups, keptPhysicsBones, ownBreastsSuggestion, staleAddedBreasts, switchToOwnBreasts } from './secondary-bones';
 import { keepDetectedGroups, motionForKept, physicsForRoles, refreshWithRoles, rolesDiffer, rootsRuledOut, sameChoices, withRoleChange } from './savedChoices';
 import { SOURCE_EXTENSIONS } from './sourceFormats';
 import { decodeGltfPreview, type GltfPreview } from '../preview/gltf-packet';
@@ -40,7 +40,7 @@ import { expressionOf } from './expression';
 import { changeCustomization } from '../components/customization';
 import { ViewColumn } from './panels/ViewColumn';
 import { CheckResults, issueSection } from './panels/CheckResults';
-import { pelvisSuggestion, shortLegsSuggestion } from './pelvisPlace';
+import { kneeSuggestion, pelvisSuggestion, shortLegsSuggestion } from './pelvisPlace';
 import { withoutFace } from './faceInGame';
 import { PreparedOutput } from './panels/PreparedOutput';
 import { ActionBar } from './panels/ActionBar';
@@ -66,10 +66,28 @@ export function hasPreparationChoices(project:Project):boolean{
   return Boolean(project.preparation_source||project.preparation_report||project.preparation_blend||Object.keys(options.mapping??{}).length||Object.keys(options.source_roles??{}).length||Object.keys(options.target_roles??{}).length);
 }
 
-export function PreparationPage({project,update,busy,operate,projectPath,saveProject,next,expert=true,defaultFit='preserve_proportions',defaultArms='own',active=true,autoPreviews=false,earlier=null,keepEarlier}:{project:Project;update:(project:Project)=>void;busy:boolean;operate:Operate;
+/** Whether a check takes Breast motion from Settings → Breast motion for new models: the project has no saved choice
+ * (`breast_motion` absent; a saved on or off is kept) and its model is new to it: checked for the first time in the project
+ * (`hasPreparationChoices`) or another model file than the one it was checked with (`sameSource` false). Gun projects never. */
+export function newBreastChoice(project:Project,options:PreparationOptions,sameSource:boolean):boolean{
+  return project.model_input_mode!=='weapon'&&options.breast_motion===undefined&&(!hasPreparationChoices(project)||!sameSource);
+}
+
+/** Whether a check gives a model Smoother hips ticked (all three hip fixes, `fitting.rs HIP_HELPERS`, `HIP_BLEND`,
+ * `HIP_PUSH`): as `newBreastChoice`, the project has no saved hip choice (none of the three stored; a stored on or
+ * off is kept) and its model is new to it, checked for the first time in the project or another model file. Gun
+ * projects never. A project saved before has none stored and keeps them off: its model is not new to it. */
+export function newHipChoice(project:Project,options:PreparationOptions,sameSource:boolean):boolean{
+  return project.model_input_mode!=='weapon'&&HIP_FIX_KEYS.every(key=>options[key]===undefined)&&(!hasPreparationChoices(project)||!sameSource);
+}
+/** The hip choices a project stored (true or false), carried into a fresh set of choices as `breast_motion` is. */
+const storedHips=(options:PreparationOptions):PreparationOptions=>Object.fromEntries(HIP_FIX_KEYS.filter(key=>typeof options[key]==='boolean').map(key=>[key,options[key]]));
+
+export function PreparationPage({project,update,busy,operate,projectPath,saveProject,next,expert=true,defaultFit='preserve_proportions',defaultArms='own',defaultBreastMotion=false,active=true,autoPreviews=false,earlier=null,keepEarlier}:{project:Project;update:(project:Project)=>void;busy:boolean;operate:Operate;
   /** Expert shows every table and tool; Simple shows joint and bone matching only when something needs a choice. */expert?:boolean;
   /** Settings → Default fit for new models: written into a project checked for the first time (`hasPreparationChoices`). */defaultFit?:DefaultFit;
   /** Settings → Arms for new models: written into a project checked for the first time, as `fit_own_arms`. */defaultArms?:DefaultArms;
+  /** Settings → Breast motion for new models (off when absent): how `breast_motion` starts in a new model (`newBreastChoice`). */defaultBreastMotion?:boolean;
   /** The page is shown (App keeps it mounted while hidden). */active?:boolean;
   /** A prepared model made by an earlier version of the app (`useEarlierVersion`), and "Keep it as it is". */earlier?:EarlierLegWay|null;keepEarlier?:()=>void;
   /** Settings → Load 3D previews automatically: the shown 3D view loads by itself after a check. */autoPreviews?:boolean;
@@ -98,15 +116,16 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
   useEffect(()=>{if(result)setHeldReach(result.face_reach??null);},[result]);
   useEffect(()=>()=>{generation.current++;},[]);
   const options=project.preparation_options as PreparationOptions;
-  // The Physics & preview page's own selection, which the group limit counts as Analyze does (a TangTang preset moves every kept group).
-  const motion=project.customization.secondary_motion,motionRoots=motion?.preset==='tangtang_r2'||motion?.preset==='tangtang_reference'?undefined:motion?.roots;
+  // The Physics & preview page's own selection, which the group limit counts as Analyze does (a reference preset moves every kept group).
+  const motion=project.customization.secondary_motion,motionRoots=isReferencePreset(motion?.preset)?undefined:motion?.roots;
   const key=keyOf(project,analysis);
   // The current choices passed Check for problems (Prepare model checks them again).
   const reviewed=issues!==null&&issues.length===0&&reviewKey===key;
   // The check card's line only: a conversion writes its own review confirmation into the accepted choices (and the
   // backend saves them in its own form), so the check also holds for the project as that conversion left it.
   const checkStillHolds=reviewKey===key||(convertedKey!==''&&convertedKey===key);
-  function invalidate(){generation.current++;setIssues(null);setResult(null);setConvertedKey('');setPreparedPreview(null);setSavedPreset('');}
+  /** `keepList`: the check list stays shown (it then reads that the choices changed). */
+  function invalidate(keepList=false){generation.current++;if(!keepList)setIssues(null);setResult(null);setConvertedKey('');setPreparedPreview(null);setSavedPreset('');}
   /** Simple mode's automatic preparation stopped before converting a file without its skeleton
    * (`missing_skeleton`): the notice offers to continue with automatic weights or choose another file. */
   const [skeletonAsk,setSkeletonAsk]=useState(false);
@@ -134,8 +153,8 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
   /** Applies an inspection's suggestions; returns the analysis they now belong to and the updated project.
    * `keepRoles` (Refresh suggestions using my roles, and the refresh Prepare model and Check for problems
    * run after a role change) keeps the user's roles and the project's preparation mode. */
-  function acceptSuggestions(value:PreparationAnalysis,reply:Suggestions,base:PreparationOptions,current:Project=project,keepRoles=false):{analysis:PreparationAnalysis;project:Project}{
-    const {next,shown}=suggestedChoices(value,reply,base,keepRoles);
+  function acceptSuggestions(value:PreparationAnalysis,reply:Suggestions,base:PreparationOptions,current:Project=project,keepRoles=false,breastsOn=false):{analysis:PreparationAnalysis;project:Project}{
+    const {next,shown}=suggestedChoices(value,reply,base,keepRoles,breastsOn);
     setAnalysis(shown);setIssues(null);setResult(null);setPreparedPreview(null);setPage(0);setSelectedBones(new Set());
     inspectedWith.current=choicesKey(next);
     const mode=keepRoles||current.model_input_mode==='weapon'?current.model_input_mode:value.analysis.suggested_mode;
@@ -143,10 +162,14 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
     updateRef.current(updated);
     return {analysis:shown,project:updated};
   }
-  /** The options and the shown analysis that a suggestion reply gives (no state changes). */
-  function suggestedChoices(value:PreparationAnalysis,reply:Suggestions,base:PreparationOptions,keepRoles:boolean):{next:PreparationOptions;shown:PreparationAnalysis}{
+  /** The options and the shown analysis that a suggestion reply gives (no state changes). `breastsOn`: a new model with
+   * Settings → Breast motion for new models on (`newBreastChoice`): Breast motion is turned on where a chest pair is found. */
+  function suggestedChoices(value:PreparationAnalysis,reply:Suggestions,base:PreparationOptions,keepRoles:boolean,breastsOn=false):{next:PreparationOptions;shown:PreparationAnalysis}{
     const refreshed=keepRoles?refreshWithRoles(base,reply):{options:applySuggestions(base,reply),suggestions:reply},suggestions=refreshed.suggestions;
-    const next=physicsForRoles(value.analysis.bones,value.analysis.weighted_bones,refreshed.options),humanoid=value.analysis.humanoid;
+    let next=physicsForRoles(value.analysis.bones,value.analysis.weighted_bones,refreshed.options);const humanoid=value.analysis.humanoid;
+    // Only where this check found a chest pair, as the notices beside Breast motion say (chestPairBones): never on without
+    // one, which would have the next check add breast bones (it adds none to a rig with breast bones of its own).
+    if(breastsOn&&chestPairBones(value.analysis.bones,value.analysis.weighted_bones,next.source_roles??{}).length)next=breastMotionOptions(value.analysis.bones,value.analysis.weighted_bones,next,true);
     // The source rig's own MMD/VRM springs per kept moving part (used only when chosen on the Physics tab).
     const kept=Array.isArray(next.physics_roots)?new Set(next.physics_roots as string[]):new Set<string>();
     const springs=partSprings(physicsGroups(value.analysis.bones,value.analysis.weighted_bones,next).filter(g=>kept.has(g.root)),value.analysis.springs);
@@ -198,8 +221,9 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
     // time gets the setting's arms, also with Match hero proportions (which keeps them unused). A
     // project without a saved choice keeps none: it is converted with the arms fitted to the hero.
     const ownArms=typeof options.fit_own_arms==='boolean'?options.fit_own_arms:firstCheck?defaultArms==='own':undefined;
+    const newBreasts=newBreastChoice(project,options,sameSource),newHips=newHipChoice(project,options,sameSource);
     setInspections(n=>n+1);
-    let choices=value.suggestions,base:PreparationOptions={influence_limit:options.influence_limit??4,fit_mode:fit,arm_skinning:options.arm_skinning??'smooth_twist',complete_mapping:true,...(ownArms!==undefined?{fit_own_arms:ownArms}:{}),...(sameSource&&options.scene?{scene:options.scene}:{}),...(sameSource&&options.weapon?{weapon:options.weapon}:{}),...(options.weapon_source?{weapon_source:options.weapon_source}:{}),...(options.breast_motion!==undefined?{breast_motion:options.breast_motion}:{})};
+    let choices=value.suggestions,base:PreparationOptions={influence_limit:options.influence_limit??4,fit_mode:fit,arm_skinning:options.arm_skinning??'smooth_twist',complete_mapping:true,...(ownArms!==undefined?{fit_own_arms:ownArms}:{}),...(sameSource&&options.scene?{scene:options.scene}:{}),...(sameSource&&options.weapon?{weapon:options.weapon}:{}),...(options.weapon_source?{weapon_source:options.weapon_source}:{}),...(options.breast_motion!==undefined?{breast_motion:options.breast_motion}:{}),...storedHips(options)};
     // A copy made for another hero brings the body roles on the source's bones but no matches:
     // its first check makes the matches again from those roles, keeping every carried choice.
     const copiedRoles=Boolean(project.copied_report)&&Object.keys(options.source_roles??{}).length>0;
@@ -210,7 +234,11 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
       choices=await api.preparationSuggest(value,base);if(version!==generation.current)return undefined;
     }
     setMappingPreview(null);
-    return acceptSuggestions(value,choices,base);
+    // A new model starts with Breast motion off; with the setting on, it is turned on where a chest pair is found.
+    if(newBreasts)base={...base,breast_motion:false};
+    // A new model with its own skeleton starts with Smoother hips ticked (the box is not used without one).
+    if(newHips&&value.analysis.suggested_mode==='rigged_humanoid')base={...base,...Object.fromEntries(HIP_FIX_KEYS.map(key=>[key,true]))};
+    return acceptSuggestions(value,choices,base,project,false,newBreasts&&defaultBreastMotion);
   }
   /** One click: check the choices, convert and use the prepared model. Returns false when something needs attention.
    * `askSkeleton` (Simple mode's automatic path): a file without its skeleton stops after the check,
@@ -268,7 +296,7 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
     if(version===generation.current){setIssues(checked);setReviewKey(keyOf(current,value));}
   });}
   async function savePreset(){if(!analysis||!reviewed)return;const version=generation.current;await operate(m('Mapping preset could not be saved'),async()=>{await api.preparationSaveMappingPreset(analysis,options);if(version===generation.current)setSavedPreset(key);});}
-  async function convert(correction=false){if(!analysis)return;const version=generation.current;await operate(m('Model conversion did not complete'),async()=>{const checked=await api.preparationReview(project,analysis,options);if(version!==generation.current)return;setIssues(checked);setReviewKey(key);if(checked.length)return;const confirmed={...options,reviewed:true,...(Object.keys(options.mapping_anchors??{}).length?{follow_motion_reviewed:true}:{})};const correctionBlend=result?.blend,conversionProject={...(correction&&result?{...project,preparation_blend:result.blend,preparation_report:result.report}:project),preparation_options:asOptions(confirmed)} as Project;setResult(null);setPreparedPreview(null);const value=await api.preparationConvert(conversionProject,analysis,confirmed,correction,correction?correctionBlend:undefined);if(version===generation.current)setResult(value);},true);}
+  async function convert(correction=false){if(!analysis)return;const version=generation.current;await operate(m('Model conversion did not complete'),async()=>{const checked=correction?await api.preparationReview(project,analysis,options,true):await api.preparationReview(project,analysis,options);if(version!==generation.current)return;setIssues(checked);setReviewKey(key);if(checked.length)return;const confirmed={...options,reviewed:true,...(Object.keys(options.mapping_anchors??{}).length?{follow_motion_reviewed:true}:{})};const correctionBlend=result?.blend,conversionProject={...(correction&&result?{...project,preparation_blend:result.blend,preparation_report:result.report}:project),preparation_options:asOptions(confirmed)} as Project;setResult(null);setPreparedPreview(null);const value=await api.preparationConvert(conversionProject,analysis,confirmed,correction,correction?correctionBlend:undefined);if(version===generation.current)setResult(value);},true);}
   async function accept(){if(result)await operate(m('Prepared model could not be accepted'),async()=>{const accepted=await api.preparationAccept(project,result);update(accepted);setConvertedKey(keyOf(accepted,analysis));},true);}
   async function resume(){const version=++generation.current;setSkeletonAsk(false);await operate(m('Saved preparation could not be resumed'),async()=>{await reopen(version);},true);}
   /** Reopens the last preparation (inside an operation); its analysis, or undefined when superseded. */
@@ -360,6 +388,8 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
   }
   const legMeasured=preserving&&result?legFitLine(result.leg_fit):null;
   const usedResult=Boolean(result)&&project.dmx===result?.dmx;
+  // Knees the last conversion left far from the hero's: Fit & review suggests Leg joints "joints" (nothing changes by itself).
+  const kneesAway=preserving&&usedResult?kneeSuggestion(analysis,project,options,result?.leg_fit):null;
   // The frame: top-bar menus, the open Fit & review group, the tab strip with a status word each.
   const menus=useStudioBarMenus<PrepMenu>('prep');
   const [fitGroup,setFitGroup]=useState<FitGroup|null>(null);
@@ -382,11 +412,11 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
   // results suggest switching; nothing changes by itself. The switch is one write (one undo step); the next check or
   // Prepare model inspects the source again without adding bones (`consistentChoices`).
   const ownBreasts=analysis&&project.model_input_mode==='rigged_humanoid'?ownBreastsSuggestion(analysis.analysis.bones,analysis.analysis.weighted_bones,options):[];
-  function chooseOwnBreasts(){if(!ownBreasts.length)return;const next=switchToOwnBreasts(project,ownBreasts);invalidate();update(withOptions(next,next.preparation_options as PreparationOptions));}
+  function chooseOwnBreasts(){if(!ownBreasts.length)return;const next=switchToOwnBreasts(project,ownBreasts);invalidate(true);update(withOptions(next,next.preparation_options as PreparationOptions));}
   const rigged=project.model_input_mode==='rigged_humanoid';
   const offered:PrepPanel[]=(['roles','physics','mapping','weapon','shapes','review'] as PrepPanel[]).filter(id=>!hiddenPanels.includes(id)&&(id!=='shapes'||morphs>0)&&(weaponOnly?id==='weapon'||id==='shapes'||id==='review':(rigged||(id!=='physics'&&id!=='mapping'))&&(id!=='weapon'||weaponTab)));
   const toFix=(id:PrepPanel)=>issues&&reviewKey===key?issues.filter(issue=>issueSection(issue.tab)===id).length:0;
-  const missingGroups=analysis&&options.preserve_physics_bones?undetectedRoots(physics,options).length:0;
+  const missingGroups=analysis&&options.preserve_physics_bones?undetectedRoots(physics,options,heldBreastRoots(analysis.analysis.bones,analysis.analysis.weighted_bones,options)).length:0;
   const keptRoots=Array.isArray(options.physics_roots)?options.physics_roots.length:0;
   const word=(status:string,tone:StudioTone)=>({status,tone});
   const fixWord=(id:PrepPanel)=>{const n=toFix(id);return n?word(tp(n,{other:'{count} to fix'}),'attention'):null;};
@@ -451,7 +481,7 @@ export function PreparationPage({project,update,busy,operate,projectPath,savePro
               {weaponTab&&<StudioTabPanel base="prep" id="weapon" active={activePanel==='weapon'} className="prep-panel"><GunPanel project={project} analysis={analysis} options={options} changeOptions={changeOptions} busy={busy} operate={operate} inspect={inspect} projectPath={projectPath} saveProject={saveProject} update={update}/></StudioTabPanel>}
               {morphs>0&&<StudioTabPanel base="prep" id="shapes" active={activePanel==='shapes'} className="prep-panel"><ShapeKeysPanel analysis={analysis} options={options} project={project} busy={busy} changeOptions={changeOptions} changeExpression={changeExpression}/></StudioTabPanel>}
               <StudioTabPanel base="prep" id="review" active={activePanel==='review'} className="prep-panel">
-                <FitPanel hero={hero} weaponOnly={weaponOnly} options={options} busy={busy} changeOptions={changeOptions} floorChoices={floorChoices} floor={floor} floorDefaultWay={floorDefaultWay} setFloorReset={setFloorReset} legsOnJoints={legsOnJoints} floorConflict={floorConflict} floorReset={floorReset} preserving={preserving} legJoints={legJoints} changeLegJoints={changeLegJoints} legMeasured={legMeasured} analysis={analysis} expert={expert} followingCount={followingCount} reviewed={reviewed} project={project} savePreset={savePreset} savedPreset={savedPreset} presetKey={key} result={result} review={review} prepareModel={prepareModel} group={fitGroup} setGroup={setFitGroup} defaultFit={defaultFit} defaultArms={defaultArms} changeFace={v=>void changeFace(v)} faceReach={result?result.face_reach:heldReach}/>
+                <FitPanel hero={hero} weaponOnly={weaponOnly} options={options} busy={busy} changeOptions={changeOptions} floorChoices={floorChoices} floor={floor} floorDefaultWay={floorDefaultWay} setFloorReset={setFloorReset} legsOnJoints={legsOnJoints} floorConflict={floorConflict} floorReset={floorReset} preserving={preserving} legJoints={legJoints} changeLegJoints={changeLegJoints} legMeasured={legMeasured} kneesAway={kneesAway} analysis={analysis} expert={expert} followingCount={followingCount} reviewed={reviewed} project={project} savePreset={savePreset} savedPreset={savedPreset} presetKey={key} result={result} review={review} prepareModel={prepareModel} group={fitGroup} setGroup={setFitGroup} defaultFit={defaultFit} defaultArms={defaultArms} changeFace={v=>void changeFace(v)} faceReach={result?result.face_reach:heldReach}/>
               </StudioTabPanel>
             </div>
           </div>

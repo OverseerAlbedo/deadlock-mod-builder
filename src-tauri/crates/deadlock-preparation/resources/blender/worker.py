@@ -8,18 +8,19 @@ import shutil
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from algorithms import identify, estimate_landmarks, normalize_weights, deformation_checks, component_count
-from retarget import rest_maps, finger_siblings, finger_joints_apply, foot_turn_applies, foot_turn_record, hero_toe_out, sole_toe_out, anatomical_frames, rigid_attachment_map, NEXT, FIT_MODES, FLOOR_MODES, FLOOR_POLICY, FLOOR_TOLERANCE, floor_corrections, LEG_JOINT_MODES, LEGS_ON_HERO_JOINTS, EVENLY_SCALED, LEG_FLOOR_REFUSED, leg_fit_after_floor, ON_JOINTS_FLOORS, SHINS_NEEDS_JOINTS, shin_corrections, default_floor
+from retarget import rest_maps, finger_siblings, finger_joints_apply, foot_turn_applies, foot_turn_record, hero_toe_out, sole_toe_out, anatomical_frames, rigid_attachment_map, NEXT, FIT_MODES, FLOOR_MODES, FLOOR_POLICY, FLOOR_TOLERANCE, floor_corrections, LEG_JOINT_MODES, LEGS_ON_HERO_JOINTS, EVENLY_SCALED, LEG_FLOOR_REFUSED, leg_fit_after_floor, ON_JOINTS_FLOORS, EARLIER_ON_JOINTS_FLOOR, SHINS_NEEDS_JOINTS, shin_corrections, default_floor
 from exact_bind import rigid_display_matrix, store_bind_metadata, load_correction_bind, METADATA_KEY
 from blend_source import snapshot_blend
 from clothing import validate_garment_binding
 from static_face import apply_static_face, apply_static_shapes
 from material_textures import texture_and_materials
+import material_textures
 from source_springs import source_springs
 from source_helpers import mmd_helpers, helper_receipt, remove_workspace_helpers, uses_linked_libraries, physics_bone_bindings, helper_diagnostic, morph_panels
 from source_rigs import resolve_modular_rigs, append_saved_notice
 from source_compatibility import normalize as normalize_source_rig
-from secondary_bones import selection as secondary_selection, extend_target, on_gun as secondary_on_gun, chest_carried_rest
-from arm_skinning import plan as arm_skin_plan, redistribute as arm_skin_weights, MODES as ARM_SKIN_MODES, POLICY as ARM_SKIN_POLICY
+from secondary_bones import selection as secondary_selection, extend_target, on_gun as secondary_on_gun, chest_carried_rest, drape_fans
+from arm_skinning import plan as arm_skin_plan, redistribute as arm_skin_weights, MODES as ARM_SKIN_MODES, POLICY as ARM_SKIN_POLICY, thigh_plan as thigh_skin_plan, thigh_weights as thigh_skin_weights, THIGH_POLICY, hip_helper_plan, hip_helper_full, hip_helper_rows, HIP_POLICY, hip_blend_plan, hip_blend_rows, HIP_BLEND_POLICY
 from scene_isolation import isolate, last_receipt, apply_pending_modifiers, triangulate_ngons, sampled_uv_first, world_points
 import mesh_export as mx
 from breast_bones import add_breast_bones
@@ -152,9 +153,10 @@ def select_source_rig(meshes, rigs, reports=None):
                       ' unused armatures and combined '+str(len(merged))+' equivalent rest rigs. All character meshes are retained.'})
     return selected
 
-def import_source(path,clear=True,allow_shape_keys=False,helper_reports=None,scene=None,weapon_model=False):
+def import_source(path,clear=True,allow_shape_keys=False,helper_reports=None,scene=None,weapon_model=False,correction=False):
     if clear:bpy.ops.wm.read_factory_settings(use_empty=True)
     prior=set(bpy.context.scene.objects)
+    known=material_textures.known_materials(bpy)
     suffix=Path(path).suffix.lower()
     if suffix in {'.glb','.gltf'}:
         properties = bpy.ops.import_scene.gltf.get_rna_type().properties
@@ -166,7 +168,7 @@ def import_source(path,clear=True,allow_shape_keys=False,helper_reports=None,sce
         # Both packed source snapshots and workspace corrections disable scripts.
         if clear:
             bpy.ops.wm.open_mainfile(filepath=path, load_ui=False, use_scripts=False)
-            prior=set()
+            prior=set();known=set()
         else:
             # Append the single source scene as local data; use only its actual
             # objects (not unrelated orphan datablocks). No UI or scripts run.
@@ -185,6 +187,10 @@ def import_source(path,clear=True,allow_shape_keys=False,helper_reports=None,sce
         if uses_linked_libraries(bpy):
             raise ValueError('This Blender file uses linked libraries. In a separate source copy, make the character and materials local, then import again.')
     else: raise ValueError('Unsupported format. The experimental bridge accepts GLB/glTF or FBX; native import validation is still required.')
+    # A material's import format, kept on it while a surface switch needs it (material_textures);
+    # a correction's prepared .blend keeps the marks of the preparation it corrects.
+    if correction:material_textures.mark_earlier(bpy)
+    else:material_textures.mark_import(bpy,known,suffix)
     if bpy.context.object and bpy.context.object.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
     imported=[o for o in bpy.context.scene.objects if o not in prior]
@@ -581,7 +587,7 @@ def import_props(job, meshes):
     return exported,materials,warnings
 
 
-def floor_fit(fit_floor,maps,anchors,meshes,rows_by_mesh,source,parents,source_roles,unit_scale,leg_fit=None,extra=None,parallel=None):
+def floor_fit(fit_floor,maps,anchors,meshes,rows_by_mesh,source,parents,source_roles,unit_scale,leg_fit=None,extra=None,parallel=None,knees_from_joints=False):
     """Model fitting -> Feet on the floor: measure where the fitted soles stand
     (the 1st percentile height of the vertices mostly weighted to the feet,
     under the rest maps as fitted) and apply retarget.floor_corrections to every
@@ -591,7 +597,11 @@ def floor_fit(fit_floor,maps,anchors,meshes,rows_by_mesh,source,parents,source_r
     measured) gets the same correction. 'shins' (retarget.shin_corrections)
     scales each shin vertically about its knee and moves its foot by the
     sole's depth; `parallel` (source bone -> the leg joint bone it copies)
-    puts a leg joint's parallel bones with it. Returns the receipt."""
+    puts a leg joint's parallel bones with it. A knee or ankle joint without
+    skin of its own has no rest map in `maps`: 'shins' then skips and the
+    receipt says why (`reason` 'no_knee' or 'no_ankle'), unless
+    `knees_from_joints` (the app's switch, fitting::KNEES_FROM_JOINTS, off)
+    takes that joint's own fitted place from `extra`. Returns the receipt."""
     children={}
     for name,parent in parents.items():
         if parent:children.setdefault(parent,[]).append(name)
@@ -639,12 +649,22 @@ def floor_fit(fit_floor,maps,anchors,meshes,rows_by_mesh,source,parents,source_r
         def side_tree(role,s):
             root=source_roles.get(role+'_'+s)
             return subtree([root]+partners.get(root,[])) if root else set()
+        # A joint without skin of its own has no rest map in maps; with the
+        # switch its own fitted place (extra, the rest maps of unweighted bones).
+        joints=extra if knees_from_joints and extra is not None else {}
         def point(role,s):
             name=source_roles.get(role+'_'+s)
-            if name not in maps:return None
-            return (np.asarray(maps[name],dtype=float)@np.r_[np.asarray(source[name])[:3,3],1.])[:3]
+            table=maps if name in maps else joints if name in joints else None
+            if table is None:return None
+            return (np.asarray(table[name],dtype=float)@np.r_[np.asarray(source[name])[:3,3],1.])[:3]
         knees=[k for k in (point('shin',s) for s in 'LR') if k is not None]
         knee=float(np.mean([k[2] for k in knees])) if knees else float('nan')
+        if not np.isfinite(ankle) and joints:
+            ankles=[a for a in (point('foot',s) for s in 'LR') if a is not None]
+            ankle=float(np.mean([a[2] for a in ankles])) if ankles else float('nan')
+        # Why the shins could not be corrected: no knee (or ankle) joint found.
+        if not knees:audit['reason']='no_knee'
+        elif not np.isfinite(ankle):audit['reason']='no_ankle'
         scale,shift=shin_corrections(sole,knee,ankle)
         below={};roles={}
         if shift:
@@ -731,6 +751,11 @@ def floor_note(audit):
                 f'{"taller" if sole<0 else "shorter"} than the hero\'s. Fit & review → Feet → Feet on the floor can stand them on the floor.')
     if not audit.get('applied'):
         if depth<FLOOR_TOLERANCE:return None
+        # Shorten the shins found no knee or ankle: the model's leg joints carry no skin of their own.
+        if audit['mode']=='shins' and audit.get('reason')=='no_knee':
+            return f'Feet on the floor: the feet reach {where}, but Shorten the shins found no knee: the model\'s knee joints carry no skin of their own.'
+        if audit['mode']=='shins' and audit.get('reason')=='no_ankle':
+            return f'Feet on the floor: the feet reach {where}, but Shorten the shins found no ankle: the model\'s ankle joints carry no skin of their own.'
         return f'Feet on the floor: the feet reach {where}, but they could not be corrected this way (the hips are too close to the floor).'
     done={'legs':f'the legs were {"shortened" if audit["vertical_scale"]<1 else "lengthened"} to {audit["vertical_scale"]*100:.0f}% below the hips',
           'lift':f'the whole character was moved {"up" if audit["lift_inches"]>0 else "down"} {abs(audit["lift_inches"]):.1f} in (the body and arms leave the hero\'s joints by that much)',
@@ -749,8 +774,9 @@ def prepare(job,meshes,rigs,blink_moves=None,mouth_moves=None):
     physics_helpers = mmd_helpers(bpy.context.scene.objects)
     mode=job['mode'];target=job['target'];options=job.get('options',{})
     weapon_plan=None if job.get('correction') else job.get('weapon')
-    # A chosen gun inside a body mesh is first moved into an object of its own.
-    meshes=weapon_fit.separate_bone_parts(bpy,meshes,rigs,weapon_plan)
+    # A chosen gun inside a body mesh is first moved into an object of its own;
+    # an object whose faces all went into the gun is gone (named in the receipt).
+    meshes,emptied=weapon_fit.separate_bone_parts(bpy,meshes,rigs,weapon_plan)
     # Each hand's gun (a dual-wield hero has two); left-out guns are removed.
     meshes,gun_hands=weapon_fit.split_hands(bpy,meshes,weapon_plan)
     removed_hands=[hand for hand,_ in gun_hands if hand.get('action')=='remove']
@@ -800,7 +826,9 @@ def prepare(job,meshes,rigs,blink_moves=None,mouth_moves=None):
         raise ValueError('Choose a supported Leg joints option in Model fitting before conversion.')
     # Leg joints applies to Preserve source proportions only (Match hero proportions ignores it).
     on_joints=fit_mode=='preserve_proportions' and fit_leg_joints in LEGS_ON_HERO_JOINTS
-    if on_joints and fit_floor not in ON_JOINTS_FLOORS:
+    # A correction of a model version 0.14.6 prepared with Move the whole character up or
+    # down keeps that choice: it has no floor step (below), so the choice moves nothing.
+    if on_joints and fit_floor not in ON_JOINTS_FLOORS and not (job.get('correction',False) and fit_floor==EARLIER_ON_JOINTS_FLOOR):
         raise ValueError(LEG_FLOOR_REFUSED)
     if fit_floor=='shins' and not on_joints:
         raise ValueError(SHINS_NEEDS_JOINTS)
@@ -859,6 +887,7 @@ def prepare(job,meshes,rigs,blink_moves=None,mouth_moves=None):
     face_fit={'face_bones':face} if face else {}
     parents = {b['name']:b.get('parent') for b in source_info['bones']} if mode == 'rigged_humanoid' else {b.name:b.parent.name if b.parent else None for b in rig.data.bones}
     kept = None
+    kept_parents = parents
     if options.get('preserve_physics_bones') and mode != 'rigged_humanoid':
         raise ValueError('Keeping existing physics bones requires an already rigged source.')
     # Charm groups on a fitted gun, with the hand plan that carries them.
@@ -870,7 +899,13 @@ def prepare(job,meshes,rigs,blink_moves=None,mouth_moves=None):
             if bone['name'] in (job.get('gun_bones') or {}):
                 bone['weapon'] = list(job['gun_bones'][bone['name']])
         gun_weighted = {name for obj in weapon_meshes for row in skin_rows(obj, deform) for name, _ in row}
-        kept = secondary_selection(options, source_info['bones'], weighted_names | gun_weighted, source_roles, target_roles, target, weapon_plan, job.get('chest_anchor'))
+        # The wider detection and drape fans follow the app's switches: absent from the job means off.
+        kept = secondary_selection(options, source_info['bones'], weighted_names | gun_weighted, source_roles, target_roles, target, weapon_plan, job.get('chest_anchor'),
+                                   bool(job.get('wider_detection', False)), bool(job.get('drape_fans', False)))
+        # Kept bones hang from their parents in the kept chain: a drape fan's joints as one chain
+        # (secondary_bones.drape_fans); every other step keeps the model's own parents.
+        if kept and job.get('drape_fans', False):
+            kept_parents = {**parents, **drape_fans(source_info['bones'], weighted_names | gun_weighted, source_roles)}
         if kept:
             for hand, _ in gun_hands:
                 # A copied gun's charms stay with the original gun.
@@ -908,7 +943,8 @@ def prepare(job,meshes,rigs,blink_moves=None,mouth_moves=None):
         except Exception:fit_extra=None
     # Corrections keep their exact prepared bind (no floor step).
     if not job.get('correction',False):
-        alignment_audit['floor']=floor_fit(fit_floor,maps,anchor_transforms,meshes,rows_by_mesh,source,parents,source_roles,unit_scale,alignment_audit.get('leg_joint_fit'),fit_extra,alignment_audit.get('parallel_leg_joints'))
+        alignment_audit['floor']=floor_fit(fit_floor,maps,anchor_transforms,meshes,rows_by_mesh,source,parents,source_roles,unit_scale,alignment_audit.get('leg_joint_fit'),fit_extra,alignment_audit.get('parallel_leg_joints'),
+                                           knees_from_joints=bool(job.get('knees_from_joints',False)))
     if fit_extra is not None:
         try:animation_fit.write(job,rig,source,parents,source_roles,target_roles,mapping,following,maps,fit_extra,weighted_names,unit_scale,alignment_audit,target)
         except Exception:pass
@@ -939,7 +975,7 @@ def prepare(job,meshes,rigs,blink_moves=None,mouth_moves=None):
                     transform = rigid_attachment_map(transform, np.asarray(source[group['root']])[:3,3], kept_scale)
                 # A long piece the chest carries instead of an arm keeps its own hang (cloak_rules.rs).
                 if job.get('chest_anchor'):
-                    transform = chest_carried_rest(group, transform, maps, source, source_roles, target_roles, kept_scale, parents)
+                    transform = chest_carried_rest(group, transform, maps, source, source_roles, target_roles, kept_scale, kept_parents)
             group_transforms[group['root']] = transform
             for name in group['source_bones']:
                 maps[name] = transform
@@ -949,7 +985,7 @@ def prepare(job,meshes,rigs,blink_moves=None,mouth_moves=None):
         if job.get('sheets') and not job.get('correction'):
             bone_transforms, alignment_audit['sheet_rest'] = sheet_rest.drape(job['sheets'], source, maps, unit_scale)
             maps.update(bone_transforms)
-        target = extend_target(target, source, parents, kept, anchor_transforms, group_transforms, bone_transforms)
+        target = extend_target(target, source, kept_parents, kept, anchor_transforms, group_transforms, bone_transforms)
         target_matrices = {b['name']: Matrix(b['matrix']) for b in target}
     exported=[];totals=[];blink_receipts=[];mouth_receipts=[];eye_points={};warnings=['Secondary-motion geometry may require manual setup. Existing hero cloth preservation is unchanged.',
                                'Automatic pose probes do not establish artistic quality or in-game acceptance.']
@@ -984,12 +1020,31 @@ def prepare(job,meshes,rigs,blink_moves=None,mouth_moves=None):
     skin_plan = arm_skin_plan(target, target_roles, source_roles, mapping, alignment_audit.get('arm_deformation',{})) if arm_skinning=='smooth_twist' and not job.get('correction',False) else []
     arm_skin_audit={'policy':ARM_SKIN_POLICY,'mode':arm_skinning,'correction_weights_preserved':bool(job.get('correction',False)),
                    'segments':[{'role':s['role'],'twist_joints':[n for _,n in s['helpers']]} for s in skin_plan],'meshes':[]}
+    # Thigh twist skinning follows the app's switch (fitting::THIGH_TWIST): absent from the job means off.
+    thigh_plan = thigh_skin_plan(target, target_roles) if job.get('thigh_twist', False) and not job.get('correction',False) else []
+    thigh_skin_audit={'policy':THIGH_POLICY,'segments':[{'role':s['role'],'twist_joints':s['helpers']} for s in thigh_plan],'meshes':[]}
+    kept_skin=set(kept['exported_bones'])|set(kept['exported_bones'].values()) if kept else set()
+    # Hip helper skinning follows the app's switch (fitting::HIP_HELPERS): absent from the job means off.
+    hip_plan = (hip_helper_plan({n:tuple(m.translation) for n,m in source.items()},parents,mapping,source_roles,target_roles,kept_skin)
+                if job.get('hip_helpers', False) and mode=='rigged_humanoid' and not job.get('correction',False) else {})
+    # Helpers hung below a lower-body joint give all of their skin to the thigh (named in the receipt).
+    hip_full=hip_helper_full(hip_plan,parents,source_roles)
+    hip_skin_audit={'policy':HIP_POLICY,'helpers':dict(sorted(hip_plan.items())),'meshes':[],**({'full_share':sorted(hip_full)} if hip_full else {})}
+    # Hip blend skinning follows the app's switch (fitting::HIP_BLEND): absent from the job means off.
+    hip_blend = (hip_blend_plan(target,target_roles,source_roles,mapping)
+                 if job.get('hip_blend', False) and mode=='rigged_humanoid' and not job.get('correction',False) else [])
+    hip_blend_audit={'policy':HIP_BLEND_POLICY,'sides':[s['role'] for s in hip_blend],'meshes':[]}
     mx.clear_raw_groups()
     for obj in meshes:
         triangulate_ngons(obj)  # tangents need triangles and quads; vertices and weights are unchanged
         mesh=obj.data
         rows=rows_by_mesh[obj.name]
-        weights,stats=normalize_weights(rows,mapping,target_matrices,options.get('influence_limit',4))
+        # The skin's weights take the hip helpers' share on the thighs; the rest shape below keeps the model's own rows.
+        skin=rows
+        if hip_plan:
+            skin,hip_audit=hip_helper_rows(rows,hip_plan,hip_full)
+            hip_skin_audit['meshes'].append({'mesh':obj.name,**hip_audit})
+        weights,stats=normalize_weights(skin,mapping,target_matrices,options.get('influence_limit',4))
         # Geometry follows original weights; normalization/pruning for the final skin is separately reported.
         # Each vertex's blend matrix is the weight-share sum of its bones' rest maps (one bincount per cell).
         count=len(mesh.vertices)
@@ -1008,10 +1063,20 @@ def prepare(job,meshes,rigs,blink_moves=None,mouth_moves=None):
         point_array=np.einsum('vij,vj->vi',blend[:,:3,:3],wp)+blend[:,:3,3]
         normal_maps=np.linalg.inv(blend[:,:3,:3]@np.asarray(obj.matrix_world.to_3x3(),dtype=float)*unit_scale).transpose(0,2,1)
         points=point_array.tolist()
+        if hip_blend:
+            # The thigh's share at the hip is widened on the skin's weights; the rest shape above keeps the model's own rows.
+            skin,blend_audit=hip_blend_rows(skin,point_array,mapping,hip_blend,options.get('influence_limit',4),kept_skin)
+            weights,stats=normalize_weights(skin,mapping,target_matrices,options.get('influence_limit',4))
+            hip_blend_audit['meshes'].append({'mesh':obj.name,**blend_audit})
         if skin_plan:
-            fitted_rows,skin_audit=arm_skin_weights(rows,points,mapping,skin_plan,options.get('influence_limit',4),kept['exported_bones'] if kept else ())
+            fitted_rows,skin_audit=arm_skin_weights(skin,points,mapping,skin_plan,options.get('influence_limit',4),kept['exported_bones'] if kept else ())
             weights,stats=normalize_weights(fitted_rows,{n:n for n in target_matrices},target_matrices,options.get('influence_limit',4))
             arm_skin_audit['meshes'].append({'mesh':obj.name,**skin_audit})
+        if thigh_plan:
+            identity={n:n for n in target_matrices}
+            thigh_rows,thigh_audit=thigh_skin_weights(fitted_rows if skin_plan else skin,point_array,identity if skin_plan else mapping,thigh_plan,options.get('influence_limit',4),kept_skin)
+            weights,stats=normalize_weights(thigh_rows,identity,target_matrices,options.get('influence_limit',4))
+            thigh_skin_audit['meshes'].append({'mesh':obj.name,**thigh_audit})
         if mouth_moves and obj.name==mouth_moves['mesh']:
             # Face in the game: the mouth from a shape key (made_mouth.py), on the hero's jaw.
             weights,mouth_receipt=made_mouth.add(weights,point_array,blend,mouth_moves,obj.matrix_world.to_3x3(),unit_scale,target_matrices,
@@ -1091,6 +1156,8 @@ def prepare(job,meshes,rigs,blink_moves=None,mouth_moves=None):
         removed=[name for hand in removed_hands for name in hand['objects']]
         weapon_receipt={'policy':weapon_fit.POLICY,'meshes':[],'objects':removed,'action':'remove'}
         warnings.append('The gun ('+parts(removed)+') was left out of the converted character.')
+    if weapon_receipt is not None and emptied:
+        weapon_receipt['emptied']=sorted(emptied)
     remove_workspace_helpers(bpy, physics_helpers)
     bpy.data.objects.remove(rig,do_unlink=True)
     if job.get('props'):
@@ -1112,6 +1179,9 @@ def prepare(job,meshes,rigs,blink_moves=None,mouth_moves=None):
             'deformation_status':'WARNING' if any(c['status']=='WARNING' for m in exported for c in m['deformation']) else 'PASS',
             'weapon':weapon_receipt,**({'blink_from_shape_key':blink_receipts[0]} if blink_receipts else {}),
             **({'mouth_from_shape_key':mouth_receipts[0]} if mouth_receipts else {}),
+            **({'thigh_skinning':thigh_skin_audit} if job.get('thigh_twist', False) else {}),
+            **({'hip_helper_skinning':hip_skin_audit} if job.get('hip_helpers', False) else {}),
+            **({'hip_blend_skinning':hip_blend_audit} if job.get('hip_blend', False) else {}),
             **({'face_reach':face_reach} if (face_reach:=made_lids.reach(eye_points,target_matrices)) else {})}
 
 
@@ -1175,6 +1245,8 @@ def prepare_weapon_model(job,meshes,rigs):
 
 def main():
     job=json.loads(Path(sys.argv[sys.argv.index('--')+1]).read_text(encoding='utf-8'))
+    # The surface values taken from the model's file follow the app's switches.
+    material_textures.set_switches(job)
     try:
         helper_reports=[]
         shape_mode=job.get('options',{}).get('shape_key_mode','')
@@ -1214,7 +1286,7 @@ def main():
         if job.get('correction'):
             scene_choices=None
         weapon_model=job.get('mode')=='weapon'
-        meshes,rigs=import_source(job['source'],allow_shape_keys=job['operation'] in {'inspect','recover_materials'} or bool(job.get('face')) or shape_mode in {'current_static','basis_static'},helper_reports=helper_reports,scene=scene_choices,weapon_model=weapon_model)
+        meshes,rigs=import_source(job['source'],allow_shape_keys=job['operation'] in {'inspect','recover_materials'} or bool(job.get('face')) or shape_mode in {'current_static','basis_static'},helper_reports=helper_reports,scene=scene_choices,weapon_model=weapon_model,correction=bool(job.get('correction')))
         if job['operation']=='recover_materials':
             materials,_,warnings=texture_and_materials(meshes,Path(job['workspace'])/'textures',job['hero_root'])
             Path(job['result']).write_text(json.dumps({'status':'ok','materials':materials,'warnings':warnings},allow_nan=False),encoding='utf-8')

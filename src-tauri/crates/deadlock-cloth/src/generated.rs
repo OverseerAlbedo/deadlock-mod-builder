@@ -402,7 +402,55 @@ fn planned_sheet(fe: &Value, plan: &sheet_stability::Plan, weighted: &BTreeSet<S
             along:f.along.each_ref().map(name),across:f.across.each_ref().map(name),width_of:f.width_of.as_ref().map(name)}).collect(),
         attachments:attachment_limits::Plan {bones:plan.attachments.bones.iter().map(|r|attachment_limits::Restraint {
             bone:name(&r.bone),anchor:name(&r.anchor),radius_inches:r.radius_inches,region:r.region.clone()}).collect()},
-        strands:plan.strands.iter().map(|c|c.iter().map(name).collect()).collect()})
+        strands:plan.strands.iter().map(|c|c.iter().map(name).collect()).collect(),
+        seamed_frames:plan.seamed_frames.iter().map(|f|sheet_frames::Frame {bone:name(&f.bone),
+            along:f.along.each_ref().map(name),across:f.across.each_ref().map(name),width_of:f.width_of.as_ref().map(name)}).collect()})
+        .map(|(fe,mut proof)|{
+            // Skipped joints are named as the prepared model names them.
+            for bone in proof.skipped_frames.iter_mut().chain(&mut proof.skipped_seamed_frames) {*bone=prepared_of(bone,aliases);}
+            (fe,proof)
+        })
+        .map_err(|e|prepared_name(e,aliases))
+}
+/// The prepared model's bone a compiled bone came from (`aliases`: prepared to
+/// compiled); a name the compiler kept stays as it is.
+fn prepared_of(compiled: &str, aliases: &BTreeMap<String,String>) -> String {
+    aliases.iter().find(|(_,alias)|alias.as_str()==compiled).map_or_else(||compiled.to_owned(),|(prepared,_)|prepared.clone())
+}
+#[cfg(test)]
+mod prepared_name_tests {
+    use super::*;
+    #[test]
+    fn a_too_flat_frame_names_the_prepared_bone_the_compiled_one_came_from() {
+        let aliases = BTreeMap::from([("dmb_secondary_飘带A_2_0".to_string(), "dmb_secondary___A_2_0".to_string()), ("dmb_secondary_衣角A_2_0".to_string(), "dmb_secondary___A_2_0_b".to_string())]);
+        let named = |text: &str| prepared_name(invalid(text), &aliases).to_string();
+        assert_eq!(named("Fabric surface axes are too nearly parallel: dmb_secondary___A_2_0"), "Cloth validation: Fabric surface axes are too nearly parallel: dmb_secondary_飘带A_2_0");
+        // A name the compiler kept, or another refusal, stays as it came.
+        assert_eq!(named("Fabric surface axes are too nearly parallel: hem_0"), "Cloth validation: Fabric surface axes are too nearly parallel: hem_0");
+        assert_eq!(named("Surface frame lost its own position support."), "Cloth validation: Surface frame lost its own position support.");
+    }
+    #[test]
+    fn a_skipped_frame_is_listed_with_the_prepared_bone_it_came_from() {
+        let aliases = BTreeMap::from([("dmb_secondary_飘带A_2_0".to_string(), "dmb_secondary___A_2_0".to_string())]);
+        assert_eq!(prepared_of("dmb_secondary___A_2_0", &aliases), "dmb_secondary_飘带A_2_0");
+        assert_eq!(prepared_of("hem_0", &aliases), "hem_0");
+    }
+}
+/// A refusal that names a compiled bone (`sheet_frames::AXES_TOO_PARALLEL`) names the
+/// prepared model's bone it was compiled from (the compiler writes other characters
+/// than A–Z, 0–9 and _ as _), so the part and joint can be found on the page.
+fn prepared_name(error: Error, aliases: &BTreeMap<String,String>) -> Error {
+    let head=format!("{}: ",sheet_frames::AXES_TOO_PARALLEL);
+    match &error {
+        Error::Invalid(text) => match text.strip_prefix(&head) {
+            Some(compiled) => match aliases.iter().find(|(_,alias)|alias.as_str()==compiled) {
+                Some((prepared,_)) => invalid(format!("{head}{prepared}")),
+                None => error,
+            },
+            None => error,
+        },
+        _ => error,
+    }
 }
 /// Native FE remains the authority. Only the deterministic, source-selected
 /// strand orientation transform is allowed between that snapshot and output.

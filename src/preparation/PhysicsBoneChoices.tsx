@@ -10,16 +10,26 @@ import { PrepCard, PrepCardHeading } from './panels/PrepCard';
 
 /** Breast motion for the current inspection: detected breast bones, whether
  * they were added by the builder, and the result when none could be added. */
-export interface BreastChoice {count:number;toggle:(enabled:boolean)=>void;added?:boolean;result?:{status:string;reason?:string};reinspect?:()=>void}
+export interface BreastChoice {count:number;/** The breast bones that move with Breast motion on (the roots `breastMotionOptions` keeps as parts); `count` when absent. */moving?:number;toggle:(enabled:boolean)=>void;added?:boolean;result?:{status:string;reason?:string};reinspect?:()=>void;/** Saved roots that stay on the chest while Breast motion is off or unset (heldBreastRoots): not reported as no longer detected. */held?:string[]}
 /** Butt bones found in the current inspection (named, or a low mirrored pair on the hips). */
 export interface ButtChoice {count:number;toggle:(enabled:boolean)=>void}
 function breastHint(breasts:BreastChoice,on:boolean):string{
   const amount=t('Turn the bounce on or off and choose the amount on the Physics & preview page.');
-  if(on&&breasts.count>0)return breasts.added?nextSentence(t('Breast bones were added where the chest has breasts.'),amount):nextSentence(tp(breasts.count,{one:'Kept: {count} breast bone.',other:'Kept: {count} breast bones.'}),amount);
+  const moving=breasts.moving??breasts.count;
+  if(on&&breasts.count>0&&breasts.added)return nextSentence(t('Breast bones were added where the chest has breasts.'),amount);
+  if(on&&moving>0)return nextSentence(tp(moving,{one:'Kept: {count} breast bone.',other:'Kept: {count} breast bones.'}),amount);
+  // A pair the check found that no rule moves: Blender adds none either (the rig has its own), so nothing changes.
+  if(on&&breasts.count>0)return t('The chest pair that was found is not a part that can move, so Breast motion changes nothing for this model.');
   // The reason comes from the inspection (Blender); only the fallback is the app's.
   if(on&&breasts.result)return breasts.result.reason?t('No breast bones were added: {reason}',{reason:breasts.result.reason}):t('No breast bones were added: the chest shape could not be measured.');
   if(on)return t('This model has no breast bones. Inspect again to add them where the chest has breasts.');
-  return breasts.count>0?tp(breasts.count,{one:'Off. {count} breast bone was found; they follow the chest.',other:'Off. {count} breast bones were found; they follow the chest.'}):t("Off. This model has no breast bones; turning this on adds them where the chest has breasts (inspect again afterwards). Breast bones that come with the rig's own physics are kept either way; the Physics & preview page decides whether they bounce.");
+  return breasts.count>0?tp(breasts.count,{one:'Off. {count} breast bone was found; it does not bounce.',other:'Off. {count} breast bones were found; they do not bounce.'}):t('Off. This model has no breast bones; turning this on adds them where the chest has breasts (inspect again afterwards).');
+}
+/** The short notice beside Breast motion: green when the check found a chest pair (or the bones were added), red when it
+ * found none; with Breast motion on and the inspection unable to add any, it also says the switch does nothing here. */
+function ChestPairNotice({breasts,on}:{breasts:BreastChoice;on:boolean}){
+  const t=useT(),found=breasts.count>0;
+  return <p className={`chest-pair-notice ${found?'found':'none'}`}>{found?t('Chest pair found'):on&&breasts.result?t('No chest pair found: this does nothing for this model'):t('No chest pair found')}</p>;
 }
 /** A family of groups (one anchor bone, one name stem) gets a row with Untick all / Tick all from this many groups. */
 export const FAMILY_ROW_MIN=6;
@@ -38,7 +48,7 @@ function SwitchRow({label,value,disabled,onChange,children}:{label:string;value:
 
 export function PhysicsBoneChoices({groups,options,change:apply,busy,breasts,butts,gunParts=[],marked,motionRoots}:{groups:PhysicsGroup[];options:PreparationOptions;change:(values:Partial<PreparationOptions>)=>void;busy:boolean;breasts?:BreastChoice;butts?:ButtChoice;gunParts?:string[];
   /** Optional: the group a label on the character pointed at (shown marked in the list). */marked?:string;
-  /** Optional: the Physics & preview page's own saved selection (customization.secondary_motion.roots; not for a TangTang preset). */motionRoots?:string[]}){
+  /** Optional: the Physics & preview page's own saved selection (customization.secondary_motion.roots; not for a reference preset). */motionRoots?:string[]}){
   const t=useT();
   // Groups you were shown are remembered, so a group you leave off is not re-added on the next inspection.
   const change=(values:Partial<PreparationOptions>)=>apply({...values,physics_offered:groups.map(g=>g.root)});
@@ -46,7 +56,7 @@ export function PhysicsBoneChoices({groups,options,change:apply,busy,breasts,but
   // Charms on a replaced gun hang from the fitted gun's weapon bone.
   const fitted=options.weapon?.enabled===true&&options.weapon.action==='replace';
   const anchor=(g:PhysicsGroup)=>fitted&&gunParts.includes(g.root)?t('the fitted gun'):g.target_anchor;
-  const charms=groups.filter(g=>gunParts.includes(g.root)),missing=undetectedRoots(groups,options);
+  const charms=groups.filter(g=>gunParts.includes(g.root)),missing=undetectedRoots(groups,options,breasts?.held);
   const stats=tp(selected.length,{one:'{count} group selected · {bones} bones · {weighted} weighted bones',other:'{count} groups selected · {bones} bones · {weighted} weighted bones'},{bones:selected.reduce((n,g)=>n+g.source_bones.length,0),weighted:selected.reduce((n,g)=>n+g.weighted_bones.length,0)});
   const buttons={use:t(BUTTON_NAMES.useDetectedGroups),load:t(BUTTON_NAMES.loadAndCheck)};
   const charmNames=nameList(charms.map(g=>g.root));
@@ -69,6 +79,7 @@ export function PhysicsBoneChoices({groups,options,change:apply,busy,breasts,but
         <p>{t('Build picks the motion for each part; set the amounts on the Physics & preview page.')}</p>
       </SwitchRow>}
       {breasts&&<SwitchRow label={t('Keep or add breast bones (for breast motion)')} value={options.breast_motion===true} disabled={busy} onChange={breasts.toggle}>
+        <ChestPairNotice breasts={breasts} on={options.breast_motion===true}/>
         <p>{breastHint(breasts,options.breast_motion===true)}</p>
         {options.breast_motion===true&&breasts.count===0&&!breasts.result&&breasts.reinspect&&<button type="button" className="prep-inline-action" disabled={busy} onClick={breasts.reinspect}>{t('Inspect again to add breast bones')}</button>}
       </SwitchRow>}

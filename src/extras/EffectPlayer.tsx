@@ -11,7 +11,7 @@ import { m, t, tc, tp, useT, type Values } from "../i18n";
 import { closed, nameList, sentences } from "../build/words";
 import type { Project } from "../models";
 import { EFFECTS_GAME_CHANGED, EFFECTS_NOT_LOADED, type EffectEdit, type EffectTree } from "./effectTypes";
-import { shownTreeName } from "./effectTexts";
+import { showPlayerText, shownTreeName } from "./effectTexts";
 import {
   DEFAULT_VIEW,
   PLAYER_BACKGROUNDS,
@@ -131,16 +131,16 @@ export function playerNotes(loaded: PlayerLoaded | null, compare: boolean): stri
     notes.push(n.decals.surface === "floor" ? t("Decals are shown on a flat floor; in the game they also land on walls and slopes.") : t("Decals have no surface to land on here and are not shown."));
   }
   if (n?.screenSpace) notes.push(t("A screen effect: in the game it covers the player's view."));
-  for (const line of n?.cannotShow ?? []) notes.push(line);
-  if (compare) notes.push(loaded?.compareNote || t("The game's version and yours play in step."));
+  for (const line of n?.cannotShow ?? []) notes.push(showPlayerText(line));
+  if (compare) notes.push((loaded?.compareNote && showPlayerText(loaded.compareNote)) || t("The game's version and yours play in step."));
   if (compare && loaded?.gameVersion === false) notes.push(t("The game has no version of this effect to compare with."));
   return notes;
 }
 /** Nothing can be drawn: the reason, else null. */
 export function nothingToDraw(loaded: PlayerLoaded | null, coverage: number | null): string | null {
   const cannot = loaded?.notes?.cannotShow ?? [];
-  if (loaded?.bounds?.empty) return cannot[0] ?? t("This effect draws nothing on its own here: in the game it is placed on a character or starts other effects.");
-  if (coverage === 0 && cannot.length) return cannot[0];
+  if (loaded?.bounds?.empty) return (cannot[0] && showPlayerText(cannot[0])) ?? t("This effect draws nothing on its own here: in the game it is placed on a character or starts other effects.");
+  if (coverage === 0 && cannot.length) return showPlayerText(cannot[0]);
   return null;
 }
 

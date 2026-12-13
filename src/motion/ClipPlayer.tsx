@@ -15,6 +15,7 @@ import { isDropped } from './madeQueue';
 import { MADE_SUPERSEDED } from './makeTypes';
 import type { PlayerClock } from './ClipViewport';
 import type { ClipMark, ClipPacket } from './motionTypes';
+import type { SelectView } from './selectView';
 const ClipViewport = lazy(() => import('./ClipViewport'));
 
 export type PlayMode = 'game' | 'yours' | 'both';
@@ -51,7 +52,7 @@ type Request = {key: string; loading: boolean; error: string | null};
  * itself with Settings → Load 3D previews automatically); a clip's packet loads when the clip is
  * selected and the character is shown, the newest request winning. This card never remounts when
  * the selection changes: only what it shows does. */
-export function ClipPlayer({project, entry, source, made = null, preview, load, autoLoad, previewCurrent = true, busy, seekTo}: {
+export function ClipPlayer({project, entry, source, made = null, preview, load, autoLoad, previewCurrent = true, busy, seekTo, selectClip = false, selectView = null}: {
   project: Project; entry: AnimationEntry | null; /** The saved replacement's file, when there is one. */source: string;
   /** Filled with a function that stops the player at a second of the replacement (a card's strip scrubs it). */
   seekTo?: { current: ((seconds: number) => void) | null };
@@ -59,9 +60,14 @@ export function ClipPlayer({project, entry, source, made = null, preview, load, 
    * what it depends on. "Your animation" then plays it instead of the saved file. */
   made?: MadePreview | null;
   preview: PreviewScene | null; load?: () => void; autoLoad?: () => Promise<boolean>; previewCurrent?: boolean; busy: boolean;
+  /** The game plays this clip on the hero selection screen: the player offers that screen's point of view. */
+  selectClip?: boolean; /** That screen's camera for this hero, when the game's files give one. */selectView?: SelectView | null;
 }) {
   const t = useT();
   const [mode, setMode] = useState<PlayMode>('game');
+  // The point of view: turned freely, or the hero selection screen's own (kept while other clips of that screen are chosen).
+  const [gameViewOn, setGameViewOn] = useState(false);
+  const gameView = selectClip && gameViewOn ? selectView : null;
   const [playing, setPlaying] = useState(true), [speed, setSpeed] = useState(1), [loop, setLoop] = useState(true);
   const hasYours = Boolean(source || made);
   const shownMode: PlayMode = hasYours ? mode : 'game';
@@ -120,6 +126,10 @@ export function ClipPlayer({project, entry, source, made = null, preview, load, 
     {([['game', t('The game’s clip')], ['yours', made?.from !== undefined ? tc('clip to play', 'Yours') : made ? t('Your animation') : t('Your clip')], ['both', t('Both')]] as const).map(([id, label]) =>
       <button key={id} type="button" aria-pressed={shownMode === id} disabled={id !== 'game' && !hasYours} title={id !== 'game' && !hasYours ? t('Choose your replacement first') : undefined} onClick={() => setMode(id)}>{label}</button>)}
   </span>;
+  const viewer = selectClip && <span className="studio-view-group" role="group" aria-label={t('Point of view')}>
+    <button type="button" aria-pressed={!gameView} onClick={() => setGameViewOn(false)}>{t('Free view')}</button>
+    <button type="button" aria-pressed={Boolean(gameView)} disabled={!selectView} title={selectView ? t('See the hero as the hero selection screen frames it') : t('The camera of this screen was not found in the game’s files')} onClick={() => setGameViewOn(true)}>{t('Game view')}</button>
+  </span>;
   const title = <span className="clip-view-title"><strong>{entry ? shownClipName(entry.name) : t('No clip selected')}</strong> <span className="muted">{t('on your character')}</span></span>;
   const notPlayed = (reason: string) => t('This clip could not be played here: {reason}', {reason});
   let stage;
@@ -128,7 +138,7 @@ export function ClipPlayer({project, entry, source, made = null, preview, load, 
   else if (!entry) stage = <p className="hint studio-view-wait">{t('Choose a clip from the list.')}</p>;
   else if (!main) stage = failed ? <div className="studio-view-wait clip-wait" role="status"><p className="hint">{notPlayed(failed)}</p></div> : <p className="hint studio-view-wait" role="status">{t('Loading the clip…')}</p>;
   else stage = <>
-    <Suspense fallback={<p className="hint studio-view-wait">{t('Loading the 3D view…')}</p>}><ClipViewport scene={preview} main={main} ghost={ghost} clock={clock}/></Suspense>
+    <Suspense fallback={<p className="hint studio-view-wait">{t('Loading the 3D view…')}</p>}><ClipViewport scene={preview} main={main} ghost={ghost} clock={clock} gameView={gameView}/></Suspense>
     {pending && <p className="clip-overlay-note" role="status">{t('Loading the clip…')}</p>}
     {failed && <div className="clip-overlay" role="status"><p className="hint">{notPlayed(failed)}</p></div>}
   </>;
@@ -143,6 +153,7 @@ export function ClipPlayer({project, entry, source, made = null, preview, load, 
       : shownMode === 'both' ? t('Both: your clip in full, the game’s clip as a see-through figure, in step.') : shownMode === 'yours' ? t('Your clip played on your prepared character.') : t('The game’s clip played on your prepared character.'));
     if (clip.clip_frames <= 1) notes.push(t('A held pose of one frame: the game shows it still, and so does the player.'));
     else notes.push(t('It plays in place; hair and cloth are not simulated here (see Physics & preview).'));
+    if (gameView) notes.push(t('Game view: the camera of the hero selection screen, where the game’s files put it, on a 16:9 screen. The game fades the left side, where the hero grid lies. It also sways the view a little with the mouse, and a screen of another shape shows more or less at the sides.'));
     if (marks.length) notes.push(t('Marks on the time bar are the clip’s events ({events}).', {events: `${nameList(words.slice(0, 3))}${words.length > 3 ? '…' : ''}`}));
     if (clip.additive) notes.push(clip.over
       ? clip.blend_may_differ ? t('An additive clip, shown over the standing pose ({over}); the game’s blend may differ.', {over: clip.over}) : t('An additive clip, shown over the standing pose ({over}).', {over: clip.over})
@@ -150,7 +161,7 @@ export function ClipPlayer({project, entry, source, made = null, preview, load, 
     if (main?.header.own_arms_at_rest) notes.push(t('Your model’s own arms are shown at rest here: how they follow the hero’s hands could not be read. Prepare the model again to see them move.'));
     if (clip.cut) notes.push(t('Only the first {shown} of its {total} frames are shown.', {shown: clip.frames, total: clip.clip_frames}));
   }
-  return <StudioView title={t('Clip player')} className="clip-player" bar={<>{title}<span className="studio-view-push"/>{switcher}</>} footer={<>
+  return <StudioView title={t('Clip player')} className="clip-player" bar={<>{title}<span className="studio-view-push"/>{switcher}</>} barEnd={viewer || undefined} footer={<>
     {/* A held pose of one frame has no time to play through: no transport, only its readout. */}
     {clip && clip.clip_frames <= 1 && <p className="clip-readout mono">{readout(clip, 0)}</p>}
     {clip && clip.clip_frames > 1 && <div className="clip-controls" role="group" aria-label={t('Playback')}>
@@ -161,7 +172,7 @@ export function ClipPlayer({project, entry, source, made = null, preview, load, 
         {marks.map((mark, i) => <span key={i} className={`clip-mark ${mark.kind}`} style={{left: `${mark.at * 100}%`}} title={at(mark)} aria-hidden="true"/>)}
       </span>
       <span ref={text} className="clip-readout mono" aria-live="off">{readout(clip, 0)}</span>
-      <button type="button" className="clip-loop" aria-pressed={loop} onClick={() => setLoop(!loop)}>{tc('player', 'Loop')}</button>
+      <button type="button" className="clip-loop" aria-pressed={loop} onClick={() => setLoop(!loop)}>{t('Repeat preview')}</button>
     </div>}
     {notes.length > 0 && <p className="hint">{sentences(...notes)}</p>}
     {clip && marks.length > 0 && <p className="sr-only">{tp(marks.length, {one: '{count} events: {list}', other: '{count} events: {list}'}, {list: nameList(marks.map(at))})}</p>}

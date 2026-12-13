@@ -14,9 +14,9 @@ const open = {id: 'a'.repeat(32), name: 'Sample'} as Project;
 const report: StorageReport = {
   workspace: 'C:\\Work', bytes: 3 * 1024 ** 3, reclaimable: 2 * 1024 ** 3, other_bytes: 0,
   projects: [
-    {id: 'a'.repeat(32), name: 'Sample', hero: 'Lady Geist', project_file: 'C:\\Projects\\sample.dmb.json', open: true, locked: false, workspace: 'C:\\Work\\aaa', modified: null, bytes: 2 * 1024 ** 3, reclaimable: 1024 ** 3,
+    {id: 'a'.repeat(32), name: 'Sample', hero: 'Lady Geist', project_file: 'C:\\Projects\\sample.dmb.json', open: true, locked: false, workspace: 'C:\\Work\\aaa', modified: null, saved: null, bytes: 2 * 1024 ** 3, reclaimable: 1024 ** 3,
       usage: [{kind: 'build_data', bytes: 1024 ** 3, reclaimable: 1024 ** 3}, {kind: 'output', bytes: 1024 ** 3, reclaimable: 0}]},
-    {id: 'b'.repeat(32), name: '', hero: '', project_file: null, open: false, locked: false, workspace: 'C:\\Work\\bbb', modified: null, bytes: 1024 ** 3, reclaimable: 1024 ** 3,
+    {id: 'b'.repeat(32), name: '', hero: '', project_file: null, open: false, locked: false, workspace: 'C:\\Work\\bbb', modified: null, saved: null, bytes: 1024 ** 3, reclaimable: 1024 ** 3,
       usage: [{kind: 'preparation', bytes: 1024 ** 3, reclaimable: 1024 ** 3}]},
   ],
   shared: [{key: 'k', model: 'models/heroes/spectre/spectre.vmdl', bytes: 90 * 1024 ** 2, used_by: []}],
@@ -70,10 +70,43 @@ describe('Storage settings', () => {
       forgetGameNames();
     }
   });
+  it('draws a saved project’s file name as its own element after the state words, in English and in Chinese', async () => {
+    const saved = (file: string): StorageProject => ({...report.projects[1], id: 'c'.repeat(32), name: 'Sample', project_file: `C:\\Projects\\${file}`});
+    const cases = [
+      {language: 'en', file: 'sample.dmb.json', words: 'Saved · ', measure: 'Measure storage'},
+      {language: 'zh-CN', file: 'sample.dmb.json', words: '已保存 · ', measure: '统计存储空间'},
+      {language: 'zh-CN', file: '我的模组第二版.dmb.json', words: '已保存 · ', measure: '统计存储空间'},
+    ];
+    try {
+      for (const {language, file, words, measure} of cases) {
+        await act(() => setLanguage(language));
+        mocks.storageReport.mockResolvedValue({...report, shared: [], projects: [saved(file)]});
+        const {container, unmount} = render(<StorageSection settings={settings} update={vi.fn()} project={null} busy={false} dirty={false} operate={operate}/>);
+        fireEvent.click(screen.getByRole('button', {name: measure}));
+        await screen.findByText(file);
+        const label = container.querySelector('td.storage-state > .state-label')!;
+        const text = label.querySelector(':scope > span:last-child')!;
+        // The state words are the label's own text; the file name is one element after them, nothing else.
+        expect(text.childNodes).toHaveLength(2);
+        expect(text.childNodes[0].nodeType).toBe(Node.TEXT_NODE);
+        expect(text.childNodes[0].textContent).toBe(words);
+        const name = text.childNodes[1] as HTMLElement;
+        expect(name.tagName).toBe('SPAN');
+        expect(name).toHaveClass('storage-file');
+        expect(name).toHaveTextContent(file);
+        // The line reads as before, and so does its tooltip.
+        expect(text.textContent).toBe(words + file);
+        expect(label).toHaveAttribute('title', words + file);
+        unmount();
+      }
+    } finally {
+      await act(() => setLanguage('en'));
+    }
+  });
   describe('removing several projects', () => {
     const GB = 1024 ** 3;
     const entry = (letter: string, extra: Partial<StorageProject> = {}): StorageProject => ({id: letter.repeat(32), name: '', hero: '', project_file: `C:\\Projects\\${letter}.dmb.json`, open: false, locked: false,
-      workspace: `C:\\Work\\${letter}`, modified: null, bytes: GB, reclaimable: 0, usage: [], ...extra});
+      workspace: `C:\\Work\\${letter}`, modified: null, saved: null, bytes: GB, reclaimable: 0, usage: [], ...extra});
     const many = (projects: StorageProject[]): StorageReport => ({...report, shared: [], projects});
     const mixed = many([entry('a', {open: true}), entry('b', {project_file: null}), entry('c', {locked: true}), entry('d', {bytes: 2 * GB})]);
     const box = (name: string) => screen.getByRole('checkbox', {name: `Select “${name}”`});
@@ -120,7 +153,7 @@ describe('Storage settings', () => {
       expect(mocks.ask).toHaveBeenCalledTimes(1);
       const question = mocks.ask.mock.calls[0][0] as string;
       expect(question).toContain('Remove all stored data of 2 projects (3.00 GB), including their built VPKs and compiler folders?');
-      expect(question).toContain('Project bbbbbbbb\nProject dddddddd');
+      expect(question).toContain('Project bbbbbbbb\nProject dddddddd · d.dmb.json');
       expect(question).toContain('No saved project file is known for 1 of them.');
       expect(question).toContain('Saved project files stay, but these projects must be prepared and built again.\nInstalled mods in Deadlock are not touched.');
       expect(mocks.storageClear).toHaveBeenCalledWith({projects: ['b'.repeat(32), 'd'.repeat(32)]}, null);
@@ -138,9 +171,27 @@ describe('Storage settings', () => {
       fireEvent.click(screen.getByRole('button', {name: 'Remove selected: 7 (7.00 GB)…'}));
       await waitFor(() => expect(mocks.ask).toHaveBeenCalled());
       const question = mocks.ask.mock.calls[0][0] as string;
-      expect(question).toContain('Project hhhhhhhh\nand 2 more');
+      expect(question).toContain('Project hhhhhhhh · h.dmb.json\nand 2 more');
       expect(question).not.toContain('Project iiiiiiii');
       expect(question).not.toContain('No saved project file');
+      expect(mocks.storageClear).not.toHaveBeenCalled();
+    });
+
+    it('tells two projects of one name apart in the question by their saved file and when it was saved', async () => {
+      const saved = Date.UTC(2026, 10, 3, 9, 30) / 1000;
+      mocks.storageReport.mockResolvedValue(many([
+        entry('d', {name: 'Sample', hero: 'Lady Geist', saved}),
+        entry('e', {name: 'Sample', hero: 'Lady Geist', project_file: 'C:\\Copies\\sample copy.dmb.json'}),
+      ]));
+      mocks.ask.mockResolvedValue(false);
+      render(<StorageSection settings={settings} update={vi.fn()} project={null} busy={false} dirty={false} operate={operate}/>);
+      fireEvent.click(screen.getByRole('button', {name: 'Measure storage'}));
+      await waitFor(() => expect(screen.getAllByText('Sample · Lady Geist')).toHaveLength(2));
+      fireEvent.click(all());
+      fireEvent.click(screen.getByRole('button', {name: 'Remove selected: 2 (2.00 GB)…'}));
+      await waitFor(() => expect(mocks.ask).toHaveBeenCalled());
+      const question = mocks.ask.mock.calls[0][0] as string;
+      expect(question).toContain(`Sample · Lady Geist · d.dmb.json · saved ${new Date(saved * 1000).toLocaleString('en-US')}\nSample · Lady Geist · sample copy.dmb.json\n`);
       expect(mocks.storageClear).not.toHaveBeenCalled();
     });
 

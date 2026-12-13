@@ -1,6 +1,6 @@
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { applyCatalog, contextKey, getLanguage, loadCatalog, MIRROR_KEY, pluralKey, readMirror, setLanguage, t, tc, tp, tpc, useT, windowsLanguage } from './index';
+import { applyCatalog, contextKey, formatDateTime, getLanguage, loadCatalog, MIRROR_KEY, pluralKey, readMirror, setLanguage, t, tc, tp, tpc, useT, windowsLanguage } from './index';
 import { T } from './T';
 import { decideLanguage, forgetLaunch, isFirstStart, launchFacts, startLanguage, toolsSet } from './startup';
 
@@ -91,6 +91,37 @@ describe('The language module', () => {
   it('reads any Chinese Windows locale as 简体中文 and everything else as English', () => {
     expect(['zh-CN', 'zh-TW', 'zh-Hans-CN', 'zh', 'ZH-hk'].map(locale => windowsLanguage(locale))).toEqual(['zh-CN', 'zh-CN', 'zh-CN', 'zh-CN', 'zh-CN']);
     expect(['en-US', 'de-DE', 'ja-JP', '', undefined].map(locale => windowsLanguage(locale))).toEqual(['en', 'en', 'en', 'en', 'en']);
+  });
+});
+
+describe('Dates and times', () => {
+  // Built from local parts, so the time zone of the machine does not matter.
+  const at = new Date(2026, 11, 12, 15, 33, 18);
+  const windows = Object.getOwnPropertyDescriptor(window.navigator, 'language');
+  const pageLanguage = (locale: string) => Object.defineProperty(window.navigator, 'language', { value: locale, configurable: true });
+  afterEach(() => {
+    if (windows) Object.defineProperty(window.navigator, 'language', windows);
+    else delete (window.navigator as { language?: string }).language;
+  });
+  it('writes a date and time in Chinese when the app is in Chinese, whatever language Windows has', async () => {
+    pageLanguage('en-US');
+    await act(() => setLanguage('zh-CN'));
+    expect(formatDateTime(at)).toBe('2026/12/12 15:33:18');
+    expect(formatDateTime(at.getTime())).toBe('2026/12/12 15:33:18');
+    expect(formatDateTime(at.toISOString())).toBe('2026/12/12 15:33:18');
+    expect(formatDateTime(at, { hour: '2-digit', minute: '2-digit' })).toBe('15:33');
+  });
+  it('writes it in English when the app is in English, also on a Chinese Windows', async () => {
+    pageLanguage('zh-CN');
+    await act(() => setLanguage('en'));
+    expect(formatDateTime(at)).toMatch(/^12\/12\/2026, 3:33:18\sPM$/);
+    expect(formatDateTime(at, { hour: 'numeric', minute: '2-digit', second: '2-digit' })).toMatch(/^3:33:18\sPM$/);
+  });
+  it('keeps the order of the English Windows has, such as day before month', async () => {
+    pageLanguage('en-GB');
+    await act(() => setLanguage('en'));
+    expect(formatDateTime(at)).toBe('12/12/2026, 15:33:18');
+    expect(formatDateTime(new Date(2026, 0, 2, 9, 5, 0))).toBe('02/01/2026, 09:05:00');
   });
 });
 

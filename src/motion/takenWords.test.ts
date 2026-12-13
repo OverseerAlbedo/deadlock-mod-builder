@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MadeReport } from './makeTypes';
 import { TAKEN_ARM_BONES, type TakenReport } from './takenTypes';
-import { heldPoseWords, takenLines, timingWords } from './takenWords';
+import { chosenWords, heldPoseWords, takenLayout, takenLines } from './takenWords';
 
 const MADE = {
   action: 'Run', mode: 'as_it_looks', switches: null, clip_frames: 30, clip_seconds: 1, action_seconds: 1, plays_from: 0, plays_to: 1, stretch: 1,
@@ -102,12 +102,44 @@ describe('What you get: the hero’s own animation as the source', () => {
     expect(text(takenLines(own({ clip_frames: 1 }), 'Haze', true, 'Melee hit'), 'timing-kept')).toBe('A held pose of one frame, as Haze’s own: the last pose of Haze’s own Melee hit is held');
   });
 
-  it('says how the hero’s own animation fills the clip under Timing', () => {
-    expect(timingWords(own({ action_seconds: 0.7, stretch: 0.7 }), 'Haze', true, 'Melee hit')).toBe('Haze’s own Melee hit plays whole (0.70 s) in Haze’s 1.00 s, 1.4 times slower.');
-    expect(timingWords(own({ action_seconds: 0.5, stretch: 2 }), 'Haze', true, 'Melee hit')).toBe('Haze’s own Melee hit plays whole (0.50 s) in Haze’s 1.00 s, 2.0 times faster.');
-    expect(timingWords(own(), 'Haze', true, 'Melee hit')).toBe('Haze’s own Melee hit plays whole (1.00 s) in Haze’s 1.00 s, at its own speed.');
-    expect(timingWords(own({ action_seconds: 2, plays_from: 0.5, plays_to: 1.5 }), 'Haze', false, 'Melee hit')).toBe('Haze’s own Melee hit plays at its own speed, from 0.50 s to 1.50 s of its 2.00 s, over Haze’s 1.00 s.');
+  it('says in one sentence how the chosen way plays, from the report', () => {
+    expect(chosenWords(own({ action_seconds: 0.7, stretch: 0.7 }), 'Haze', true)).toBe('All 0.70 s in Haze’s 1.00 s: 1.4 times slower.');
+    expect(chosenWords(own({ action_seconds: 0.5, stretch: 2 }), 'Haze', true)).toBe('All 0.50 s in Haze’s 1.00 s: 2.0 times faster.');
+    expect(chosenWords(own(), 'Haze', true)).toBe('All 1.00 s in Haze’s 1.00 s, at its own speed.');
+    expect(chosenWords(own({ action_seconds: 2, plays_from: 0.5, plays_to: 1.5 }), 'Haze', false)).toBe('0.50 s to 1.50 s of its 2.00 s, at its own speed.');
+    // Nothing before the report is read, and nothing for a held pose of one frame (it has no timing).
+    expect(chosenWords(null, 'Haze', true)).toBeNull();
+    expect(chosenWords(own({ clip_frames: 1 }), 'Haze', true)).toBeNull();
+    expect([chosenWords(null, 'Haze', true, 'once'), chosenWords(null, 'Haze', true, 'loop'), chosenWords(null, 'Haze', true, 'hold')])
+      .toEqual(['The whole animation, then the last pose stays.', 'The whole animation, again and again.', 'One moment of the animation is held still.']);
     expect(heldPoseWords('Haze', 'Haze', 'Melee hit')).toBe('Haze’s menu pose is a single frame: the game holds it, so it shows the last pose of Haze’s own Melee hit. There is no timing to choose.');
+  });
+
+  it('lays "What you get" out as chips, notes and the bone counts behind one line', () => {
+    const held = { held_pose: { moved_inches: [0, 0, 0] as [number, number, number], head_bone: 'head', feet_inches: 20 } };
+    const taken = own({ action_seconds: 0.5, stretch: 2, ...held });
+    const layout = takenLayout(takenLines(taken, 'Haze', true, 'Melee hit'), taken, 'Haze', 'Melee hit');
+    expect(layout.chips.map(chip => chip.text)).toEqual(['Body from Haze’s own Melee hit', 'Travel stays Haze’s', 'Timing, sounds and effects stay Haze’s']);
+    // Each chip keeps its whole sentence.
+    expect(layout.chips[0].full).toBe('The body’s motion comes from Haze’s own Melee hit: 2 bones (pelvis, head)');
+    expect(layout.notes.map(note => [note.id, note.warn])).toEqual([['speed', false], ['held', false], ['held-feet', true]]);
+    expect(layout.bones.map(line => line.id)).toEqual(['body', 'kept']);
+    expect(layout.bonesLead).toBe('2 take the motion, 70 keep Haze’s own');
+    // Played whole on a menu screen, the timing is the animation's own: the chip says only what stays.
+    const whole = takenLayout(takenLines(taken, 'Haze', true, 'Melee hit', { way: 'loop' }), taken, 'Haze', 'Melee hit', 'loop');
+    expect(whole.chips.map(chip => chip.text)).toEqual(['Body from Haze’s own Melee hit', 'Travel stays Haze’s', 'Sounds and effects stay Haze’s']);
+    // A held pose of one frame has no timing chip: its sentence is a ticked note.
+    const pose = own({ clip_frames: 1 });
+    const still = takenLayout(takenLines(pose, 'Haze', true, 'Melee hit'), pose, 'Haze', 'Melee hit');
+    expect(still.chips.map(chip => chip.id)).toEqual(['body', 'travel']);
+    expect(still.notes[0]).toMatchObject({ id: 'timing-kept', mark: 'kept', warn: false });
+    // Another hero, the arms kept: the arm bones are named in the count, and the line of bones without a match stays a note.
+    const arms = { ...report([...TAKEN_ARM_BONES], { kept_count: 78, kept_kinds: { fingers: 30, cloth: 20, other: 28 } }), not_matched: ['rope_0'] };
+    const other = takenLayout(takenLines(arms, 'Haze', true), arms, 'Haze');
+    expect(other.chips[0].text).toBe('Body from Other');
+    expect(other.bones.map(line => line.id)).toEqual(['body', 'arms', 'kept']);
+    expect(other.bonesLead).toBe('2 take the motion, 78 keep Haze’s own (the arms and hands included)');
+    expect(other.notes.map(note => note.id)).toContain('unmatched');
   });
 
   it('does not blame another hero’s menu scene for feet that end high', () => {
@@ -117,6 +149,6 @@ describe('What you get: the hero’s own animation as the source', () => {
 
   it('keeps every sentence of another hero as it was', () => {
     expect(text(takenLines(report([], { action_seconds: 0.7, stretch: 0.7 }), 'Haze', true), 'body')).toBe('The body’s motion comes from Other: 2 bones (pelvis, head)');
-    expect(timingWords(report([], { action_seconds: 0.7, stretch: 0.7 }), 'Haze', true)).toBe('Other’s whole 0.70 s clip plays in Haze’s 1.00 s, 1.4 times slower.');
+    expect(text(takenLines(report([], { action_seconds: 0.7, stretch: 0.7 }), 'Haze', true), 'speed')).toBe('Played 1.4 times slower to fit: Other’s 0.70 s in Haze’s 1.00 s');
   });
 });

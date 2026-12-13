@@ -244,7 +244,7 @@ fn a_group_hangs_from_an_added_bone_only_when_it_is_an_own_arm_twin() {
     assert_eq!(secondary::reviewed_groups_with(&d, &roots, &plain, &none).unwrap(), secondary::reviewed_groups(&d, &roots, &plain).unwrap());
 }
 #[test]
-fn setup_requires_reviewed_metadata_and_tang_rejects_other_models() {
+fn setup_requires_reviewed_metadata_and_the_reference_presets_reject_other_models() {
     let d = Dmx::parse(raw("chain.dmx")).unwrap();
     let source = binding(&d);
     let c = CancellationToken::new();
@@ -330,6 +330,25 @@ fn analyze_refuses_more_groups_than_the_limit_in_the_review_s_words() {
     assert!(message.contains(&format!("and {} are kept", MAX_KEPT_GROUPS + 1)) && message.contains(&format!("ribbon_L on arm_lower_L ({})", MAX_KEPT_GROUPS - 9)), "{message}");
     assert!(secondary::too_many_groups(&analyzed[1..]).is_none());
 }
+/// The group limits take 200 kept moving parts, more than the 128 Analyze once
+/// took: the project's choices are valid, every kept group is a moving root and
+/// the group count is not refused, with or without a Physics page selection. It
+/// checks the counts only: no model with that many groups is set up here.
+#[test]
+fn the_group_limits_take_two_hundred_kept_groups() {
+    let kept: Vec<String> = (0..200).map(|i| format!("ribbon_{i:03}")).collect();
+    let mut p = Project::default();
+    p.customization.enabled = Some(true);
+    p.preparation_options.values.insert("preserve_physics_bones".into(), true.into());
+    p.preparation_options.values.insert("physics_roots".into(), serde_json::json!(kept));
+    p.customization.secondary_motion = Some(SecondaryMotion { enabled: Some(true), preset: Some("automatic".into()), roots: Some(kept.clone()), ..Default::default() });
+    assert!(p.customization.validate().is_ok());
+    let groups: Vec<Group> = secondary::moving_roots(&p).iter().map(|r| Group { source_root: r.clone(), root: format!("dmb_secondary_{r}"), anchor: "head".into(), bones: vec![], weighted_bones: vec![] }).collect();
+    assert_eq!(groups.len(), 200);
+    assert!(secondary::too_many_groups(&groups).is_none());
+    p.customization.secondary_motion.as_mut().unwrap().roots = None;
+    assert_eq!(secondary::moving_roots(&p).len(), 200);
+}
 /// Analyze moves the Physics page's selection of the kept groups, so more groups
 /// kept than the limit pass when the selection is within it; without a selection
 /// every kept group counts, refused in the review's words.
@@ -393,10 +412,10 @@ fn stronger_and_softer_groups_change_only_motion_streams() {
 }
 
 #[test]
-#[ignore = "requires the separately supplied TangTang prepared DMX and project"]
-fn supplied_tangtang_reuses_r2_and_automatic_preserves_its_geometry() {
-    let path = std::env::var("DMB_TANG_DMX").unwrap();
-    let project = std::env::var("DMB_TANG_PROJECT").unwrap();
+#[ignore = "requires the separately supplied reference prepared DMX and project"]
+fn supplied_reference_model_reuses_the_tuned_preset_and_automatic_preserves_its_geometry() {
+    let path = std::env::var("DMB_REFERENCE_DMX").unwrap();
+    let project = std::env::var("DMB_REFERENCE_PROJECT").unwrap();
     let d = Dmx::parse(fs::read(path).unwrap()).unwrap();
     let mut p: Project = serde_json::from_slice(&fs::read(project).unwrap()).unwrap();
     let mut s = surface::binds(&d).unwrap().skeleton;
@@ -428,14 +447,14 @@ fn supplied_tangtang_reuses_r2_and_automatic_preserves_its_geometry() {
     let tuned = secondary::setup(&p, &d, Some(&source), &cancel)
         .unwrap()
         .unwrap();
-    assert_eq!(tuned.proxy_sha256, secondary::TANG_PROXY);
+    assert_eq!(tuned.proxy_sha256, secondary::TUNED_HAZE_PROXY_SHA256);
     assert_eq!(tuned.groups.len(), 38);
     assert_eq!(tuned.dynamic_positions, 786);
     p.customization.secondary_motion.as_mut().unwrap().preset = Some("tangtang_reference".into());
     let reference = secondary::setup(&p, &d, Some(&source), &cancel)
         .unwrap()
         .unwrap();
-    assert_eq!(reference.proxy_sha256, secondary::TANG_REFERENCE_PROXY);
+    assert_eq!(reference.proxy_sha256, secondary::REFERENCE_PROXY_SHA256);
     assert_eq!(reference.groups, tuned.groups);
     assert_eq!(
         (reference.proxy_positions, reference.dynamic_positions),
@@ -521,11 +540,11 @@ fn supplied_tangtang_reuses_r2_and_automatic_preserves_its_geometry() {
     assert_eq!(auto.groups, tuned.groups);
     assert_eq!(auto.proxy_positions, 900);
     assert!(auto.reused_accepted_reference);
-    assert_eq!(auto.proxy_sha256, secondary::TANG_REFERENCE_PROXY);
+    assert_eq!(auto.proxy_sha256, secondary::REFERENCE_PROXY_SHA256);
     assert_eq!(auto.roll_lock_chains.len(), 2);
     let automatic = Dmx::parse(auto.proxy).unwrap();
     assert_eq!(surface::binds(&automatic).unwrap().skeleton, surface::binds(&d).unwrap().skeleton);
-    println!("TangTang: exact R2 and accepted reference digests, 38 groups, 262 source bones, 900 points; automatic selects the accepted reference and two streamer roll locks. Render geometry and binds remain unchanged.");
+    println!("Reference model: exact tuned and accepted reference digests, 38 groups, 262 source bones, 900 points; automatic selects the accepted reference and two streamer roll locks. Render geometry and binds remain unchanged.");
 }
 /// The chain's project with automatic motion on its one part, `garment_root`,
 /// leaving out `left_out` (bones named as in the user's model).
@@ -567,6 +586,8 @@ fn a_bone_left_out_of_a_part_moves_with_the_joint_above_it() {
         for kind in ["hair", "tail", "ear", "cloth", "streamer", "accessory", "breast", "butt", "charm"] {
             let mut p = leaving_out(&["garment_mid"]);
             p.customization.secondary_motion.as_mut().unwrap().part_kinds = Some(BTreeMap::from([("garment_root".into(), kind.into())]));
+            // A part typed Breast moves only with Breast motion on.
+            if kind == "breast" { p.preparation_options.values.insert("breast_motion".into(), true.into()); }
             let setup = secondary::setup(&p, &d, Some(&source), &c).unwrap_or_else(|e| panic!("{kind}: {e}")).unwrap();
             let moving: Vec<&str> = setup.preview_nodes.iter().map(|n| n.bone.as_str()).collect();
             assert!(moving.contains(&"dmb_secondary_garment_tip"), "{kind}: {moving:?}");

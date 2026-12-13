@@ -24,8 +24,9 @@ export function stepDepth(step: TimingStep, steps: TimingStep[]): number {
   }
   return depth;
 }
-/** The full list of every step. `switcher`: the Summary / Full list choice of Step timings, beside the open button. */
-export function Timings({ report, openReport, busy, switcher }: { report: TimingReport | null; openReport: () => void; busy: boolean; switcher?: ReactNode }) {
+/** The full list of every step. `switcher`: the Summary / Full list choice of Step timings, beside the open button;
+ * `picker`: its Run choice, under the title. */
+export function Timings({ report, openReport, busy, switcher, picker }: { report: TimingReport | null; openReport: () => void; busy: boolean; switcher?: ReactNode; picker?: ReactNode }) {
   const t = useT();
   const language = useLanguage();
   /** A duration as drawn: the numbers and units as they are, "Unavailable" translated. */
@@ -34,6 +35,7 @@ export function Timings({ report, openReport, busy, switcher }: { report: Timing
   const rows = useMemo(() => report?.steps.filter(step => stepMatches(step.name, query)) ?? [], [report, query, language]);
   return <>
     <PageTitle eyebrow={t('Performance')} title={t('Step timings')} subtitle={t('See where time is spent, from the full operation to each individual step.')} action={(open => switcher ? <div className="row timings-actions">{switcher}{open}</div> : open)(<button className="primary" onClick={openReport} disabled={busy}>{t('Open timing report…')}</button>)} />
+    {picker}
     {!report ? <div className="empty-state"><h2>{t('No timing report open')}</h2><p>{t('Analyze a model or open a saved timing report. Older logs without timing records cannot provide durations for unmeasured steps.')}</p></div> : <>
       <div className="report-meta"><div><span className="eyebrow">{t('Operation')}</span><strong>{operationName(report.operation)}</strong></div><div><span className="eyebrow">{t('Total elapsed')}</span><strong data-testid="total-duration">{shown(report.total_ns)}</strong></div><div><span className="eyebrow">{t('Recorded steps')}</span><strong>{report.steps.length}</strong></div><div><span className="eyebrow">{t('Result')}</span><Status status={report.status} /></div></div>
       <div className="timing-records">

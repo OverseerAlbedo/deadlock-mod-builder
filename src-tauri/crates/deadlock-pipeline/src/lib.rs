@@ -4,7 +4,8 @@
 pub mod ability_objects;
 pub mod own_arms_build;
 pub mod kept_parts_follow;
-pub mod menu_cloth;
+/// The cloth settings of the game’s menu scenes (the rule lives with the components, which also write it into a compiled model).
+pub use deadlock_components::menu_cloth;
 pub mod own_arms_poses;
 pub mod ambient_effects;
 pub mod built_in;
@@ -35,9 +36,9 @@ pub mod shared_package;
 pub mod sources;
 pub mod storage;
 pub mod workspace;
-/// Whether this build carries the TangTang presets (private data compiled in
+/// Whether this build carries the reference presets (optional data compiled in
 /// by `deadlock-cloth-authoring/build.rs` when present).
-pub const TANGTANG_PRESETS: bool = deadlock_cloth_authoring::tangtang_assets::AVAILABLE;
+pub const REFERENCE_PRESETS: bool = deadlock_cloth_authoring::reference_assets::AVAILABLE;
 use deadlock_core::{CoreError, Result, TimingRecorder, TimingStatus};
 
 pub(crate) fn invalid(message: impl Into<String>) -> CoreError {

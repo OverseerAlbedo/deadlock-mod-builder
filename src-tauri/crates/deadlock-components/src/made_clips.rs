@@ -123,7 +123,8 @@ pub fn menu_offer(archive: &Vpk, target_model: &str, target: &str, ways: bool, c
     }
     use deadlock_project::taken_clip::TakenWay;
     let places = crate::hero_clips::menu_places(archive, target_model, target, cancel)?;
-    let ways: Vec<TakenWay> = [TakenWay::Loop, TakenWay::Once, TakenWay::Hold].into_iter().filter(|&way| crate::hero_clips::way_refusal_at(&places, way).is_none()).collect();
+    let hover_loop = crate::hero_clips::taken_switches().hover_loop;
+    let ways: Vec<TakenWay> = [TakenWay::Loop, TakenWay::Once, TakenWay::Hold].into_iter().filter(|&way| crate::hero_clips::way_refusal_at(&places, way, hover_loop).is_none()).collect();
     Ok(if ways.is_empty() { crate::hero_clips::MenuOffer::default() } else { crate::hero_clips::MenuOffer { places, ways, turn: false } })
 }
 
@@ -132,6 +133,7 @@ fn way_reason(reason: &str) -> &'static str {
     use crate::hero_clips as h;
     match reason {
         r if r == h::WAY_LOOP_HELD => "on the hero selection screen the game plays it once and keeps its last pose, so it cannot loop there. Choose to play it once.",
+        r if r == h::WAY_LOOP_PICKED => "at the moment the hero is picked on the hero selection screen the app cannot make it repeat. Choose to play it once.",
         r if r == h::WAY_ONCE_LOOPING => "in the shop during a match the game repeats it, so it cannot play once and stop there. Choose to play it in a loop.",
         r if r == h::WAY_HOLD_NOT_OFFERED => "holding one moment is offered only while the hero is hovered on the hero selection screen. Choose another way.",
         r if r == h::WAY_NO_SHARED => "it plays in the shop, where the game repeats it, and on the hero selection screen, where the game plays it once, so no way suits every place. It keeps the game's length.",
@@ -184,7 +186,7 @@ pub fn author_opened(archive: &Vpk, target_model: &str, target: &str, row: &Reso
 pub fn author_in(archive: &Vpk, target: &str, row: &ResourceReplacement, inputs: &MadeInputs, switches: Switches, places: &[motion::MenuPlace], cancel: &CancellationToken) -> Result<Authored> {
     let made = &effective_with(row.made.as_ref().ok_or_else(|| fail("This row is not made from an animation."))?, inputs.blink, inputs.jaw_at_rest);
     made.validate().map_err(fail)?;
-    if let Some(reason) = made.way.and_then(|way| crate::hero_clips::way_refusal_at(places, way)) {
+    if let Some(reason) = made.way.and_then(|way| crate::hero_clips::way_refusal_at(places, way, crate::hero_clips::taken_switches().hover_loop)) {
         return Err(fail(format!("{WAY_NOT_HERE} {}", way_reason(reason))));
     }
     let source = row.source.as_deref().unwrap_or_default();

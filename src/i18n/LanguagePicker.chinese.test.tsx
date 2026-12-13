@@ -43,8 +43,8 @@ describe('the Chinese hints beside the language', () => {
   it('name what stays English with the labels the Chinese interface shows, not the error messages', () => {
     const text = hints(render(<LanguageCard choose={vi.fn()} disabled={false}/>).container);
     for (const label of ['Technical details', 'Copy for support']) expect(text).toContain(t(label));
-    // Only the first line of an error message stays English; its help is Chinese.
-    expect(text).toContain('错误信息的第一行');
+    // Only the first line of some error messages stays English; its help is Chinese.
+    expect(text).toContain('部分错误信息的第一行');
     expect(text).not.toMatch(/错误信息(?!的第一行)/);
     // This app is 应用; 程序 means other programs.
     expect(text).toContain('应用自动生成的名称');

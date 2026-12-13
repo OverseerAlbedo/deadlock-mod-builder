@@ -5,6 +5,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Bone, BufferAttribute, BufferGeometry, GridHelper, Group, Matrix4, MeshStandardMaterial, PerspectiveCamera, Skeleton, SkinnedMesh, Vector3, type Texture } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { surfaceSide } from './sides';
+import { sourceAlphaLook, sourceSide, textureAlphaKind, twoSided } from './sourceSurfaces';
 import { floatBuffer, indexBuffer, type PreviewScene } from './packet';
 import { JUMP_HEIGHT, MotionRig, sampleSkins, travel, type MotionClip, type MotionPacket, type PreviewNode, type Tuning, type Vec3 } from './motion';
 import { ClothPlayback, ClothRig, switchMovingParts } from './clothRig';
@@ -12,7 +13,8 @@ import { EASE_SECONDS, FALL_TOP_SPEED, JUMP_GRAVITY, MOTION_LABELS, clothJumpArc
 import type { ClothPacket } from './clothPacket';
 import { PreviewBoundary } from './PreviewBoundary';
 import type { Project } from '../models';
-import { hiddenFaceLayer, shownFaceLayer, shownTextureMessage, type TextureState } from './textures';
+import { hiddenFaceLayer, shownFaceLayer, type TextureState } from './textures';
+import { TextureNote } from './TextureNote';
 import { t, tc, tp, useT } from '../i18n';
 import { useViewColors, useViewStage } from '../theme/ViewBackdrop';
 import { sentences as joinSentences } from '../build/words';
@@ -122,19 +124,25 @@ function useCharacter(scene: PreviewScene, packet: MotionPacket) {
  * image), made once per texture set, never per frame. Hidden face layers are not drawn when textured;
  * shown ones are alpha-blended. Opaque otherwise and drawn from the front only, as the game draws them
  * (`surfaceSide`), like the grey material and the still view on this page. */
-function useLooks(scene: PreviewScene, character: ReturnType<typeof useCharacter>, textures: Record<string, Texture> | null, face: {hidden: Set<string>; shown: Set<string>}) {
+function useLooks(scene: PreviewScene, character: ReturnType<typeof useCharacter>, textures: Record<string, Texture> | null, face: Looks) {
   // Made and assigned in a layout effect (before the frame is drawn, so no grey flash); its cleanup
   // puts the grey material back and frees what it made, so no mesh keeps a disposed material.
   useLayoutEffect(() => {
     const byMaterial = new Map<string, MeshStandardMaterial>();
+    // A material the model's file draws from both sides (sourceSurfaces.ts) is drawn so in grey too.
+    let bothSides: MeshStandardMaterial | null = null;
     scene.metadata.meshes.forEach((mesh, i) => {
       const object = character.meshes[i];
       object.visible = !(textures && face.hidden.has(mesh.material));
       const map = textures?.[mesh.material];
-      if (!map) { object.material = character.material; return; }
+      const own = face.materials?.[mesh.material];
+      if (!map) {
+        if (twoSided(own)) { bothSides ??= Object.assign(character.material.clone(), {side: sourceSide(own, character.material.side)}); object.material = bothSides; } else object.material = character.material;
+        return;
+      }
       let look = byMaterial.get(mesh.material);
       if (!look) {
-        look = new MeshStandardMaterial({map, color: '#ffffff', roughness: .75, metalness: .02, side: surfaceSide('textured'), ...(face.shown.has(mesh.material) ? {transparent: true, depthWrite: false} : {})});
+        look = new MeshStandardMaterial({map, color: '#ffffff', roughness: .75, metalness: .02, side: sourceSide(own, surfaceSide('textured')), ...(face.shown.has(mesh.material) ? {transparent: true, depthWrite: false} : sourceAlphaLook(own, textureAlphaKind(map)))});
         byMaterial.set(mesh.material, look);
       }
       object.material = look;
@@ -142,9 +150,14 @@ function useLooks(scene: PreviewScene, character: ReturnType<typeof useCharacter
     return () => {
       for (const object of character.meshes) { object.material = character.material; object.visible = true; }
       byMaterial.forEach(look => look.dispose());
+      bothSides?.dispose();
     };
   }, [scene, character, textures, face]);
 }
+
+/** What the looks follow besides the pictures: face layers hidden and shown (by material), and the
+ * project's materials (surfaces from the model's file, sourceSurfaces.ts). */
+type Looks = {hidden: Set<string>; shown: Set<string>; materials?: Project['materials']};
 
 /** The latest pose the player drew (rest-to-pose skins and the body's offset), for the labels. */
 type Posed = {skins: Float32Array | null; offset: Vec3};
@@ -154,7 +167,7 @@ function clothMotions(packet: MotionPacket): Map<string, ClothMotion> {
   return new Map(packet.header.clips.map(clip => [clip.name, clothMotion(packet, clip, speeds, (c, time, out) => sampleSkins(packet, c, time, out))]));
 }
 
-function Player({scene, packet, nodes, tuning, clip, playing, speed, simulate, textures, face, posed, cloth}: {scene: PreviewScene; packet: MotionPacket; nodes: PreviewNode[]; tuning: Record<string, Tuning | undefined>; clip: string; playing: boolean; speed: number; simulate: boolean; textures: Record<string, Texture> | null; face: {hidden: Set<string>; shown: Set<string>}; posed?: MutableRefObject<Posed>; cloth: ClothRig | null}) {
+function Player({scene, packet, nodes, tuning, clip, playing, speed, simulate, textures, face, posed, cloth}: {scene: PreviewScene; packet: MotionPacket; nodes: PreviewNode[]; tuning: Record<string, Tuning | undefined>; clip: string; playing: boolean; speed: number; simulate: boolean; textures: Record<string, Texture> | null; face: Looks; posed?: MutableRefObject<Posed>; cloth: ClothRig | null}) {
   const character = useCharacter(scene, packet), view = useViewColors();
   useLooks(scene, character, textures, face);
   const rig = useMemo(() => new MotionRig(packet.header, cloth ? [] : nodes, tuning, character.tips), [packet, nodes, tuning, character, cloth]);
@@ -280,7 +293,7 @@ export default function MovementViewport({scene, packet, nodes, tuning, project,
   const materials = project?.materials, layers = project?.customization.face_layers;
   const face = useMemo(() => {
     const names = scene.metadata.meshes.map(mesh => mesh.material);
-    return {hidden: new Set(project ? names.filter(name => hiddenFaceLayer(project, name)) : []), shown: new Set(project ? names.filter(name => shownFaceLayer(project, name)) : [])};
+    return {hidden: new Set(project ? names.filter(name => hiddenFaceLayer(project, name)) : []), shown: new Set(project ? names.filter(name => shownFaceLayer(project, name)) : []), materials};
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only the materials and face layer choices matter
   }, [scene, materials, layers]);
   const posed = useRef<Posed>({skins: null, offset: [0, 0, 0]});
@@ -325,7 +338,7 @@ export default function MovementViewport({scene, packet, nodes, tuning, project,
   </div>;
   const notes = <>
     {textured && shared?.status === 'loading' && <p className="hint" role="status">{t('Loading textures…')}</p>}
-    {textured && shared?.status !== 'loading' && shared?.message && <p className="hint">{shownTextureMessage(shared.message)}</p>}
+    {textured && shared?.status !== 'loading' && shared?.message && <TextureNote message={shared.message} failures={shared.failures}/>}
     {simulation
       ? <p className="hint">{sentences([textured ? t('Colours from your assigned base-color images; the game’s lighting and shaders differ.') : '', tp(simulation.model.count - simulation.model.staticNodes, {other: 'The game’s cloth model from your last Analyze ({count} moving points) moves with your Fine-tune values (changes show right away).'}), shown ? motionNote(shown, packet) : '', t('An estimate of the game’s cloth from the same data: check the result in game.')])}</p>
       : <p className="hint">{sentences([textured ? t('Colours from your assigned base-color images; the game’s lighting and shaders differ.') : '', nodes.length ? tp(nodes.length, {other: '{count} moving bones swing with your Fine-tune values (changes show right away).'}) : t('Analyze on Build & install to swing the moving parts here.'), shown?.name === 'run' ? t('Running at about hero speed, the floor passing underneath; an approximation of the game\'s cloth: check the result in game.') : shown?.name === 'jump' ? t('A jump of about 1.4 m, landing into the stand; an approximation of the game\'s cloth: check the result in game.') : shown && shown.name !== 'idle' ? t('Played in place; an approximation of the game\'s cloth: check the result in game.') : t('An approximation of the game\'s cloth: check the result in game.')])}</p>}

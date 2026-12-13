@@ -17,6 +17,7 @@ import type { TakenReport, TakenSources } from '../motion/takenTypes';
 import { ExtrasWorkspace } from '../extras/ExtrasPage';
 import { TAG_TOO_LONG, type HeroTagsState } from '../extras/heroTags';
 import { SelectScreenPage } from './SelectScreenPage';
+import { clothStaysBehind, replacementMoves } from '../motion/menuCloth';
 import { clearExtraMediaCache } from '../extras/media';
 import { forgetHeroTagStates, resetQuestion } from './HeroTagsEditor';
 import { setLanguage, t } from '../i18n';
@@ -32,9 +33,9 @@ const native = vi.hoisted(() => ({
 vi.mock('../api', async original => ({ ...await original<typeof import('../api')>(), api: native }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
 const probe = vi.hoisted(() => ({ mounts: 0, unmounts: 0 }));
-vi.mock('../motion/ClipViewport', () => ({ default: function Probe({ main }: { main: { header: { clips: { name: string; which: string }[] } } }) {
+vi.mock('../motion/ClipViewport', () => ({ default: function Probe({ main, gameView }: { main: { header: { clips: { name: string; which: string }[] } }; gameView?: { fov: number } | null }) {
   useEffect(() => { probe.mounts++; return () => { probe.unmounts++; }; }, []);
-  return <div data-testid="clip-view">{main.header.clips[0].name}:{main.header.clips[0].which}</div>;
+  return <div data-testid="clip-view" data-game-view={gameView ? String(gameView.fov) : undefined}>{main.header.clips[0].name}:{main.header.clips[0].which}</div>;
 } }));
 
 const HERO = 'models/heroes_wip/sample/sample.vmdl_c';
@@ -47,7 +48,7 @@ const clip = (label: string, extra: Partial<AnimationEntry> = {}): AnimationEntr
 const ENTRIES = [
   clip('run_n', { group: 'movement', name: 'Run, forward', frames: 25, duration: 0.8 }),
   clip('ui_hero_select', { name: 'Menu screen: hero select', menu_screen: 'held' }),
-  clip('ui_matchmaking', { name: 'Menu screen: matchmaking', menu_screen: 'held' }),
+  clip('ui_hero_pose', { name: 'Menu screen: hero pose', menu_screen: 'held' }),
   clip('ui_shop', { name: 'Menu screen: shop', menu_screen: 'moving', frames: 61, duration: 2 }),
 ];
 const ROSTER = 'panorama/images/heroes/sample_vertical_psd.vtex_c';
@@ -120,15 +121,43 @@ describe('Select screen page', () => {
     await open(<Page initial={withCustomization()} expert={false}/>);
     expect(screen.getByRole('heading', { level: 1, name: 'Select screen' })).toBeInTheDocument();
     const rows = within(menuList()).getAllByRole('button').map(b => b.textContent);
-    expect(rows).toEqual([expect.stringContaining('hero select'), expect.stringContaining('matchmaking'), expect.stringContaining('shop')]);
+    expect(rows).toEqual([expect.stringContaining('hero select'), expect.stringContaining('hero pose'), expect.stringContaining('shop')]);
     expect(within(menuList()).queryByRole('button', { name: /Run, forward/ })).not.toBeInTheDocument();
-    // A hero without a clip has no row for it (no main menu, no hero reveal here).
-    expect(within(menuList()).queryByRole('button', { name: /main menu|reveal/ })).not.toBeInTheDocument();
+    // A hero without a clip has no row for it (no hero reveal here).
+    expect(within(menuList()).queryByRole('button', { name: /reveal/ })).not.toBeInTheDocument();
     await waitFor(() => expect(native.heroTagsState).toHaveBeenCalledWith(HERO));
-    fireEvent.click(within(menuList()).getByRole('button', { name: /matchmaking/ }));
+    fireEvent.click(within(menuList()).getByRole('button', { name: /hero pose/ }));
     fireEvent.click(screen.getByRole('button', { name: /Hero tags · the three words/ }));
     expect(writes).toBe(0);
     for (const call of [native.takenClipCheck, native.takenClipHeroes, native.takenClipReport]) expect(call).not.toHaveBeenCalled();
+  });
+
+  it('leaves out the menu clips the game is not known to show, unless a row replaces one; they can still be taken from', async () => {
+    const unshown = [...ENTRIES, clip('ui_main_menu', { name: 'Menu screen: main menu', menu_screen: 'held' }), clip('UI_Matchmaking', { name: 'Menu screen: matchmaking', menu_screen: 'held' })];
+    native.motionCatalog.mockImplementation(async () => ({ hero_path: HERO, animations: unshown }));
+    const first = await open(<Page initial={withCustomization()}/>);
+    expect(within(menuList()).getAllByRole('button').map(b => b.textContent)).toEqual([expect.stringContaining('hero select'), expect.stringContaining('hero pose'), expect.stringContaining('shop')]);
+    expect(menuList()).toHaveTextContent('0 of 3 changed');
+    expect(menuList()).not.toHaveTextContent(/main menu|matchmaking|not known to show/);
+    expect(screen.getByRole('region', { name: 'What changes on the hero select screen' })).not.toHaveTextContent(/main menu|matchmaking/);
+    // They are among the hero's own animations a clip can be taken from.
+    native.takenClipSources.mockImplementation(async () => ({ target: target('ui_hero_select'), hero: HERO, clips: [{ clip: target('ui_main_menu'), label: 'ui_main_menu', name: 'Menu screen: main menu', group: 'other', seconds: 0.3333, frames: 11, rank: 3, usable: true, menu_screen: 'held' }] }));
+    fireEvent.click(within(menuList()).getByRole('button', { name: /hero select/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'A game animation' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hero' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Sample’s own' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Animation' })).not.toBeDisabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Animation' }));
+    expect(await screen.findByRole('option', { name: 'Menu screen: main menu' })).toBeInTheDocument();
+    first.unmount();
+    // A saved row keeps its clip in the list, with a line that says so.
+    const row: ResourceReplacement = { enabled: true, source: 'C:\\clips\\menu.vnmclip_c', target: target('UI_Matchmaking'), allow_shared: false };
+    await open(<Page initial={withCustomization({ animations: [row] })}/>);
+    const kept = within(menuList()).getByRole('button', { name: /matchmaking/ });
+    expect(kept).toHaveTextContent('The game is not known to show this animation on any screen.');
+    expect(within(menuList()).queryByRole('button', { name: /main menu/ })).not.toBeInTheDocument();
+    expect(within(menuList()).getByRole('button', { name: /hero select/ })).not.toHaveTextContent('not known to show');
+    expect(menuList()).toHaveTextContent('1 of 4 changed');
   });
 
   it('lights the selected part’s box in the drawing: from the legend, the drawing and the sections', async () => {
@@ -175,6 +204,48 @@ describe('Select screen page', () => {
     await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveTextContent('ui_hero_select'));
     expect(probe.mounts).toBe(1);
     expect(probe.unmounts).toBe(0);
+  });
+
+  it('offers the hero selection screen’s point of view for the clips of that screen, and keeps the player mounted', async () => {
+    const view = { position: [100, 0, 70], forward: [-1, 0, 0], up: [0, 0, 1], fov: 65, near: 4, far: 300 };
+    native.motionCatalog.mockImplementation(async () => ({ hero_path: HERO, select_view: view, animations: [
+      clip('ui_hero_select', { name: 'Menu screen: hero select', menu_screen: 'held', menu_places: ['hover'] }),
+      clip('ui_shop', { name: 'Menu screen: shop', menu_screen: 'moving', frames: 61, duration: 2, menu_places: ['shop'] }),
+    ] }));
+    await open(<Page initial={withCustomization()}/>);
+    await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveTextContent('ui_hero_select'));
+    const points = () => screen.getByRole('group', { name: 'Point of view' });
+    // Free view first; Game view hands the screen's camera to the 3D view and says what it shows.
+    expect(within(points()).getByRole('button', { name: 'Free view' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('clip-view')).not.toHaveAttribute('data-game-view');
+    fireEvent.click(within(points()).getByRole('button', { name: 'Game view' }));
+    expect(screen.getByTestId('clip-view')).toHaveAttribute('data-game-view', '65');
+    expect(within(points()).getByRole('button', { name: 'Game view' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Game view: the camera of the hero selection screen/)).toBeInTheDocument();
+    // The shop has another camera: no point of view is offered there, and the view is free again.
+    fireEvent.click(within(menuList()).getByRole('button', { name: /shop/ }));
+    await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveTextContent('ui_shop'));
+    expect(screen.queryByRole('group', { name: 'Point of view' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('clip-view')).not.toHaveAttribute('data-game-view');
+    expect(screen.queryByText(/Game view: the camera/)).not.toBeInTheDocument();
+    // Back on the hovered clip the chosen point of view is still the game's; Free view turns it off.
+    fireEvent.click(within(menuList()).getByRole('button', { name: /hero select/ }));
+    await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveAttribute('data-game-view', '65'));
+    fireEvent.click(within(points()).getByRole('button', { name: 'Free view' }));
+    expect(screen.getByTestId('clip-view')).not.toHaveAttribute('data-game-view');
+    expect(probe.mounts).toBe(1);
+    expect(probe.unmounts).toBe(0);
+    expect(writes).toBe(0);
+  });
+
+  it('says so when the game’s files give no camera for the hero, and leaves the view free', async () => {
+    native.motionCatalog.mockImplementation(async () => ({ hero_path: HERO, animations: [clip('ui_hero_select', { name: 'Menu screen: hero select', menu_screen: 'held', menu_places: ['hover', 'click'] })] }));
+    await open(<Page initial={withCustomization()}/>);
+    await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveTextContent('ui_hero_select'));
+    const game = within(screen.getByRole('group', { name: 'Point of view' })).getByRole('button', { name: 'Game view' });
+    expect(game).toBeDisabled();
+    expect(game).toHaveAttribute('title', 'The camera of this screen was not found in the game’s files');
+    expect(screen.getByTestId('clip-view')).not.toHaveAttribute('data-game-view');
   });
 
   it('takes a pose with the Motion page’s own card: one step per choice', async () => {
@@ -296,6 +367,19 @@ describe('The notice before hero tags', () => {
     await open(<Page initial={withCustomization()}/>);
     expect(await screen.findByRole('textbox', { name: 'Tag 1' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Turn on hero tags' })).not.toBeInTheDocument();
+  });
+
+  it('names the app’s own file in the interface language, the game files as they are', async () => {
+    await open(<Page initial={withCustomization()}/>);
+    await act(() => setLanguage('zh-CN'));
+    try {
+      const notice = await screen.findByRole('region', { name: '这里的更改写入本应用自己的文件' });
+      expect(notice).toHaveTextContent('pakNN_dir.vpk（本应用自己的）· resource/localization/citadel_heroes/citadel_heroes_*.txt');
+      expect(notice).toHaveTextContent('citadel_hero_tags.vcss_c');
+      expect(notice).not.toHaveTextContent('the app’s own');
+    } finally {
+      await act(() => setLanguage('en'));
+    }
   });
 
   it('names no game files in Simple mode', async () => {
@@ -450,6 +534,13 @@ describe('Around the page', () => {
     expect(within(list()).getByRole('button', { name: 'Open Select screen' })).toBeInTheDocument();
   });
 
+  it('Motion counts only the menu clips the Select screen lists, and names no main menu', async () => {
+    native.motionCatalog.mockImplementation(async () => ({ hero_path: HERO, animations: [...ENTRIES, clip('ui_main_menu', { name: 'Menu screen: main menu', menu_screen: 'held' })] }));
+    render(<Page initial={withCustomization()} motion/>);
+    const list = () => screen.getByRole('region', { name: 'Animations' });
+    await waitFor(() => expect(within(list()).getByRole('note')).toHaveTextContent('The 3 animations of the hero’s menu screens (the hero selection screen and the shop) are on the Select screen page.'));
+  });
+
   it('Motion’s Switch all off and Remove all leave the menu clips’ rows to the Select screen page', async () => {
     const menu: ResourceReplacement = { enabled: true, target: target('ui_hero_select'), allow_shared: false, taken: { hero: OTHER, clip: 'models/heroes_wip/other/clips/ui_hero_select.vnmclip_c', timing: 'stretched', arms: 'source' } as never };
     const run: ResourceReplacement = { enabled: true, source: 'C:\\clips\\run.vnmclip_c', target: target('run_n'), allow_shared: false };
@@ -506,7 +597,8 @@ describe('One-frame menu poses', () => {
     expect(player.textContent).not.toMatch(/NaN|Infinity/);
     const card = screen.getByRole('region', { name: 'Clip Menu screen: hero pose' });
     await waitFor(() => expect(card).toHaveTextContent('menu pose is a single frame'));
-    expect(within(card).queryByRole('group', { name: 'Timing' })).not.toBeInTheDocument();
+    expect(within(card).queryByRole('group', { name: 'How it plays' })).not.toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Fit it to this animation’s length' })).not.toBeInTheDocument();
     await waitFor(() => expect(card).toHaveTextContent('A held pose of one frame, as Sample’s own'));
     expect(card.textContent).not.toMatch(/NaN|Infinity|times faster|times slower/);
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
@@ -581,5 +673,130 @@ describe('Select screen previews after the game’s files changed', () => {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
     expect(discover).not.toHaveBeenCalled();
     expect(within(picture).queryByRole('button', { name: 'Reload assets' })).not.toBeInTheDocument();
+  });
+});
+
+describe('The hero’s cloth under a moving menu animation', () => {
+  const moving: ResourceReplacement = { enabled: true, source: 'C:\\clips\\select.vnmclip_c', target: target('ui_hero_select'), allow_shared: false };
+  const listed = (extra: Record<string, unknown>) => native.motionCatalog.mockImplementation(async () => ({ hero_path: HERO, animations: ENTRIES, ...extra }));
+  const extrasOnly = (extra: Record<string, unknown> = {}) => withCustomization({ model_enabled: false, animations: [moving], ...extra });
+  const note = () => document.querySelector<HTMLElement>('.clip-cloth-note');
+  async function shown(project: Project) {
+    await open(<Page initial={project}/>);
+    await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveTextContent('ui_hero_select'));
+    await waitFor(() => expect(native.clipFit).toHaveBeenCalled());
+  }
+
+  it('only warns on the card of a moving replacement when the app carries no model, and offers nothing more', async () => {
+    listed({ menu_cloth: true });
+    await shown(extrasOnly());
+    await waitFor(() => expect(note()).not.toBeNull());
+    expect(note()).toHaveTextContent('Sample’s cloth can stay behind on the menu screens.');
+    expect(note()).toHaveTextContent('In a match the cloth moves as usual.');
+    expect(note()).toHaveClass('attention');
+    expect(within(note()!).queryByRole('switch')).not.toBeInTheDocument();
+    expect(writes).toBe(0);
+    // A clip that is not replaced has no note.
+    fireEvent.click(within(menuList()).getByRole('button', { name: /hero pose/ }));
+    await waitFor(() => expect(note()).toBeNull());
+  });
+
+  it('says nothing when the game does not hold the hero’s cloth, when the project has a model of its own, and for a row that is switched off', async () => {
+    listed({});
+    const first = render(<Page initial={extrasOnly()}/>);
+    await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveTextContent('ui_hero_select'));
+    await waitFor(() => expect(native.clipFit).toHaveBeenCalled());
+    expect(note()).toBeNull();
+    first.unmount();
+    listed({ menu_cloth: true, menu_cloth_carry: true });
+    const second = render(<Page initial={withCustomization({ animations: [moving] })}/>);
+    await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveTextContent('ui_hero_select'));
+    expect(note()).toBeNull();
+    second.unmount();
+    render(<Page initial={extrasOnly({ animations: [{ ...moving, enabled: false }] })}/>);
+    await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveTextContent('ui_hero_select'));
+    expect(note()).toBeNull();
+  });
+
+  it('keeps the cloth moving by itself, says calmly what that means, and lets the project switch it off', async () => {
+    listed({ menu_cloth: true, menu_cloth_carry: true });
+    await shown(extrasOnly());
+    await waitFor(() => expect(note()).not.toBeNull());
+    const box = () => within(note()!).getByRole('switch', { name: 'Keep Sample’s cloth moving on the menu screens' });
+    const why = 'The game holds a hero’s cloth still there, which would leave loose parts such as straps, hair or coat tails behind while this animation moves the body.';
+    // Nothing chosen is on: a calm note, not a warning, and nothing is written for it.
+    expect(box()).toBeChecked();
+    expect(note()).toHaveClass('quiet');
+    expect(note()).not.toHaveClass('attention');
+    // One paragraph: why the mod carries the model, then what that costs.
+    expect(note()!.querySelectorAll('p')).toHaveLength(1);
+    expect(note()!.querySelector('p')).toHaveTextContent(why);
+    expect(note()).not.toHaveTextContent('can stay behind');
+    expect(note()).toHaveTextContent('a few megabytes bigger');
+    expect(note()).toHaveTextContent('Build it again after a game update that changes Sample');
+    expect(note()).toHaveTextContent('do not use it together with another mod that replaces Sample’s model');
+    expect(writes).toBe(0);
+    // Switched off, the project says so, and the note says what that leaves; the switch and the cost stay.
+    fireEvent.click(box());
+    expect(saved().customization.menu_cloth_model).toBe(false);
+    expect(box()).not.toBeChecked();
+    expect(note()).toHaveClass('attention');
+    expect(note()).toHaveTextContent('Sample’s cloth can stay behind on the menu screens.');
+    expect(note()).not.toHaveTextContent(why);
+    expect(note()).toHaveTextContent('a few megabytes bigger');
+    // Switched on again, the project is as it was.
+    fireEvent.click(box());
+    expect('menu_cloth_model' in saved().customization).toBe(false);
+    expect(box()).toBeChecked();
+    expect(note()).toHaveClass('quiet');
+    expect(note()).toHaveTextContent(why);
+    expect(note()).not.toHaveTextContent('can stay behind');
+  });
+
+  it('reads a choice saved as on like no choice', async () => {
+    listed({ menu_cloth: true, menu_cloth_carry: true });
+    await shown(extrasOnly({ menu_cloth_model: true }));
+    await waitFor(() => expect(note()).not.toBeNull());
+    expect(within(note()!).getByRole('switch', { name: 'Keep Sample’s cloth moving on the menu screens' })).toBeChecked();
+    expect(note()).toHaveClass('quiet');
+    expect(note()).not.toHaveTextContent('can stay behind');
+  });
+
+  it('says that the cloth can stay behind, with no switch, for a hero whose model the app cannot change', async () => {
+    listed({ menu_cloth: true, menu_cloth_refused: true });
+    await shown(extrasOnly());
+    await waitFor(() => expect(note()).not.toBeNull());
+    expect(note()).toHaveClass('attention');
+    expect(note()).toHaveTextContent('Sample’s cloth can stay behind on the menu screens.');
+    expect(note()).toHaveTextContent('The app cannot change this for Sample as the game stores the model now');
+    expect(within(note()!).queryByRole('switch')).not.toBeInTheDocument();
+    expect(writes).toBe(0);
+  });
+
+  // The build's table is the same (Rust `motion::replacement_moves`, tests/hero_clips.rs).
+  it('counts a replacement as moving by its way, or without one by the game’s clip', () => {
+    const entry = (frames: number) => clip('ui_hero_select', { menu_screen: 'held', frames });
+    const item = (row: ResourceReplacement | null, frames = 11) => ({ entry: entry(frames), row, index: row ? 0 : -1, derived: null, unnamed: false });
+    const taken = (way?: 'loop' | 'once' | 'hold') => ({ enabled: true, target: target('ui_hero_select'), allow_shared: false, taken: { hero: OTHER, clip: 'models/heroes_wip/other/clips/wave.vnmclip_c', ...(way ? { way } : {}) } }) as unknown as ResourceReplacement;
+    expect(replacementMoves(item(null))).toBe(false);
+    expect(replacementMoves(item(taken('loop'), 1))).toBe(true);
+    expect(replacementMoves(item(taken('once'), 1))).toBe(true);
+    expect(replacementMoves(item(taken('hold'), 60))).toBe(false);
+    expect(replacementMoves(item(taken(), 11))).toBe(true);
+    expect(replacementMoves(item(taken(), 1))).toBe(false);
+    const made = (way?: 'loop' | 'once' | 'hold') => ({ enabled: true, source: 'C:\\clips\\wave.blend', target: target('ui_hero_select'), allow_shared: false, made: { action: 'wave', ...(way ? { way } : {}) } }) as unknown as ResourceReplacement;
+    expect(replacementMoves(item(made('loop'), 1))).toBe(true);
+    expect(replacementMoves(item(made('hold'), 60))).toBe(false);
+    expect(replacementMoves(item(made(), 11))).toBe(true);
+    expect(replacementMoves(item(made(), 1))).toBe(false);
+    // A clip file keeps the game's frames, or it does not build.
+    expect(replacementMoves(item(moving, 11))).toBe(true);
+    expect(replacementMoves(item(moving, 1))).toBe(false);
+    // Only a menu animation, only with the hero's own model, only where the game holds the cloth.
+    const held = { ...assets, menu_cloth: true };
+    expect(clothStaysBehind(extrasOnly(), held, item(moving))).toBe(true);
+    expect(clothStaysBehind(extrasOnly(), assets, item(moving))).toBe(false);
+    expect(clothStaysBehind(extrasOnly(), held, { ...item(moving), entry: clip('run_n', { frames: 25 }) })).toBe(false);
+    expect(clothStaysBehind(withCustomization({ animations: [moving] }), held, item(moving))).toBe(false);
   });
 });

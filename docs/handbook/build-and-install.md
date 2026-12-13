@@ -17,7 +17,10 @@ it in the game's `addons` folder.
 3. Fix what the card **Build decision** lists. Each issue has a button, such as
    **Configure mappings** or **Choose free slot**. The detail-level item also
    has its own tick, **I have reviewed the detail levels**: the same tick as
-   on **Mesh mapping** → **Detail levels**, so you can tick it here.
+   on **Mesh mapping** → **Detail levels**, so you can tick it here. The item
+   about meshes without skin weights has one too, **I have reviewed the meshes
+   without skin weights**: the same choice as **Allow unskinned geometry** under
+   **Appearance & weapons** → **Mesh options**.
 4. When it says **Ready to build**, click **Build mod**.
 5. The app compiles the model and materials, packs the VPK, checks it and
    installs it. **Ctrl+B** does the same from any page when nothing blocks it.
@@ -44,7 +47,11 @@ Under **Output settings** three ticks decide what happens:
 - **Install after successful validation and packaging**
 
 Untick the last one to build without installing. **Validate and install this
-VPK** installs it later.
+VPK** installs it later. When the slot holds your own installed build of this
+project, installing replaces it, as **Build mod** does, also after you built
+again without installing; another mod's VPK in
+the slot is replaced only with **Replace an existing installed VPK at the
+selected slot** ticked.
 
 ## What changed since the last build
 

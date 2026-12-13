@@ -126,6 +126,25 @@ pub struct ProjectDocument {
     pub path: Option<String>,
     pub project: Project,
 }
+/// What "Save as…" saved.
+#[derive(Debug, Clone, Serialize)]
+pub struct SavedAs {
+    pub document: ProjectDocument,
+    /// A copy with its own project id was saved to another file (the first file is unchanged).
+    pub copy: bool,
+    /// The copy left the first project's prepared model behind: it is prepared again.
+    pub prepare_again: bool,
+}
+/// Whether two project file paths name the same file (Windows paths in any letter case).
+fn same_file(a: &Path, b: &Path) -> bool {
+    let full = |path: &Path| deadlock_project::asset_paths::resolve(path).unwrap_or_else(|_| path.to_path_buf());
+    let (a, b) = (full(a), full(b));
+    if cfg!(windows) {
+        a.to_string_lossy().replace('/', "\\").to_lowercase() == b.to_string_lossy().replace('/', "\\").to_lowercase()
+    } else {
+        a == b
+    }
+}
 #[derive(Debug, Clone, Serialize)]
 pub struct ModelSummary {
     pub path: String,
@@ -188,6 +207,8 @@ pub struct Application {
     active: Mutex<Option<CancellationToken>>,
     current_timings: Mutex<Option<TimingRecorder>>,
     last_timings: Mutex<Option<TimingReport>>,
+    /// Step timings → Run: the open project, whose runs are kept (`timing_runs.rs`).
+    pub(crate) timing_project: Mutex<Option<String>>,
     pub(crate) extras_catalog: Mutex<Option<crate::catalogs::PreviewCatalog>>,
     /// Images a preview refused this session, with the file stamp they had then
     /// (catalogs.rs `preview_image`), so a failing image is not decoded again.
@@ -260,6 +281,7 @@ impl Application {
             active: Mutex::new(None),
             current_timings: Mutex::new(None),
             last_timings: Mutex::new(None),
+            timing_project: Mutex::new(None),
             extras_catalog: Mutex::new(None),
             refused_previews: Mutex::new(std::collections::HashMap::new()),
             effect_player: crate::effect_player::EffectPlayer::default(),
@@ -545,6 +567,19 @@ impl Application {
             })
         })
         .map(|(document, _)| document)
+    }
+    /// "Save as…": to the project's own file (or a project never saved) it is a plain Save; to
+    /// another file it saves a copy with its own project id that does not share the project's
+    /// prepared files (`deadlock_project::save_copy`), so the copy is prepared again. The first
+    /// project's file and its workspace folder are not changed.
+    pub fn save_project_as(&self, path: &Path, project: Project, current: Option<&Path>) -> Result<SavedAs> {
+        if current.is_none_or(|current| same_file(current, path)) {
+            return self.save_project(path, project).map(|document| SavedAs { document, copy: false, prepare_again: false });
+        }
+        let original = deadlock_preparation::service::original_source(&project);
+        let copy = deadlock_project::save_copy::copy_for_save_as(&project, original);
+        let document = self.save_project(path, copy.project)?;
+        Ok(SavedAs { document, copy: true, prepare_again: copy.prepare_again })
     }
     pub fn analyze_dmx(&self, path: &Path) -> Result<AnalysisResult> {
         let (summary, timings) = self.operation("Analyze model", |clock, token| {
@@ -947,6 +982,7 @@ impl Application {
     ) -> Result<(T, TimingReport)> {
         let lease = self.lease_within(polls)?;
         let clock = TimingRecorder::new(name);
+        let project = self.timing_project();
         *lock(&self.current_timings) = Some(clock.clone());
         let directory = self
             .state_directory
@@ -1008,6 +1044,14 @@ impl Application {
                         directory.join("timings.json").display()
                     ),
                 );
+                if let Some(project) = &project {
+                    if let Err(error) = self.keep_timing_run(project, &report) {
+                        let _ = self.append_log(
+                            "warning",
+                            &format!("The run could not be added to the project's step timings: {error}"),
+                        );
+                    }
+                }
             }
             Err(error) => {
                 let _ = self.append_log(
@@ -1616,5 +1660,116 @@ mod log_tests {
         assert!(text.contains("hello raw stdout"));
         assert!(text.contains("diagnostic stderr"));
         assert!(text.contains("Step time: run tool"));
+    }
+}
+#[cfg(test)]
+mod save_as_tests {
+    use super::*;
+
+    /// A project prepared in its own workspace folder, saved to `first.dmb.json`.
+    fn saved_first(folder: &Path, app: &Application) -> (PathBuf, Project) {
+        let mut project = Project::default();
+        project.name = "Sample".into();
+        let out = folder.join("workspace").join(&project.id).join("humanoid_preparation").join("run").join("prepared-1");
+        fs::create_dir_all(&out).unwrap();
+        for file in ["model.dmx", "report.json", "prepared.blend"] {
+            fs::write(out.join(file), file).unwrap();
+        }
+        project.dmx = path_text(&out.join("model.dmx")).unwrap();
+        project.preparation_report = path_text(&out.join("report.json")).unwrap();
+        project.preparation_blend = path_text(&out.join("prepared.blend")).unwrap();
+        let path = folder.join("first.dmb.json");
+        let saved = app.save_project(&path, project).unwrap();
+        (path, saved.project)
+    }
+
+    #[test]
+    fn save_as_to_another_file_saves_a_copy_with_its_own_id_and_leaves_the_first_unchanged() {
+        let folder = tempfile::tempdir().unwrap();
+        let app = Application::new(folder.path().join("state")).unwrap();
+        let (first_path, first) = saved_first(folder.path(), &app);
+        let first_bytes = fs::read(&first_path).unwrap();
+        let prepared: Vec<_> = [&first.dmx, &first.preparation_report, &first.preparation_blend].iter().map(|p| fs::read(p).unwrap()).collect();
+
+        let copy_path = folder.path().join("copy.dmb.json");
+        let saved = app.save_project_as(&copy_path, first.clone(), Some(&first_path)).unwrap();
+        assert!(saved.copy && saved.prepare_again);
+        let copy = &saved.document.project;
+        assert_ne!(copy.id, first.id);
+        assert!(copy.dmx.is_empty() && copy.preparation_report.is_empty() && copy.preparation_blend.is_empty());
+        // The copy's file names nothing of the first's folder but the report its first preparation reads once.
+        let written: serde_json::Value = serde_json::from_slice(&fs::read(&copy_path).unwrap()).unwrap();
+        let mut named: Vec<_> = written.as_object().unwrap().iter().filter(|(_, v)| v.to_string().contains(&first.id)).map(|(k, _)| k.clone()).collect();
+        named.sort();
+        assert_eq!(named, ["copied_report"]);
+        let reopened = app.open_project(&copy_path).unwrap().project;
+        assert_eq!(reopened.id, copy.id);
+        // The first project loads byte-identically, and its prepared files are untouched.
+        assert_eq!(fs::read(&first_path).unwrap(), first_bytes);
+        assert_eq!(app.open_project(&first_path).unwrap().project.id, first.id);
+        let after: Vec<_> = [&first.dmx, &first.preparation_report, &first.preparation_blend].iter().map(|p| fs::read(p).unwrap()).collect();
+        assert_eq!(after, prepared);
+    }
+
+    #[test]
+    fn save_as_to_the_same_file_or_of_a_project_never_saved_is_a_plain_save() {
+        let folder = tempfile::tempdir().unwrap();
+        let app = Application::new(folder.path().join("state")).unwrap();
+        let (first_path, first) = saved_first(folder.path(), &app);
+        // The same file in another letter case and with forward slashes.
+        let same = PathBuf::from(path_text(&first_path).unwrap().to_uppercase().replace('\\', "/"));
+        let current = if cfg!(windows) { same } else { first_path.clone() };
+        let saved = app.save_project_as(&first_path, first.clone(), Some(&current)).unwrap();
+        assert!(!saved.copy && !saved.prepare_again);
+        assert_eq!(saved.document.project.id, first.id);
+        assert_eq!(saved.document.project.dmx, first.dmx);
+
+        let never = Project::default();
+        let saved = app.save_project_as(&folder.path().join("new.dmb.json"), never.clone(), None).unwrap();
+        assert!(!saved.copy);
+        assert_eq!(saved.document.project.id, never.id);
+    }
+
+    /// The copy carries the project's ability-object row and its row of a clip made from an
+    /// animation, but not what was prepared for them: that lives in the first project's own
+    /// workspace folder, found by its id, so the copy prepares them again, as its model.
+    #[test]
+    fn save_as_carries_object_and_made_clip_rows_but_not_their_prepared_data() {
+        let folder = tempfile::tempdir().unwrap();
+        let app = Application::new(folder.path().join("state")).unwrap();
+        let (first_path, mut first) = saved_first(folder.path(), &app);
+        let (object, clip, animation) = ("models/abilities/sample_dagger_model.vmdl", "models/heroes/x/clips/idle.vnmclip_c", "C:/files/moves.blend");
+        first.customization = serde_json::from_value(serde_json::json!({
+            "enabled": true,
+            "ability_objects": [{"target": object, "source": "C:/files/shape.fbx"}],
+            "animations": [{"enabled": true, "source": animation, "target": clip, "made": {"action": "Wave"}}],
+        }))
+        .unwrap();
+        let first = app.save_project(&first_path, first).unwrap().project;
+        let made: deadlock_project::made_clip::MadeClip = serde_json::from_value(serde_json::json!({"action": "Wave"})).unwrap();
+        let workspace = folder.path().join("workspace");
+        let prepared = |id: &str| {
+            let root = workspace.join(id);
+            [deadlock_preparation::ability_object::folder(&root, object), deadlock_preparation::clip_making::packet_folder(&root, Path::new(animation), &made)]
+        };
+        for done in prepared(&first.id) {
+            fs::create_dir_all(&done).unwrap();
+            fs::write(done.join("prepared.json"), b"{}").unwrap();
+        }
+
+        let saved = app.save_project_as(&folder.path().join("copy.dmb.json"), first.clone(), Some(&first_path)).unwrap();
+        assert!(saved.copy && saved.prepare_again);
+        let copy = &saved.document.project;
+        let rows = |project: &Project| {
+            let value = serde_json::to_value(&project.customization).unwrap();
+            (value["ability_objects"].clone(), value["animations"].clone())
+        };
+        assert_eq!(rows(copy), rows(&first), "the rows are carried");
+        assert_eq!(rows(copy).0.as_array().map(Vec::len), Some(1));
+        assert_eq!(rows(copy).1.as_array().map(Vec::len), Some(1));
+        for (theirs, ours) in prepared(&first.id).iter().zip(prepared(&copy.id)) {
+            assert!(theirs.join("prepared.json").is_file(), "the first project's prepared data stays");
+            assert!(!ours.exists(), "nothing prepared is in the copy's folder: {}", ours.display());
+        }
     }
 }

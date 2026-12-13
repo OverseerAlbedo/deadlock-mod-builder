@@ -58,6 +58,9 @@ export const TAKEN_SETS: Record<string, readonly string[]> = {
 /** `taken_clip_check`: why this hero's clip cannot be taken (one of the TAKEN_TARGET_ sentences: the one reason that applies), or null when it can. */
 export interface TakenClipCheck {
   target: string; refusal: string | null;
+  /** Why the hero's own animations cannot be taken for it (TAKEN_OWN_BODY_NOT_CARRIED first): the
+   * drop-down's own entry is greyed with it. Absent when they can. */
+  own_refusal?: string;
   /** What the card may offer on a menu screen (Rust `hero_clips::MenuOffer`, read with the app's
    * switches): the places the game plays the clip on, the ways it may play there, and whether the
    * turn towards the camera may be asked. Absent while the app offers none. */
@@ -141,6 +144,7 @@ export const TAKEN_SOURCE_MODEL_SPACE = "That clip of the other hero cannot be u
 export const TAKEN_NO_SOURCE_HERO = "The hero this clip is taken from is not in the game any more. Choose another hero for the clip on the Motion page";
 export const TAKEN_NO_SOURCE_CLIP = "The other hero's clip this clip is taken from is not in the game any more. Choose another of that hero's clips on the Motion page";
 export const TAKEN_BODY_NOT_CARRIED = "These two heroes do not share the body a clip is carried on";
+export const TAKEN_OWN_BODY_NOT_CARRIED = "This hero's own animations cannot be carried onto its clips: its skeleton lacks the body a clip is carried on";
 export const TAKEN_SOURCE_UNREADABLE = "The other hero's clip could not be read";
 export const TAKEN_PART_TOO_LONG = "The part of the other hero's clip that plays does not fit: it starts too late for this clip's length";
 export const TAKEN_GAME_CHANGED = "The other hero's clip or a hero's skeleton changed in the game since this build. Rebuild before installing.";
@@ -157,11 +161,12 @@ export const TAKEN_BAD_WAY = "A taken animation on a menu screen plays in a loop
 export const TAKEN_WAYS_OFF = "This version of the app cannot yet play a taken animation in a loop, once, or held at one moment. Remove that choice from the clip on the Motion page.";
 export const TAKEN_WAY_NOT_MENU = "A taken animation can be played in a loop, once, or held at one moment only where the game shows the hero on the hero selection screen or in the shop during a match. This clip plays elsewhere, where the game moves on when an animation ends or nothing of it is seen, so it keeps the game's length.";
 export const TAKEN_WAY_LOOP_HELD = "On the hero selection screen the game plays this animation once and keeps its last pose, so a taken animation cannot loop there. Choose to play it once.";
+export const TAKEN_WAY_LOOP_PICKED = "At the moment the hero is picked on the hero selection screen the app cannot make a taken animation repeat. Choose to play it once.";
 export const TAKEN_WAY_ONCE_LOOPING = "In the shop during a match the game repeats this animation, so a taken animation cannot play once and stop there. Choose to play it in a loop.";
 export const TAKEN_WAY_HOLD_NOT_OFFERED = "Holding one moment is offered only for the animation of the hero hovered on the hero selection screen, not for the moment the hero is picked or the shop during a match. Choose another way for this clip.";
 export const TAKEN_WAY_NO_SHARED = "This animation plays in the shop during a match, where the game repeats it, and also on the hero selection screen, where the game plays it once, so no way of playing a taken animation suits every place it plays. It keeps the game's length.";
 export const TAKEN_WAY_ONE_FRAME = "This menu pose is a single frame in the game, so a taken animation cannot play on it once or in a loop yet. Hold one moment instead.";
-export const TAKEN_BAD_TURN = "A taken animation is turned towards the camera only when it plays once or holds one moment on a menu screen. Choose again how it plays, or keep it as the animation is made.";
+export const TAKEN_BAD_TURN = "A taken animation is turned towards the camera only when it plays once, plays in a loop or holds one moment on a menu screen. Choose again how it plays, or keep it as the animation is made.";
 export const TAKEN_TURN_OFF = "This version of the app cannot yet turn a taken animation towards the camera. Choose As the animation is made for this clip on the Motion page.";
 export const TAKEN_TURN_NOT_HOVERED = "A taken animation is turned towards the camera only while the hero is hovered on the hero selection screen. This clip plays elsewhere, so choose As the animation is made for it.";
 export const TAKEN_HOLD_PAST_END = "The moment to hold is past the end of the taken animation. Choose a moment within its length.";

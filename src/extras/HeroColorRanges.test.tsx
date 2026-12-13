@@ -53,12 +53,12 @@ describe("Hero color ranges", () => {
     render(<Harness />);
     openBody();
     await screen.findAllByAltText("hazev2 base color");
-    fireEvent.click(screen.getByRole("button", { name: "Add color range" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set a range by hand" }));
     expect(ranges()).toEqual([{ enabled: true, ...RANGE_DEFAULTS }]);
     // A range that changes nothing yet makes no recolored copy (the build leaves it out).
     expect(screen.getByText(/its textures stay the game's own/)).toBeInTheDocument();
     expect(screen.queryByText(/recolored copy/)).toBeNull();
-    // A range added by hand opens its Fine-tune; picking is "Recolor another color" (ColorsRework.test).
+    // A range set by hand opens its Fine-tune; picking is a click on the character (ColorsRework.test).
     expect(screen.getByRole("button", { name: /Hide fine-tuning/ })).toHaveAttribute("aria-expanded", "true");
     expect(within(screen.getByRole("group", { name: "Range 1" })).getByText(/no change yet/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Range 1 hue shift"), { target: { value: "120" } });
@@ -79,9 +79,10 @@ describe("Hero color ranges", () => {
     expect(screen.getByLabelText("Range 1 saturation")).toHaveAttribute("max", "2");
     expect(screen.getByLabelText("Range 1 brightness")).toHaveAttribute("max", "2");
     // The material's own Brightness slider stays separate from the range's.
-    fireEvent.click(screen.getByRole("button", { name: /^2\. Whole material/ }), { shiftKey: true });
+    fireEvent.click(screen.getByRole("tab", { name: /^2\. Whole material/ }));
     fireEvent.change(screen.getByLabelText("Brightness"), { target: { value: "0.5" } });
     expect(saved().customization.hero_materials?.materials?.[0]).toMatchObject({ brightness: 0.5, ranges: [expect.objectContaining({ hue_shift: 120 })] });
+    fireEvent.click(screen.getByRole("tab", { name: /^1\. Recolor parts/ }));
     // A range in use: a recolored copy of the texture is packaged, and nothing says the textures stay the game's.
     expect(screen.getByText(/adds a recolored copy of its base-color texture/)).toBeInTheDocument();
     expect(screen.getByText("The mod gets a recolored copy of this material's base-color texture.")).toBeInTheDocument();
@@ -93,6 +94,7 @@ describe("Hero color ranges", () => {
     expect(screen.queryByText(/recolored copy/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(ranges()).toBeUndefined();
+    fireEvent.click(screen.getByRole("tab", { name: /^2\. Whole material/ }));
     fireEvent.change(screen.getByLabelText("Brightness"), { target: { value: "1" } });
     expect(saved().customization.hero_materials?.materials).toEqual([]);
   });
@@ -102,15 +104,18 @@ describe("Hero color ranges", () => {
     openBody();
     // A name the list column cuts carries its full name and its file.
     expect(within(screen.getByRole("listbox", { name: "Materials" })).getByText("hazev2", { selector: "strong" })).toHaveAttribute("title", `hazev2\n${body}`);
-    expect(screen.getByRole("button", { name: "Add color range" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Set a range by hand" })).toBeDisabled();
     expect(screen.getByText("A material holds at most 8 color ranges.")).toBeInTheDocument();
   });
   it("says why a base-color texture cannot take color ranges", async () => {
     native.previewExtra.mockResolvedValue(packet({ ranges_unsupported: "Color ranges need a BC7 base-color texture; this one is DXT5." }));
     render(<Harness />);
     openBody();
-    expect(await screen.findByText("Color ranges need a BC7 base-color texture; this one is DXT5.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Add color range" })).not.toBeInTheDocument();
+    // The material opens on its Tint; the Recolor parts tab says it is not available, and why.
+    fireEvent.click(await screen.findByRole("tab", { name: /^1\. Recolor parts: not available$/ }));
+    expect(screen.getByText("Color ranges need a BC7 base-color texture; this one is DXT5.")).toBeInTheDocument();
+    expect(screen.queryByText("Ready.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set a range by hand" })).not.toBeInTheDocument();
   });
   it("maps a click on the cover-fitted preview to the image pixel and skips paused ranges", () => {
     // A 100x100 image shown in a 200x100 box is scaled 2x and cropped top and bottom.

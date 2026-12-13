@@ -2,29 +2,44 @@
 import { basename } from '../api';
 import { heroLabel, shownPickerLabel } from '../components/HeroPicker';
 import type { StateTone } from '../components/Primitives';
-import type { Project } from '../models';
+import { REFERENCE_PRESET, TUNED_HAZE_PRESET, type Project } from '../models';
 import { m, t, tp } from '../i18n';
 import type { InspectionReport, ProjectInspection } from './models';
 import { nameList } from './words';
 
-export type ReviewDestination = 'project' | 'appearance' | 'mapping' | 'physics' | 'motion' | 'extras' | 'build';
+export type ReviewDestination = 'project' | 'prepare' | 'appearance' | 'mapping' | 'physics' | 'motion' | 'extras' | 'build';
 /** A row's `label`, `action` and `status` and an issue's `action` stay English (they are compared
  * and read as names); they are translated where they are drawn. `value`, `text`, `title` and
  * `description` are only ever drawn and come translated. */
 export interface ReadinessRow { key: string; label: string; value: string; tone: StateTone; page?: ReviewDestination; action?: string; section?: string; status?: string }
 export interface ReviewIssue { text: string; page?: ReviewDestination; section?: string; action?: string;
   /** A second way on, beside `action`: build the extras without a replacement model (`model_enabled: false`). */
-  withoutModel?: string }
+  withoutModel?: string;
+  /** The item a project flag ticks off that Build & install offers as a tick in its row (meshes without skin weights). */
+  ack?: 'unskinned' }
 /** Build & install's second action when no replacement model is chosen; the same switch as Extras → Colors' "Recolor the game's own … instead". */
 export const BUILD_WITHOUT_MODEL = m('Build the extras without a replacement model');
 export const modelEnabled = (project: Project) => !project.customization.enabled || project.customization.model_enabled !== false;
 /** Enabled hero colors (Extras → Colors) that the next build includes. */
 export const heroColorCount = (project: Project): number => !project.customization.enabled || project.customization.hero_materials?.enabled === false ? 0 : (project.customization.hero_materials?.materials ?? []).filter(row => row.enabled !== false).length;
+/** The moving-part groups kept at preparation (their root bones). */
+export function preparedMotionRoots(project: Project): string[] {
+  const roots = project.preparation_options.physics_roots;
+  return project.preparation_options.preserve_physics_bones === true && Array.isArray(roots) ? roots.filter((r): r is string => typeof r === 'string') : [];
+}
+/** Preserve original physics with a replacement model that has kept moving parts: the hero's own
+ * cloth moves only parts on the hero's cloth joints, so none of these move (0 otherwise). */
+export function stillMovingParts(project: Project): number {
+  const preserve = !(project.customization.enabled && (project.customization.physics?.enabled || project.customization.secondary_motion?.enabled));
+  return preserve && modelEnabled(project) && project.dmx ? preparedMotionRoots(project).length : 0;
+}
 export const testedPhysicsEnabled =(project: Project) => Boolean(modelEnabled(project) && project.customization.enabled && project.customization.physics?.enabled);
 
 /** The VPK slot scan (`api.vpkSlots`) as far as readiness needs it: refreshed at
  * every Analyze, so a slot another mod took is reported before the build. */
-export interface SlotScan { configured_slot: number; configured_slot_occupied: boolean; available_slot: number | null }
+/** `configured_slot_own_install`: the slot holds this project's own installed build (not another mod's): an
+ * install replaces it without the Replace choice, as Build & install does. */
+export interface SlotScan { configured_slot: number; configured_slot_occupied: boolean; configured_slot_own_install?: boolean; available_slot: number | null }
 
 /** An item of the review list. `open` blocks the build; `done` was on the list of the
  * last analysis and is handled now; `changed` is a result only the backend can decide
@@ -78,7 +93,7 @@ export const mappingEdited = (project: Project, analyzed: Project) => !same(mapp
 const preflightInputs = (p: Project) => [...mappingInputs(p), p.auto_split, p.split_target];
 const leftOutInputs = (p: Project) => [...mappingInputs(p), p.preparation_options.preserve_physics_bones, p.customization.model_enabled, p.customization.secondary_motion?.enabled];
 /** Only the fields of an issue (items carry their key, state and inputs besides). */
-const asIssue = ({ text, page, section, action }: ReviewIssue): ReviewIssue => Object.fromEntries(Object.entries({ text, page, section, action }).filter(([, value]) => value !== undefined)) as unknown as ReviewIssue;
+const asIssue = ({ text, page, section, action, ack }: ReviewIssue): ReviewIssue => Object.fromEntries(Object.entries({ text, page, section, action, ack }).filter(([, value]) => value !== undefined)) as unknown as ReviewIssue;
 const materialReviewCount = (materials: Project['materials']) => Object.values(materials).filter(material => material.mode === 'generate' && (!material.confirmed || Boolean(material.ambiguous?.length))).length;
 
 /** The review items of a model report for `project`. Project flags (LOD strategy and
@@ -100,7 +115,7 @@ function reviewItems(inspection: InspectionReport, project: Project, materials: 
   if (project.lod_strategy === 'choose' || ((inspection.model.lod_groups > 1 || inspection.geometry.source_triangles > 500000) && !project.review_lods)) items.push({ key: 'lod', state: open, text: t('Review the detail-level strategy and acknowledge its appearance and performance tradeoffs.'), page: 'mapping', section: project.lod_strategy === 'choose' ? 'build-settings' : 'lod-review', action: m('Configure detail levels') });
   // The frozen list depends on the selected meshes: only the acknowledgement ticks it
   // off, and changed mappings leave it to the next check.
-  if (inspection.unskinned_meshes.length && inspection.dmx.bones.length && !project.allow_unskinned) items.push({ key: 'unskinned', state: open, backend: mappingInputs, acknowledged: true, text: t('Review meshes without skin weights in Model processing.'), page: 'appearance', section: 'model-processing', action: m('Configure meshes') });
+  if (inspection.unskinned_meshes.length && inspection.dmx.bones.length && !project.allow_unskinned) items.push({ key: 'unskinned', state: open, backend: mappingInputs, acknowledged: true, ack: 'unskinned', text: t('Review meshes without skin weights in Model processing.'), page: 'appearance', section: 'model-processing', action: m('Configure meshes') });
   return items;
 }
 
@@ -169,6 +184,7 @@ export function projectReadiness(project: Project, report: ProjectInspection | n
   const physics = project.customization.physics;
   const tested = testedPhysicsEnabled(project);
   const generated = Boolean(model&&project.customization.enabled&&project.customization.secondary_motion?.enabled);
+  const stillParts = stillMovingParts(project);
   const animations = project.customization.enabled ? (project.customization.animations ?? []).filter(row => row.enabled !== false).length : 0;
   const heroColors = heroColorCount(project);
   const skeleton = inspection?.source_identity;
@@ -176,22 +192,25 @@ export function projectReadiness(project: Project, report: ProjectInspection | n
   const keptCheck = verified ? t('Project changed since the last analysis · the last build checked it') : t('Project changed since the last analysis · Build checks it again first');
   const assignments = Object.keys(materials).length, mappings = Object.keys(inspection?.mappings ?? project.meshes).length;
   const processingIssues = inspection?.vertex_preflight.errors.length ?? 0;
-  const motionName = project.customization.secondary_motion?.preset==='tangtang_r2' ? t('TangTang R2 tuned') : t('Automatic secondary motion');
-  const slotNote = slotTaken ? replaceInstalled ? t('slot in use by another mod, will be replaced') : t('slot in use by another mod') : slots && slots.configured_slot === project.vpk_number ? t('slot free') : '';
+  const preset = project.customization.secondary_motion?.preset;
+  const motionName = preset===TUNED_HAZE_PRESET ? t('Tuned Haze conversion') : preset===REFERENCE_PRESET ? t('Reference hair and cloth') : t('Automatic secondary motion');
+  const slotNote = slotTaken ? replaceInstalled && project.install ? t('slot in use by another mod, will be replaced') : t('slot in use by another mod') : slots && slots.configured_slot === project.vpk_number ? slots.configured_slot_own_install ? project.install ? t('slot holds your installed build, will be replaced') : t('slot holds your installed build') : t('slot free') : '';
+  // A model file chosen but not prepared yet: the row says to prepare it, not to add one.
+  const unprepared = Boolean(model && !project.dmx && project.preparation_source);
   const rows: ReadinessRow[] = [
     { key: 'character', label: m('Character'), value: project.original_model ? shownPickerLabel(heroLabel({ name: project.hero_name, path: project.original_model, likely_hero: true })) : t('Choose a character'), tone: project.original_model ? 'ready' : 'attention', page: 'project' },
-    { key: 'model', label: m('Replacement model'), value: !model ? t('Original model kept · extras only') : project.dmx ? basename(project.dmx) : t('Add a model'), tone: !model ? 'neutral' : project.dmx ? 'ready' : 'attention', page: 'appearance' },
+    { key: 'model', label: m('Replacement model'), value: !model ? t('Original model kept · extras only') : project.dmx ? basename(project.dmx) : unprepared ? t('{file} · prepare it first', { file: basename(project.preparation_source) }) : t('Add a model'), tone: !model ? 'neutral' : project.dmx ? 'ready' : 'attention', page: unprepared ? 'prepare' : 'appearance' },
     { key: 'skeleton', label: m('Compatibility'), value: !model ? current ? t('Extra assets inspected · build validates outputs') : t('Analyze extra assets before building') : kept ? keptCheck : !inspection ? t('Analyze to check compatibility') : deferredSkeleton ? t('Compiled skeleton check required') : t('Source preflight complete'), tone: !current || deferredSkeleton ? 'neutral' : 'ready', page: 'build', status: kept ? verified ? m('Checked by the last build') : m('Build checks again') : !current ? m('Not analyzed') : deferredSkeleton ? m('Build check required') : m('Ready') },
     { key: 'materials', label: m('Materials'), value: !model ? heroColors ? tp(heroColors, { one: '{count} hero color · game textures kept', other: '{count} hero colors · game textures kept' }) : t('Original materials kept') : materialReview ? tp(materialReview, { one: '{count} need review', other: '{count} need review' }) : inspection ? tp(assignments, { one: '{count} assignment checked', other: '{count} assignments checked' }) : tp(assignments, { one: '{count} assignment saved', other: '{count} assignments saved' }), tone: !model ? 'neutral' : materialReview ? 'attention' : inspection ? 'ready' : 'neutral', page: 'appearance' },
     { key: 'mapping', label: m('Model mapping'), value: !model ? t('No model replacement') : inspection?.unresolved_meshes.length ? tp(inspection.unresolved_meshes.length, { one: '{count} unresolved', other: '{count} unresolved' }) : inspection ? tp(mappings, { one: '{count} mapping checked', other: '{count} mappings checked' }) : tp(mappings, { one: '{count} mapping saved', other: '{count} mappings saved' }), tone: !model ? 'neutral' : inspection?.unresolved_meshes.length ? 'attention' : inspection ? 'ready' : 'neutral', page: 'mapping' },
     { key: 'processing', label: m('Mesh processing'), value: !model ? t('No model processing') : processingIssues ? tp(processingIssues, { one: '{count} processing issue', other: '{count} processing issues' }) : project.auto_split ? t('Automatic splitting enabled') : t('Automatic splitting disabled'), tone: inspection?.vertex_preflight.errors.length ? 'attention' : model && (project.auto_split || inspection) ? 'ready' : 'neutral', page: 'appearance' },
-    { key: 'physics', label: m('Physics'), value: !model ? t('Original physics kept') : generated ? inspection?.secondary_motion ? t('{name} · groups checked', { name: motionName }) : motionName : tested ? physics?.source ? inspection ? t('Replacement cloth setup · reference checked') : t('Replacement cloth setup selected') : t('Choose a tested reference') : t('Preserve original physics'), tone: generated ? inspection?.secondary_motion?'ready':'neutral' : tested && !physics?.source ? 'attention' : tested && !inspection ? 'neutral' : 'ready', page: 'physics' },
+    { key: 'physics', label: m('Physics'), value: !model ? t('Original physics kept') : generated ? inspection?.secondary_motion ? t('{name} · groups checked', { name: motionName }) : motionName : tested ? physics?.source ? inspection ? t('Replacement cloth setup · reference checked') : t('Replacement cloth setup selected') : t('Choose a tested reference') : stillParts ? tp(stillParts, { one: 'Preserve original physics · {count} moving part of your model stays still', other: 'Preserve original physics · {count} moving parts of your model stay still' }) : t('Preserve original physics'), tone: generated ? inspection?.secondary_motion?'ready':'neutral' : tested && !physics?.source || stillParts ? 'attention' : tested && !inspection ? 'neutral' : 'ready', page: 'physics' },
     { key: 'motion', label: m('Motion'), value: animations ? tp(animations, { one: '{count} animation replacement enabled', other: '{count} animation replacements enabled' }) : project.animation_policy === 'preserve' ? t('Original animations preserved') : t('Legacy animation references disabled'), tone: animations || project.animation_policy !== 'preserve' ? 'neutral' : 'ready', page: 'motion' },
     { key: 'output', label: m('Output'), value: invalidSlot ? t('Select a VPK slot (2–99)') : model && !project.compile_model ? t('Source preparation only') : !project.build_vpk ? t('Compile only · no VPK') : [`pak${String(project.vpk_number).padStart(2, '0')}_dir.vpk`, project.install ? t('build and install') : t('build only'), slotNote].filter(Boolean).join(' · '), tone: invalidSlot || (slotTaken && !replaceInstalled) ? 'attention' : 'neutral', status: invalidSlot || (slotTaken && !replaceInstalled) ? m('Needs attention') : m('Configured'), page: 'build' },
   ];
   const actions: Record<string, [string, string?]> = {
     character: [project.original_model ? m('Change') : m('Choose'), 'character-selection'],
-    model: [project.dmx ? m('Change') : model ? m('Add model') : m('View'), 'replacement-model'],
+    model: unprepared ? [m('Prepare model')] : [project.dmx ? m('Change') : model ? m('Add model') : m('View'), 'replacement-model'],
     skeleton: [current ? m('Re-analyze') : kept ? m('Analyze again') : m('Analyze')], materials: [m('Configure'), 'materials'],
     mapping: [m('Configure'), 'mesh-mapping'], processing: [m('Configure'), 'model-processing'],
     physics: [m('Change')], motion: [m('Change')], output: [m('Configure'), 'output-settings'],

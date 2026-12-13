@@ -1,13 +1,15 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { render, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Texture } from 'three';
+import { createElement } from 'react';
+import { TextureNote } from './TextureNote';
 import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 import type { AppearanceMaterial, Project } from '../models';
 
 const mocks = vi.hoisted(() => ({previewImage: vi.fn(), fileStamps: vi.fn()}));
-vi.mock('../api', () => ({api: mocks, basename: (s: string) => s}));
+vi.mock('../api', () => ({api: mocks, basename: (s: string) => s.split(/[\\/]/).filter(Boolean).at(-1) ?? s}));
 vi.mock('@tauri-apps/plugin-dialog', () => ({open: vi.fn()}));
-import { applyTextureEdit, colorEdits, hasColorImages, NO_TEXTURES, refreshTextures, requestKey, TextureStore, textureRequests, usePreviewTextures, type DecodeTexture, type TextureEdit } from './textures';
+import { applyTextureEdit, colorEdits, failureDetail, failureLine, hasColorImages, NO_TEXTURES, onTextureFailures, PICTURE_NOT_LOADED, previewFailureReason, refreshTextures, requestKey, shownTextureNote, TextureStore, textureRequests, usePreviewTextures, type DecodeTexture, type TextureEdit, type TextureFailure } from './textures';
 import { adjustPixels } from './colorAdjust';
 import { recolorPixels, withDefaults } from '../extras/heroColorRanges';
 
@@ -132,8 +134,21 @@ describe('The texture store', () => {
     mocks.previewImage.mockImplementation(async (path: string) => { if (path === 'hair.png') throw {message: 'The file is missing'}; return new ArrayBuffer(4); });
     const result = await refreshTextures('p1', textureRequests(project(), ['body', 'hair']), fake, undefined, store);
     expect(requested()).toEqual(['hair.png']);
-    expect(result!.failures).toEqual(['hair: {"message":"The file is missing"}']);
+    expect(result!.failures).toEqual([{material: 'hair', picture: 'hair.png', reason: '{"message":"The file is missing"}'}]);
     expect(Object.keys(result!.textures)).toEqual(['body']);
+  });
+  it('tells its listeners which pictures failed, and nothing when every picture loaded', async () => {
+    const store = new TextureStore(), fake = decode(), heard: TextureFailure[][] = [];
+    const stop = onTextureFailures(failures => heard.push(failures));
+    await refreshTextures('p1', textureRequests(project(), ['body', 'hair']), fake, undefined, store);
+    expect(heard).toEqual([]);
+    stamps['hair.png'] = null;
+    mocks.previewImage.mockImplementation(async (path: string) => { if (path === 'hair.png') throw new Error('The picture could not be read'); return new ArrayBuffer(4); });
+    await refreshTextures('p1', textureRequests(project(), ['body', 'hair']), fake, undefined, store);
+    expect(heard).toEqual([[{material: 'hair', picture: 'hair.png', reason: 'The picture could not be read'}]]);
+    stop();
+    await refreshTextures('p1', textureRequests(project(), ['body', 'hair']), fake, undefined, store);
+    expect(heard).toHaveLength(1);
   });
   it('keeps the shown textures when the stamp check fails', async () => {
     const store = new TextureStore(), fake = decode();
@@ -189,8 +204,55 @@ describe('Preview textures in a view', () => {
     const {result: none} = renderHook(() => usePreviewTextures(project(), ['body'], true, fake, store));
     await waitFor(() => expect(none.current.status).toBe('failed'));
     expect(none.current.message).toBe('body: missing');
+    expect(none.current.failures).toEqual([{material: 'body', picture: 'body.png', reason: 'missing'}]);
     const {result: empty} = renderHook(() => usePreviewTextures(project(), ['plain'], true, fake, store));
     await waitFor(() => expect(empty.current.status).toBe('failed'));
     expect(empty.current.message).toBe(NO_TEXTURES);
+  });
+});
+
+describe('Pictures that did not load, as they are shown', () => {
+  const failure: TextureFailure = {material: 'hair', picture: 'hair.png', reason: '{"kind":"validation","message":"Unsupported image input","details":"The file is missing"}'};
+  it('names the picture and its material in a short line, and keeps the loader’s own words for the details', () => {
+    expect(failureLine(failure)).toEqual({text: 'The picture {picture} of {material} could not be loaded.', values: {picture: 'hair.png', material: 'hair'}});
+    expect(shownTextureNote('', [failure])).toBe('The picture hair.png of hair could not be loaded.');
+    expect(shownTextureNote('', [failure])).not.toContain('{');
+    expect(failureDetail(failure)).toBe(`hair: ${failure.reason}`);
+    expect(shownTextureNote(NO_TEXTURES, [])).toBe(NO_TEXTURES);
+  });
+  it('shows a backend error’s JSON under a view only behind Details', async () => {
+    const store = new TextureStore(), fake = decode();
+    mocks.previewImage.mockRejectedValue({kind: 'validation', message: 'Unsupported image input', details: 'The file is missing', translations: {'zh-CN': {message: '不支持'}}});
+    const {result} = renderHook(() => usePreviewTextures(project(), ['body'], true, fake, store));
+    await waitFor(() => expect(result.current.status).toBe('failed'));
+    const {container} = render(createElement(TextureNote, {lead: 'Showing Solid: the textures could not be loaded.', message: result.current.message, failures: result.current.failures}));
+    const note = container.querySelector('p.hint')!;
+    expect(note.textContent).toBe('Showing Solid: the textures could not be loaded. The picture body.png of body could not be loaded.');
+    const details = container.querySelector('details')!;
+    expect(details).not.toHaveAttribute('open');
+    expect(details.querySelector('summary')!.textContent).toBe('Details');
+    // The JSON stays English and without the translations, as Technical details shows a backend error.
+    expect(details.textContent).toContain('body: {"kind":"validation","message":"Unsupported image input","details":"The file is missing"}');
+    expect(details.textContent).not.toContain('translations');
+  });
+  it('names the material by its file name, as the Materials list of Appearance & weapons does; the whole path stays in the details', () => {
+    const prepared: TextureFailure = {material: 'models/heroes_wip/sample/materials/prepared/hair_0a1b2c3d.vmat', picture: 'hair.png', reason: 'not a picture'};
+    expect(failureLine(prepared)).toEqual({text: PICTURE_NOT_LOADED, values: {picture: 'hair.png', material: 'hair_0a1b2c3d.vmat'}});
+    expect(shownTextureNote('', [prepared])).toBe('The picture hair.png of hair_0a1b2c3d.vmat could not be loaded.');
+    expect(failureDetail(prepared)).toBe('models/heroes_wip/sample/materials/prepared/hair_0a1b2c3d.vmat: not a picture');
+  });
+  it('leaves the help of a backend error out of the details: it is chosen for a replacement picture in Extras', async () => {
+    const help = {cause: 'A file chosen as a replacement picture in Extras is not a PNG or JPEG image the app can read.', steps: ['Open Extras → Icons (or Items) and find the picture the message names.'], action: {label: 'Open Extras', page: 'extras'}};
+    const error = {kind: 'validation', message: 'The image C:\\Pictures\\body.png cannot be previewed: The image format could not be determined', details: 'The image format could not be determined', help, translations: {'zh-CN': {help}}};
+    expect(JSON.parse(previewFailureReason(error))).toEqual({kind: 'validation', message: error.message, details: error.details});
+    expect(previewFailureReason(new Error('body.png is not a PNG or JPEG image.'))).toBe('body.png is not a PNG or JPEG image.');
+    expect(previewFailureReason({kind: 'validation', message: 'm'})).toBe('{"kind":"validation","message":"m"}');
+    const store = new TextureStore();
+    mocks.previewImage.mockRejectedValue(error);
+    const {result} = renderHook(() => usePreviewTextures(project(), ['body'], true, decode(), store));
+    await waitFor(() => expect(result.current.status).toBe('failed'));
+    expect(result.current.message).not.toContain('Extras');
+    expect(result.current.message).not.toContain('help');
+    expect(result.current.message).toContain('cannot be previewed');
   });
 });

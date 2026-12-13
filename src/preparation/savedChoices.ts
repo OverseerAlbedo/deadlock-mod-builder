@@ -105,4 +105,4 @@ export function motionForKept(customization:Customization,options:PreparationOpt
   return changed?{...customization,secondary_motion:next}:customization;
 }
 /** Saved roots that are not detected groups now. */
-export const undetectedRoots=(groups:PhysicsGroup[],options:PreparationOptions)=>(options.physics_roots??[]).filter(root=>!groups.some(g=>g.root===root));
+export const undetectedRoots=(groups:PhysicsGroup[],options:PreparationOptions,held:string[]=[])=>(options.physics_roots??[]).filter(root=>!groups.some(g=>g.root===root)&&!held.includes(root));

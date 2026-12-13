@@ -143,50 +143,74 @@ fn ribbons(families: &[(&str, usize)]) -> (Vec<Bone>, Vec<String>, Vec<Bone>, Pr
     (source, weighted, target, options)
 }
 
-/// One group over the limit: the review names the count, the limit and the
-/// largest families (one anchor bone and one name stem), and only when
-/// automatic motion is on; the conversion itself keeps them all.
+/// A made-up model with 200 moving-part groups (more than the 128 automatic
+/// motion once took): Prepare model's review keeps them all with automatic
+/// motion on, as with it off.
 #[test]
-fn one_group_over_the_limit_is_caught_at_review_with_its_families() {
-    let ribbon = MAX_KEPT_GROUPS - 28;
-    let (source, weighted, target, options) = ribbons(&[("ribbon", ribbon), ("tail", 20), ("ear", 9)]);
+fn two_hundred_groups_pass_the_review_with_automatic_motion() {
+    let (source, weighted, target, options) = ribbons(&[("ribbon", 171), ("tail", 20), ("ear", 9)]);
     let plan = secondary::selection(&source, &weighted, &target, &options).unwrap().unwrap();
-    assert_eq!(plan.groups.len(), MAX_KEPT_GROUPS + 1, "every ribbon is one kept group");
-    let line = format!("Automatic motion can move at most {MAX_KEPT_GROUPS} moving-part groups, and {} are kept. The largest families of groups (one body bone and one name), with their group counts: ribbon on head ({ribbon}), tail on head (20), ear on head (9). On the Moving parts tab, untick whole families or other groups until {MAX_KEPT_GROUPS} or fewer are kept; a part that is left out follows the body and stays still.", MAX_KEPT_GROUPS + 1);
-    assert_eq!(secondary::kept_groups_problem(&plan.groups).as_deref(), Some(line.as_str()));
-    let issues = algorithms::review_issues(&target, &source, &weighted, "rigged_humanoid", "rigged_humanoid", &options);
-    assert!(issues.iter().any(|i| i.tab == "physics bones" && i.message == line && i.kind.is_none()), "{issues:?}");
-    assert_eq!(moving_part_issues(&issues), [line.clone()]);
-    // The kept-bones rule's words are not in it, so each message reaches its own help.
-    assert!(!line.to_lowercase().contains("the kept moving parts have"));
-    // Without automatic motion there is no group limit.
+    assert_eq!(plan.groups.len(), 200, "every ribbon is one kept group");
+    assert_eq!(secondary::kept_groups_problem(&plan.groups), None);
+    assert!(moving_part_issues(&algorithms::review_issues(&target, &source, &weighted, "rigged_humanoid", "rigged_humanoid", &options)).is_empty());
     let mut rig_only = options.clone();
     rig_only.values.insert("automatic_secondary_motion".into(), json!(false));
     assert!(moving_part_issues(&algorithms::review_issues(&target, &source, &weighted, "rigged_humanoid", "rigged_humanoid", &rig_only)).is_empty());
-    // Exactly the limit passes.
-    let (source, weighted, target, options) = ribbons(&[("ribbon", ribbon - 1), ("tail", 20), ("ear", 9)]);
-    assert!(moving_part_issues(&algorithms::review_issues(&target, &source, &weighted, "rigged_humanoid", "rigged_humanoid", &options)).is_empty());
 }
 
-/// The review counts what Analyze would move: more groups kept than the limit
-/// pass when the Physics page's own selection (narrowed to the kept groups) is
-/// within it; with no selection every kept group counts.
+/// The group limit is the kept-bone limit: every group keeps at least one bone,
+/// so a model never has more groups than the kept-bone check lets through, and
+/// that check speaks first.
+#[test]
+fn the_group_limit_is_the_kept_bone_limit() {
+    assert_eq!(MAX_KEPT_GROUPS, MAX_KEPT_BONES);
+    assert_eq!(MAX_KEPT_GROUPS, deadlock_project::customization::MAX_MOTION_GROUPS);
+    let (source, weighted, target, options) = ribbons(&[("ribbon", MAX_KEPT_BONES / 2 + 1)]);
+    let issues = moving_part_issues(&algorithms::review_issues(&target, &source, &weighted, "rigged_humanoid", "rigged_humanoid", &options));
+    assert!(issues.iter().any(|i| i.starts_with(&format!("The kept moving parts have {} bones, more than the limit of {MAX_KEPT_BONES}.", MAX_KEPT_BONES + 2))), "{issues:?}");
+    assert!(!issues.iter().any(|i| i.starts_with("Automatic motion can move at most")), "{issues:?}");
+}
+
+/// One group over the limit: the message names the count, the limit and the
+/// largest families (one anchor bone and one name stem).
+#[test]
+fn one_group_over_the_limit_is_named_with_its_families() {
+    let ribbon = MAX_KEPT_GROUPS - 28;
+    let groups: Vec<PhysicsGroup> = [("ribbon", ribbon), ("tail", 20), ("ear", 9)].into_iter()
+        .flat_map(|(stem, count)| (0..count).map(move |i| format!("{stem}_{i:03}")))
+        .map(|root| group(&root, &[root.as_str()])).collect();
+    assert_eq!(groups.len(), MAX_KEPT_GROUPS + 1);
+    let line = format!("Automatic motion can move at most {MAX_KEPT_GROUPS} moving-part groups, and {} are kept. The largest families of groups (one body bone and one name), with their group counts: ribbon on head ({ribbon}), tail on head (20), ear on head (9). On the Moving parts tab, untick whole families or other groups until {MAX_KEPT_GROUPS} or fewer are kept; a part that is left out follows the body and stays still.", MAX_KEPT_GROUPS + 1);
+    assert_eq!(secondary::kept_groups_problem(&groups).as_deref(), Some(line.as_str()));
+    // The kept-bones rule's words are not in it, so each message reaches its own help.
+    assert!(!line.to_lowercase().contains("the kept moving parts have"));
+    // Exactly the limit passes.
+    assert_eq!(secondary::kept_groups_problem(&groups[1..]), None);
+}
+
+/// The count is what Analyze would move: more groups kept than the limit pass
+/// when the Physics page's own selection (narrowed to the kept groups) is within
+/// it; with no selection every kept group counts.
 #[test]
 fn the_group_limit_counts_the_physics_page_selection_like_analyze() {
-    let (source, weighted, target, options) = ribbons(&[("ribbon", MAX_KEPT_GROUPS + 2)]);
-    let review = |selection: Option<&[String]>| moving_part_issues(&algorithms::review_issues_for(&target, &source, &weighted, "rigged_humanoid", "rigged_humanoid", &options, None, selection));
-    let kept: Vec<String> = serde_json::from_value(options.values["physics_roots"].clone()).unwrap();
+    let kept: Vec<PhysicsGroup> = (0..MAX_KEPT_GROUPS + 2).map(|i| format!("ribbon_{i:04}")).map(|r| group(&r, &[r.as_str()])).collect();
+    let roots: Vec<String> = kept.iter().map(|g| g.root.clone()).collect();
+    let problem = |selection: Option<&[String]>| secondary::kept_groups_problem(&secondary::moving_groups(&kept, selection));
     // A selection of the limit, plus a root no longer kept (Analyze leaves it out too).
-    let mut chosen = kept[..MAX_KEPT_GROUPS].to_vec();
+    let mut chosen = roots[..MAX_KEPT_GROUPS].to_vec();
     chosen.push("chest_L".into());
-    assert!(review(Some(&chosen)).is_empty());
+    assert_eq!(problem(Some(&chosen)), None);
     // No selection, or none of it kept: every kept group counts, in Analyze's words.
-    let line = secondary::too_many_groups_message(kept.iter().map(|r| (r.as_str(), "head")));
+    let line = secondary::too_many_groups_message(roots.iter().map(|r| (r.as_str(), "head")));
     assert!(line.contains(&format!("and {} are kept", MAX_KEPT_GROUPS + 2)), "{line}");
-    assert_eq!(review(None), [line.clone()]);
-    assert_eq!(review(Some(&["chest_L".to_string()])), [line]);
+    assert_eq!(problem(None).as_deref(), Some(line.as_str()));
+    assert_eq!(problem(Some(&["chest_L".to_string()])).as_deref(), Some(line.as_str()));
     // One over within the selection is refused.
-    assert_eq!(review(Some(&kept[..=MAX_KEPT_GROUPS])).len(), 1);
+    assert!(problem(Some(&roots[..=MAX_KEPT_GROUPS])).is_some());
+    // The review takes the selection too: 200 kept groups, 150 of them chosen.
+    let (source, weighted, target, options) = ribbons(&[("ribbon", 200)]);
+    let saved: Vec<String> = serde_json::from_value(options.values["physics_roots"].clone()).unwrap();
+    assert!(moving_part_issues(&algorithms::review_issues_for(&target, &source, &weighted, "rigged_humanoid", "rigged_humanoid", &options, None, Some(&saved[..150]))).is_empty());
 }
 
 /// The review's moving-part issues and the weighted bones it asks targets for

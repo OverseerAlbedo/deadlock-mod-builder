@@ -79,7 +79,7 @@ impl PreparedExtension {
             .display()
             .to_string();
         project.generate_materials = false;
-        // Match the reported project: auto-map is on, but Tangtang_mesh does
+        // Match the reported project: auto-map is on, but Outfit_mesh does
         // not match the hero's body/cape names, so the first selection is empty.
         assert!(project.auto_map && project.meshes.is_empty());
         let source = format!("{}\n{{ rootNode={{_class=\"RootNode\" children=[{{_class=\"RenderMeshList\" children=[{{_class=\"RenderMeshFile\" name=\"body\" filename=\"models/test/body.dmx\"}},{{_class=\"RenderMeshFile\" name=\"cape\" filename=\"models/test/cape.dmx\"}}]}}]}} }}", deadlock_model::modeldoc::header(28).unwrap());
@@ -100,7 +100,7 @@ impl PreparedExtension {
         let original = read_skeleton(&raw);
         let combined = read_skeleton(&fixture("empty-candidate.vmdl_c"));
         let mesh = |name: &str, bone: &str| serde_json::json!({"name":name,"positions":[[0.,0.,0.],[1.,0.,0.],[0.,1.,0.]],"normals":[[0.,0.,1.],[0.,0.,1.],[0.,0.,1.]],"uvs":[[[0.,0.],[1.,0.],[0.,1.]]],"colors":[],"weights":[[[bone,1.]],[[bone,1.]],[[bone,1.]]],"faces":[{"vertices":[0,1,2],"corners":[0,1,2],"material":"models/test/cloth.vmat"}]});
-        let prepared: PreparedReport = serde_json::from_value(serde_json::json!({"meshes":[mesh("Tangtang_mesh", "custom_skirt_tip"), mesh("ordinary_mesh", "root")]})).unwrap();
+        let prepared: PreparedReport = serde_json::from_value(serde_json::json!({"meshes":[mesh("Outfit_mesh", "custom_skirt_tip"), mesh("ordinary_mesh", "root")]})).unwrap();
         export_dmx(&prepared, &combined, Path::new(&project.dmx)).unwrap();
         let (target, _) = deadlock_skeleton::transforms::prepare_target(&original).unwrap();
         write(
@@ -224,7 +224,7 @@ fn automatic_motion_waits_for_mesh_mapping_then_checks_the_selected_rig() {
         assert!(report.warnings.iter().any(|w| w.contains("Complete Mesh mapping")));
         assert!(matches!(report.source_bones, Some(SourceBoneInspection::Extension(_))));
         assert!(pipeline.prepare(project, &report, true).unwrap_err().to_string().contains("Review mesh mappings"));
-        project.meshes.insert("body".into(), MeshMapping::One("Tangtang_mesh".into()));
+        project.meshes.insert("body".into(), MeshMapping::One("Outfit_mesh".into()));
         project.meshes.insert("cape".into(), MeshMapping::One("@keep".into()));
         assert!(pipeline.prepare(project, &report, true).unwrap_err().to_string().contains("Project choices changed"));
         let selected = pipeline.inspect(project).unwrap();
@@ -257,14 +257,14 @@ fn automatic_motion_cannot_use_whole_source_authority_when_only_body_meshes_are_
     // fails, so Mesh mapping stays reachable), never rig authority.
     f.inspect(|pipeline, project, report| {
         assert!(report.needs_review);
-        assert_eq!(report.secondary_meshes_left_out, ["Tangtang_mesh"]);
+        assert_eq!(report.secondary_meshes_left_out, ["Outfit_mesh"]);
         assert!(report.source_binding().is_none());
         assert!(report.secondary_motion.is_none());
-        assert!(report.warnings.iter().any(|w| w.contains("Tangtang_mesh") && w.contains("Mesh mapping")), "{:?}", report.warnings);
+        assert!(report.warnings.iter().any(|w| w.contains("Outfit_mesh") && w.contains("Mesh mapping")), "{:?}", report.warnings);
         assert!(pipeline.prepare(project, &report, true).unwrap_err().to_string().contains("Review mesh mappings"));
     });
     // Completing mapping still runs the existing group and ancestry checks.
-    f.project.meshes.insert("body".into(), MeshMapping::One("Tangtang_mesh".into()));
+    f.project.meshes.insert("body".into(), MeshMapping::One("Outfit_mesh".into()));
     f.project.preparation_options.values.insert("physics_roots".into(), serde_json::json!(["missing_group"]));
     let error = f.inspection_error();
     assert!(error.contains("has no moving-part bones for missing_group") && error.contains("click Prepare model again"), "{error}");
@@ -293,7 +293,7 @@ fn unmapped_prepared_secondary_bones_reach_mesh_review_then_require_fresh_select
             .contains("Review mesh mappings"));
         project
             .meshes
-            .insert("body".into(), MeshMapping::One("Tangtang_mesh".into()));
+            .insert("body".into(), MeshMapping::One("Outfit_mesh".into()));
         project
             .meshes
             .insert("cape".into(), MeshMapping::One("@keep".into()));
@@ -304,7 +304,7 @@ fn unmapped_prepared_secondary_bones_reach_mesh_review_then_require_fresh_select
             .contains("Project choices changed"));
         let selected = pipeline.inspect(project).unwrap();
         assert!(!selected.needs_review);
-        assert_eq!(selected.source_identity.selected_meshes, ["Tangtang_mesh"]);
+        assert_eq!(selected.source_identity.selected_meshes, ["Outfit_mesh"]);
         assert!(selected
             .source_binding()
             .unwrap()

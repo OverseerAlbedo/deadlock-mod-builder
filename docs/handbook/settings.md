@@ -16,8 +16,8 @@ Each entry says how its choices are saved:
 
 - **Language**: **English** or **简体中文**. At the first start the app follows
   your Windows display language. The help under an error is shown in the
-  chosen language. The first line of an error message, the build log,
-  Technical details, Copy for support, game names in the Sounds group
+  chosen language. The first line of some error messages, the build
+  log, Technical details, Copy for support, game names in the Sounds group
   headings and in a few notes (where else an effect is used, for example),
   names the app makes itself (clip, sound and object names) and a few notes from checks and
   steps stay in English. File, bone and material names are never translated.
@@ -29,6 +29,9 @@ Each entry says how its choices are saved:
 - **Arms for new models**: **Your model's own arms** or **Arms fitted to the
   hero**, for Preserve source proportions. See
   [Which choice: Own arms](choose-own-arms.md).
+- **Breast motion for new models**: **Off (default)** or **On**. On: a new
+  model starts with Breast motion on when Prepare model finds a chest pair.
+  Projects that have the choice keep their own.
 - **Load 3D previews automatically**: Prepare model, Appearance & weapons and
   Physics & preview load their 3D view by themselves, once per model. A
   Blender, FBX or MMD model starts Blender for it, which is slow on a weaker PC.

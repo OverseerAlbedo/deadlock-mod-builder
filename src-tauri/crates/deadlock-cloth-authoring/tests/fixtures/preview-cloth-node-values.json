@@ -261,6 +261,42 @@
   },
   {
     "motion": {
+      "kind": "cloth",
+      "goal": 0.0799,
+      "drag": 0.0,
+      "gravity": 3.0,
+      "travel": 4.0,
+      "goal_damping": 0.3595
+    },
+    "attachment": null,
+    "tuning": {},
+    "expected": {
+      "attraction": 0.06000204840932972,
+      "damping": 0.0,
+      "gravity": 1080.0,
+      "travel": 4.0
+    }
+  },
+  {
+    "motion": {
+      "kind": "streamer",
+      "goal": 0.3,
+      "drag": 0.0,
+      "gravity": 1.0,
+      "travel": 0.0,
+      "goal_damping": 0.5
+    },
+    "attachment": null,
+    "tuning": {},
+    "expected": {
+      "attraction": 0.2805755494402392,
+      "damping": 0.0,
+      "gravity": 360.0,
+      "travel": 0.0
+    }
+  },
+  {
+    "motion": {
       "kind": "hair",
       "goal": 1.0,
       "drag": 0.0,
@@ -909,6 +945,98 @@
       "damping": 0.0,
       "gravity": 0.0,
       "travel": 0.04399999976158142
+    }
+  },
+  {
+    "motion": {
+      "kind": "cloth",
+      "goal": 0.0799,
+      "drag": 0.0,
+      "gravity": 3.0,
+      "travel": 4.0,
+      "goal_damping": 0.3595
+    },
+    "attachment": null,
+    "tuning": {
+      "hair": {
+        "stiffness": -0.4,
+        "swing": 0.8
+      },
+      "ear": {
+        "stiffness": 0.8,
+        "swing": -0.6
+      },
+      "cloth": {
+        "gravity": -0.5,
+        "damping": 0.4,
+        "swing": 1.0
+      },
+      "streamer": {
+        "stiffness": 0.3,
+        "swing": -0.5
+      },
+      "breast": {
+        "stiffness": -1.0,
+        "damping": 1.0,
+        "gravity": 1.0,
+        "swing": 1.0
+      },
+      "tail": {
+        "stiffness": 0.0,
+        "swing": 0.0
+      }
+    },
+    "expected": {
+      "attraction": 0.06000204840932972,
+      "damping": 6.000000089406967,
+      "gravity": 540.0,
+      "travel": 10.0
+    }
+  },
+  {
+    "motion": {
+      "kind": "streamer",
+      "goal": 0.3,
+      "drag": 0.0,
+      "gravity": 1.0,
+      "travel": 0.0,
+      "goal_damping": 0.5
+    },
+    "attachment": null,
+    "tuning": {
+      "hair": {
+        "stiffness": -0.4,
+        "swing": 0.8
+      },
+      "ear": {
+        "stiffness": 0.8,
+        "swing": -0.6
+      },
+      "cloth": {
+        "gravity": -0.5,
+        "damping": 0.4,
+        "swing": 1.0
+      },
+      "streamer": {
+        "stiffness": 0.3,
+        "swing": -0.5
+      },
+      "breast": {
+        "stiffness": -1.0,
+        "damping": 1.0,
+        "gravity": 1.0,
+        "swing": 1.0
+      },
+      "tail": {
+        "stiffness": 0.0,
+        "swing": 0.0
+      }
+    },
+    "expected": {
+      "attraction": 0.43506015994399977,
+      "damping": 0.0,
+      "gravity": 360.0,
+      "travel": 0.0
     }
   }
 ]

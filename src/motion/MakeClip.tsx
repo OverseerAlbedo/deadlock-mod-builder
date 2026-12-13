@@ -9,7 +9,7 @@ import type { AnimationEntry } from '../components/AssetCatalog';
 import { useHistory } from '../history/useProjectHistory';
 import { StudioOptionCards } from '../studio/StudioChoices';
 import { FileName } from '../components/Paths';
-import { ANIMATION_FILE_SUFFIXES, NOT_MADE, ONLY_ANIMATION_FILES, SOURCE_MISSING,type ActionInfo, type ActionList, type ClipBones, type ClipMode, type MadeClipCheck, type MadeReport } from './makeTypes';
+import { ANIMATION_FILE_SUFFIXES, NOT_MADE, SOURCE_MISSING,type ActionInfo, type ActionList, type ClipBones, type ClipMode, type MadeClipCheck, type MadeReport } from './makeTypes';
 import {
   DEFAULT_LOOP_BLEND, MIN_LOOP_BLEND, TRACE_INCHES, actionLabel, gapWords, isAnimationFile, isMessage, latestPartStart, loopBlend, madeOf, madeRow,
   makesLines, messageOf, partStart, speedWords, withMade, type MadeChange,
@@ -19,14 +19,21 @@ import { MAX_HEIGHT_OFFSET, MAX_LOOP_BLEND, MADE_SUPERSEDED } from './makeTypes'
 import { sentences } from '../build/words';
 import { MenuStrip, MomentField } from './MenuStrip';
 import { shownHero } from '../i18n/gameNames';
-import { WAYS } from './TakeClip';
+import { FIT, PART, PLACES, WAY_LIST, Way } from './TakeClip';
+import { chosenWords } from './takenWords';
+import { CardSwitch } from './ClipCard';
 import { leadCut, showMotionReason } from './reasonTexts';
 
 /** The app's operation runner (busy state, Cancel, the one error line). */
+/** `ONLY_ANIMATION_FILES` (the back end's title) as the page draws it (MakeClip.test.tsx keeps them equal). */
+export const ONLY_ANIMATION_LINE = m('A clip is made from an animation in a Blender, FBX or glTF file (.blend, .fbx, .glb or .gltf).');
 export type Operate = <T>(label: string, operation: () => Promise<T>, canCancel?: boolean, refreshTimings?: boolean, keepError?: boolean) => Promise<T | undefined>;
 
 export const LIST_FAILED = m('Could not read the animations of the file');
 export const MAKE_FAILED = m('Could not make the clip from your animation');
+/** The switch that blends the animation's last part into its start (`loop_blend_seconds`); the way
+ * to play "Loop" is another thing and keeps its own name. */
+export const BLEND_SWITCH = m('Blend the end into the start');
 
 // The options' words stay English here and are translated where they are drawn.
 const MODES: { value: ClipMode; title: string; badge?: string; badgeTone?: 'ok'; help: string }[] = [
@@ -142,7 +149,7 @@ export function MakeClip({ project, entry, row, disabled, revision, write, remov
   }
   async function listFile(path: string) {
     setFileError('');
-    if (!isAnimationFile(path)) { setFileError(`${ONLY_ANIMATION_FILES}.`); return; }
+    if (!isAnimationFile(path)) { setFileError(t(ONLY_ANIMATION_LINE)); return; }
     const projectNow = projectRef.current;
     // The saved file again: nothing is pending, the saved animation stays chosen.
     if (saved && fold((row?.source ?? '').trim()) === fold(path.trim())) { pendingFiles.delete(pendingKey); setPending(''); }
@@ -217,6 +224,23 @@ export function MakeClip({ project, entry, row, disabled, revision, write, remov
   const offeredWays = checked.check?.ways ?? [];
   const blendMax = Math.max(MIN_LOOP_BLEND, Math.min(MAX_LOOP_BLEND, clipSeconds));
   const dragProps = { onPointerDown: () => drag(true), onPointerUp: () => drag(false), onPointerCancel: () => drag(false), onBlur: () => drag(false) };
+  // The ways of the animation's own length are listed where one is offered, or one is saved; the
+  // places come from the check.
+  const hasWays = offeredWays.length > 0 || Boolean(saved?.way);
+  const places = checked.check?.places ?? [];
+  const secs = (value: number) => t('{value} s', { value: value.toFixed(2) });
+  /** The blend of the end into the start: a control of the chosen way where the clip repeats (the
+   * game's length, or Loop). */
+  const blendControls = <>
+    <CardSwitch label={t(BLEND_SWITCH)} value={blend !== undefined} disabled={disabled} onChange={on => option({ loop_blend_seconds: on ? loopBlend(DEFAULT_LOOP_BLEND, clipSeconds) : null })}/>
+    {blend !== undefined && <label className="made-range">
+      <span className="sr-only">{t('Blend length')}</span>
+      <input type="range" aria-label={t('Blend length')} min={MIN_LOOP_BLEND} max={blendMax} step={0.05} value={Math.min(blend, blendMax)} disabled={disabled}
+        onChange={event => option({ loop_blend_seconds: loopBlend(Number(event.target.value), clipSeconds) })} {...dragProps}/>
+      <span className="mono made-range-value">{t('{value} s', { value: blend.toFixed(2) })}</span>
+    </label>}
+    <p className="hint">{sentences(blend !== undefined ? t('The last {seconds} s blends into the start, so the loop has no jump.', { seconds: blend.toFixed(2) }) : t('Off: the clip plays as your animation ends.'), shown ? gapWords(shown) : '')}</p>
+  </>;
 
   return <div className="made-panel">
     {intro}
@@ -270,77 +294,68 @@ export function MakeClip({ project, entry, row, disabled, revision, write, remov
     </div>}
     {saved && !pending && current?.error && current.error !== SOURCE_MISSING && <p className="made-line attention" role="status">{current.error}</p>}
     {saved && !pending && <>
-      <div className="made-kv">
-        {(offeredWays.length > 0 || saved.way) && <>
-        <span className="made-key">{t('How it plays')}</span>
-        <div className="made-value">
-          <span className="studio-view-group made-seg" role="group" aria-label={t('How it plays')}>
-            <button type="button" aria-pressed={!saved.way} disabled={disabled} onClick={() => option({ way: null })}>{t('As the game plays it')}</button>
-            {WAYS.filter(([way]) => offeredWays.includes(way)).map(([way, label]) => <button key={way} type="button" aria-pressed={saved.way === way} disabled={disabled}
-              onClick={() => saved.way !== way && option({ way })}>{t(label)}</button>)}
-          </span>
-          {saved.way && actionSeconds > 0 && <MenuStrip length={actionSeconds} game={entry.duration} held={saved.way === 'hold' ? saved.hold_seconds ?? 0 : null} hero={heroName} places={checked.check?.places ?? []} scrub={scrub}/>}
-          {saved.way === 'hold' && <MomentField key={String(saved.hold_seconds ?? 0)} value={saved.hold_seconds ?? 0} length={actionSeconds > 0 ? actionSeconds : null} disabled={disabled} commit={value => option({ hold_seconds: value })}/>}
+      <div className="clip-sect">
+        <h4>{t('How it plays')}</h4>
+        {places.length > 0 && <p className="hint taken-dim">{places.map(place => t(PLACES[place])).join(' · ')}</p>}
+        <div className="taken-ways" role="group" aria-label={t('How it plays')}>
+          {hasWays && <p className="taken-way-group">{t('As the game plays it ({length})', { length: secs(entry.duration) })}</p>}
+          <Way id="fit" title={t(FIT)} line={shown ? speedWords(shown, true) : null} chosen={!saved.way && stretched} disabled={disabled} choose={() => option({ way: null, part_start_seconds: null })}>
+            {blendControls}
+          </Way>
+          <Way id="part" title={t(PART)} line={shown ? speedWords(shown, false) : null} chosen={!saved.way && !stretched} disabled={disabled} choose={() => option({ way: null, part_start_seconds: partStart(start, actionSeconds, clipSeconds) })}>
+            {actionSeconds > 0 && <Strip start={start} latest={latest} actionSeconds={actionSeconds} clipSeconds={clipSeconds} disabled={disabled}
+              change={value => option({ part_start_seconds: partStart(value, actionSeconds, clipSeconds) })} drag={dragProps}/>}
+            {blendControls}
+          </Way>
+          {hasWays && <>
+            <p className="taken-way-group">{actionSeconds > 0 ? t('At its own length ({length}), on the menu screens', { length: secs(actionSeconds) }) : t('At its own length, on the menu screens')}</p>
+            {WAY_LIST.filter(([way]) => offeredWays.includes(way)).map(([way, label]) =>
+              <Way key={way} id={way} title={t(label)} line={chosenWords(null, heroName, true, way)} chosen={saved.way === way} disabled={disabled} choose={() => saved.way !== way && option({ way })}>
+                {actionSeconds > 0 && <MenuStrip length={actionSeconds} game={entry.duration} held={way === 'hold' ? saved.hold_seconds ?? 0 : null} repeats={way === 'loop'} hero={heroName} places={places} scrub={scrub}/>}
+                {way === 'hold' && <MomentField key={String(saved.hold_seconds ?? 0)} value={saved.hold_seconds ?? 0} length={actionSeconds > 0 ? actionSeconds : null} disabled={disabled} commit={value => option({ hold_seconds: value })}/>}
+                {way === 'loop' && blendControls}
+              </Way>)}
+          </>}
         </div>
-        </>}
-        {!saved.way && <>
-        <span className="made-key">{t('Part that plays')}</span>
-        <div className="made-value">
-          <span className="studio-view-group made-seg" role="group" aria-label={t('Part that plays')}>
-            <button type="button" aria-pressed={stretched} disabled={disabled} onClick={() => option({ part_start_seconds: null })}>{t('All of it, fitted to {seconds} s', { seconds: clipSeconds.toFixed(2) })}</button>
-            <button type="button" aria-pressed={!stretched} disabled={disabled} onClick={() => option({ part_start_seconds: partStart(start, actionSeconds, clipSeconds) })}>{t('A part at its own speed')}</button>
-          </span>
-          {!stretched && actionSeconds > 0 && <Strip start={start} latest={latest} actionSeconds={actionSeconds} clipSeconds={clipSeconds} disabled={disabled}
-            change={value => option({ part_start_seconds: partStart(value, actionSeconds, clipSeconds) })} drag={dragProps}/>}
-          {shown && <p className="hint">{speedWords(shown, stretched)}</p>}
+        <div className="made-kv">
+          <span className="made-key">{t('Stay in place')}</span>
+          <div className="made-value">
+            <Switch label={t('Stay in place')} checked={saved.in_place !== false} disabled={disabled} change={on => option({ in_place: on })}/>
+            <p className="hint">{saved.in_place !== false
+              ? sentences(t('Travel across the floor is removed: the game moves the hero itself. Crouching and hopping stay.'), shown && typeof shown.drift_removed_inches === 'number' && shown.drift_removed_inches > TRACE_INCHES ? t('{amount} in of travel was removed.', { amount: shown.drift_removed_inches.toFixed(1) }) : '')
+              : t('Your animation’s travel across the floor stays in the clip.')}</p>
+          </div>
+          {(checked.check?.pose_height || saved.pose_height !== undefined || saved.height_offset_inches !== undefined) && <>
+          <span className="made-key">{t('Height of your pose')}</span>
+          <div className="made-value">
+            <span className="studio-view-group made-seg" role="group" aria-label={t('Height of your pose')}>
+              <button type="button" aria-pressed={saved.pose_height !== 'feet'} disabled={disabled || heightLocked} onClick={() => option({ pose_height: 'head' })}>{t('Head where {hero}’s is', { hero: heroName })}</button>
+              <button type="button" aria-pressed={saved.pose_height === 'feet'} disabled={disabled || heightLocked} onClick={() => option({ pose_height: 'feet' })}>{t('Feet where {hero}’s are', { hero: heroName })}</button>
+            </span>
+            <OffsetField key={String(saved.height_offset_inches ?? 0)} value={saved.height_offset_inches ?? 0} disabled={disabled || heightLocked} commit={value => option({ height_offset_inches: value })}/>
+            <p className="hint">{hipsStill
+              ? t('Only the bones your animation moves follow it, and it does not move the hips: the body stays where {hero}’s is, so the height changes nothing.', { hero: heroName })
+              : t('{hero}’s menu scene may have the hero stand on something. If your pose floats or sinks, choose what stands where {hero}’s does, or move it higher or lower.', { hero: heroName })}</p>
+          </div>
+          </>}
         </div>
-        </>}
-        <span className="made-key">{t('Stay in place')}</span>
-        <div className="made-value">
-          <Switch label={t('Stay in place')} checked={saved.in_place !== false} disabled={disabled} change={on => option({ in_place: on })}/>
-          <p className="hint">{saved.in_place !== false
-            ? sentences(t('Travel across the floor is removed: the game moves the hero itself. Crouching and hopping stay.'), shown && typeof shown.drift_removed_inches === 'number' && shown.drift_removed_inches > TRACE_INCHES ? t('{amount} in of travel was removed.', { amount: shown.drift_removed_inches.toFixed(1) }) : '')
-            : t('Your animation’s travel across the floor stays in the clip.')}</p>
-        </div>
-        {(!saved.way || saved.way === 'loop') && <>
-        <span className="made-key">{tc('player', 'Loop')}</span>
-        <div className="made-value">
-          <Switch label={tc('player', 'Loop')} checked={blend !== undefined} disabled={disabled} change={on => option({ loop_blend_seconds: on ? loopBlend(DEFAULT_LOOP_BLEND, clipSeconds) : null })}/>
-          {blend !== undefined && <label className="made-range">
-            <span className="sr-only">{t('Blend length')}</span>
-            <input type="range" aria-label={t('Blend length')} min={MIN_LOOP_BLEND} max={blendMax} step={0.05} value={Math.min(blend, blendMax)} disabled={disabled}
-              onChange={event => option({ loop_blend_seconds: loopBlend(Number(event.target.value), clipSeconds) })} {...dragProps}/>
-            <span className="mono made-range-value">{t('{value} s', { value: blend.toFixed(2) })}</span>
-          </label>}
-          <p className="hint">{sentences(blend !== undefined ? t('The last {seconds} s blends into the start, so the loop has no jump.', { seconds: blend.toFixed(2) }) : t('Off: the clip plays as your animation ends.'), shown ? gapWords(shown) : '')}</p>
-        </div>
-        </>}
-        {(checked.check?.pose_height || saved.pose_height !== undefined || saved.height_offset_inches !== undefined) && <>
-        <span className="made-key">{t('Height of your pose')}</span>
-        <div className="made-value">
-          <span className="studio-view-group made-seg" role="group" aria-label={t('Height of your pose')}>
-            <button type="button" aria-pressed={saved.pose_height !== 'feet'} disabled={disabled || heightLocked} onClick={() => option({ pose_height: 'head' })}>{t('Head where {hero}’s is', { hero: heroName })}</button>
-            <button type="button" aria-pressed={saved.pose_height === 'feet'} disabled={disabled || heightLocked} onClick={() => option({ pose_height: 'feet' })}>{t('Feet where {hero}’s are', { hero: heroName })}</button>
-          </span>
-          <OffsetField key={String(saved.height_offset_inches ?? 0)} value={saved.height_offset_inches ?? 0} disabled={disabled || heightLocked} commit={value => option({ height_offset_inches: value })}/>
-          <p className="hint">{hipsStill
-            ? t('Only the bones your animation moves follow it, and it does not move the hips: the body stays where {hero}’s is, so the height changes nothing.', { hero: heroName })
-            : t('{hero}’s menu scene may have the hero stand on something. If your pose floats or sinks, choose what stands where {hero}’s does, or move it higher or lower.', { hero: heroName })}</p>
-        </div>
-        </>}
       </div>
-      <h4>{t('How your pose is carried over')}</h4>
-      <StudioOptionCards label={t('How your pose is carried over')} name={`made-mode-${target}`} options={shownOptions(MODES)} value={saved.mode ?? 'as_it_looks'} onChange={mode => option({ mode })} disabled={busy}/>
-      <h4>{t('Which bones follow your animation')}</h4>
-      <StudioOptionCards label={t('Which bones follow your animation')} name={`made-bones-${target}`} options={shownOptions(BONES)} value={saved.bones ?? 'all'} onChange={bones => option({ bones })} disabled={disabled}/>
-      <h4>{t('What the app makes')}</h4>
-      {shown ? <ul className="made-makes" aria-label={t('What the app makes')}>
-        {makesLines(shown, heroName).map(line => <li key={line.id} className={line.mark}>
-          <span className="made-mark" aria-hidden="true">{line.mark === 'note' ? '·' : '✓'}</span>
-          <span className="made-text">{line.text}</span>
-          {line.side ? <span className="made-side">{line.side}</span> : <span/>}
-        </li>)}
-      </ul> : current?.loading ? <p className="hint" role="status">{t('Reading what the app makes…')}</p> : <p className="hint">{t('Shown once the clip is made.')}</p>}
+      <div className="clip-sect">
+        <h4>{t('How your pose is carried over')}</h4>
+        <StudioOptionCards label={t('How your pose is carried over')} name={`made-mode-${target}`} options={shownOptions(MODES)} value={saved.mode ?? 'as_it_looks'} onChange={mode => option({ mode })} disabled={busy}/>
+        <h4>{t('Which bones follow your animation')}</h4>
+        <StudioOptionCards label={t('Which bones follow your animation')} name={`made-bones-${target}`} options={shownOptions(BONES)} value={saved.bones ?? 'all'} onChange={bones => option({ bones })} disabled={disabled}/>
+      </div>
+      <div className="clip-sect">
+        <h4>{t('What the app makes')}</h4>
+        {shown ? <ul className="made-makes" aria-label={t('What the app makes')}>
+          {makesLines(shown, heroName).map(line => <li key={line.id} className={line.mark}>
+            <span className="made-mark" aria-hidden="true">{line.mark === 'note' ? '·' : '✓'}</span>
+            <span className="made-text">{line.text}</span>
+            {line.side ? <span className="made-side">{line.side}</span> : <span/>}
+          </li>)}
+        </ul> : current?.loading ? <p className="hint" role="status">{t('Reading what the app makes…')}</p> : <p className="hint">{t('Shown once the clip is made.')}</p>}
+      </div>
     </>}
   </div>;
 }

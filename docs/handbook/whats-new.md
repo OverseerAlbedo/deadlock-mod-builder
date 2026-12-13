@@ -1,7 +1,39 @@
 # What is new in this version
 
-The biggest changes of versions 0.15.0 and 0.15.1 since version 0.14.6, in
-plain words. The [changelog](../../CHANGELOG.md) lists every change.
+The biggest changes of versions 0.15.0, 0.15.1 and 0.16.0 since version
+0.14.6, in plain words. The [changelog](../../CHANGELOG.md) lists every change.
+
+## New in version 0.16.0
+
+- **A menu animation that keeps playing while the hero is hovered**:
+  **Loop** on the hover animation of the hero selection screen, also on a pose
+  the game stores as a single frame. See
+  [Menu animations](menu-animations.md#how-it-plays).
+- **The hero's cloth keeps moving** under a replaced menu animation, in a
+  project that keeps the hero's own model; a switch on the animation's card
+  turns it off.
+- **Game view** shows an animation of the hero selection screen from that
+  screen's own camera. See [Menu animations](menu-animations.md).
+- **Automatic secondary motion** moves coats, sleeves, capes and skirts more
+  like the game's own heroes' cloth, and Prepare model finds more moving
+  parts; a project keeps up to 1,024 moving-part groups. Build the mod again
+  before installing it. See [Physics & preview](physics-and-preview.md).
+- **Breast motion** is off for new models unless **Settings → General →
+  Breast motion for new models** is on, and off keeps every breast bone still.
+  See [Fine-tune](fine-tune.md).
+- **Smoother hips** on Fit & review → Legs, recommended and ticked for a new
+  model; a project made with an earlier version keeps it unticked. See
+  [Which choice: Leg joints](choose-leg-joints.md#smoother-hips).
+- **Materials** drawn from both sides, and transparency from the color
+  picture on MMD, glTF and Blender files; a model from an FBX file no longer
+  comes out fully metal. A gun chosen from another file follows the same
+  rules. **Prepare model again** to get these.
+- **Extras → Colors** works by pointing and clicking, and colors on Effects
+  and Hero tags are chosen in the same color square. See [Colors](colors.md).
+- **The animation card** on Motion and Select screen has tabs for its three
+  ways and one **How it plays** list. See [Motion](motion.md).
+- **A project name** may be written in any language, and **Save as…** to
+  another file saves a copy of its own. See [Projects](projects.md).
 
 ## New in version 0.15.1
 

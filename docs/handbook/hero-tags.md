@@ -39,7 +39,7 @@ Under **Colors** the card has three rows: **Tag background** (the boxes of
 the tags), **Tag words** and **Ability icons** (the circles under the tags).
 Each row shows the game's color beside yours.
 
-1. Click a row's color to open the color picker under it, and choose a color.
+1. Click a row's color to open the color square under it, and choose a color.
    The row then says **Yours**.
 2. **Game color** puts the game's color back.
 

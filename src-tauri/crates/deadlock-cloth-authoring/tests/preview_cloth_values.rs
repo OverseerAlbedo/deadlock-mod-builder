@@ -33,8 +33,11 @@ fn cases() -> Vec<Value> {
         json!({"kind": "cloth", "goal": 0.3, "drag": 0.1, "gravity": 1.0, "travel": 0.0}),
         json!({"kind": "cloth", "goal": 0.3, "drag": 0.1, "gravity": 1.0, "travel": 2.0}),
         json!({"kind": "hair", "goal": 0.6, "drag": 0.0, "gravity": 0.0, "travel": 0.02}),
+        // Split pulls: the position pull from the goal and its goal damping.
+        json!({"kind": "cloth", "goal": 0.0799, "drag": 0.0, "gravity": 3.0, "travel": 4.0, "goal_damping": 0.3595}),
+        json!({"kind": "streamer", "goal": 0.3, "drag": 0.0, "gravity": 1.0, "travel": 0.0, "goal_damping": 0.5}),
     ];
-    let attachments = [None, None, None, None, None, None, None, None, None, None, None, Some(0.4), Some(3.0), None];
+    let attachments = [None, None, None, None, None, None, None, None, None, None, None, Some(0.4), Some(3.0), None, None, None];
     let mut out = vec![];
     for with_tuning in [false, true] {
         let t = if with_tuning { tuning.clone() } else { json!({}) };

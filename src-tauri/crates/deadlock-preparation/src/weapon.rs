@@ -1033,11 +1033,11 @@ pub fn target_frame(reference: &Reference, target: &[Bone]) -> Result<Frame> {
     }
     // Skeleton only: weapon root/grip and muzzle bones give position and barrel.
     let root = weapon_root(target).ok_or_else(|| {
-        invalid("This hero's skeleton has no weapon bone to fit a gun to. Choose 'Follow the hand' or 'Leave it out' for the gun.")
+        invalid("This hero's skeleton has no weapon bone to fit a gun to. Choose 'Keep my gun in the hand as an accessory' or 'Keep the hero's gun' for the gun.")
     })?;
     let root_bone = target.iter().find(|b| b.name == root).unwrap();
     let grip = grip_bone(target, &weapon).unwrap_or(root_bone);
-    let muzzle = muzzle_bone(target).ok_or_else(|| invalid("This hero has a weapon bone but no muzzle bone; the gun direction cannot be measured. Choose 'Follow the hand'."))?;
+    let muzzle = muzzle_bone(target).ok_or_else(|| invalid("This hero has a weapon bone but no muzzle bone; the gun direction cannot be measured. Choose 'Keep my gun in the hand as an accessory'."))?;
     let forward = unit(sub(muzzle.position, grip.position)).ok_or_else(|| invalid("The hero's muzzle and grip bones coincide; the gun direction cannot be measured."))?;
     let reach = norm(sub(muzzle.position, grip.position));
     // Roll from the weapon bone's own axes: the axis most perpendicular to the barrel.
@@ -1375,7 +1375,7 @@ pub fn plan_choice(choice: &Choice, cx: &Context) -> Result<Option<Plan>> {
     let reference = cx.reference.ok_or_else(|| invalid("The hero's original gun has not been measured. Inspect the source again."))?;
     if !cx.weapon_model && reference.meshes.is_empty() {
         return Err(invalid(
-            "This hero's gun is a separate model, so it cannot be replaced from the character file. Use Equipment → Weapon model to create a weapon project for it, and choose 'Leave it out' here.",
+            "This hero's gun is a separate model, so it cannot be replaced from the character file. Use Equipment → Weapon model to create a weapon project for it, and choose 'Keep the hero's gun' here.",
         ));
     }
     let action = if cx.weapon_model { "weapon_model" } else { "replace" };

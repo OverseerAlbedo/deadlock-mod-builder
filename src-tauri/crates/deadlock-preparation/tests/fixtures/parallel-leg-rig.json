@@ -29555,6 +29555,6 @@
   "provenance": {
     "source_sha256": "2e6fe45740c1a5f876016245c86416b7d91437fed9a7853e9832a2d9ec6d1093",
     "runtime": "Blender 5.2.2",
-    "target": "Existing TangTang target fixture; not Graves game skeleton"
+    "target": "Existing target fixture; not Graves game skeleton"
   }
 }

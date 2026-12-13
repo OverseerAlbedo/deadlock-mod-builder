@@ -24,6 +24,7 @@ never written; only the staged workspace copy is read.
 """
 from pathlib import Path
 import numpy as np
+import material_textures
 import scene_isolation as iso
 import staged_images
 
@@ -34,6 +35,7 @@ PREFIX = 'gun_file_'
 def _load(bpy, path):
     """Import the gun file into the current scene; return its new objects."""
     prior = set(bpy.context.scene.objects)
+    known = material_textures.known_materials(bpy)
     suffix = Path(path).suffix.lower()
     notes = []
     if suffix in {'.glb', '.gltf'}:
@@ -64,6 +66,8 @@ def _load(bpy, path):
         bpy.context.view_layer.update()
     else:
         raise ValueError('Unsupported gun file. Choose a Blender, GLB, glTF or FBX file.')
+    # A material's import format, kept on it while a surface switch needs it (material_textures).
+    material_textures.mark_import(bpy, known, suffix)
     if bpy.context.object and bpy.context.object.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
     return [o for o in bpy.context.scene.objects if o not in prior], notes

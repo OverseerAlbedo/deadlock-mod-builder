@@ -52,7 +52,7 @@ impl ModelPipeline<'_> {
             let asset=format!("{}/dmx/dmb_secondary_proxy.dmx",p.hero_root());
             if safety::inside(content,&asset)?.exists(){return Err(deadlock_core::CoreError::inner("making the automatic motion", "Secondary proxy path conflicts with an existing source asset."));}
             safety::atomic_write(&safety::inside(content,&asset)?,&setup.proxy)?;
-            // Leg colliders measured at Analyze (none for the TangTang presets).
+            // Leg colliders measured at Analyze (none for the reference presets).
             let analysis=proxy_source::Analysis{units:proxy_source::UNITS.into(),millimeters_per_unit:25.4,leg_colliders:setup.body_colliders.clone(),collision_disabled:setup.body_colliders.is_empty()};
             let (authored,_)=proxy_source::author_direct_proxy(before,&asset,&analysis,&binding.skeleton,"dmb_secondary",true).map_err(|e|invalid(e.to_string()))?;
             let (authored,_)=proxy_source::configure_secondary_proxy(&authored,"dmb_secondary_proxy").map_err(|e|invalid(e.to_string()))?;
@@ -107,7 +107,7 @@ impl ModelPipeline<'_> {
                 let (changed, audit) = deadlock_cloth::generated::apply_with_constraints(
                     &original, &native, &source, &selected, &weighted, &setup.roll_lock_chains, &setup.fabric_stability(), &own,
                 )
-                .map_err(|e| invalid(e.to_string()))?;
+                .map_err(|e| { let text = e.to_string(); invalid(deadlock_cloth_authoring::secondary::named_fabric_failure(&setup.groups, &text).unwrap_or(text)) })?;
                 if audit.sheet_stability.bend_limit_rods>0 || audit.sheet_stability.seam_limit_rods>0 {
                     (self.log)(&format!("Long garment: {} seam separation limits, {} fold limits and {} local support diagonals; existing cloth movement maps retained.",
                         audit.sheet_stability.seam_limit_rods,audit.sheet_stability.bend_limit_rods,audit.sheet_stability.rigid_support_rods));
@@ -115,6 +115,14 @@ impl ModelPipeline<'_> {
                 if !audit.sheet_stability.surface_frames.is_empty() {
                     (self.log)(&format!("Long garment: {} bone rotations follow the connected fabric surface; streamer behavior retained.",
                         audit.sheet_stability.surface_frames.len()));
+                }
+                // Joints whose width runs too nearly along their length keep their
+                // own fit (`sheet_frames::SWITCH`, on in this version).
+                if !audit.sheet_stability.skipped_frames.is_empty() {
+                    let named:Vec<String>=audit.sheet_stability.skipped_frames.iter()
+                        .map(|bone|deadlock_cloth_authoring::secondary::named_joint(&setup.groups,bone)).collect();
+                    (self.log)(&format!("Long garment: {} joints whose width runs too nearly along their length keep their own rotation: {}.",
+                        named.len(),named.join(", ")));
                 }
                 if !audit.sheet_stability.attachments.bones.is_empty() {
                     (self.log)(&format!("Upper garment support: {} source-evidenced hood / upper-back controls restrained; free straps, streamers and lower skirt settings retained.",

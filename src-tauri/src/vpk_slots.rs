@@ -1,6 +1,7 @@
 //! Filename-based addon slot discovery. Scanning never creates folders; it opens
-//! a VPK only to compare the start of the configured slot's addons file with
-//! this project's output of the same name (its own installed build).
+//! a VPK only to tell whether the configured slot's addons file is this
+//! project's own installed build: the same start as its output of that name, or
+//! the content identity of an install this app recorded for this project.
 use crate::app::{AppError, Application, Result};
 use deadlock_core::CancellationToken;
 use deadlock_project::Project;
@@ -13,7 +14,8 @@ pub struct VpkSlots {
     /// Another VPK of that number is in the game's addons folder now.
     pub configured_slot_occupied: bool,
     /// The VPK of that number in the addons folder is this project's own
-    /// installed build (same size and start as its output), not another mod.
+    /// installed build (same size and start as its output, or the content
+    /// identity of an install of this project the app recorded), not another mod.
     #[serde(default)]
     pub configured_slot_own_install: bool,
     pub available_slot: Option<u32>,
@@ -103,9 +105,27 @@ fn same_vpk(a: &std::path::Path, b: &std::path::Path) -> bool {
     matches!((start(a), start(b)), (Some(x), Some(y)) if x == y)
 }
 
+/// The free slot a project takes: its own number when free, else the lowest
+/// free one; a slot in `keep` only when no other is free.
+fn free_slot(occupied: &BTreeSet<u32>, preferred: u32, keep: &BTreeSet<u32>) -> Option<u32> {
+    // pak01 remains reserved by the native app; this helper never chooses it.
+    let free = |slot: &u32| (2..=99).contains(slot) && !occupied.contains(slot);
+    let first = |skip: &BTreeSet<u32>| std::iter::once(preferred).chain(2..=99).find(|slot| free(slot) && !skip.contains(slot));
+    first(keep).or_else(|| first(&BTreeSet::new()))
+}
+
+/// Whether the VPK at `path` has one of the content identities in `installed`
+/// (the installs this app recorded for the project). Opened only when there is
+/// such a record; any read error means "no".
+fn recorded_install(path: &std::path::Path, installed: &BTreeSet<String>) -> bool {
+    !installed.is_empty() && path.is_file() && deadlock_pipeline::mod_update::identity_of(path).is_ok_and(|identity| installed.contains(&identity))
+}
+
 /// `folders` occupy slots (the game's addons); `output` is this project's own
-/// output folder, reported separately.
-fn scan(folders: Vec<PathBuf>, output: Option<PathBuf>, preferred: u32, cancel: &CancellationToken) -> Result<VpkSlots> {
+/// output folder, reported separately. `keep`: free slots left to the app's
+/// hero tags file while another is free (`TagsCheck::keep_free`). `installed`:
+/// the content identities of the installs this app recorded for this project.
+fn scan(folders: Vec<PathBuf>, output: Option<PathBuf>, preferred: u32, keep: &BTreeSet<u32>, installed: &BTreeSet<String>, cancel: &CancellationToken) -> Result<VpkSlots> {
     let mut occupied = BTreeSet::new();
     let mut seen = BTreeSet::new();
     let mut scanned = Vec::new();
@@ -133,21 +153,18 @@ fn scan(folders: Vec<PathBuf>, output: Option<PathBuf>, preferred: u32, cancel: 
     }
     // This project's own installed build is not another mod: the addons copy
     // has the size and the start (header and file tree, with every file's
-    // checksum) of the project's output of that number.
+    // checksum) of the project's output of that number, or, after the project
+    // was built again without installing, the content identity of an install
+    // of this project that the app recorded. Never by slot number or project
+    // alone: another mod's file in the slot stays another mod.
+    let name = format!("pak{preferred:02}_dir.vpk");
     let own_install = occupied.contains(&preferred)
-        && output_folder.as_ref().is_some_and(|output| {
-            let name = format!("pak{preferred:02}_dir.vpk");
-            folders_scanned.iter().any(|addons| same_vpk(&addons.join(&name), &output.join(&name)))
-        });
+        && (output_folder.as_ref().is_some_and(|output| folders_scanned.iter().any(|addons| same_vpk(&addons.join(&name), &output.join(&name))))
+            || folders_scanned.iter().any(|addons| recorded_install(&addons.join(&name), installed)));
     if own_install {
         occupied.remove(&preferred);
     }
-    // pak01 remains reserved by the native app; this helper never chooses it.
-    let available_slot = if (2..=99).contains(&preferred) && !occupied.contains(&preferred) {
-        Some(preferred)
-    } else {
-        (2..=99).find(|slot| !occupied.contains(slot))
-    };
+    let available_slot = free_slot(&occupied, preferred, keep);
     Ok(VpkSlots {
         configured_slot: preferred,
         configured_slot_occupied: occupied.contains(&preferred),
@@ -160,7 +177,7 @@ fn scan(folders: Vec<PathBuf>, output: Option<PathBuf>, preferred: u32, cancel: 
 }
 
 impl Application {
-    fn scan_vpk_slots(&self, project: &Project, cancel: &CancellationToken) -> Result<VpkSlots> {
+    fn scan_vpk_slots(&self, project: &Project, keep: &BTreeSet<u32>, cancel: &CancellationToken) -> Result<VpkSlots> {
         project
             .validate_draft()
             .map_err(|e| AppError::validation("Could not look for a free VPK slot: a choice of the project is not valid", e))?;
@@ -177,8 +194,85 @@ impl Application {
                 .join(&project.id)
                 .join("output")
         });
-        scan(folders, output, project.vpk_number, cancel)
+        let installed = self.installed_identities(&project.id);
+        scan(folders, output, project.vpk_number, keep, &installed, cancel)
     }
+
+    /// Whether a build or install may replace the file in the project's slot:
+    /// with Replace an existing installed VPK ticked, or when the slot holds
+    /// this project's own installed build as read again now, under the
+    /// operation, never from the page's earlier read (another program may have
+    /// put another mod's file there since). In the second case the file's
+    /// content identity is kept, and the install checks it again right before
+    /// its copy ([`check_seen_slot`]): a build compiles for minutes, and a file
+    /// put in the slot meanwhile is not replaced without the Replace choice.
+    /// A file whose identity cannot be read is not counted as the project's own.
+    pub(crate) fn replaces_install(&self, project: &Project, ticked: bool, cancel: &CancellationToken) -> bool {
+        SEEN_SLOT.with(|seen| *seen.borrow_mut() = None);
+        if ticked {
+            return true;
+        }
+        if !self.scan_vpk_slots(project, &BTreeSet::new(), cancel).is_ok_and(|slots| slots.configured_slot_own_install) {
+            return false;
+        }
+        let Ok(settings) = self.settings() else { return false };
+        let path = PathBuf::from(&settings.deadlock)
+            .join("game/citadel/addons")
+            .join(format!("pak{:02}_dir.vpk", project.vpk_number));
+        match deadlock_pipeline::mod_update::identity_of(&path) {
+            Ok(identity) => {
+                SEEN_SLOT.with(|seen| *seen.borrow_mut() = Some(SeenSlot { path, identity }));
+                true
+            }
+            Err(_) => false,
+        }
+    }
+}
+
+/// The project's own installed build that [`Application::replaces_install`]
+/// found in the slot without the Replace choice: the file and its content identity.
+struct SeenSlot {
+    path: PathBuf,
+    identity: String,
+}
+thread_local! {
+    /// Set by `replaces_install`, taken by the first [`check_seen_slot`] and
+    /// cleared when the operation ends ([`SeenSlotScope`]); the install's hook
+    /// runs on the operation's own thread.
+    static SEEN_SLOT: std::cell::RefCell<Option<SeenSlot>> = const { std::cell::RefCell::new(None) };
+}
+/// Clears what `replaces_install` saw when an operation starts and ends, so
+/// no later operation checks a slot read by an earlier one.
+pub(crate) struct SeenSlotScope(());
+impl SeenSlotScope {
+    pub(crate) fn new() -> Self {
+        SEEN_SLOT.with(|seen| *seen.borrow_mut() = None);
+        Self(())
+    }
+}
+impl Drop for SeenSlotScope {
+    fn drop(&mut self) {
+        SEEN_SLOT.with(|seen| *seen.borrow_mut() = None);
+    }
+}
+/// Right before an install's copy (the before-copy hook): when the slot was
+/// let be replaced only because it held this project's own installed build,
+/// the file there must still be that build. A file gone from the slot is
+/// fine (nothing is replaced); another file, or one whose identity cannot be
+/// read, stops the install with the slot-taken message before anything is
+/// written. Checked once per operation (the first install takes it).
+pub(crate) fn check_seen_slot() -> deadlock_core::Result<()> {
+    let Some(seen) = SEEN_SLOT.with(|seen| seen.borrow_mut().take()) else { return Ok(()) };
+    if !seen.path.exists() {
+        return Ok(());
+    }
+    match deadlock_pipeline::mod_update::identity_of(&seen.path) {
+        Ok(identity) if identity == seen.identity => Ok(()),
+        _ => Err(deadlock_pipeline::package::slot_taken(&seen.path)),
+    }
+}
+
+impl Application {
 
     /// Snapshot availability only. Existing build/install overwrite gates remain
     /// authoritative if another process creates a file after this scan.
@@ -186,13 +280,21 @@ impl Application {
     /// it runs whenever the window regains focus (for example when a dialog
     /// closes as Build starts) and must never block another operation.
     pub fn get_vpk_slots(&self, project: Project) -> Result<VpkSlots> {
-        self.scan_vpk_slots(&project, &CancellationToken::new())
+        self.scan_vpk_slots(&project, &BTreeSet::new(), &CancellationToken::new())
     }
 
     /// Explicit selection only: builds and rebuilds retain their saved number.
+    /// A number that would leave no free number in front of a mod built by an
+    /// earlier version of the app with tag words is skipped while another is
+    /// free (the app's hero tags file must come before that mod). A check that
+    /// cannot read something skips nothing.
     pub fn choose_free_vpk_slot(&self, project: Project) -> Result<VpkSlotChoice> {
         let (choice, _) = self.operation("Find free VPK slot", |clock, cancel| {
-            let slots = self.step(clock, "Scan addon and project output filenames", || self.scan_vpk_slots(&project, cancel))?;
+            let keep: BTreeSet<u32> = self
+                .settings()
+                .map(|settings| crate::shared_tags::check(&self.state_directory, &settings, self.old_mods()).keep_free.into_iter().map(u32::from).collect())
+                .unwrap_or_default();
+            let slots = self.step(clock, "Scan addon and project output filenames", || self.scan_vpk_slots(&project, &keep, cancel))?;
             self.step(clock, "Choose free addon VPK slot", || {
                 cancel.check()?;
                 let slot = slots.available_slot.ok_or_else(|| AppError::validation(
@@ -224,5 +326,181 @@ pub mod commands {
         tauri::async_runtime::spawn_blocking(move || app.choose_free_vpk_slot(project))
             .await
             .map_err(|e| AppError::new("internal", "Looking for a free VPK slot stopped unexpectedly", e))?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kept_slot_is_taken_only_when_no_other_is_free() {
+        let occupied: BTreeSet<u32> = (3..=99).filter(|n| *n != 40).collect();
+        assert_eq!(free_slot(&occupied, 2, &BTreeSet::from([2])), Some(40), "its own number is skipped while another is free");
+        assert_eq!(free_slot(&occupied, 2, &BTreeSet::new()), Some(2));
+        let full: BTreeSet<u32> = (3..=99).collect();
+        assert_eq!(free_slot(&full, 50, &BTreeSet::from([2])), Some(2), "the kept slot when it is the only free one");
+        assert_eq!(free_slot(&full.iter().copied().chain([2]).collect(), 50, &BTreeSet::new()), None);
+        assert_eq!(free_slot(&BTreeSet::new(), 1, &BTreeSet::new()), Some(2), "pak01 is never chosen");
+    }
+
+    /// The slot holds the project's own installed build when the addons copy is the
+    /// project's output of that number: the slot then counts as free (an install
+    /// replaces it without the Replace choice); another mod's file there does not.
+    #[test]
+    fn the_projects_own_installed_build_is_told_from_another_mod() {
+        let temp = tempfile::tempdir().unwrap();
+        let (addons, output) = (temp.path().join("addons"), temp.path().join("output"));
+        fs::create_dir_all(&addons).unwrap();
+        fs::create_dir_all(&output).unwrap();
+        let build = b"VPK of this project's build".to_vec();
+        fs::write(output.join("pak09_dir.vpk"), &build).unwrap();
+        let read = || scan(vec![addons.clone()], Some(output.clone()), 9, &BTreeSet::new(), &BTreeSet::new(), &CancellationToken::new()).unwrap();
+        let free = read();
+        assert!(!free.configured_slot_own_install && !free.configured_slot_occupied);
+        fs::write(addons.join("pak09_dir.vpk"), &build).unwrap();
+        let own = read();
+        assert!(own.configured_slot_own_install, "{:?}", own.occupied_slots);
+        assert!(!own.configured_slot_occupied);
+        assert_eq!(own.available_slot, Some(9));
+        // Another mod's file of the same size in the slot.
+        fs::write(addons.join("pak09_dir.vpk"), b"VPK of another mod's build!").unwrap();
+        let other = read();
+        assert!(!other.configured_slot_own_install);
+        assert!(other.configured_slot_occupied);
+        assert_ne!(other.available_slot, Some(9));
+    }
+
+    /// A VPK at `target` holding one file with `text` (replacing what is there).
+    fn vpk(target: &std::path::Path, text: &[u8]) {
+        let stage = tempfile::tempdir().unwrap();
+        fs::create_dir_all(stage.path().join("scripts")).unwrap();
+        fs::write(stage.path().join("scripts/sample.txt"), text).unwrap();
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        let _ = fs::remove_file(target);
+        deadlock_vpk::write_vpk(stage.path(), &["scripts/sample.txt".to_owned()], target, None, 2, &mut || Ok(())).unwrap();
+    }
+
+    /// Built with Install, then built again without it: the slot still holds this
+    /// project's own installed build, because its content identity is the one the
+    /// app recorded for this project's install, though the output now differs (an
+    /// install replaces it without the Replace choice). Another mod's VPK or a file
+    /// that is not a VPK later placed in that slot is not its own while the record
+    /// is still there, and neither is the slot for a copy of the project under a
+    /// new id (Save as).
+    #[test]
+    fn a_recorded_install_of_this_project_stays_its_own_after_a_build_without_install() {
+        let temp = tempfile::tempdir().unwrap();
+        let app = Application::new(temp.path().join("state")).unwrap();
+        let mut settings = app.settings().unwrap();
+        settings.deadlock = temp.path().join("game install").to_str().unwrap().into();
+        settings.workspace = temp.path().join("work").to_str().unwrap().into();
+        app.save_settings(&settings).unwrap();
+        let mut project = Project::default();
+        project.vpk_number = 9;
+        let addons = PathBuf::from(&settings.deadlock).join("game/citadel/addons");
+        let output = PathBuf::from(&settings.workspace).join(&project.id).join("output");
+        let (installed, built) = (addons.join("pak09_dir.vpk"), output.join("pak09_dir.vpk"));
+        // Built with Install: the output and the installed copy are the same file.
+        vpk(&built, b"first build");
+        fs::create_dir_all(&addons).unwrap();
+        fs::copy(&built, &installed).unwrap();
+        app.record_install(&project, &installed);
+        // Built again without Install: the output differs from the installed copy.
+        vpk(&built, b"later build");
+        assert_ne!(fs::read(&built).unwrap(), fs::read(&installed).unwrap());
+        let own = app.get_vpk_slots(project.clone()).unwrap();
+        assert!(own.configured_slot_own_install && !own.configured_slot_occupied, "{own:?}");
+        assert!(app.replaces_install(&project, false, &CancellationToken::new()));
+        assert_eq!(own.available_slot, Some(9));
+        // A copy of the project under a new id, with the same number: not its install.
+        let mut copy = project.clone();
+        copy.id = Project::default().id;
+        assert_ne!(copy.id, project.id);
+        let other_project = app.get_vpk_slots(copy).unwrap();
+        assert!(!other_project.configured_slot_own_install && other_project.configured_slot_occupied, "{other_project:?}");
+        assert_ne!(other_project.available_slot, Some(9));
+        // Another mod took the number: the record is still there, the file is not ours.
+        vpk(&installed, b"another mod");
+        let taken = app.get_vpk_slots(project.clone()).unwrap();
+        assert!(!taken.configured_slot_own_install && taken.configured_slot_occupied, "{taken:?}");
+        assert_ne!(taken.available_slot, Some(9));
+        // A build or install decides again when it runs: another mod's file now in the
+        // slot is replaced only with the Replace choice ticked.
+        let cancel = CancellationToken::new();
+        assert!(!app.replaces_install(&project, false, &cancel));
+        assert!(app.replaces_install(&project, true, &cancel));
+        // A file that is not a VPK in the slot: not ours either.
+        fs::write(&installed, b"not an archive").unwrap();
+        let unreadable = app.get_vpk_slots(project).unwrap();
+        assert!(!unreadable.configured_slot_own_install && unreadable.configured_slot_occupied, "{unreadable:?}");
+    }
+
+    /// The slot held this project's own installed build when the build started,
+    /// so it may be replaced without the Replace choice; another mod's VPK put
+    /// there while the build ran is not: the install stops right before its copy
+    /// with the slot-taken message, the other mod's file and the hero tag record
+    /// untouched. An unchanged slot, an emptied one and a ticked Replace go on.
+    #[test]
+    fn a_mod_put_in_the_slot_during_a_build_is_not_replaced_without_the_replace_choice() {
+        use deadlock_pipeline::shared_package::{before_copy, with_before_copy, HeroValues};
+        let temp = tempfile::tempdir().unwrap();
+        let app = Application::new(temp.path().join("state")).unwrap();
+        let mut settings = app.settings().unwrap();
+        settings.deadlock = temp.path().join("game install").to_str().unwrap().into();
+        settings.workspace = temp.path().join("work").to_str().unwrap().into();
+        app.save_settings(&settings).unwrap();
+        let mut project = Project::default();
+        project.vpk_number = 9;
+        let installed = PathBuf::from(&settings.deadlock).join("game/citadel/addons/pak09_dir.vpk");
+        vpk(&installed, b"this project's build");
+        app.record_install(&project, &installed);
+        let values = temp.path().join("values.json");
+        let heroes = [HeroValues {
+            model: "models/heroes/sample/sample.vmdl".into(),
+            keys: Default::default(),
+            rows: vec![deadlock_project::hero_tags::HeroTagRow { slot: 1, enabled: true, text: "Sample".into() }],
+            classes: vec![],
+            colors: None,
+            name_area: None,
+        }];
+        let copy = || with_before_copy(crate::workflows::before_copy_hook(values.clone()), || before_copy(&project, "identity", &heroes));
+        let cancel = CancellationToken::new();
+        // The slot changed between the read and the copy: refused, nothing written.
+        {
+            let _scope = SeenSlotScope::new();
+            assert!(app.replaces_install(&project, false, &cancel));
+            vpk(&installed, b"another mod");
+            let other = fs::read(&installed).unwrap();
+            let error = copy().unwrap_err().to_string();
+            assert!(error.contains("pak09_dir.vpk is already in") && error.contains("replacing it is not allowed"), "{error}");
+            assert_eq!(fs::read(&installed).unwrap(), other, "the other mod's file is untouched");
+            assert!(!values.exists(), "no hero tag values for an install that did not happen");
+        }
+        // The slot still holds the project's own build at the copy: the install goes on.
+        vpk(&installed, b"this project's build");
+        {
+            let _scope = SeenSlotScope::new();
+            assert!(app.replaces_install(&project, false, &cancel));
+            copy().unwrap();
+            assert!(values.exists(), "the hero tag values are kept before the copy");
+        }
+        // Emptied meanwhile: nothing is replaced, the install goes on.
+        {
+            let _scope = SeenSlotScope::new();
+            assert!(app.replaces_install(&project, false, &cancel));
+            fs::remove_file(&installed).unwrap();
+            copy().unwrap();
+        }
+        // With Replace ticked another mod's file is replaced as before.
+        vpk(&installed, b"another mod");
+        {
+            let _scope = SeenSlotScope::new();
+            assert!(app.replaces_install(&project, true, &cancel));
+            copy().unwrap();
+        }
+        // Without it, another mod's file is not the project's own from the start.
+        let _scope = SeenSlotScope::new();
+        assert!(!app.replaces_install(&project, false, &cancel));
     }
 }

@@ -1120,6 +1120,163 @@ pub fn add_own_ankles(skeleton: &mut Skeleton, meshes: &mut [PreparedMesh], fit:
     Ok(())
 }
 
+/// How far down the thigh's rest line, in inches, the push-out helper and its
+/// marker sit (`add_hip_push`). The skin on the helper moves out by about
+/// its share times this depth times the thigh's turn, so a deeper helper
+/// pushes the crease at the front of the hip out into a lump.
+pub const HIP_PUSH_DEPTH: f64 = 3.;
+/// The share of the pelvis's skin weight that moves to the push-out helper
+/// where the skin area is in full (`add_hip_push`).
+pub const HIP_PUSH_SHARE: f64 = 0.45;
+
+fn smooth(x: f64) -> f64 {
+    let x = x.clamp(0., 1.);
+    x * x * (3. - 2. * x)
+}
+
+/// The share of a vertex's pelvis weight that moves to one side's push-out
+/// helper, from its place against that hip joint: `up` inches above it,
+/// `ahead` inches in front of it, `out` inches out from it toward that side
+/// (negative toward the body's middle), `off_line` inches from the thigh's
+/// rest line.
+pub fn hip_push_share(up: f64, ahead: f64, out: f64, off_line: f64) -> f64 {
+    if !(up > -9. && up < 12. && off_line < 9. && out > -4.) {
+        return 0.;
+    }
+    let turn = ahead.atan2(out).to_degrees();
+    let around = 1. - smooth(((turn - 90.).abs() - 20.) / 30.);
+    // In full from 4 in to 3.5 in below the joint, where the dent is deepest,
+    // fading smoothly to none at 8 in below it and at 1.5 in above it: no
+    // sharp edge along the thigh, and the crease at the joint keeps most of
+    // its pelvis weight.
+    let height = smooth((up + 8.) / 4.) * (1. - smooth((up + 3.5) / 5.));
+    let middle = smooth((out + 3.5) / 2.);
+    HIP_PUSH_SHARE * around * height * middle
+}
+
+/// Push-out helpers at the front of each hip (`fitting::HIP_PUSH`): per side
+/// a helper `dmb_own_hip_push_<side>` under the pelvis (turned as the pelvis)
+/// and a marker `dmb_own_hip_push_at_<side>` under `leg_upper_<side>`, both at
+/// the point `HIP_PUSH_DEPTH` in down the thigh's rest line, and a point
+/// constraint that keeps the helper on the marker, so the helper moves out
+/// with the rising thigh while it turns with the pelvis. The share
+/// `hip_push_share` of the pelvis's weight on the body skin at the front of
+/// the hip moves to the helper (both sides' shares are of the row's own pelvis
+/// weight, so close hips get mirror rows); a row that then holds more than
+/// `limit` bones drops its smallest weights and keeps its total, and a row
+/// that would drop a helper keeps its own weights instead. Rest places do not
+/// move. A hero without a bone named `pelvis`, `ankle_L`, `ball_L`,
+/// `leg_upper_<side>` or `leg_lower_<side>` gets no helpers and its skin is
+/// left as it was (a note says which bone). Added to `plan` after anything
+/// already in it. Returns whether the helpers were added.
+pub fn add_hip_push(skeleton: &mut Skeleton, meshes: &mut [PreparedMesh], guns: &BTreeSet<String>, limit: usize, plan: &mut Plan) -> Result<HipPush> {
+    let mut found = BTreeMap::new();
+    for name in ["pelvis", "ankle_L", "ball_L", "leg_upper_L", "leg_lower_L", "leg_upper_R", "leg_lower_R"] {
+        let Some(i) = skeleton.names.iter().position(|b| b == name) else {
+            plan.notes.push(format!("hip push: the hero has no {name}, so no helpers are added"));
+            return Ok(HipPush::NoHeroBone);
+        };
+        found.insert(name, i);
+    }
+    let pelvis = found["pelvis"];
+    let (ankle, ball) = (found["ankle_L"], found["ball_L"]);
+    let legs: Vec<(&str, usize, usize)> = ["L", "R"].into_iter().map(|side| (side, found[format!("leg_upper_{side}").as_str()], found[format!("leg_lower_{side}").as_str()])).collect();
+    let places = world(skeleton);
+    let up = [0., 0., 1.];
+    let across = sub(places[legs[0].1].0, places[legs[1].1].0);
+    let side_axis = unit([across[0], across[1], 0.]);
+    let mut ahead_axis = cross(up, side_axis);
+    if dot(sub(places[ball].0, places[ankle].0), ahead_axis) < 0. {
+        ahead_axis = scale(ahead_axis, -1.);
+    }
+    let (pelvis_place, pelvis_turn) = places[pelvis];
+    let mut sides = vec![];
+    for (side, thigh, knee) in legs {
+        let (hip, thigh_turn) = places[thigh];
+        let line = unit(sub(places[knee].0, hip));
+        let at = add(hip, scale(line, HIP_PUSH_DEPTH));
+        let (helper, marker) = (format!("{PREFIX}hip_push_{side}"), format!("{PREFIX}hip_push_at_{side}"));
+        for (name, parent, (parent_place, parent_turn)) in [(&helper, pelvis, (pelvis_place, pelvis_turn)), (&marker, thigh, (hip, thigh_turn))] {
+            let position = qrot(qinv(parent_turn), sub(at, parent_place));
+            plan.added.push(Added { name: name.clone(), parent: skeleton.names[parent].clone(), position, rotation: [0., 0., 0., 1.] });
+            skeleton.names.push(name.clone());
+            skeleton.parents.push(parent as i32);
+            skeleton.positions.push(position);
+            skeleton.rotations.push([0., 0., 0., 1.]);
+            skeleton.scales.push(1.);
+            skeleton.flags.push(0x40);
+        }
+        plan.constraints.push(Constraint::plain("point", helper.clone(), marker, at, pelvis_turn));
+        sides.push((side, hip, line, if side == "L" { 1. } else { -1. }, helper));
+    }
+    let mut moved = BTreeMap::<&str, (usize, f64)>::new();
+    let mut trimmed = 0;
+    for mesh in meshes.iter_mut().filter(|m| !guns.contains(&m.name)) {
+        for (row, point) in mesh.weights.iter_mut().zip(&mesh.positions) {
+            let total: f64 = row.iter().map(|(_, w)| *w).sum();
+            // Body skin only: at least 0.9 of the row on hero bones (or their own twins).
+            let body: f64 = row.iter().filter(|(n, _)| !n.starts_with("dmb_") || n.starts_with(PREFIX)).map(|(_, w)| *w).sum();
+            if total <= 0. || body < 0.9 * total {
+                continue;
+            }
+            let Some(at) = row.iter().position(|(n, _)| n == "pelvis") else { continue };
+            let own = row.clone();
+            let mut gave = vec![];
+            for (side, hip, line, sign, helper) in &sides {
+                let rel = sub(*point, *hip);
+                let along = dot(rel, *line);
+                let share = hip_push_share(dot(rel, up), dot(rel, ahead_axis), sign * dot(rel, side_axis), len(sub(rel, scale(*line, along))));
+                let weight = own[at].1 * share;
+                if weight <= 1e-9 {
+                    continue;
+                }
+                row[at].1 -= weight;
+                row.push((helper.clone(), weight));
+                gave.push((*side, helper));
+            }
+            if gave.is_empty() {
+                continue;
+            }
+            if row.len() > limit {
+                let total: f64 = row.iter().map(|(_, w)| *w).sum();
+                row.sort_by(|a, b| b.1.total_cmp(&a.1));
+                row.truncate(limit);
+                if gave.iter().any(|(_, helper)| !row.iter().any(|(n, _)| n == *helper)) {
+                    // The helper would go: the pelvis's share would only be spread over the other bones.
+                    *row = own;
+                    continue;
+                }
+                let kept: f64 = row.iter().map(|(_, w)| *w).sum();
+                if kept > 0. {
+                    row.iter_mut().for_each(|(_, w)| *w *= total / kept);
+                }
+                trimmed += 1;
+            }
+            for (side, helper) in gave {
+                let m = moved.entry(side).or_default();
+                m.0 += 1;
+                m.1 += row.iter().filter(|(n, _)| n == helper).map(|(_, w)| *w).sum::<f64>();
+            }
+        }
+    }
+    for (side, (vertices, weight)) in moved {
+        plan.notes.push(format!("hip push {side}: {vertices} vertices give {weight:.1} of pelvis weight to the helper"));
+    }
+    if trimmed > 0 {
+        plan.notes.push(format!("hip push: {trimmed} vertices dropped their smallest weights to stay within {limit} bones"));
+    }
+    Ok(HipPush::Added)
+}
+
+/// What `add_hip_push` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HipPush {
+    /// The helpers, their markers and constraints were added.
+    Added,
+    /// The hero has no bone named as the helpers need: nothing was added.
+    NoHeroBone,
+}
+
 /// One kept moving part that hangs from a twin instead of its hero arm bone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Rehung {

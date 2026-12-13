@@ -8,8 +8,10 @@ import type { PreviewScene } from '../preview/packet';
 import { changeCustomization } from '../components/customization';
 import { ClipCard, type ReplacementRoute } from './ClipCard';
 import { ClipPlayer, type MadePreview } from './ClipPlayer';
+import { onSelectScreen } from './selectView';
 import { MakeClip, type Operate } from './MakeClip';
 import { TakeClip } from './TakeClip';
+import { ClothNote, clothStaysBehind } from './menuCloth';
 import { takenOf, withCompiledFile } from './takenRows';
 import { madeOf } from './madeRows';
 import { NewestQueue } from './madeQueue';
@@ -31,7 +33,7 @@ export function useMotionCatalog(project: Project, canDiscover: boolean) {
     attempted.current = key;
     setListed({key, catalog: null, error: null, loading: true});
     Promise.resolve().then(() => api.motionCatalog(asked, reload)).then(
-      result => { if (mounted.current && attempted.current === key) setListed({key, loading: false, error: null, catalog: {hero_path: result.hero_path, animations: result.animations, icons: [], effects: [], audio: [], variants: [], animation_unavailable: null, warnings: [], includes_animations: true}}); },
+      result => { if (mounted.current && attempted.current === key) setListed({key, loading: false, error: null, catalog: {hero_path: result.hero_path, animations: result.animations, icons: [], effects: [], audio: [], variants: [], animation_unavailable: null, warnings: [], includes_animations: true, select_view: result.select_view, menu_cloth: result.menu_cloth, menu_cloth_carry: result.menu_cloth_carry, menu_cloth_refused: result.menu_cloth_refused}}); },
       error => { if (mounted.current && attempted.current === key) setListed({key, catalog: null, loading: false, error: error && typeof error === 'object' && 'message' in error ? String(error.message) : String(error)}); });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names the project and hero
   }, [listKey]);
@@ -141,12 +143,15 @@ export function useClipEditor(props: ClipEditorProps & {item: ClipItem | null; c
   // A card's strip scrubs the player (`ClipPlayer` fills it).
   const seekTo = useRef<((seconds: number) => void) | null>(null);
   const scrub = useCallback((seconds: number) => seekTo.current?.(seconds), []);
-  const player: ReactNode = <ClipPlayer project={project} entry={item?.entry ?? null} source={source} made={madePreview ?? takenPreview} preview={preview} load={load} autoLoad={autoLoad} previewCurrent={previewCurrent} busy={busy} seekTo={seekTo}/>;
-  const card: ReactNode = <ClipCard item={item} state={item ? clipState(project, item, fits) : 'original'} fit={key ? fits.get(key) : undefined} nothingReplaced={nothingReplaced} disabled={busy} fail={fail}
+  const player: ReactNode = <ClipPlayer project={project} entry={item?.entry ?? null} source={source} made={madePreview ?? takenPreview} preview={preview} load={load} autoLoad={autoLoad} previewCurrent={previewCurrent} busy={busy} seekTo={seekTo}
+    selectClip={onSelectScreen(item?.entry.menu_places)} selectView={catalog?.select_view ?? null}/>;
+  const fit = key ? fits.get(key) : undefined;
+  const card: ReactNode = <ClipCard item={item} state={item ? clipState(project, item, fits) : 'original'} fit={fit} nothingReplaced={nothingReplaced} disabled={busy} fail={fail}
     choose={choose} remove={remove} include={enabled => edit({enabled})} next={next}
     route={route} setRoute={setRoute}
-    takenPanel={item && route === 'taken' ? <TakeClip key={item.entry.target} project={project} entry={item.entry} entries={catalog?.animations ?? []} heroName={heroName} row={item.row} disabled={busy}
-      write={writeRow} writeRows={writeRows} remove={remove} useCompiled={() => setRoute('file')} fail={fail} named={setTakenName} scrub={scrub}/> : null}
+    clothNote={clothStaysBehind(project, catalog, item) ? <ClothNote project={project} update={update} hero={heroName} carry={Boolean(catalog?.menu_cloth_carry)} refused={Boolean(catalog?.menu_cloth_refused)} disabled={busy}/> : null}
+    takenPanel={item && route === 'taken' ? slots => <TakeClip key={item.entry.target} project={project} entry={item.entry} entries={catalog?.animations ?? []} heroName={heroName} row={item.row} disabled={busy}
+      write={writeRow} writeRows={writeRows} remove={remove} useCompiled={() => setRoute('file')} fail={fail} named={setTakenName} scrub={scrub} after={slots.after} link={slots.link}/> : undefined}
     makePanel={item && route === 'make' ? <MakeClip key={item.entry.target} project={project} entry={item.entry} row={item.row} disabled={busy} revision={revision}
       write={writeRow} remove={remove} operate={run} made={() => { if (mounted.current) setRevision(r => r + 1); }} useCompiled={() => setRoute('file')} openPreparation={openPreparation} scrub={scrub}/> : null}/>;
   return {fits, busy, player, card};

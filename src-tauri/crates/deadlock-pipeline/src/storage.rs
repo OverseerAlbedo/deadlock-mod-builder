@@ -75,6 +75,9 @@ pub struct ProjectStorage {
     pub workspace: Option<String>,
     /// Newest modification time of the workspace's top-level entries (Unix seconds).
     pub modified: Option<u64>,
+    /// When `project_file` was last written (Unix seconds).
+    #[serde(default)]
+    pub saved: Option<u64>,
     pub bytes: u64,
     pub reclaimable: u64,
     pub usage: Vec<Usage>,
@@ -565,13 +568,16 @@ fn plan_project(
     Ok((Plan { usage, removable }, projects))
 }
 
+fn unix_seconds(time: SystemTime) -> Option<u64> {
+    time.duration_since(SystemTime::UNIX_EPOCH).ok().map(|d| d.as_secs())
+}
+
 fn latest(root: &Path) -> Option<u64> {
     top_level(root)
         .iter()
         .filter_map(|(_, p)| modified(p))
         .max()
-        .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
+        .and_then(unix_seconds)
 }
 
 pub fn report(
@@ -611,17 +617,17 @@ pub fn report(
         }
         let named = projects.first();
         let open = known_project.is_some_and(|k| k.open.is_some());
+        let file = known_project.and_then(|k| k.files.first());
         let project = ProjectStorage {
             id: id.clone(),
             name: named.map(|p| p.name.clone()).unwrap_or_default(),
             hero: named.map(|p| p.hero_name.clone()).unwrap_or_default(),
-            project_file: known_project
-                .and_then(|k| k.files.first())
-                .map(|p| p.to_string_lossy().into_owned()),
+            project_file: file.map(|p| p.to_string_lossy().into_owned()),
             open,
             locked: root.join("build.lock").exists(),
             workspace: exists.then(|| root.to_string_lossy().into_owned()),
             modified: latest(&root),
+            saved: file.and_then(|p| unix_seconds(modified(p)?)),
             bytes: usage.iter().map(|u| u.bytes).sum(),
             reclaimable: usage.iter().map(|u| u.reclaimable).sum(),
             usage,
@@ -1043,6 +1049,29 @@ mod tests {
             ]
         );
         assert_eq!(backup_candidates(backups, 0).len(), 6);
+    }
+
+    #[test]
+    fn reports_when_the_known_project_file_was_saved() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().join("workspaces");
+        let (with_file, without) = ("0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210");
+        for id in [with_file, without] {
+            touch(&workspace.join(id).join("inspection.json"), 3);
+        }
+        let mut project = Project::default();
+        project.id = with_file.into();
+        let file = temp.path().join("saved/sample.dmb.json");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, serde_json::to_vec(&project).unwrap()).unwrap();
+        let written = fs::metadata(&file).unwrap().modified().unwrap();
+        let known = BTreeMap::from([(with_file.to_owned(), KnownProject { files: vec![file.clone()], open: None })]);
+        let report = report(&settings(&workspace), &known, &CancellationToken::new()).unwrap();
+        let entry = |id: &str| report.projects.iter().find(|p| p.id == id).unwrap();
+        assert_eq!(entry(with_file).project_file.as_deref(), Some(file.to_string_lossy().as_ref()));
+        assert_eq!(entry(with_file).saved, unix_seconds(written));
+        assert!(entry(with_file).saved.is_some());
+        assert_eq!(entry(without).saved, None);
     }
 
     #[test]

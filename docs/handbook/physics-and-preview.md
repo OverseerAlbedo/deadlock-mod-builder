@@ -12,7 +12,11 @@ The first tab, **Physics mode**, asks "How should hair, cloth and other parts
 move?". Choose one:
 
 - **Preserve original physics** (the default): the hero's own hair and cloth
-  movement stays. Your model's own hair and clothes stay still.
+  movement stays. It moves only parts on the hero's own cloth joints, so your
+  model's own hair and clothes stay still. When your model kept moving parts
+  in Prepare model, the page says how many stay still and offers **Use
+  Automatic secondary motion**, and the Physics row of Build & install shows
+  **Needs attention**.
 - **Automatic secondary motion**: the app makes movement for your model's hair,
   ears, tail and clothes. Take this one when your model has such parts.
 - **Replacement cloth setup**: a tested hair and cloth setup made for your

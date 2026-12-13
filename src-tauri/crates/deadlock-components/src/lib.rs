@@ -26,6 +26,7 @@ pub mod write_back;
 pub mod made_clips;
 pub mod map_pictures;
 pub mod materials;
+pub mod menu_cloth;
 pub mod reload_doors;
 pub mod part_effects;
 pub mod mod_size;

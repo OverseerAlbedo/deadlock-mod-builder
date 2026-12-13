@@ -147,6 +147,27 @@ describe('Native preparation review boundary',()=>{
     expect(native.preparationConvert.mock.calls.at(-1)![2].fit_leg_joints).toBeUndefined();
     expect(screen.getByLabelText('Leg joints measured')).toHaveTextContent('This conversion: knees 6.3 in from the hero’s knee joints, about 8.9 in of stretch in a 90° bend. Character size 100%.');
   });
+  it('suggests legs on the hero’s joints when the measured knees sit far from the hero’s, and changes nothing until chosen',async()=>{
+    const legFit={policy:'leg-joint-fit-v1',mode:'pelvis',applied:true,body_scale:1,joint_offsets_inches:{knee_L:6.263,knee_R:6.1},knee_gap_at_90_degrees_inches:8.857};
+    native.preparationConvert.mockResolvedValue({...output,leg_fit:legFit});
+    render(<Harness start={{...initial,preparation_options:{fit_mode:'preserve_proportions'}}}/>);await check();openPanel('Fit & review');
+    fireEvent.click(screen.getByRole('button',{name:'Prepare model'}));await screen.findByText('Prepared output');
+    const note=screen.getByText(/Your model’s knees sit 6\.3 in from the hero’s knee joints \(\d+\.\d% of the hero’s height\)/);
+    expect(note).toHaveTextContent('“Hip joints, and legs on the hero’s joints (no resizing)” puts the knees on the hero’s joints. Then prepare the model again.');
+    // Showing it chooses nothing.
+    expect(current().preparation_options.fit_leg_joints).toBeUndefined();
+    fireEvent.click(screen.getByRole('button',{name:'Choose “Hip joints, and legs on the hero’s joints (no resizing)”'}));
+    expect(current().preparation_options.fit_leg_joints).toBe('joints');
+    expect(chosen('Leg joints')).toBe('joints');
+    expect(screen.queryByText(/Your model’s knees sit/)).toBeNull();
+  });
+  it('does not suggest it for knees close to the hero’s or a conversion that already put the legs on the joints',async()=>{
+    native.preparationConvert.mockResolvedValue({...output,leg_fit:{policy:'leg-joint-fit-v1',mode:'pelvis',applied:true,body_scale:1,joint_offsets_inches:{knee_L:0.01,knee_R:0.01},knee_gap_at_90_degrees_inches:0.014}});
+    render(<Harness start={{...initial,preparation_options:{fit_mode:'preserve_proportions'}}}/>);await check();openPanel('Fit & review');
+    fireEvent.click(screen.getByRole('button',{name:'Prepare model'}));await screen.findByText('Prepared output');
+    expect(screen.getByLabelText('Leg joints measured')).toBeVisible();
+    expect(screen.queryByText(/Your model’s knees sit/)).toBeNull();
+  });
   it('does not offer shortened legs with legs on the hero’s joints and sets Feet on the floor back visibly',async()=>{
     render(<Harness start={{...initial,preparation_options:{fit_mode:'preserve_proportions'}}}/>);await check();openPanel('Fit & review');
     const floorChoices=()=>{openGroup('Feet');return radios('Feet on the floor').map(radio=>radio.value);};
@@ -252,7 +273,7 @@ describe('Native preparation review boundary',()=>{
     const entries=[...names.map(source=>({source,target:null,group:'Pelvis extras',label:source,reason:'Review required.',automatic:false,follow:{anchor:hips,target:pelvis,group:'Pelvis extras',automatic:false,reason:'No independent motion.'}})),{source:'hair_extra',target:null,group:'Hair',label:'Hair',reason:'Review required.',automatic:false,follow:{anchor:skull,target:head,group:'Hair',automatic:false,reason:'No independent motion.'}}];
     native.preparationInspect.mockResolvedValue({...analysis,analysis:{...analysis.analysis,weighted_bones:[...names,'hair_extra']},suggestions:{...analysis.suggestions,assistance:{policy:'test',labels:{},warnings:[],anchors:{},entries}}});
     render(<Harness/>);await check();openPanel('Joint matches');
-    fireEvent.change(screen.getByPlaceholderText('Name or English label'),{target:{value:'pelvis_extra_0'}});
+    fireEvent.change(screen.getByPlaceholderText('Name or label'),{target:{value:'pelvis_extra_0'}});
     fireEvent.click(screen.getByRole('button',{name:'Follow pelvis, keep offset for all (65)'}));
     fireEvent.click(screen.getByRole('button',{name:'Check for problems'}));await screen.findByText('No problems found.');
     const choices=native.preparationReview.mock.calls.at(-1)![2];
@@ -342,8 +363,11 @@ describe('Native preparation review boundary',()=>{
     render(<Harness/>);await check();
     fireEvent.click(screen.getByRole('button',{name:'Prepare model'}));await screen.findByText('Prepared output');
     expect(native.preparationReview).toHaveBeenCalledOnce();expect(native.preparationConvert).toHaveBeenCalledOnce();
+    expect(native.preparationReview.mock.calls[0]).toHaveLength(3);
     fireEvent.click(screen.getByRole('button',{name:'Re-export corrections'}));
     await vi.waitFor(()=>expect(native.preparationConvert).toHaveBeenCalledTimes(2));
+    // The review before a corrected scene is the correction's (it keeps the way the model was prepared with).
+    expect(native.preparationReview.mock.calls.at(-1)![3]).toBe(true);
     expect(native.preparationConvert.mock.calls.at(-1)![0]).toMatchObject({preparation_report:'C:\\report.json',preparation_blend:'C:\\prepared.blend'});
     expect(native.preparationConvert.mock.calls.at(-1)![3]).toBe(true);
     expect(native.preparationConvert.mock.calls.at(-1)![2]).toMatchObject({reviewed:true});

@@ -66,7 +66,7 @@ export function MappingPanel({staleMatches=0,armTwins=0,unmapped,busy,pelvisFoll
       <div className="prep-match-filters">
         <div className="studio-view-group prep-segmented" role="group" aria-label={t('Show')}>{filters.map(([value,label,count])=><button key={value} type="button" aria-pressed={filter===value} onClick={()=>{setFilter(value);setPage(0);}}>{t(label)}{count!==undefined&&<>{' '}<small>{count}</small></>}</button>)}</div>
         <label className="prep-match-group"><span className="sr-only">{t('Group')}</span><select value={group} onChange={e=>{setGroup(e.target.value);setPage(0);}}><option value="all">{t('All groups')}</option>{groups.map(g=><option key={g}>{g}</option>)}</select></label>
-        <label className="prep-match-search"><span className="sr-only">{t('Find bone')}</span><input type="search" value={search} onChange={e=>{setSearch(e.target.value);setPage(0);}} placeholder={t('Name or English label')}/></label>
+        <label className="prep-match-search"><span className="sr-only">{t('Find bone')}</span><input type="search" value={search} onChange={e=>{setSearch(e.target.value);setPage(0);}} placeholder={t('Name or label')}/></label>
       </div>
       <div className="prep-bulk-row" role="group" aria-label={t('Assign multiple bones')}>
         <strong>{t('Several at once')}</strong>

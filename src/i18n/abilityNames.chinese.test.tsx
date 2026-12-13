@@ -96,8 +96,8 @@ describe('Ability names and hero tags from the game’s hero text', () => {
     expect(now.apart).toMatch(/^开场招式/);
     // The spaces around the placeholder close up against a Chinese name.
     expect(now.place).toBe('由疾行的定义指定');
-    // A weapon group's own name stays as the page shows it today; a tree outside an ability group keeps its name.
-    expect(shownTreeName(tracer)).toBe(tracer.name);
+    // A weapon effect's name starts with its group's word as the page shows it; the part keeps its name.
+    expect(shownTreeName(tracer)).toBe('武器 · tracer');
     // The effect names other effects list are the shown ones.
     expect(treeNames(effectTrees).get(bomb.target)).toBe('大炸弹 · explode');
     // Not in the game's text: the English as given.
@@ -127,6 +127,19 @@ describe('Ability names and hero tags from the game’s hero text', () => {
     expect(document.getElementById('ss-tag-3')).toHaveAttribute('placeholder', 'Plain');
     fireEvent.change(document.getElementById('ss-tag-1')!, { target: { value: '坚 固' } });
     expect(document.getElementById('ss-tag-1-count')).toHaveTextContent('3 / 24');
+  });
+
+  it('names Sprint and the zipline abilities in Chinese by the app’s own words when the game’s names have none', async () => {
+    expect(shownAbility('citadel_ability_sprint', 'Sprint')).toBe('Sprint');
+    await chinese();
+    expect(shownAbility('citadel_ability_sprint', 'Sprint')).toBe('冲刺');
+    expect(shownAbility('Citadel_Ability_Zip_Line', 'Zip Line')).toBe('滑索');
+    expect(showEffectGroup({ key: 'innate:citadel_ability_zipline_boost', name: 'Zipline Boost' })).toBe('滑索加速');
+    // The game's own name wins where it has one.
+    await chinese({ ...NAMES, abilities: { ...NAMES.abilities, citadel_ability_sprint: '游戏冲刺' } });
+    expect(shownAbility('citadel_ability_sprint', 'Sprint')).toBe('游戏冲刺');
+    await act(() => setLanguage('en'));
+    expect(shownAbility('citadel_ability_zip_line', 'Zip Line')).toBe('Zip Line');
   });
 
   it('stays English in the English interface, with Chinese names held, and without the game’s text', async () => {

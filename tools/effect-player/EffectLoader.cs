@@ -53,7 +53,11 @@ sealed class EffectLoader : GameFileLoader
             }
         }
 
-        AddPackageToSearch(gamePak);
+        // Every game package is mounted from memory, so its directory file is not held while the
+        // player runs and a game update can replace it (PackageRelease). The loader's own
+        // IsPackageMounted(path) does not know a package read from memory, so the paths are kept here.
+        var mounted = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFullPath(gamePak) };
+        AddPackageToSearch(PackageRelease.ReadInMemory(gamePak));
 
         // The game's own shader package and the engine's core packages (textures such as blue noise,
         // shader data), mounted the way the engine mounts them after the game folder. The addons
@@ -66,9 +70,9 @@ sealed class EffectLoader : GameFileLoader
             Path.Combine(core, "shaders_pc_dir.vpk"),
         })
         {
-            if (File.Exists(extra) && !IsPackageMounted(extra))
+            if (File.Exists(extra) && mounted.Add(Path.GetFullPath(extra)))
             {
-                AddPackageToSearch(extra);
+                AddPackageToSearch(PackageRelease.ReadInMemory(extra));
             }
         }
     }

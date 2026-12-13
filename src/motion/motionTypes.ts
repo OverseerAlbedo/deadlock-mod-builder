@@ -43,4 +43,12 @@ export interface ClipBone { name: string; parent: number; position: [number, num
 export interface ClipPacket { header: { bones: ClipBone[]; clips: PlayedClip[]; own_arms_at_rest?: boolean }; data: Float32Array }
 
 /** The Motion page's list of the hero's clips (Rust `clips::MotionCatalog`). */
-export interface MotionCatalog { hero_path: string; animations: import('../components/AssetCatalog').AnimationEntry[] }
+export interface MotionCatalog { hero_path: string; animations: import('../components/AssetCatalog').AnimationEntry[];
+  /** The camera of the hero selection screen, when the game's maps give one for this hero. */
+  select_view?: import('./selectView').SelectView;
+  /** The game holds this hero's cloth still on its menu screens: the hero's own model has cloth and does not set it free there. */
+  menu_cloth?: boolean;
+  /** A build that keeps the hero's own model can then carry that model with its cloth set free (the app's switch for it is on). */
+  menu_cloth_carry?: boolean;
+  /** The app's switch is on, and the setting cannot be written into the hero's model as the game stores it now. */
+  menu_cloth_refused?: boolean }

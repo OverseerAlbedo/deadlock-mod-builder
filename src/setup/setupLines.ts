@@ -115,6 +115,17 @@ export const TEST_LINES = [
   m('Model game directory must be a named target directly under the selected toolset\'s game folder (for example game/citadel or game/csgo).'),
   m('Settings → Model compiler executable must be the compiler inside Model compiler toolset (game\\bin\\win64\\resourcecompiler.exe). Click Use this toolset in settings in Set up model compiler… to fill both.'),
   m('Model toolset must be separate from the original Deadlock installation.'),
+  // `select` when the toolset's files are missing: a path, then why (one of the lines above, or the toolset's own folder).
+  m('Model compiler is missing: {path}. {why} Open Settings → Advanced → Downloaded model toolset (older setups) → Set up model compiler…, download or verify the toolset, then click Use this toolset in settings and save.'),
+  m('Model game configuration is missing: {path}. {why}'),
+  m('The toolset is incomplete; run Verify existing acquisition in Set up model compiler… and download again if files are missing.'),
+  m('The toolset itself is {path}; choose that folder.'),
+] as const;
+
+/** `select`'s missing compiler without a reason: Rust writes the path and the reason as `{}.{}`, so this form is not
+ * found word for word in toolchain.rs (setupLines.chinese.test.tsx shows it whole). */
+const SELECT_LINES = [
+  m('Model compiler is missing: {path}. Open Settings → Advanced → Downloaded model toolset (older setups) → Set up model compiler…, download or verify the toolset, then click Use this toolset in settings and save.'),
 ] as const;
 
 /** The format a model compiler reads, as setup_test.rs names it inside its line. */
@@ -124,7 +135,7 @@ const TOOL_NAMES: Record<string, string> = { 'VPK tool': mc('setup tool', 'VPK t
 
 const shownFormat = backendTexts(FORMAT_LINES);
 const shownTool = (name: string) => Object.prototype.hasOwnProperty.call(TOOL_NAMES, name) ? tc('setup tool', TOOL_NAMES[name]) : name;
-const show = backendTexts([...FIELD_LINES, ...TEST_LINES], {
+const show = backendTexts([...FIELD_LINES, ...TEST_LINES, ...SELECT_LINES], {
   values: { why: why => show(why), notes: notes => show(notes), format: shownFormat, what: shownTool },
 });
 

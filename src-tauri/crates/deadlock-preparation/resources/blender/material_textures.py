@@ -56,11 +56,122 @@ MMD_SHADING_NODE = re.compile(r'mmd_(?:toon|sphere)_tex(?:\.\d+)?')
 
 # Face layers an MMD model keeps fully transparent until an expression fades
 # them in (blush, tears ...): a game build has no expressions, so they are
-# hidden unless the user shows them (Appearance > Face details). Recorded as
+# hidden unless the user shows them (Appearance & weapons → Face → Face details). Recorded as
 # the material's 'face_layer'. One model's 赤面/照れ blush and 涙 tears were drawn
 # solid and turned the face red.
 FACE_LAYER_WORDS = (('blush', ('赤面','照れ','頬','チーク','blush','cheek','紅潮')),
                     ('tears', ('涙','泪','tear','namida')))
+
+
+# Surface values taken from the model's file (deadlock_project::source_surfaces),
+# each behind its own switch, all three on in this version. A preparation's job says which are on (`plain_metal`,
+# `two_sided`, `color_alpha`, written only when on); an absent one is off,
+# whatever is set here, and so all are off for a job that sets none (material
+# recovery from a prepared file). An ability object's job sets them as a
+# preparation's does.
+# - plain_metal: a material imported from an FBX file keeps no plain Metallic
+#   value (Blender's FBX importer makes one from the file's reflection factor);
+#   its preset decides, unless a metal picture is linked.
+# - two_sided: a material the file draws from both sides is marked 'two_sided'.
+# - color_alpha: a material whose file uses its colour picture's alpha as its
+#   transparency is marked 'color_alpha'; never a material imported from an
+#   FBX file (Blender's FBX importer joins a picture's alpha to the shader
+#   whenever the file names that picture for transparency, which says nothing
+#   of what the author meant), nor in a correction one whose file kind the
+#   prepared .blend does not hold (prepared before the marks existed).
+SWITCHES = {'plain_metal': False, 'two_sided': False, 'color_alpha': False}
+# The format of the file a material was imported from, kept on the material
+# (and so in the prepared .blend a correction reads) while a switch needs it.
+IMPORT_MARK = 'dmb_import'
+# Inputs that take a material's transparency (Principled BSDF, the MMD shader).
+ALPHA_INPUTS = {'Alpha', 'Base Alpha'}
+# Nodes an alpha may pass through on its way there (a glTF cut-out's comparison).
+ALPHA_PASSES = {'MATH', 'REROUTE', 'CLAMP', 'MAP_RANGE', 'INVERT'}
+
+
+def set_switches(job):
+    """The switches the job turns on; every other one is off."""
+    for key in SWITCHES:
+        SWITCHES[key] = bool(job.get(key, False))
+
+
+def known_materials(bpy):
+    return {m.as_pointer() for m in bpy.data.materials}
+
+
+def mark_import(bpy, known, suffix):
+    """Marks the materials an import of a file with this suffix added, when a
+    switch needs to know their format later: FBX for plain_metal and
+    color_alpha, glTF for two_sided and color_alpha, Blender (an MMD model is
+    staged as one) for color_alpha. Nothing is marked while those switches are
+    off, and a mark already there is kept."""
+    kind = ('fbx' if suffix == '.fbx' and (SWITCHES['plain_metal'] or SWITCHES['color_alpha'])
+            else 'gltf' if suffix in ('.glb', '.gltf') and (SWITCHES['two_sided'] or SWITCHES['color_alpha'])
+            else 'blend' if suffix == '.blend' and SWITCHES['color_alpha'] else None)
+    if kind:
+        for mat in bpy.data.materials:
+            if mat.as_pointer() not in known and IMPORT_MARK not in mat:
+                mat[IMPORT_MARK] = kind
+
+
+def mark_earlier(bpy):
+    """A correction reads the prepared .blend, whose materials keep the mark of
+    their import; one without a mark was prepared before the marks existed, so
+    its file kind is not known ('earlier'). Only while color_alpha is on."""
+    if SWITCHES['color_alpha']:
+        for mat in bpy.data.materials:
+            if IMPORT_MARK not in mat:
+                mat[IMPORT_MARK] = 'earlier'
+
+
+# Marks of materials whose colour picture's alpha is never taken as their
+# transparency (see color_alpha above).
+NO_COLOR_ALPHA = {'fbx', 'earlier'}
+
+
+def two_sided(mat, nodes):
+    """Whether the model's file draws the material from both sides: an MMD
+    material's Double Sided (MMD Tools keeps it on its shader), a glTF
+    material's doubleSided (Blender's glTF importer turns back-face culling
+    off for it). Other files say nothing (Blender's own default draws both)."""
+    for node,_ in nodes:
+        if node.type=='GROUP' and node.name.startswith('mmd_shader') and node.inputs.get('Double Sided') is not None:
+            inp=node.inputs['Double Sided']
+            return not inp.is_linked and inp.default_value>=0.5
+    return mat.get(IMPORT_MARK)=='gltf' and not mat.use_backface_culling
+
+
+def reaches_alpha(socket, depth=0):
+    for link in socket.links:
+        target=link.to_socket
+        if target.name in ALPHA_INPUTS and target.node.type in ('BSDF_PRINCIPLED','GROUP'):
+            return True
+        if depth<4 and target.node.type in ALPHA_PASSES and not target.node.mute:
+            if any(reaches_alpha(out,depth+1) for out in target.node.outputs):
+                return True
+    return False
+
+
+def image_file(image):
+    import bpy
+    import os
+    if not image.filepath:return 'image:'+image.name
+    return os.path.normcase(os.path.normpath(bpy.path.abspath(image.filepath,library=image.library)))
+
+
+def uses_color_alpha(nodes, images):
+    """Whether the material's transparency is its colour picture's alpha: an
+    image node of that picture (Blender's FBX importer makes a second one) has
+    its Alpha joined to the shader's Alpha, and Blender does not ignore that
+    picture's alpha (MMD Tools ignores it on pictures without transparency)."""
+    files={image_file(i) for i in images}
+    for node,_ in nodes:
+        if node.type!='TEX_IMAGE' or not node.image or node.image.alpha_mode=='NONE':continue
+        if image_file(node.image) not in files:continue
+        out=node.outputs.get('Alpha')
+        if out is not None and reaches_alpha(out):
+            return True
+    return False
 
 
 def source_hidden(mat, nodes):
@@ -286,14 +397,14 @@ def recover_material(mat, folder, slug):
             if options:
                 paths.update(options);offered=True
                 names=sorted({staged_images.found_name(c) for c in staged_images.choices(image)})
-                warnings.append(mat.name+': the model asks for '+asked_name(image)+', which is missing; '+str(len(names))+' files have its name with another extension ('+', '.join(names)+'). Choose one in Materials.')
-            elif EXTENSIONS.get(image.file_format):warnings.append(mat.name+': texture '+asked_name(image)+' is missing or empty; choose an image for this material in Appearance.')
+                warnings.append(mat.name+': the model asks for '+asked_name(image)+', which is missing; '+str(len(names))+' files have its name with another extension ('+', '.join(names)+'). Choose one in Appearance & weapons → Materials.')
+            elif EXTENSIONS.get(image.file_format):warnings.append(mat.name+': texture '+asked_name(image)+' is missing or empty; choose an image for this material in Appearance & weapons.')
             else:warnings.append(mat.name+': unsupported texture format '+image.file_format)
         candidates[channel]=sorted(paths)
         if len(paths)==1:
             cfg['textures'][channel]=next(iter(paths))
         elif len(paths)>1 and not offered:
-            warnings.append(mat.name+': multiple '+channel+' images; choose the intended image in Materials.')
+            warnings.append(mat.name+': multiple '+channel+' images; choose the intended image in Appearance & weapons → Materials.')
         # Only an image found is labelled; the page shows the label beside
         # whatever image the user picks for the channel later.
         if paths:sources[channel]='Blender image connection' if channel in direct else 'Image filename in connected Blender material'
@@ -304,9 +415,16 @@ def recover_material(mat, folder, slug):
         cfg['color']=[1.0,1.0,1.0]
     cfg['ambiguous']=[channel for channel,paths in candidates.items() if len(paths)>1]
     cfg['texture_match_sources']=sources
+    if SWITCHES['plain_metal'] and mat.get(IMPORT_MARK)=='fbx' and not candidates.get('metalness'):
+        # The FBX importer's Metallic is the file's reflection factor, not a metal choice.
+        cfg.pop('metalness',None)
+    if SWITCHES['two_sided'] and two_sided(mat,nodes):
+        cfg['two_sided']=True
+    if SWITCHES['color_alpha'] and mat.get(IMPORT_MARK) not in NO_COLOR_ALPHA and candidates.get('color') and uses_color_alpha(nodes,direct.get('color') or fallback.get('color') or []):
+        cfg['color_alpha']=True
     if source_hidden(mat,nodes):
         cfg['face_layer']=face_layer(mat.name)
-        warnings.append(mat.name+': fully transparent in the source (an expression layer); hidden in the game unless shown in Appearance > Face details.')
+        warnings.append(mat.name+': fully transparent in the source (an expression layer); hidden in the game unless shown in Appearance & weapons → Face → Face details.')
     if len(principled)>1 or mmd_shading or any(channel not in direct for channel in channels):
         warnings.append(mat.name+': recovered image references where available. Complex Blender shader mixing/toon effects are not baked; review the material appearance.')
     return cfg,warnings
@@ -353,9 +471,9 @@ def name_matched(materials, result, lookup, folder):
             cfg['textures']['color']=copies[0]
             # The image is the base color; the flat colour was the stand-in for it.
             cfg['color']=[1.0,1.0,1.0]
-            warnings.append(name+': the model links no image to it; '+shown+' beside the model has a matching file name and was picked. Check it in Materials.')
+            warnings.append(name+': the model links no image to it; '+shown+' beside the model has a matching file name and was picked. Check it in Appearance & weapons → Materials.')
         else:
             if len(copies)>1 and 'color' not in cfg.setdefault('ambiguous',[]):cfg['ambiguous'].append('color')
             why='the model links no image to it' if unlinked else 'the image the model links to it is missing'
-            warnings.append(name+': '+why+'; '+shown+' beside the model '+('has' if len(fits)==1 else 'have')+' a matching file name. Choose an image in Materials.')
+            warnings.append(name+': '+why+'; '+shown+' beside the model '+('has' if len(fits)==1 else 'have')+' a matching file name. Choose an image in Appearance & weapons → Materials.')
     return warnings

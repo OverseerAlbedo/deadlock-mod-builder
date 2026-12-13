@@ -1,5 +1,5 @@
-/** Extras → Colors, the reworked page: steps and their summaries, pointing (both ways), recolor
- * by picking end to end, a grey pick, what a range selects, the warnings, Undo and Redo. The 3D
+/** Extras → Colors, the reworked page: the three tabs and their summaries, pointing (both ways),
+ * recolor by picking end to end, a grey pick, what a range selects, the warnings, Undo and Redo. The 3D
  * view is a stub that records its props (no WebGL here), and the images are a small fake
  * texture (jsdom has no 2D canvas). */
 import { useRef, useState } from "react";
@@ -113,33 +113,64 @@ const saved = () => JSON.parse(screen.getByTestId("saved").textContent!) as Proj
 const heroRow = () => saved().customization.hero_materials?.materials?.[0];
 const list = () => screen.getByRole("listbox", { name: "Materials" });
 const choose = (name: RegExp) => fireEvent.click(within(list()).getByRole("option", { name }));
-const step = (name: RegExp) => screen.getByRole("button", { name });
+/** One of the editor's three tabs, by its full name ("N. Title: what it does now"). */
+const step = (name: RegExp) => screen.getByRole("tab", { name });
 const heroWith = (row: Record<string, unknown>) => ({ ...start, customization: { enabled: true, model_enabled: false, hero_materials: { enabled: true, materials: [{ enabled: true, target: body, original_sha256: "a".repeat(64), allow_shared: false, ...row }] } } }) as Project;
 async function open(project: Project, material: RegExp) {
   render(<Harness project={project} />);
   fireEvent.click(screen.getByRole("tab", { name: /Colors/ }));
   choose(material);
   await screen.findByTestId("scene");
+  // The chosen material's image is read (its thumbnail shows): before that a click on the
+  // character only says the texture is still loading.
+  await waitFor(() => expect(within(list()).getByRole("option", { selected: true }).querySelector("img")).not.toBeNull());
 }
 
-describe("Colors: the editor's three steps", () => {
-  it("folds each step to a line that says what it does, one open at a time unless Shift is held", async () => {
+describe("Colors: the editor's three tabs", () => {
+  it("offers the three ways to change a material as tabs that say what each does, one open at a time", async () => {
     await open(heroWith({ color: [237 / 255, 59 / 255, 59 / 255], brightness: 0.5, ranges: [blueRange] }), /hazev2/);
-    expect(step(/^1\. Recolor parts: 1 color changed$/)).toHaveAttribute("aria-expanded", "true");
-    expect(step(/^2\. Whole material: Brightness 50%$/)).toHaveAttribute("aria-expanded", "false");
-    expect(step(/^3\. Tint: #ED3B3B · darkens other colors$/)).toHaveAttribute("aria-expanded", "false");
+    expect(within(screen.getByRole("tablist", { name: "What to change" })).getAllByRole("tab")).toHaveLength(3);
+    expect(step(/^1\. Recolor parts: 1 color changed$/)).toHaveAttribute("aria-selected", "true");
+    expect(step(/^2\. Whole material: Brightness 50%$/)).toHaveAttribute("aria-selected", "false");
+    expect(step(/^3\. Tint: #ED3B3B · darkens other colors$/)).toHaveAttribute("aria-selected", "false");
     expect(screen.getByText("Applied in this order: recolored parts first, then the whole material, then the tint on top.")).toBeInTheDocument();
+    // Only the open tab's controls are on the page, in the panel the tabs control.
+    const panel = document.querySelector(".color-tab-panel")!;
+    expect(panel).toHaveAttribute("role", "tabpanel");
+    expect(panel).toHaveAttribute("aria-labelledby", step(/^1\. Recolor parts/).id);
+    expect(step(/^1\. Recolor parts/)).toHaveAttribute("aria-controls", panel.id);
+    expect(within(panel as HTMLElement).getByRole("group", { name: "Range 1" })).toBeInTheDocument();
     fireEvent.click(step(/^2\. Whole material/));
-    expect(step(/^1\. Recolor parts/)).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(step(/^3\. Tint/), { shiftKey: true });
-    expect(step(/^2\. Whole material/)).toHaveAttribute("aria-expanded", "true");
-    expect(step(/^3\. Tint/)).toHaveAttribute("aria-expanded", "true");
+    expect(step(/^1\. Recolor parts/)).toHaveAttribute("aria-selected", "false");
+    expect(step(/^2\. Whole material/)).toHaveAttribute("aria-selected", "true");
+    expect(within(panel as HTMLElement).getByLabelText("Brightness")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Range 1" })).not.toBeInTheDocument();
+    fireEvent.click(step(/^3\. Tint/));
+    expect(step(/^2\. Whole material/)).toHaveAttribute("aria-selected", "false");
+    expect(screen.queryByLabelText("Brightness")).not.toBeInTheDocument();
     // The tint warning, with one click back to the original tint.
     const warning = screen.getByText(/This tint darkens every other color of the material/).closest("[role=note]")!;
     fireEvent.click(within(warning as HTMLElement).getByRole("button", { name: "Back to the original tint" }));
     expect(heroRow()).not.toHaveProperty("color");
     expect(step(/^3\. Tint: original$/)).toBeInTheDocument();
     expect(screen.queryByText(/This tint darkens every other color/)).not.toBeInTheDocument();
+  });
+  it("moves between the tabs with the arrow keys, Home and End, and only the open tab takes the Tab key", async () => {
+    await open(heroWith({ brightness: 0.5 }), /hazev2/);
+    const selected = () => within(screen.getByRole("tablist", { name: "What to change" })).getAllByRole("tab").map((tab) => tab.getAttribute("aria-selected") === "true");
+    expect(selected()).toEqual([true, false, false]);
+    expect(within(screen.getByRole("tablist", { name: "What to change" })).getAllByRole("tab").map((tab) => tab.tabIndex)).toEqual([0, -1, -1]);
+    fireEvent.keyDown(step(/^1\. Recolor parts/), { key: "ArrowRight" });
+    expect(selected()).toEqual([false, true, false]);
+    expect(step(/^2\. Whole material/)).toHaveFocus();
+    fireEvent.keyDown(step(/^2\. Whole material/), { key: "End" });
+    expect(selected()).toEqual([false, false, true]);
+    fireEvent.keyDown(step(/^3\. Tint/), { key: "ArrowRight" });
+    expect(selected()).toEqual([true, false, false]);
+    fireEvent.keyDown(step(/^1\. Recolor parts/), { key: "ArrowLeft" });
+    expect(selected()).toEqual([false, false, true]);
+    fireEvent.keyDown(step(/^3\. Tint/), { key: "Home" });
+    expect(selected()).toEqual([true, false, false]);
   });
   it("shows how much a range selects and says when it selects nothing, with the reason", async () => {
     await open(heroWith({ ranges: [blueRange, greenRange] }), /hazev2/);
@@ -177,22 +208,26 @@ describe("Colors: pointing", () => {
     await open(heroWith({ ranges: [blueRange] }), /hazev2/);
     fireEvent.pointerEnter(screen.getByRole("group", { name: "Range 1" }));
     expect(screen.getByTestId("scene")).toHaveAttribute("data-highlight", `selection:${body}`);
-    expect(screen.getByText("Showing what Range 1 covers")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText("what Range 1 covers · 50% of hazev2")).toBeInTheDocument());
+    // The view's chip names what is lit, as its legend does.
+    expect(screen.getByText("Showing what Range 1 covers")).toBeInTheDocument();
   });
 });
 
 describe("Colors: recolor by picking", () => {
   it("picks a color on the character, lights what it covers, and saves a range that turns it into the new color", async () => {
     await open(heroWith({ brightness: 0.9 }), /hazev2/);
-    fireEvent.click(screen.getByRole("button", { name: "Recolor another color" }));
+    // The character is ready at once: no button starts the pick.
+    expect(view.props!.picking).toBe(true);
     expect(screen.getByText("Click a color on hazev2")).toBeInTheDocument();
     act(() => (view.props!.pick as (hit: unknown) => void)({ id: body, mesh: 0, u: 0.1, v: 0.1, x: 50, y: 60, flip: false }));
     // Before anything is saved, the picked color lights up with how much it covers.
     expect(heroRow()?.ranges).toBeUndefined();
     expect(screen.getByTestId("scene")).toHaveAttribute("data-highlight", `selection:${body}`);
-    await waitFor(() => expect(document.querySelector(".color-pick-pop")).toHaveTextContent("This blue selects 50% of hazev2"));
     const chooser = screen.getByRole("group", { name: "Choose the new color" });
+    await waitFor(() => expect(chooser).toHaveTextContent("This blue · selects 50% of hazev2."));
+    expect(screen.getByText("Showing what this color covers")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("what this color covers · 50% of hazev2")).toBeInTheDocument());
     expect(within(chooser).getByRole("button", { name: "Done" })).toBeDisabled();
     fireEvent.change(within(chooser).getByLabelText("New color hex color"), { target: { value: "#E2B23A" } });
     fireEvent.blur(within(chooser).getByLabelText("New color hex color"));
@@ -218,9 +253,10 @@ describe("Colors: recolor by picking", () => {
     view.meshes = [{ material: cloth }];
     await open(replacement, /cloth/);
     fireEvent.click(screen.getByRole("radio", { name: "Texture" }));
-    fireEvent.click(screen.getByRole("button", { name: "Recolor another color" }));
+    expect(screen.getByText("Point at the Original or Yours image: what a click recolors is outlined. Click it and choose its new color here.")).toBeInTheDocument();
     fireEvent.click(document.querySelectorAll(".color-texture-stage")[0], { clientX: 5, clientY: 5 });
     const chooser = screen.getByRole("group", { name: "Choose the new color" });
+    await waitFor(() => expect(chooser).toHaveTextContent("This blue · selects 50% of cloth."));
     fireEvent.change(within(chooser).getByLabelText("New color hex color"), { target: { value: "#FF0000" } });
     fireEvent.blur(within(chooser).getByLabelText("New color hex color"));
     fireEvent.click(within(chooser).getByRole("button", { name: "Done" }));
@@ -251,7 +287,6 @@ describe("Colors: recolor by picking", () => {
     view.meshes = [{ material: cloth }];
     await open(replacement, /cloth/);
     fireEvent.click(screen.getByRole("radio", { name: "Texture" }));
-    fireEvent.click(screen.getByRole("button", { name: "Recolor another color" }));
     fireEvent.click(document.querySelectorAll(".color-texture-stage")[0], { clientX: 5, clientY: 35 });
     expect(screen.queryByText(/That spot is grey/)).not.toBeInTheDocument();
     const chooser = screen.getByRole("group", { name: "Choose the new color" });
@@ -259,9 +294,9 @@ describe("Colors: recolor by picking", () => {
     expect(saved().customization.appearance!.materials![0]).not.toHaveProperty("ranges");
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("group", { name: "Choose the new color" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Recolor another color" })).toBeEnabled();
+    // The image is ready for the next click again.
+    expect(screen.getByText("Ready.")).toBeInTheDocument();
     // Done saves a range that gives the grey the chosen color.
-    fireEvent.click(screen.getByRole("button", { name: "Recolor another color" }));
     fireEvent.click(document.querySelectorAll(".color-texture-stage")[0], { clientX: 5, clientY: 35 });
     const again = screen.getByRole("group", { name: "Choose the new color" });
     fireEvent.change(within(again).getByLabelText("New color hex color"), { target: { value: "#7A4BE0" } });
@@ -285,7 +320,7 @@ describe("Colors: Undo and Redo", () => {
     fireEvent.pointerUp(window);
     expect(heroRow()).toMatchObject({ brightness: 0.7 });
     fireEvent.change(slider, { target: { value: "0.6" } });
-    const page = screen.getByRole("tabpanel");
+    const page = document.getElementById("extras-panel")!;
     fireEvent.keyDown(page, { key: "z", ctrlKey: true });
     expect(heroRow()).toMatchObject({ brightness: 0.7 });
     fireEvent.keyDown(page, { key: "z", ctrlKey: true });
@@ -386,16 +421,15 @@ describe("Colors: the Weapon filter", () => {
 describe("Colors: reading a pick as it is seen", () => {
   it("decides a grey pick on the average of the area around the click, and says what Picked shows", async () => {
     await open(heroWith({ brightness: 0.9 }), /hazev2/);
-    fireEvent.click(screen.getByRole("button", { name: "Recolor another color" }));
     // The click's own pixel is blue, but nearly all of the area around it is the grey row: a grey
     // pick, which is given the new color.
     const grey = Array.from({ length: 12 }, () => ({ u: 0.1, v: 0.9 }));
     act(() => (view.props!.pick as (hit: unknown) => void)({ id: body, mesh: 0, u: 0.1, v: 0.1, x: 50, y: 60, w: 400, samples: [{ u: 0.1, v: 0.1 }, ...grey] }));
     expect(within(screen.getByRole("group", { name: "Choose the new color" })).getByText(/has no hue of its own/)).toBeInTheDocument();
-    // Mostly blue around the click: a pick, with the line saying the swatch is the image's own color.
+    // Mostly blue around the click: a pick, whose Picked swatch says it is the image's own color.
     act(() => (view.props!.pick as (hit: unknown) => void)({ id: body, mesh: 0, u: 0.1, v: 0.1, x: 50, y: 60, w: 400, samples: [{ u: 0.1, v: 0.1 }, { u: 0.1, v: 0.3 }, { u: 0.1, v: 0.9 }] }));
     const chooser = screen.getByRole("group", { name: "Choose the new color" });
-    expect(within(chooser).getByText("Picked is the image's own color around the spot; the character is drawn darker by its lighting.")).toBeInTheDocument();
+    expect(within(chooser).getByTitle("Picked is the image's own color around the spot; the character is drawn darker by its lighting.")).toHaveTextContent("Picked");
   });
   it("says a material whose image is one flat color cannot be picked by color, and points to the Tint", async () => {
     const flat = { data: new Uint8ClampedArray([240, 240, 240, 255]), width: 1, height: 1 };
@@ -403,10 +437,14 @@ describe("Colors: reading a pick as it is seen", () => {
     Object.assign(texture.pixels, { full: flat, small: flat, width: 1, height: 1 });
     try {
       await open(heroWith({ brightness: 0.9 }), /hazev2/);
-      fireEvent.click(screen.getByRole("button", { name: "Recolor another color" }));
+      // Said as soon as the material is chosen, in place of the ready line; a click on it picks nothing.
       expect(screen.getByText("This material's image is one flat color, so there is no color in it to pick out.")).toBeInTheDocument();
+      expect(screen.queryByText("Ready.")).not.toBeInTheDocument();
+      expect(screen.getByText("hazev2 selected")).toBeInTheDocument();
+      act(() => (view.props!.pick as (hit: unknown) => void)({ id: body, mesh: 0, u: 0.1, v: 0.1, x: 50, y: 60, w: 400 }));
+      expect(screen.queryByRole("group", { name: "Choose the new color" })).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Open Tint" }));
-      expect(step(/^3\. Tint/)).toHaveAttribute("aria-expanded", "true");
+      expect(step(/^3\. Tint/)).toHaveAttribute("aria-selected", "true");
       expect(heroRow()).not.toHaveProperty("ranges");
     } finally {
       Object.assign(texture.pixels, kept);

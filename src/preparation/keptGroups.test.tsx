@@ -51,6 +51,14 @@ describe('Kept groups count and families on the Moving parts tab', () => {
     expect(screen.getByText(`Kept groups: ${groups.length} of ${MAX_KEPT_GROUPS}`)).toBeVisible();
     expect(groupLine()).toHaveClass('over');
   });
+  it('keeps a made-up model of 200 groups within the limit, more than the 128 automatic motion once took', () => {
+    const many = Array.from({length: 200}, (_, i) => group(`ribbon_${String(i).padStart(3, '0')}`, 'head'));
+    render(<PhysicsBoneChoices groups={many} options={{...all, physics_roots: many.map(g => g.root)}} busy={false} change={vi.fn()}/>);
+    expect(MAX_KEPT_GROUPS).toBeGreaterThan(200);
+    expect(screen.getByText(`Kept groups: 200 of ${MAX_KEPT_GROUPS}`)).toBeVisible();
+    expect(groupLine()).not.toHaveClass('over');
+    expect(screen.queryByText(/over the limit of automatic motion/)).not.toBeInTheDocument();
+  });
   it('has no group count without automatic motion', () => {
     render(<Harness start={{...all, automatic_secondary_motion: false}}/>);
     expect(groupLine()).toBeNull();

@@ -381,9 +381,9 @@ from that), and the page recommends Shorten the shins in one line.
 A model prepared by an earlier version of the app, before this default, keeps its
 prepared model and builds as it is. When preparing it again would use Shorten the
 shins (no Feet on the floor way stored then or now), Prepare model shows the card
-**Your model was prepared with an earlier version of the app.** with a **Prepare
-again** badge, one line for each change that applies to the model, and the buttons
-**Prepare again**, **Continue to Appearance & weapons** and **Keep it as it is**; the
+**Your model was prepared with an earlier version of the app.** with an **Earlier
+version** badge, one line for each change that applies to the model, and the buttons
+**Prepare model again**, **Continue to Appearance & weapons** and **Keep it as it is**; the
 Prepare model step in the sidebar gets a dot. **Keep it as it is** takes the card
 and the dot away for this project on this PC until another default changes.
 The same card also appears, with a **Moving parts** line naming them, when long
@@ -523,6 +523,31 @@ The game textures with the first UV map, so the UV map a part's materials
 actually use is moved to the front before export. Baked atlases often live on a
 second map such as `BakeUV`.
 
+### Metalness, both sides and transparency from the model's file
+
+- **Metalness.** A material from an FBX file leaves out the file's plain
+  reflection value (the import often makes it 1 on every material, which shows
+  only tinted reflections in the game): the material's preset decides, unless
+  it has a Metalness image. The same holds for an ability object made from an
+  FBX file. **Prepare model again** replaces a Metalness that is still the one
+  an earlier preparation set; a value you chose stays.
+- **Both sides.** A material the file draws from both sides (an MMD material's
+  Double Sided, a glTF material's double-sided setting) is drawn from both
+  sides in the game and in the 3D views, so a single layer of cloth such as a
+  skirt shows no holes from behind.
+- **Transparency.** On MMD, glTF and Blender files, a material that takes its
+  transparency from its color picture's alpha keeps it: hard edges are cut
+  out, soft ones are drawn see-through. A material from an FBX file stays
+  solid, because an FBX file's import joins a picture's alpha to the material
+  whether or not the picture holds real transparency; make it see-through
+  yourself on **Appearance & weapons → Materials** (the **transparent** surface
+  preset or **Opacity on top**). A material you made see-through yourself keeps
+  its own setting on every kind of file.
+
+The materials of a gun chosen from another file follow the same three rules.
+A model prepared with an earlier version gets these after **Prepare model
+again**.
+
 ### MMD materials
 
 MMD materials feed a base texture, a toon ramp and a sphere (shine) map into the
@@ -533,8 +558,8 @@ such materials carry a review note that toon effects are not baked.
 
 A material the source shows fully transparent is a layer that an expression
 fades in: blush, tears or other (sweat, effect quads). A game build has no
-expressions, so these layers are hidden by default. **Appearance → Face →
-Face details** shows them by kind (Hidden or Shown). A shown layer uses its color image's alpha as its
+expressions, so these layers are hidden by default. **Appearance & weapons →
+Face → Face details** shows them by kind (Hidden or Shown). A shown layer uses its color image's alpha as its
 transparency, so the blush keeps its soft edges; an image without transparency
 is drawn as it is. Switching a layer needs no new preparation; finding the
 layers does.
@@ -671,6 +696,19 @@ and Chinese equivalents), or when it is a long unnamed chain: at least three
 weighted bones in a single line, hanging from the pelvis, spine, chest, neck or
 head, spanning a quarter of the torso. Fingers and toes never qualify.
 
+Bones the file gives no physics (an FBX or GLB file gives none) are also found
+by their shape and a few more names: an unnamed piece hanging from an arm or a
+leg joint that hangs down and stands clear of the limb (a joint along an arm's
+or leg's line, away from its joints, is not taken as the root of a moving part;
+fingers and toes never count), a piece with short side pieces, several chains
+hanging from one shared joint, and pieces named coat or sleeve. Several single
+joints hung side by side under a helper joint of an arm or leg, which together
+carry one drape, are kept as one chain under the moving part above them; the
+helper itself never moves. A pair carried by a joint with several weighted
+bones can be the breasts, while bones named as collarbones are never breasts;
+Breast motion stays as it was chosen. A project prepared before finds these
+parts when the model is prepared again.
+
 A long panel that hangs from the shoulder (its root in the upper half of the
 upper arm, hanging within 30° of straight down and reaching below the hand,
 such as the front panels of a cloak) is carried by the chest instead of the arm,
@@ -767,14 +805,50 @@ Strands with more than 6 weighted bones move like a 5 to 6 bone strand.
 
 With automatic motion, Analyze measures capsules on the character's own thighs,
 shins, upper arms, forearms, hips, neck and head, so skirts, coat tails, capes
-and tails stop at the body. Shoulders and upper back have none. Colliders act on
-the part's joint line, not on the visible panel around it. Strips anchored on an
-arm track the arm closely.
+and tails stop at the body. Two more lie along the back, and the hip capsules
+reach the full depth of the butt, with one lower on the butt and one halfway
+down the thigh, so a coat hung from the chest does not pass through the back
+or the butt. Shoulders have none. An arm capsule is no thicker than a share of
+its bone's length, so the skin of a wide sleeve does not swell it, and keeps
+only the part of the bone it can clear of a piece hung on the arm. No moving
+point starts inside a capsule. Colliders act on the part's joint line, not on
+the visible panel around it. Strips anchored on an arm track the arm closely.
+
+### Hanging pieces
+
+Long pieces of cloth that hang, and pieces hung on an arm that hang straight
+down (coat panels, sleeves, drapes), move as hanging pieces: a pull toward
+their place that fades toward the hem, part of the way to the values the
+game's own heroes give their sleeves and scarves, with a little drag, more
+gravity on long strips and a travel limit that grows with the distance from
+the root. Neighbouring columns of cloth whose mesh joins them stay together,
+sleeves and arm sheets get bend limits so they do not fold over themselves,
+and the joints of such pieces take their turn from the columns beside them or
+from the body bone they hang from, so the mesh on them does not twist or flip.
+Plain cloth gets a travel limit, so a jump does not fling it; a long skirt's
+hem keeps a pull toward its place, so it does not rise in a fall. A short,
+solid piece standing out from a shoulder that nothing names (a spike, a
+plate) follows its bone without moving on its own.
 
 ### Breast and butt motion
 
 Breast motion and butt motion are separate options, and both are off for new
-models.
+models. **Settings → General → Breast motion for new models** (off by default)
+can start breast motion on instead, for a model checked for the first time in a
+project or a new model file in a project that never had the choice, and only
+when the check finds a chest pair. Off, such a model saves breast motion off.
+With breast motion off or never set, no breast bone moves: not a pair the check
+finds, not a breast-named pair that comes with the rig's own physics (also on a
+joint of its own, and not that joint), and no part typed Breast. A pair that
+hangs inside another moving part (a garment, or a joint with skin of its own
+that moves) moves with that part. Nothing else
+turns breast motion on; a saved choice is kept. Beside both switches, **Chest
+pair found** (green) or **No chest pair found** (red) says whether the check of
+the model found a chest pair, with breast motion on or off; on Physics &
+preview it reads the check of the prepared model. A pair the check finds that
+no rule makes a moving part (for example a named pair below a joint of its own,
+without the rig's own physics) does not move with breast motion on either, and
+the line under the switch says so instead of asking to prepare the model again.
 
 - **In preparation:** **Keep or add breast bones** decides whether breast bones
   are in the converted model, and **Keep butt bones** does the same for butt
@@ -801,8 +875,13 @@ models.
 - **On Physics & preview → Fine-tune:** the **Breast motion** and **Butt motion** switches
   decide whether those parts move, with one amount control for both sides.
   Turning a switch off makes the parts Rigid but leaves them in the model. This
-  needs no new conversion. Breast bones from a rig's own physics count even when
-  the preparation option is off.
+  needs no new conversion. With Breast motion off or never set (a project from
+  before Breast motion for new models), Analyze holds every part typed Breast
+  still, and every kept part a breast rule takes on the prepared model's check,
+  also in a model prepared before (a model prepared again since keeps no bones
+  for them, and Analyze leaves them out); turning the switch on moves them. A
+  project whose only kept moving parts are such breasts stops at Analyze with a
+  message that says Breast motion is off and how to go on.
 - **Breast motion:** a slow, soft bounce that lags the body and settles. Each
   breast is held only by its pull back to the pose, its damping and its travel
   limit: it is not tied to the chest or to the other breast, and the body
@@ -865,8 +944,10 @@ every common part type is listed.
 
 The sliders are keyed by part type, not by moving part, so a saved preset fits
 any model. **Saved presets** hold only the tuning (up to 50, names up to 40
-characters), and applying one replaces the project's tuning. The TangTang
-presets ignore tuning.
+characters), and applying one replaces the project's tuning. The reference
+presets (**Reference hair and cloth**, **Tuned Haze conversion**) ignore tuning,
+and the cloth rules added in version 0.16.0 are not applied to them: their
+groups, parts and movement are made by the rules as they were.
 
 ### Movement preview
 
@@ -1185,7 +1266,11 @@ of them are drawn on a part of the hero (Danny's jetpack); with a replacement
 model these are hidden by default, because the part is usually not there. A box above the list
 (**Jetpack effects**) has a switch for each effect and **Turn all on** /
 **Turn all off** for the group. Only the effects you switch on are saved; a
-project without a replacement model keeps them as the game has them. While an
+project without a replacement model keeps them as the game has them. When
+Mesh mapping keeps the part (the body part kept with **Keep original**, or a
+hero piece of the jetpack with its **Keep** switch on), the effects start shown
+and only a choice that differs from that is saved; a saved choice stays as it
+is. While an
 effect is off, Advanced shows its parts as **Hidden** and the moving preview
 plays it as your mod has it.
 
@@ -1388,7 +1473,7 @@ stay where they are.
 ## Colors
 
 ![Extras → Colors with a material of the model selected](images/extras-colors.png)
-*Extras → Colors: your model's materials, the character in 3D, and the three editing steps for the selected material.*
+*Extras → Colors: your model's materials, the character in 3D, and the selected material's three tabs: Recolor parts, Whole material and Tint.*
 
 **Extras → Colors** is not part of preparation. It lists the materials on the
 left, shows the character in 3D in the middle (or a material's base color on
@@ -1401,12 +1486,15 @@ materials the hero's weapon (or your own gun) is drawn with, and shows the
 weapon in the 3D view. Without a prepared replacement model the page offers to
 recolor the game's own hero instead.
 
-The editor has three steps, in the order they are applied: **1 Recolor parts**
-(color ranges), **2 Whole material** (hue shift, saturation, brightness) and
-**3 Tint**, which multiplies everything on top. Each step folds to one line that
-says what it does; Shift+click a step to keep the others open. The color picker
-takes a hex value, HSB or RGB sliders and typed values, and keeps your recent
-colors. **Undo** and **Redo** in the page's top bar are the project's own
+The editor has three tabs, in the order they are applied: **Recolor parts**
+(color ranges), **Whole material** (hue shift, saturation, brightness) and
+**Tint**, which multiplies everything on top. Each tab says in one line what it
+does now, and the tab you opened stays open when you choose another material
+that has it. A new color is chosen in a color square with a hue strip; the
+picker also takes a hex value and keeps your recent colors, and **Exact
+values** holds the HSB or RGB sliders and typed values. Extras → Effects (the
+main color, a single color's replacement and a 3D part's **Tint**) and the hero
+tag colors of Select screen → Hero tags choose a color in the same square. **Undo** and **Redo** in the page's top bar are the project's own
 [Undo and Redo](PROJECTS.md#undo-and-redo) (Ctrl+Z, Ctrl+Y); a slider drag is
 one step.
 
@@ -1443,14 +1531,23 @@ replacement model.
 
 ### Color ranges
 
-A material can have up to 8 color ranges. The quickest way to make one is
-**Recolor another color**: click a color on the character (or on the image in
-the Texture view, which shows the whole image at every window size). The pick
-reads a small area under the pointer, not a single pixel, and a click on a
-see-through layer of another material in front picks the selected material
-behind it. Everything that color covers lights up, with how much of the
-material it is. Then choose the new color and press **Done**; Esc cancels. The
-page sets the range for you:
+A material can have up to 8 color ranges. Making one needs no button: the
+character is ready as soon as the page opens and, once a material is chosen,
+while its **Recolor parts** tab is open. Point at it (or at the image in
+the Texture view, which shows the whole image at every window size): what a
+click would recolor lights up on the part under the pointer (it is outlined on
+the image), and a note at the pointer says which color it is, how much of its
+material it covers and what the click does. Click it. This works on every
+material: the one you clicked becomes the chosen material, unless its colors
+cannot be picked (one flat color, 8 ranges already, no color ranges), in which
+case the click only chooses it and the note says why. The pick reads a small
+area under the pointer, not a single pixel, and a click on a see-through layer
+of another material in front picks the selected material behind it. Everything
+that color covers lights up, with how much of the material it is. Then choose
+the new color and press **Done** or Enter; Esc cancels. Once the new color
+differs from the picked one the light goes, so the character shows the new
+color as it is; resting the pointer on another color offers to pick that one
+instead. The page sets the range for you:
 
 - It selects the clicked color's hue ±20°, its saturation ±35% (never below
   10%, so grey and white stay out) and its brightness ±45% (shading keeps the
@@ -1485,7 +1582,7 @@ at a card, or dragging one of its "What it selects" sliders, lights its pixels
 on the character (outlined in the Texture view). **Fine-tune this range** holds
 every value: what it selects (hue, hue width, saturation and brightness ranges,
 softness) and what it changes it to (hue shift, saturation, brightness).
-**Add color range** adds one to set by hand.
+**Set a range by hand** adds one to set by hand.
 
 Each range selects base-color pixels by hue, saturation and brightness, faded
 by the softness, then shifts the hue and scales saturation and brightness.

@@ -7,7 +7,7 @@ import type { MotionPacket } from './motion';
 import { MIRROR_KEY, setLanguage } from '../i18n';
 
 // The 3D views' own text in Chinese: toolbars, choices and notes; the values they keep (the
-// shading choice, the clip played) stay identifiers, and the loaders' messages stay as they come.
+// shading choice, the clip played) stay identifiers, and the loaders' messages stay as they come, behind Details.
 const mocks = vi.hoisted(() => ({previewImage: vi.fn(), fileStamps: vi.fn()}));
 vi.mock('../api', () => ({api: mocks, basename: (s: string) => s}));
 vi.mock('@tauri-apps/plugin-dialog', () => ({open: vi.fn()}));
@@ -35,8 +35,11 @@ describe('The 3D views in Chinese', () => {
     expect(shading).toHaveValue('textured');
     expect(within(shading).getByRole('option', {name: '映射的贴图'})).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: '加载已分配的颜色图片'}));
-    // The loader's own message is shown as it comes.
-    expect(await screen.findByText('body: body.png is not a PNG or JPEG image.')).toBeInTheDocument();
+    // A short line in Chinese naming the picture; the loader's own message, as it comes, only behind 详情 (Details).
+    expect(await screen.findByText('body 的图片 body.png 未能加载。')).toBeInTheDocument();
+    const details = screen.getByText('详情').closest('details')!;
+    expect(details).not.toHaveAttribute('open');
+    expect(within(details).getByText('body: body.png is not a PNG or JPEG image.')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', {name: '加载已分配的颜色图片'})).toBeEnabled());
     expect(screen.getByText('A note from the preview packet.')).toBeInTheDocument();
   });

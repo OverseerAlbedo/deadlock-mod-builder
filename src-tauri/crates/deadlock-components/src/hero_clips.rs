@@ -89,11 +89,13 @@ pub const WAY_POLICIES: [(TakenWay, &str, &str); 3] = [
     (TakenWay::Once, "hero-clip-as-it-looks-menu-once-v2", "hero-clip-copied-menu-once-v2"),
     (TakenWay::Hold, "hero-clip-as-it-looks-menu-hold-v2", "hero-clip-copied-menu-hold-v2"),
 ];
-/// The same for a row turned towards the camera (`TakenClip::turn`): only
-/// once and hold can be turned.
-pub const CAMERA_WAY_POLICIES: [(TakenWay, &str, &str); 2] = [
+/// The same for a row turned towards the camera (`TakenClip::turn`): once
+/// and hold, and a loop where the hero is hovered
+/// (`TakenSwitches::hover_loop`).
+pub const CAMERA_WAY_POLICIES: [(TakenWay, &str, &str); 3] = [
     (TakenWay::Once, "hero-clip-as-it-looks-menu-once-camera-v1", "hero-clip-copied-menu-once-camera-v1"),
     (TakenWay::Hold, "hero-clip-as-it-looks-menu-hold-camera-v1", "hero-clip-copied-menu-hold-camera-v1"),
+    (TakenWay::Loop, "hero-clip-as-it-looks-menu-loop-camera-v1", "hero-clip-copied-menu-loop-camera-v1"),
 ];
 
 /// The version a taken row is built with: `policy_for` for a row without a
@@ -160,9 +162,33 @@ pub struct TakenSwitches {
     /// the body is carried as from another hero. On, such rows have their
     /// own policies (`COPIED_POLICY`, …).
     pub same_skeleton: bool,
+    /// A taken animation, or a clip made from an animation, may repeat while
+    /// the hero is hovered on the hero selection screen (`way` loop on
+    /// `motion::MenuPlace::Hover`). The game's menu graph plays that state
+    /// once, so the build then carries the hero's menu graph with that one
+    /// state set to repeat (`motion::hover_loop_graphs`), and the install
+    /// check compares it with the game's current file
+    /// (`motion::verify_graphs`). Off: a loop there is refused
+    /// (`WAY_LOOP_HELD`). On, a clip that plays only at the moment the
+    /// hero is picked still refuses a loop (`WAY_LOOP_PICKED`); a clip the
+    /// game plays hovered AND at the pick (one file on both states) repeats
+    /// while hovered and plays at the pick as "once" does, since only the
+    /// hovered state is changed.
+    pub hover_loop: bool,
+    /// A build that keeps the hero's own model carries that model with its
+    /// cloth set free on the game's menu scenes
+    /// (`menu_cloth::model_with_live_cloth`), when it replaces an animation of
+    /// a menu screen with one that moves the body: the game holds a hero's
+    /// cloth still there, so cloth stays behind a body that such an animation
+    /// moves. The project can switch it off (`Customization.menu_cloth_model`
+    /// false, `menu_cloth::carry_wanted`). The install check writes the model
+    /// again from the game's current file (`motion::verify_models`). Off: no
+    /// build carries a model, and the page only says that the cloth can stay
+    /// behind.
+    pub menu_cloth_model: bool,
 }
 /// The app's set. Change it only together with the test below.
-pub const TAKEN_SWITCHES: TakenSwitches = TakenSwitches { one_frame_menu_poses: true, held_facing: clip_author::Facing::AsMade, held_height: clip_author::HeldHeight::Head, held_toward_camera: true, menu_ways: true, ways_on_one_frame: false, same_skeleton: false };
+pub const TAKEN_SWITCHES: TakenSwitches = TakenSwitches { one_frame_menu_poses: true, held_facing: clip_author::Facing::AsMade, held_height: clip_author::HeldHeight::Head, held_toward_camera: true, menu_ways: true, ways_on_one_frame: true, same_skeleton: false, hover_loop: true, menu_cloth_model: true };
 #[cfg(feature = "taken-clip-test-switches")]
 static TEST_SWITCHES: std::sync::Mutex<Option<TakenSwitches>> = std::sync::Mutex::new(None);
 /// Other taken-clip switches for a test or a local test package only
@@ -212,6 +238,8 @@ pub const NO_SOURCE_HERO: &str = "The hero this clip is taken from is not in the
 pub const NO_SOURCE_CLIP: &str = "The other hero's clip this clip is taken from is not in the game any more. Choose another of that hero's clips on the Motion page";
 /// Followed by " (" the bones ")." (which hero lacks which bones, or which bone hangs differently).
 pub const BODY_NOT_CARRIED: &str = "These two heroes do not share the body a clip is carried on";
+/// The same for a hero's own animations: its skeleton lacks the body a clip is carried on.
+pub const OWN_BODY_NOT_CARRIED: &str = "This hero's own animations cannot be carried onto its clips: its skeleton lacks the body a clip is carried on";
 /// Followed by ": " and the decoder's words.
 pub const SOURCE_UNREADABLE: &str = "The other hero's clip could not be read";
 /// Followed by " (from X s this clip needs Y s, the other hero's clip has Z s)".
@@ -224,16 +252,21 @@ pub const CHANGED_SINCE_BUILD: &str = "A clip taken from another hero changed si
 pub const WAYS_OFF: &str = "This version of the app cannot yet play a taken animation in a loop, once, or held at one moment. Remove that choice from the clip on the Motion page.";
 pub const WAY_NOT_MENU: &str = "A taken animation can be played in a loop, once, or held at one moment only where the game shows the hero on the hero selection screen or in the shop during a match. This clip plays elsewhere, where the game moves on when an animation ends or nothing of it is seen, so it keeps the game's length.";
 pub const WAY_LOOP_HELD: &str = "On the hero selection screen the game plays this animation once and keeps its last pose, so a taken animation cannot loop there. Choose to play it once.";
+/// With `TakenSwitches::hover_loop` on: a loop is refused only at the pick.
+pub const WAY_LOOP_PICKED: &str = "At the moment the hero is picked on the hero selection screen the app cannot make a taken animation repeat. Choose to play it once.";
 pub const WAY_ONCE_LOOPING: &str = "In the shop during a match the game repeats this animation, so a taken animation cannot play once and stop there. Choose to play it in a loop.";
 pub const WAY_HOLD_NOT_OFFERED: &str = "Holding one moment is offered only for the animation of the hero hovered on the hero selection screen, not for the moment the hero is picked or the shop during a match. Choose another way for this clip.";
 pub const WAY_NO_SHARED: &str = "This animation plays in the shop during a match, where the game repeats it, and also on the hero selection screen, where the game plays it once, so no way of playing a taken animation suits every place it plays. It keeps the game's length.";
 
 /// The ways a taken animation may play on `place`, from what the game does
 /// there: the hovered hero's clip plays once and keeps its last pose (once,
-/// or one moment held); the moment of the pick plays once (a held moment
-/// there is not offered yet); the shop repeats its clip (a loop).
-pub fn ways_at(place: motion::MenuPlace) -> &'static [TakenWay] {
+/// or one moment held; with `hover_loop`, `TakenSwitches::hover_loop`,
+/// also a loop, for which the build carries the hero's menu graph); the
+/// moment of the pick plays once (a held moment there is not offered yet);
+/// the shop repeats its clip (a loop).
+pub fn ways_at(place: motion::MenuPlace, hover_loop: bool) -> &'static [TakenWay] {
     match place {
+        motion::MenuPlace::Hover if hover_loop => &[TakenWay::Once, TakenWay::Hold, TakenWay::Loop],
         motion::MenuPlace::Hover => &[TakenWay::Once, TakenWay::Hold],
         motion::MenuPlace::Click => &[TakenWay::Once],
         motion::MenuPlace::Shop => &[TakenWay::Loop],
@@ -242,8 +275,8 @@ pub fn ways_at(place: motion::MenuPlace) -> &'static [TakenWay] {
 /// Why `way` cannot play on a clip the game plays on `places` (the menu
 /// graph's, `motion::ClipDetails::menu_places`), as the sentence, or None. A
 /// file on several places allows only the ways every place allows; a file on
-/// no place allows none.
-pub fn way_refusal_at(places: &[motion::MenuPlace], way: TakenWay) -> Option<&'static str> {
+/// no place allows none. `hover_loop`: `TakenSwitches::hover_loop`.
+pub fn way_refusal_at(places: &[motion::MenuPlace], way: TakenWay, hover_loop: bool) -> Option<&'static str> {
     if places.is_empty() {
         return Some(WAY_NOT_MENU);
     }
@@ -252,9 +285,17 @@ pub fn way_refusal_at(places: &[motion::MenuPlace], way: TakenWay) -> Option<&'s
         // The shop repeats, the hero selection screen plays once: no shared way.
         return Some(WAY_NO_SHARED);
     }
+    // With the loop open where the hero is hovered, one file hovered and
+    // picked may loop: it repeats while hovered (the build sets only that
+    // state to repeat) and plays at the pick as "once" does (the same clip).
+    if hover_loop && way == TakenWay::Loop && places.contains(&motion::MenuPlace::Hover) && places.iter().all(|p| matches!(p, motion::MenuPlace::Hover | motion::MenuPlace::Click)) {
+        return None;
+    }
     // The place that refuses the way says why.
-    let refusing = places.iter().find(|&&p| !ways_at(p).contains(&way))?;
+    let refusing = places.iter().find(|&&p| !ways_at(p, hover_loop).contains(&way))?;
     Some(match (refusing, way) {
+        // With the loop open where the hero is hovered, only the pick refuses it.
+        (_, TakenWay::Loop) if hover_loop => WAY_LOOP_PICKED,
         (_, TakenWay::Loop) => WAY_LOOP_HELD,
         (motion::MenuPlace::Shop, TakenWay::Once) => WAY_ONCE_LOOPING,
         _ => WAY_HOLD_NOT_OFFERED,
@@ -465,7 +506,8 @@ fn bone_fix(a: &Body, b: &Body, name: &str) -> Q {
 }
 
 /// Why a clip of `source` cannot be carried onto `target` (the words after
-/// `BODY_NOT_CARRIED`), or None. `names` are the two heroes' names for the words.
+/// `BODY_NOT_CARRIED`), or None. `names` are the two heroes' names for the words;
+/// a hero named on both sides (its own animations) is named once.
 pub fn body_mismatch(source: &Body, target: &Body, names: (&str, &str)) -> Option<String> {
     let mut missing = vec![];
     for (body, name) in [(source, names.0), (target, names.1)] {
@@ -474,6 +516,7 @@ pub fn body_mismatch(source: &Body, target: &Body, names: (&str, &str)) -> Optio
             missing.push(format!("{name} has no {}", lacks.join(", ")));
         }
     }
+    missing.dedup();
     if !missing.is_empty() {
         return Some(missing.join("; "));
     }
@@ -490,6 +533,9 @@ pub fn body_mismatch(source: &Body, target: &Body, names: (&str, &str)) -> Optio
         let (a, b) = (anchor(source, s), anchor(target, t));
         if a != b || a.is_none() {
             let hang = |n: &Option<String>| n.clone().unwrap_or_else(|| "no body bone".into());
+            if a == b && names.0 == names.1 {
+                return Some(format!("{name} hangs from {} on {}", hang(&a), names.0));
+            }
             return Some(format!("{name} hangs from {} on {} and from {} on {}", hang(&a), names.0, hang(&b), names.1));
         }
     }
@@ -720,7 +766,7 @@ fn way_places(archive: &Vpk, target_model: &str, target: &str, way: TakenWay, fr
         return Ok(Err(WAYS_OFF));
     }
     let places = menu_places(archive, target_model, target, cancel)?;
-    if let Some(reason) = way_refusal_at(&places, way) {
+    if let Some(reason) = way_refusal_at(&places, way, opened.hover_loop) {
         return Ok(Err(reason));
     }
     if way != TakenWay::Hold && frames < 2 && !opened.ways_on_one_frame {
@@ -897,7 +943,8 @@ pub fn author_opened(archive: &Vpk, target_model: &str, target: &str, taken: &Ta
         (bytes, report, 1., driven, vec![])
     } else {
         if let Some(why) = body_mismatch(&a, &b, (&names.0, &names.1)) {
-            return Err(fail(format!("{BODY_NOT_CARRIED} ({why}).")));
+            let own = casefold(&compiled(&taken.hero)?) == casefold(&compiled(target_model)?);
+            return Err(fail(format!("{} ({why}).", if own { OWN_BODY_NOT_CARRIED } else { BODY_NOT_CARRIED })));
         }
         let (packet, size) = export(&a, &b, &src, taken.arms, &label).map_err(|e| fail(format!("{SOURCE_UNREADABLE}: {e}")))?;
         cancel.check()?;
@@ -1015,6 +1062,16 @@ pub fn source_heroes(archive: &Vpk, target_model: &str, cancel: &CancellationTok
         out.push(SourceHero { hero: hero.path.clone(), name: hero.name.clone(), usable: reason.is_none(), reason });
     }
     Ok(out)
+}
+
+/// Why this hero's own animations cannot be carried onto its clips
+/// (`OWN_BODY_NOT_CARRIED` with what its skeleton lacks, decided as
+/// `source_heroes` decides for another hero), or None when they can or the
+/// skeleton cannot be read (the row's report then says why).
+pub fn own_refusal(archive: &Vpk, target_model: &str) -> Option<String> {
+    let body = model_body(archive, target_model).ok()?;
+    let name = hero_name(target_model);
+    body_mismatch(&body, &body, (&name, &name)).map(|why| format!("{OWN_BODY_NOT_CARRIED} ({why})."))
 }
 
 /// One clip of the other hero, for a chosen clip of this hero.
@@ -1288,6 +1345,20 @@ mod tests {
     }
 
     #[test]
+    fn a_hero_s_own_body_is_named_once() {
+        let short_spine = body(&["pelvis", "spine_1", "spine_2"], 0.);
+        assert_eq!(body_mismatch(&short_spine, &short_spine, ("Sample", "Sample")).unwrap(), "Sample has no pelvis, spine_1, spine_2");
+        // A body bone under no body bone, on the hero's own body.
+        let mut loose = humanoid(&[], 0.);
+        let neck = loose.names.iter().position(|n| n == "neck_0").unwrap();
+        loose.parents[neck] = -1;
+        let loose = Body::new(loose, String::new());
+        assert_eq!(body_mismatch(&loose, &loose, ("Sample", "Sample")).unwrap(), "neck_0 hangs from no body bone on Sample");
+        // Two heroes still name both.
+        assert_eq!(body_mismatch(&short_spine, &short_spine, ("A", "B")).unwrap(), "A has no pelvis, spine_1, spine_2; B has no pelvis, spine_1, spine_2");
+    }
+
+    #[test]
     fn as_it_looks_copies_the_pose_and_corrects_the_roll_of_a_bone() {
         // B's left upper arm is rolled half a turn about its own axis at rest: the
         // made arm still points and turns where A's does, rolled as B's own.
@@ -1492,9 +1563,9 @@ mod tests {
     #[test]
     fn each_place_allows_its_own_ways_and_a_file_on_several_only_the_ways_all_allow() {
         use TakenWay::{Hold, Loop, Once};
-        assert_eq!(ways_at(Hover), [Once, Hold]);
-        assert_eq!(ways_at(Click), [Once]);
-        assert_eq!(ways_at(Shop), [Loop]);
+        assert_eq!(ways_at(Hover, false), [Once, Hold]);
+        assert_eq!(ways_at(Click, false), [Once]);
+        assert_eq!(ways_at(Shop, false), [Loop]);
         let table: [(&[MenuPlace], TakenWay, Option<&str>); 15] = [
             (&[Hover], Once, None),
             (&[Hover], Hold, None),
@@ -1516,8 +1587,49 @@ mod tests {
             (&[], Once, Some(WAY_NOT_MENU)),
         ];
         for (places, way, refusal) in table {
-            assert_eq!(way_refusal_at(places, way), refusal, "{places:?} {way:?}");
+            assert_eq!(way_refusal_at(places, way, false), refusal, "{places:?} {way:?}");
         }
+    }
+
+    /// With the loop open where the hero is hovered (`TakenSwitches::hover_loop`):
+    /// the hovered place allows a loop too, nothing else changes, and a loop
+    /// is refused only by the moment of the pick, in its own words.
+    #[test]
+    fn with_the_hover_loop_open_only_the_hovered_place_gains_a_loop() {
+        use TakenWay::{Hold, Loop, Once};
+        assert_eq!(ways_at(Hover, true), [Once, Hold, Loop]);
+        assert_eq!(ways_at(Click, true), ways_at(Click, false));
+        assert_eq!(ways_at(Shop, true), ways_at(Shop, false));
+        let table: [(&[MenuPlace], TakenWay, Option<&str>); 10] = [
+            (&[Hover], Loop, None),
+            (&[Hover], Once, None),
+            (&[Hover], Hold, None),
+            // Only at the pick: no loop. Hovered and picked: it repeats while hovered.
+            (&[Click], Loop, Some(WAY_LOOP_PICKED)),
+            (&[Hover, Click], Loop, None),
+            (&[Hover, Click], Once, None),
+            (&[Hover, Click], Hold, Some(WAY_HOLD_NOT_OFFERED)),
+            // One file in the shop and on the selection screen stays without a way.
+            (&[Hover, Shop], Loop, Some(WAY_NO_SHARED)),
+            (&[Shop], Loop, None),
+            (&[], Loop, Some(WAY_NOT_MENU)),
+        ];
+        for (places, way, refusal) in table {
+            assert_eq!(way_refusal_at(places, way, true), refusal, "{places:?} {way:?}");
+        }
+        // Every other answer is the one the app gives today.
+        for places in [&[Hover][..], &[Click], &[Shop], &[Hover, Click], &[Click, Shop], &[Hover, Shop], &[]] {
+            for way in [Once, Hold] {
+                assert_eq!(way_refusal_at(places, way, true), way_refusal_at(places, way, false), "{places:?} {way:?}");
+            }
+        }
+        // A turned loop has a version of its own, as once and hold have.
+        let mut taken = TakenClip::new("models/heroes/a/a.vmdl", "models/heroes/a/clips/run.vnmclip_c");
+        taken.way = Some(Loop);
+        let plain = policy_of("models/heroes/b/clips/ui_hero_select.vnmclip_c", &taken, false);
+        taken.turn = Some(TakenTurn::Camera);
+        let turned = policy_of("models/heroes/b/clips/ui_hero_select.vnmclip_c", &taken, false);
+        assert_eq!((plain, turned), ("hero-clip-as-it-looks-menu-loop-v2", "hero-clip-as-it-looks-menu-loop-camera-v1"));
     }
 
     /// With a way, the held move (and its turn) goes by the place: only the
@@ -1542,7 +1654,7 @@ mod tests {
 
     #[test]
     fn the_app_s_taken_switches_are_the_enabled_kinds() {
-        assert_eq!(TAKEN_SWITCHES, TakenSwitches { one_frame_menu_poses: true, held_facing: clip_author::Facing::AsMade, held_height: clip_author::HeldHeight::Head, held_toward_camera: true, menu_ways: true, ways_on_one_frame: false, same_skeleton: false });
+        assert_eq!(TAKEN_SWITCHES, TakenSwitches { one_frame_menu_poses: true, held_facing: clip_author::Facing::AsMade, held_height: clip_author::HeldHeight::Head, held_toward_camera: true, menu_ways: true, ways_on_one_frame: true, same_skeleton: false, hover_loop: true, menu_cloth_model: true });
         // A taken clip is made with the made clips' switches less the held menu pose, which places only a
         // clip made from an animation: a taken receipt keeps its switch set.
         assert_eq!(TAKING, clip_making::Switches { held_menu_pose: false, ..SWITCHES });

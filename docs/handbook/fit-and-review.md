@@ -4,7 +4,7 @@ This tab says how your model is fitted to the hero. The defaults suit most
 models, so you can prepare without changing anything. Come back here when
 something looks wrong in the game.
 
-Every change here needs **Prepare model** (or **Prepare again**) before you see
+Every change here needs **Prepare model** (or **Prepare model again**) before you see
 it.
 
 ![Fit & review with the Proportions group open](../images/handbook-fit-and-review.png)
@@ -19,7 +19,7 @@ current choice.
 | --- | --- | --- | --- |
 | **Proportions** | **Model fitting** | Your model's own body shape, or the hero's, and whose arm lengths. | [Model fitting](choose-model-fitting.md), [Own arms](choose-own-arms.md) |
 | **Feet** | **Feet on the floor** | How the soles reach the floor. | [Feet on the floor](choose-feet-on-the-floor.md) |
-| **Legs** | **Leg joints** | Where the hips, knees and ankles go. | [Leg joints](choose-leg-joints.md) |
+| **Legs** | **Leg joints** | Where the hips, knees and ankles go, and Smoother hips (recommended; the chip shows whether it is on). | [Leg joints](choose-leg-joints.md) |
 | **Arms & hands** | **Arm skinning** | Arm weights, arm alignment and fingers. | See below |
 | **Face in the game** | **Face in the game** (Beta) | Whether the mouth and eyes follow the hero's. | See below |
 
@@ -142,7 +142,7 @@ with own arms, how wide the shoulders are.
 - **Check for problems**: looks for problems without converting. Each problem
   has **Open section**. Some problems have a one-click fix, such as **Refresh
   the matches** or **Use the detected groups**.
-- **Prepare again**: prepares with the current choices.
+- **Prepare model again**: prepares with the current choices.
 
 **Check for problems** can also suggest a better choice without stopping you,
 for example a Leg joints choice when your model's pelvis bone sits away from

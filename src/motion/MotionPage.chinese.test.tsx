@@ -134,9 +134,25 @@ describe('The Motion page in Chinese', () => {
     // Each option writes its identifier.
     fireEvent.click(within(card('Stand idle')).getByRole('radio', { name: /所有匹配的骨骼/ }));
     expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'all' });
-    fireEvent.click(within(card('Stand idle')).getByRole('switch', { name: '循环' }));
+    fireEvent.click(within(card('Stand idle')).getByRole('switch', { name: '结尾混合到开头' }));
     expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', loop_blend_seconds: 0.25, bones: 'all' });
     expect(within(list()).getByRole('button', { name: /Stand idle/ })).toHaveTextContent('已替换');
+  });
+
+  it('Make it from my animation lists its ways as one list in Chinese, and the way Loop and the blend switch have two names', async () => {
+    native.madeClipCheck.mockImplementation(async (_p: Project, path: string) => ({ target: path, refusal: null, fit_error: null, places: ['hover'], ways: ['loop', 'once', 'hold'] }));
+    const row: ResourceReplacement = { enabled: true, source: FILE, target: target('stand_idle'), allow_shared: false, made: { action: 'Wave', mode: 'as_it_looks', bones: 'keyed' } as never };
+    await open(<Page initial={withRows([row])}/>);
+    await within(card('Stand idle')).findByRole('list', { name: '本应用制作的内容' });
+    const ways = within(card('Stand idle')).getByRole('group', { name: '播放方式' });
+    expect(within(ways).getAllByRole('button').map(b => b.getAttribute('aria-label'))).toEqual(['适配到此动画的长度', '按原速播放其中一部分', '播放一次，在结尾停住', '循环', '定格某一时刻']);
+    expect(within(ways).getByRole('switch', { name: '结尾混合到开头' })).not.toBeChecked();
+    fireEvent.click(within(ways).getByRole('button', { name: '循环' }));
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', bones: 'keyed', way: 'loop' });
+    expect(within(ways).getByRole('button', { name: '循环' })).toHaveTextContent('完整播放动画，反复播放。');
+    fireEvent.click(within(ways).getByRole('switch', { name: '结尾混合到开头' }));
+    expect(saved().customization.animations?.[0].made).toEqual({ action: 'Wave', mode: 'as_it_looks', loop_blend_seconds: 0.25, bones: 'keyed', way: 'loop' });
+    expect(within(card('Stand idle')).queryByRole('switch', { name: '循环' })).toBeNull();
   });
 
   it('A game animation is driven by its Chinese names; the row keeps the hero and clip paths, and the engine’s reason is shown in Chinese with its details as they come', async () => {

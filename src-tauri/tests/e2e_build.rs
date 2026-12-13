@@ -29,6 +29,9 @@
 //! - `DMB_E2E_PARTS_FOLLOW` (optional, `1`): switches the constraints that hold
 //!   the kept moving parts' roots under the bones they hang from on
 //!   (`deadlock_pipeline::kept_parts_follow`, off in this version) for this run.
+//! - `DMB_E2E_HOVER_LOOP` (optional, `1`): lets an animation repeat while the
+//!   hero is hovered (`deadlock_components::hero_clips`, off in this version)
+//!   for this run.
 //! - `DMB_E2E_SUGGEST` (optional, `1`, with `DMB_E2E_PREPARE`): a project
 //!   without target joint matches takes the hero's suggested matches.
 //!
@@ -139,6 +142,10 @@ fn a_project_copy_builds_end_to_end_with_the_chosen_tools() {
     }
     if std::env::var("DMB_E2E_PARTS_FOLLOW").as_deref() == Ok("1") {
         deadlock_pipeline::kept_parts_follow::open_for_test(Some(true));
+    }
+    if std::env::var("DMB_E2E_HOVER_LOOP").as_deref() == Ok("1") {
+        use deadlock_components::hero_clips;
+        hero_clips::open_for_test(Some(hero_clips::TakenSwitches { hover_loop: true, ..hero_clips::TAKEN_SWITCHES }));
     }
     let scratch = PathBuf::from(scratch);
     let original: Settings = serde_json::from_str(&fs::read_to_string(&settings_file).unwrap()).unwrap();

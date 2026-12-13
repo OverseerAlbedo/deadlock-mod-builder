@@ -23,7 +23,7 @@ export function WeaponModels({project,variants,change,disabled,fail}:{project:Pr
     setWorking(true);
     try{
       const draft=(await api.newProject()).project;
-      const child=await api.selectHero({...draft,name:`${project.name||'character'}_weapon`},model);
+      const child=await api.selectHero({...draft,name:Array.from(`${project.name||'character'}_weapon`).slice(0,41).join('')},model);
       // A gun file is the whole source: the character's gun choice and scene choices name other objects.
       const fromFile=gunSource==='file';
       const prepared:Project={...child,model_input_mode:'weapon',preparation_source:fromFile?gunFile:project.preparation_source,

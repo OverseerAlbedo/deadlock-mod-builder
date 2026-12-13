@@ -1,3 +1,4 @@
+// i18n-area: backend-extras
 /** Hero, item and ability names and hero tags as the game itself writes them in the interface language.
  *
  * The names come from the read-only `game_names` command (`api.gameNames`), which reads the
@@ -18,7 +19,7 @@
  *   game's own search words (pinyin, nicknames); those are never shown, saved or sent. */
 import { useEffect, useSyncExternalStore } from 'react';
 import { api } from '../api';
-import { getLanguage, useLanguage } from './index';
+import { getLanguage, mc, tc, useLanguage } from './index';
 
 export type GameNames = {
   /** The language id the answer is for. */
@@ -77,11 +78,22 @@ export function shownItem(token: string | null | undefined, english: string): st
   if (!token) return english;
   return own(currentGameNames().items, token.toLowerCase()) ?? english;
 }
+/** The movement abilities every hero has, which the game names only in a text the app does not read
+ * (`citadel_main`): the app's own name for them, used when the game's names have none. */
+const APP_ABILITY_NAMES: Record<string, string> = {
+  citadel_ability_sprint: mc('movement ability', 'Sprint'),
+  citadel_ability_zip_line: mc('movement ability', 'Zipline'),
+  citadel_ability_zipline_boost: mc('movement ability', 'Zipline boost'),
+};
 /** The name of the ability (or other record) `record` as the game shows it in the interface language,
- * else `english` (the name the page was given). */
+ * else the app's own name for a movement ability, else `english` (the name the page was given). */
 export function shownAbility(record: string | null | undefined, english: string): string {
   if (!record) return english;
-  return own(currentGameNames().abilities ?? {}, record.toLowerCase()) ?? english;
+  const key = record.toLowerCase();
+  const game = own(currentGameNames().abilities ?? {}, key);
+  if (game) return game;
+  if (getLanguage() !== 'en' && Object.prototype.hasOwnProperty.call(APP_ABILITY_NAMES, key)) return tc('movement ability', APP_ABILITY_NAMES[key]);
+  return english;
 }
 /** A hero tag (text key `key`, the game's English `english`) as the game shows it in the interface
  * language, spacing as the game writes it, else `english`. */

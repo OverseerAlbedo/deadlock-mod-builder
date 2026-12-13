@@ -79,7 +79,7 @@ after you click **Edit matches**.
 - After preparing: **Preview the result** and **Continue to Appearance &
   weapons**.
 
-When you changed something after preparing, click **Prepare again** on
+When you changed something after preparing, click **Prepare model again** on
 **Fit & review**.
 
 ## Prepared output
@@ -104,7 +104,7 @@ The list can name the feet (Shorten the shins) and moving parts: long panels,
 such as the front of a cloak, that hung from the upper arm and are now carried
 by the chest, with their names from your model.
 
-- **Prepare again** prepares it with the current version. Your other choices
+- **Prepare model again** prepares it with the current version. Your other choices
   stay as they are.
 - **Continue to Appearance & weapons** goes on with the model as it is.
 - **Keep it as it is** hides the card and the dot for this project.

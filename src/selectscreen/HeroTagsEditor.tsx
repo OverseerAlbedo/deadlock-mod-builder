@@ -30,7 +30,8 @@ export const TAGS_NOTICE = {
   ],
   accept: m('Turn on hero tags'),
   held: m('This project already has tag words or colors, so it counts as accepted: they stay, keep building and can be changed. Other projects show the notice until it is accepted on this PC.'),
-  files: 'pakNN_dir.vpk (the app’s own) · resource/localization/citadel_heroes/citadel_heroes_*.txt · panorama/styles/citadel_hero_tags.vcss_c · citadel_hero_abilities.vcss_c',
+  /** Expert: the game files it writes; only “(the app’s own)” changes with the language. */
+  files: m('pakNN_dir.vpk (the app’s own) · resource/localization/citadel_heroes/citadel_heroes_*.txt · panorama/styles/citadel_hero_tags.vcss_c · citadel_hero_abilities.vcss_c'),
 };
 /** The reach badge of a tag row ("All your mods", from the reach table). */
 const TAGS_BADGE = kindBadge('hero_tags');
@@ -135,7 +136,7 @@ export function HeroTagsEditor({project, update, disabled, heroName, onFocus, ex
       {count + colorCount > 0 && <span className="studio-badge changed">{tp(count + colorCount, {one: '{count} changed', other: '{count} changed'})}</span>}
     </div>
     <ReachNotice kind="all-mods" title={TAGS_NOTICE.title} sentences={TAGS_NOTICE.sentences} accept={TAGS_NOTICE.accept}
-      held={held.id === project.id && held.holds ? TAGS_NOTICE.held : null} files={expert ? TAGS_NOTICE.files : undefined}>
+      held={held.id === project.id && held.holds ? TAGS_NOTICE.held : null} files={expert ? t(TAGS_NOTICE.files) : undefined}>
     {!hero ? <p className="hint">{t('Choose the hero your mod replaces in Character & model first.')}</p>
       : current.error ? <p className="hint" role="status">{t('The hero’s tags could not be read here: {reason}', {reason: current.error})}</p>
       : !info ? <p className="hint" role="status">{t('Reading the hero’s tags…')}</p>

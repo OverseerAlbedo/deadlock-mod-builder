@@ -27,4 +27,12 @@ describe('moving-part reasons', () => {
     expect(fork).toContain('分叉成 2 股');
     expect(partReasonSentence('Something the app does not know')).toBe('Something the app does not know.');
   });
+
+  it('show the reference preset\'s reason in plain words, in either language', async () => {
+    // The analysis keeps the reason it has always written (the motion plan a build checks holds it).
+    const kept = 'Complete accepted TangTang rig and streamer reference';
+    expect(partReasonSentence(kept)).toBe('Complete accepted reference rig and streamers.');
+    await setLanguage('zh-CN');
+    expect(partReasonSentence(kept)).toBe('完整的已认可参考骨架和飘带。');
+  });
 });

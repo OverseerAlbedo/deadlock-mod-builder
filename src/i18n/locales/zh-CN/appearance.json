@@ -247,6 +247,10 @@
   "#|{count} materials still need a choice between multiple images.": {
     "other": "还有 {count} 个材质需要在多张图片中做出选择。"
   },
+  "#|{count} materials have Metalness at or near 1 and no Metalness image. In the game such surfaces show only reflections, not their colour: set their Metalness to 0 unless they are metal.": {
+    "other": "有 {count} 个材质的金属度为 1 或接近 1，且没有金属度图片。游戏中这样的表面只显示反射，不显示它的颜色：除非它是金属，请把金属度设为 0。"
+  },
+  "Metalness at or near 1 and no Metalness image: in the game this surface shows only reflections, not its colour. Set Metalness to 0 unless it is metal.": "金属度为 1 或接近 1，且没有金属度图片：游戏中这个表面只显示反射，不显示它的颜色。除非它是金属，请把金属度设为 0。",
   "Choose a character and model, then analyze materials to find their textures.": "请选择英雄和模型，然后分析材质以查找它们的贴图。",
   "Search materials": "搜索材质",
   "Search materials…": "搜索材质…",
