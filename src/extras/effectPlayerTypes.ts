@@ -4,6 +4,12 @@
 // i18n-area: effects
 import { m } from "../i18n";
 
+/** The bridge's lines about a game update while the preview was open; they stay as they are and are shown translated. */
+export const PLAYER_FILE_LINES: readonly string[] = [
+  m("The game's files changed while the preview was open, so the preview was started again."),
+  m("The game's files are changing, so the preview cannot read them yet. Try again when the game has finished updating."),
+];
+
 /** Why the player cannot run on this computer. */
 export type PlayerUnavailable = "missing" | "opengl";
 export type PlayerState =

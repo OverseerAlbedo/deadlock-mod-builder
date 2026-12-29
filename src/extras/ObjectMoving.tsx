@@ -14,6 +14,7 @@ import type { ObjectClip, ObjectFollow, ObjectFollowWay, ObjectMotionHeader, Obj
 import { OBJECT_MOTION_NOT_READ } from "./objectTypes";
 import { showMotionNote } from "./objectKindTexts";
 import { cleanFollow, withPartBone } from "./objectRows";
+import { Explain, useExplanations } from "../studio/Explanations";
 
 export const WAYS: { way: ObjectFollowWay; title: string; text: string }[] = [
   { way: "one_piece", title: m("In one piece"), text: m("The whole model follows the object's main part. Simplest: nothing inside it moves.") },
@@ -49,10 +50,13 @@ export function MovingPanel({ entry, follow, view, clips, setFollow }: {
   const bone = (name: string) => <option key={name} value={name}>{name}</option>;
   // The way the app takes for this file when the row names none.
   const suggestedWay = parts.length ? wayOf(undefined, parts.length) : null;
+  const short = useExplanations()[0] === "short";
+  const rigidNote = way !== "same_skeleton" ? <Explain label={t("How your model moves")}><p className="objects-note">{way === "by_parts" && !perState ? twoSentences(t(RIGID_LINE), t(SUGGEST_LINE)) : t(RIGID_LINE)}</p></Explain> : null;
   return (
     <section className="objects-moving" aria-label={t("How your model moves")}>
       {parts.length > 0 && <p className="objects-note">{partsLine(parts)}</p>}
-      <h3>{t("How your model moves")}</h3>
+      {/* Short: the "?" ends the title's line. */}
+      {short && rigidNote ? <div className="objects-title-line"><h3>{t("How your model moves")}</h3>{rigidNote}</div> : <h3>{t("How your model moves")}</h3>}
       <div className="objects-ways" role="radiogroup" aria-label={t("How your model moves")}>
         {WAYS.map((w) => {
           const closed = w.way === "same_skeleton" && !view?.same_skeleton_open;
@@ -96,7 +100,7 @@ export function MovingPanel({ entry, follow, view, clips, setFollow }: {
           </ul>
         </>
       )}
-      {way !== "same_skeleton" && <p className="objects-note">{way === "by_parts" && !perState ? twoSentences(t(RIGID_LINE), t(SUGGEST_LINE)) : t(RIGID_LINE)}</p>}
+      {!short && rigidNote}
       {clips.length > 0 && (
         // How the game's graph plays each animation, under "Stays the game's" item one.
         <ul className="objects-clips" aria-label={t("Its animations")}>

@@ -165,13 +165,17 @@ fn strip_variants(project: &Project) -> Project {
     project
 }
 fn read_project(path: &Path, cancel: &CancellationToken) -> Result<Project> {
-    let bytes = crate::motion::read_resource(path, MAX_RECEIPT_BYTES, cancel)?;
-    Project::load_from_bytes(path, &bytes).map_err(|e| {
+    let refused = |e: &dyn std::fmt::Display| {
         invalid(format!(
             "Could not load alternate-form project {}: {e}",
-            path.display()
+            safety::plain_path(path).display()
         ))
-    })
+    };
+    if let Err(e) = std::fs::metadata(path) {
+        return Err(refused(&e));
+    }
+    let bytes = crate::motion::read_resource(path, MAX_RECEIPT_BYTES, cancel)?;
+    Project::load_from_bytes(path, &bytes).map_err(|e| refused(&e))
 }
 fn validate_inventory(files: &Hashes) -> Result<()> {
     if files.is_empty() || files.len() > MAX_FILES {
@@ -477,7 +481,7 @@ impl<B: BundleMemberBuilder> BundleService<'_, B> {
                         "Select the current Deadlock VPK before bundling alternate forms.",
                     ));
                 }
-                let originals = Vpk::open(&self.settings.pak).map_err(vpk_error)?;
+                let originals = deadlock_components::unread::open_game(&self.settings.pak)?;
                 let (members, selection) = self.clock.measure(
                     "Validate every bundle project and preparation handoff",
                     Some(parent.id()),

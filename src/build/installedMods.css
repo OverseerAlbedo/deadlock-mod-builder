@@ -94,3 +94,14 @@
 .tags-short button { margin-left: auto; min-height: 28px; padding: 3px 10px; font-size: 12px; }
 .tags-short.off { border-color: var(--border); background: var(--surface-secondary); }
 @media (max-width: 720px) { .tags-notice { grid-template-columns: auto minmax(0, 1fr); } .tags-notice > button { grid-column: 1 / -1; justify-self: start; } }
+
+/* Installed mods: the summary line, the intro at full width, a row that needs attention, and one row per file on a wide window. */
+.installed-section .installed-summary .installed-count { padding: 0; border: 0; background: none; font-size: 13px; }
+.installed-section > .hint, .installed-section .installed-intro { max-width: none; }
+.installed-row:not(.own-row):has(.installed-state .state-attention) { border-color: rgba(var(--warn-rgb), .38); background: rgba(var(--warn-rgb), .05); }
+@media (min-width: 1700px) {
+  /* A wide window has room for the search, the hero chips and the switch on one line. */
+  .installed-chips { flex: 0 1 auto; order: 0; }
+  .installed-actions { flex-wrap: nowrap; }
+  .installed-head, .installed-row { grid-template-columns: minmax(150px, .55fr) minmax(0, .95fr) minmax(0, 2fr) minmax(220px, 320px) minmax(150px, auto); }
+}

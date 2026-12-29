@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../models";
 import type { ComponentCatalog } from "../components/AssetCatalog";
 import { ExtrasWorkspace } from "./ExtrasPage";
 import { clearExtraMediaCache } from "./media";
+import { ARCHIVE, archiveUnread, expectBeside, FAILURES } from "../components/archiveUnread";
 import { forgetItemCatalog } from "./Items";
+import { EFFECTS_UNREAD } from "./effectTypes";
 import { itemCatalogFixture } from "./itemFixtures";
 import type { ItemNameRow } from "./itemNames";
 import { forceItemsFile } from "../build/itemsFileSwitch";
@@ -166,6 +168,28 @@ describe("Extras → Items with the items file on", () => {
   });
 });
 
+describe("Extras → Items while game files cannot be read", () => {
+  it("says that the file was not written, with what to do, and nothing that reads as a success", async () => {
+    const doubt = `${EFFECTS_UNREAD}. The app's items file was left as it is.`;
+    const check = { state: "out_of_line", reasons: [{ kind: "game_updated" }], file: "pak99_dir.vpk", holders: [], doubt: null as string | null, room: true, rows: [], counts: { pictures: 0, names: 1, projects: 1 } };
+    native.checkItemsFile.mockResolvedValue(check);
+    native.projectItemsState.mockResolvedValue({ applied: [], taken_back: [], not_applied: 1 });
+    native.applyProjectItems.mockResolvedValue(`Item changes are not applied: ${doubt}`);
+    await openItems(renamed);
+    expect(await screen.findByText("The items file is out of date")).toBeInTheDocument();
+    native.checkItemsFile.mockResolvedValue({ ...check, state: "unknown", reasons: [], doubt });
+    // The changes are in the app's record already: nothing is left to count, and nothing is in the file.
+    native.projectItemsState.mockResolvedValue({ applied: [TOKEN], taken_back: [], not_applied: 0 });
+    fireEvent.click(within(screen.getByRole("group", { name: "Apply item changes" })).getByRole("button", { name: "Apply item changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The item changes are not applied yet. Some of the game’s files could not be read, for example because the game is being updated. The app’s items file was left as it is.");
+    const panel = document.querySelector("#extras-panel")!;
+    expect(panel).toHaveTextContent("Wait until Steam has finished updating the game.");
+    await waitFor(() => expect(screen.queryByText("The items file is out of date")).toBeNull());
+    expect(panel).not.toHaveTextContent(/Every item change of this project is applied|Deadlock was updated after/);
+    expect(document.querySelector(".ok-text")).toBeNull();
+  });
+});
+
 describe("Extras → Items with the items file off", () => {
   it("is as before: no notice, no Apply, nothing asked about the items file", async () => {
     forceItemsFile(false);
@@ -174,5 +198,73 @@ describe("Extras → Items with the items file off", () => {
     expect(notice()).toBeNull();
     expect(screen.queryByRole("button", { name: "Apply item changes" })).toBeNull();
     expect(native.projectItemsState).not.toHaveBeenCalled();
+  });
+});
+
+describe("Extras → Items in the studio look", () => {
+  const SENTENCE = "Writes the app’s items file again from the item changes of all your projects. No hero mod is built again.";
+  afterEach(() => localStorage.removeItem("dmb.explanations"));
+  it("carries its own root class with the items file on and off", async () => {
+    await openItems(empty);
+    expect(document.querySelector("#extras-panel")).toHaveClass("items-studio");
+    cleanup();
+    forceItemsFile(false);
+    await openItems(empty);
+    expect(document.querySelector("#extras-panel")).toHaveClass("items-studio");
+    expect(document.querySelector("#extras-panel > .extras-layout.items-layout")).not.toBeNull();
+  });
+  it("shows the Apply bar's explanation in Full and folds it behind a ? in Short", async () => {
+    localStorage.setItem(NOTICES_ACCEPTED, JSON.stringify(["every-hero"]));
+    localStorage.setItem("dmb.explanations", "full");
+    await openItems(empty);
+    const full = screen.getByRole("group", { name: "Apply item changes" });
+    expect(within(full).getByText(SENTENCE, { exact: false })).toBeVisible();
+    cleanup();
+    localStorage.setItem("dmb.explanations", "short");
+    await openItems(empty);
+    const short = screen.getByRole("group", { name: "Apply item changes" });
+    expect(within(short).queryByText(SENTENCE, { exact: false })).toBeNull();
+    fireEvent.click(within(short).getByRole("button", { name: "Explanation" }));
+    expect(screen.getByRole("note")).toHaveTextContent(SENTENCE);
+    expect(within(short).getByText("This project changes no item.")).toBeInTheDocument();
+  });
+});
+
+describe("A list of items that cannot be read, before the notice is accepted", () => {
+  it.each(FAILURES)("is said above the notice with buttons that can be used, where the help %s", async (_, page, there) => {
+    native.itemCatalog.mockRejectedValue(archiveUnread(page));
+    const openSetup = vi.fn();
+    render(<ExtrasWorkspace project={empty} update={vi.fn()} disabled={false} catalog={heroCatalog} canDiscover discover={vi.fn()} fail={vi.fn()} openSetup={openSetup} />);
+    fireEvent.click(screen.getByRole("tab", { name: /^Items/ }));
+    const place = (await screen.findByText(ARCHIVE)).parentElement!, button = expectBeside(place, there);
+    // Once, and not in what is greyed; the notice and the rest of the page under it are as they were.
+    expect(place.closest("[inert]")).toBeNull();
+    expect(place.compareDocumentPosition(notice()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector("[inert]")).toContainElement(document.querySelector<HTMLElement>(".items-library"));
+    if (button) { fireEvent.click(button); expect(openSetup).toHaveBeenCalledTimes(1); }
+    native.itemCatalog.mockResolvedValue(itemCatalogFixture());
+    fireEvent.click(within(place).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(ARCHIVE)).toBeNull());
+    expect(native.itemCatalog).toHaveBeenLastCalledWith(true);
+    expect(notice()).not.toBeNull();
+  });
+  it("a game that is not chosen yet is said above the notice too, with a button that can be used, and in the list after", () => {
+    const openSetup = vi.fn(), CONNECT = "Connect your game to get started";
+    render(<ExtrasWorkspace project={empty} update={vi.fn()} disabled={false} catalog={heroCatalog} canDiscover={false} discover={vi.fn()} fail={vi.fn()} openSetup={openSetup} />);
+    fireEvent.click(screen.getByRole("tab", { name: /^Items/ }));
+    const place = screen.getByText(CONNECT).parentElement!;
+    expect(place.closest("[inert]")).toBeNull();
+    expect(place.compareDocumentPosition(notice()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(place).getByRole("button", { name: "Open Settings" }));
+    expect(openSetup).toHaveBeenCalledTimes(1);
+    expect(native.itemCatalog).not.toHaveBeenCalled();
+    fireEvent.click(within(notice()!).getByRole("button", { name: "Turn on item changes" }));
+    expect(screen.getByRole("region", { name: "Item icons" })).toContainElement(screen.getByText(CONNECT));
+  });
+  it("stands in its list once the notice is accepted", async () => {
+    native.itemCatalog.mockRejectedValue(archiveUnread());
+    await openItems(empty); await screen.findByText(ARCHIVE);
+    fireEvent.click(within(notice()!).getByRole("button", { name: "Turn on item changes" }));
+    expect(screen.getByRole("region", { name: "Item icons" })).toContainElement(screen.getByText(ARCHIVE));
   });
 });

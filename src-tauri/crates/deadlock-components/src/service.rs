@@ -1,5 +1,6 @@
 //! Independent component staging, native compilation and frozen/install revalidation.
 use crate::{
+    row_names,
     CancellationToken, Result, compiled, fail, icons, materials, motion, read, read_file,
     resources::{self, ResourceEntry, ResourceKind, ResourceReceipt},
     sha, texture_recolor,
@@ -146,6 +147,11 @@ pub struct ComponentCatalog {
     pub animation_unavailable: Option<String>,
     pub warnings: Vec<String>,
     pub includes_animations: bool,
+    /// How many reads of the game's files failed while this was made (`unread`; a warning names
+    /// the parts): the app does not answer later calls from such a catalog, and the page asks
+    /// `extras_readable` whether the lists can be read again.
+    #[serde(default)]
+    pub unread: usize,
 }
 /// The pipeline's reader of the hero's own meshes (from its decompiled
 /// sources), for hero colors whose color ranges change one part
@@ -271,11 +277,19 @@ fn selection(project: &Project) -> Result<Selection> {
 }
 /// Analyze: every picture the build would stage (icons and item icons) must read
 /// as a picture. A project whose rows do not pass `chosen` is left to the build.
-pub fn check_pictures(project: &Project, cancel: &CancellationToken) -> Result<()> {
+/// `pak`: the game's archive, read only to name the row a refusal is about.
+pub fn check_pictures(project: &Project, pak: &Path, cancel: &CancellationToken) -> Result<()> {
     let Ok(chosen) = chosen(project) else { return Ok(()) };
-    let rows: Vec<_> = chosen.icons.iter().chain(&chosen.item_icons).collect();
-    icons::check_pictures(&rows, cancel)
+    icons::check_pictures(row_names::ICON, &chosen.icons, cancel).map_err(|error| match Vpk::open(pak) {
+        Ok(archive) => icons::of_select_screen(&archive, &project.original_model, &chosen.icons, error, cancel),
+        Err(_) => error,
+    })?;
+    icons::check_pictures(row_names::ITEM_ICON, &chosen.item_icons, cancel)
 }
+/// The refusal of a row without a file of the user's.
+pub const NO_FILE: &str = "Add a source file for each enabled character replacement, or remove its empty row.";
+/// The refusal of a row that says nothing of what it replaces.
+pub const NO_DESTINATION: &str = "Choose which hero asset to replace. Find character assets first.";
 /// The build's refusal of a project without a replacement model and without extras.
 pub const NOTHING_TO_BUILD: &str = "Add an icon, item icon, animation, effect or audio replacement, an effect edit or a hero color, or include a replacement model before building.";
 /// What a build includes, with every check of `selection` except the one for
@@ -324,7 +338,7 @@ fn chosen(project: &Project) -> Result<Selection> {
     chosen.door_rows = crate::reload_doors::merge(&mut chosen.effect_edits, crate::part_effects::default_rows(project));
     for row in &chosen.ability_objects {
         if row.source.trim().is_empty() {
-            return Err(fail(crate::ability_objects::EMPTY_ROW));
+            return Err(row_names::of_row(row_names::OBJECT, &row.target, fail(crate::ability_objects::EMPTY_ROW)));
         }
     }
     if !chosen.materials.is_empty() {
@@ -343,26 +357,33 @@ fn chosen(project: &Project) -> Result<Selection> {
             }
         }
     }
-    for row in chosen.rows() {
-        // A silenced sound has no file (validate refuses silence on other kinds),
-        // nor has a clip taken from another hero (validate refuses one with a file).
-        if row.source.as_deref().unwrap_or_default().trim().is_empty() && !row.silenced() && row.taken.is_none() {
-            return Err(fail(
-                "Add a source file for each enabled character replacement, or remove its empty row.",
-            ));
-        }
-        if row.target.as_deref().unwrap_or_default().trim().is_empty() {
-            return Err(fail(
-                "Choose which hero asset to replace. Find character assets first.",
-            ));
-        }
-    }
-    for row in &chosen.item_icons {
-        if row.source.as_deref().unwrap_or_default().trim().is_empty() || row.target.as_deref().unwrap_or_default().trim().is_empty() {
-            return Err(fail(crate::item_icons::EMPTY_ROW));
-        }
-    }
     if value.active() {
+        for (kind, rows) in [
+            (row_names::ICON, &value.icons),
+            (row_names::ANIMATION, &value.animations),
+            (row_names::EFFECT, &value.effects),
+            (row_names::SOUND, &value.audio),
+            (row_names::ITEM_ICON, &value.item_icons),
+        ] {
+            for (index, row) in rows.as_deref().unwrap_or_default().iter().enumerate().filter(|(_, row)| row.enabled.unwrap_or(true)) {
+                let empty = |text: &Option<String>| text.as_deref().unwrap_or_default().trim().is_empty();
+                let refused = |why: &str| Err(row_names::of_row(kind, &row_names::replacement(row, index), fail(why)));
+                if kind == row_names::ITEM_ICON {
+                    if empty(&row.source) || empty(&row.target) {
+                        return refused(crate::item_icons::EMPTY_ROW);
+                    }
+                    continue;
+                }
+                // A silenced sound has no file (validate refuses silence on other kinds),
+                // nor has a clip taken from another hero (validate refuses one with a file).
+                if empty(&row.source) && !row.silenced() && row.taken.is_none() {
+                    return refused(NO_FILE);
+                }
+                if empty(&row.target) {
+                    return refused(NO_DESTINATION);
+                }
+            }
+        }
         let equipment = value.equipment.as_ref();
         if value
             .physics
@@ -979,11 +1000,25 @@ impl<'a> ComponentService<'a> {
         self.clock
             .measure("Discover character components", None, |span| {
                 let archive = self.archive(project)?;
+                let since = crate::unread::Since::now(Some(&archive));
+                let files = crate::unread::Files::new(self.log);
+                let (mut unread, mut half) = (0, vec![]);
+                // The parts of the catalog with files that could not be read.
+                let mut part = |name: &'static str| {
+                    let now = since.count(Some(&archive));
+                    if now > unread {
+                        half.push(name);
+                    }
+                    unread = now;
+                };
                 let (icons,icon_warnings) =
                     self.clock
                         .measure("Discover character images", Some(span.id()), |_| {
                             icons::discover_with_warnings(&archive, &project.original_model, self.cancel)
                         })?;
+                let shown = |reason: &mut String| *reason = files.shown(std::mem::take(reason));
+                let mut icons = icons;
+                icons.iter_mut().for_each(|row| shown(&mut row.reason));
                 let mut catalog = ComponentCatalog {
                     hero_path: project.original_model.clone(),
                     icons,
@@ -993,9 +1028,11 @@ impl<'a> ComponentService<'a> {
                     materials: vec![],
                     variants: vec![],
                     animation_unavailable: None,
-                    warnings: icon_warnings,
+                    warnings: icon_warnings.into_iter().map(|note| files.shown(note)).collect(),
                     includes_animations: include_motion,
+                    unread: 0,
                 };
+                part("images");
                 if include_motion {
                 match self.clock.measure(
                     "Discover character animations",
@@ -1016,11 +1053,13 @@ impl<'a> ComponentService<'a> {
                     }
                     Err(error) => {
                         self.cancel.check()?;
-                        catalog.animation_unavailable = Some(error.to_string());
-                        catalog.warnings.push(error.to_string());
+                        let note = files.shown(crate::unread::note_of("{}", &error));
+                        catalog.animation_unavailable = Some(note.clone());
+                        catalog.warnings.push(note);
                     }
                 }
                 }
+                part("animations");
                 for kind in [ResourceKind::Effects, ResourceKind::Audio] {
                     match self.clock.measure(
                         format!("Discover character {}", kind.name()),
@@ -1036,7 +1075,8 @@ impl<'a> ComponentService<'a> {
                             Ok(result)
                         },
                     )? {
-                        Ok(rows) => {
+                        Ok(mut rows) => {
+                            rows.iter_mut().for_each(|row| shown(&mut row.reason));
                             if kind == ResourceKind::Effects {
                                 catalog.effects = rows;
                             } else {
@@ -1047,9 +1087,10 @@ impl<'a> ComponentService<'a> {
                             self.cancel.check()?;
                             catalog
                                 .warnings
-                                .push(format!("{} discovery: {error}", kind.name()));
+                                .push(files.shown(crate::unread::note_of(&format!("{} discovery: {{}}", kind.name()), &error)));
                         }
                     }
+                    part(if kind == ResourceKind::Effects { "effects" } else { "sounds" });
                 }
                 match self.clock.measure("Discover hero materials", Some(span.id()), |_| {
                     let result = materials::discover(&archive, &project.original_model, self.cancel);
@@ -1059,8 +1100,13 @@ impl<'a> ComponentService<'a> {
                     Ok(rows) => catalog.materials = rows,
                     Err(error) => {
                         self.cancel.check()?;
-                        catalog.warnings.push(format!("hero colors discovery: {error}"));
+                        catalog.warnings.push(files.shown(crate::unread::note_of("hero colors discovery: {}", &error)));
                     }
+                }
+                part("colors");
+                catalog.unread = unread;
+                if !half.is_empty() {
+                    catalog.warnings.push(crate::unread::warning(&half));
                 }
                 catalog.variants =
                     self.clock
@@ -1078,7 +1124,7 @@ impl<'a> ComponentService<'a> {
                 "Choose the current Deadlock pak01_dir.vpk in Settings to find and verify character extras.",
             ));
         }
-        let archive = Vpk::open(path).map_err(fail)?;
+        let archive = crate::unread::open_game(path)?;
         if !archive
             .entries
             .contains_key(&casefold(&compiled(&project.original_model)?))
@@ -1132,6 +1178,7 @@ impl<'a> ComponentService<'a> {
         game: &Path,
         parent: Option<&str>,
         meshes: Option<&dyn HeroMeshes>,
+        face: bool,
     ) -> Result<ComponentReceipt> {
         self.clock
             .measure("Stage selected character assets", parent, |span| {
@@ -1177,7 +1224,7 @@ impl<'a> ComponentService<'a> {
                         })?;
                 // Face in the game (Beta): the face movement in the hero's own clips
                 // (only when chosen; a clip another row replaces is left to that row).
-                if let Some(moves) = crate::face_clips::chosen(project)? {
+                if let Some(moves) = if face { crate::face_clips::chosen(project)? } else { None } {
                     let skip: BTreeSet<String> = animations.replacements.iter().map(|e| casefold(&e.target)).collect();
                     let face = self.clock.measure("Add face movement to the hero's animations", Some(span.id()), |_| {
                         crate::face_clips::stage(archive, &project.original_model, &moves, &skip, game, self.cancel, false)
@@ -1279,13 +1326,84 @@ impl<'a> ComponentService<'a> {
     }
     /// `inspect`, with the reader of the hero's meshes that color ranges for one part need.
     pub fn inspect_with(&self, project: &Project, meshes: Option<&dyn HeroMeshes>) -> Result<ComponentInspection> {
-        self.clock.measure("Analyze character components",None,|span|{let selected=selection(project)?;let mut result=ComponentInspection{model_enabled:project.customization.model_enabled(),icons:vec![],item_icons:vec![],animations:vec![],effects:vec![],audio:vec![],materials:vec![],effect_edits:vec![],ability_objects:vec![],item_names:Default::default(),hero_tags:Default::default(),name_pictures:Default::default(),clothing:selected.clothing.clone(),native_compile_required:false,warnings:vec![],native_validated:false,in_game_validated:false};if selected.any(){let archive=self.archive(project)?;let(content,game)=self.folders(project,"customization-analysis")?;let receipt=self.stage(project,&archive,&selected,&content,&game,Some(span.id()),meshes)?;
+        self.clock.measure("Analyze character components",None,|span|{let selected=selection(project)?;let mut result=ComponentInspection{model_enabled:project.customization.model_enabled(),icons:vec![],item_icons:vec![],animations:vec![],effects:vec![],audio:vec![],materials:vec![],effect_edits:vec![],ability_objects:vec![],item_names:Default::default(),hero_tags:Default::default(),name_pictures:Default::default(),clothing:selected.clothing.clone(),native_compile_required:false,warnings:vec![],native_validated:false,in_game_validated:false};if selected.any(){let archive=self.archive(project)?;crate::unread::whole(&archive,||{let(content,game)=self.folders(project,"customization-analysis")?;let receipt=self.stage(project,&archive,&selected,&content,&game,Some(span.id()),meshes,true)?;
  /* Ability objects: offered for the hero and prepared (no Blender, no compiler). */ if !selected.ability_objects.is_empty(){self.clock.measure("Check ability objects",Some(span.id()),|_|crate::ability_objects::check_rows(&archive,&project.original_model,&selected.ability_objects,&self.root(project)?,self.cancel))?;result.ability_objects=selected.ability_objects.iter().map(|r|r.target.clone()).collect();}
  /* Renamed items: read from the game's names files beside the archive, unknown items listed (a build refuses them). */ if !selected.item_names.is_empty(){result.item_names=self.clock.measure("Check item names",Some(span.id()),|_|crate::item_names::inspect(&archive.path,&selected.item_names))?;result.warnings.extend(result.item_names.notes());}
  /* Hero tags: keys from the game's definitions, read from the heroes text files beside the archive (a build refuses what cannot be written). */ if !selected.hero_tags.is_empty(){result.hero_tags=self.clock.measure("Check hero tags",Some(span.id()),|_|crate::hero_tags::inspect(&archive,&project.original_model,&selected.hero_tags))?;result.warnings.extend(result.hero_tags.notes());} /* Tag and icon colours (only with the switch on). */ if let Some(colors)=selected.hero_colors.as_ref().filter(|_|crate::hero_styles::switches().colors){crate::hero_tags::inspect_colors(&archive,&project.original_model,colors,&mut result.hero_tags);if let Some(reason)=result.hero_tags.unknown.clone().filter(|r|!result.warnings.contains(r)){result.warnings.push(reason);}} /* The name area (only with its switch on). */ if let Some(area)=selected.name_area.as_ref().filter(|_|crate::name_area::switches().area){crate::hero_tags::inspect_area(&archive,&project.original_model,area,&mut result.hero_tags);if let Some(reason)=result.hero_tags.unknown.clone().filter(|r|!result.warnings.contains(r)){result.warnings.push(reason);}}
  /* The name picture: written from the user's SVG into the analysis folder, so a build's refusal shows here first. */ if !selected.name_pictures.is_empty(){result.name_pictures=self.clock.measure("Check the name picture",Some(span.id()),|_|crate::name_pictures::stage_for(&archive,&project.original_model,&selected.name_pictures,selected.name_area.as_ref().filter(|_|crate::name_area::switches().area),&game,self.cancel))?;}
-result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.animations.compile_sources.is_empty()||receipt.icons.entries.iter().chain(&receipt.item_icons.entries).any(|e|e.method=="native_vtex");result.icons=receipt.icons.entries;result.item_icons=receipt.item_icons.entries;result.animations=receipt.animations.replacements;result.effects=receipt.effects.entries;result.audio=receipt.audio.entries;result.materials=receipt.materials.entries;result.warnings.extend(receipt.effect_edits.notes());result.effect_edits=receipt.effect_edits.trees;if result.materials.iter().any(|m|!m.used_by.is_empty()){result.warnings.push("A recolored hero material is also used by other game models; they change color too.".into());}if !result.animations.is_empty(){result.warnings.push("Animation replacement changes bone poses only. Original timing, events, root motion and skeleton remain required; test movement in game.".into());}if result.native_compile_required{result.warnings.push("Selected image or animation sources need the configured native compiler. Output contracts are checked before packaging.".into());}}
+result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.animations.compile_sources.is_empty()||receipt.icons.entries.iter().chain(&receipt.item_icons.entries).any(|e|e.method=="native_vtex");result.icons=receipt.icons.entries;result.item_icons=receipt.item_icons.entries;result.animations=receipt.animations.replacements;result.effects=receipt.effects.entries;result.audio=receipt.audio.entries;result.materials=receipt.materials.entries;result.warnings.extend(receipt.effect_edits.notes());result.warnings.extend(receipt.animations.unturned);result.effect_edits=receipt.effect_edits.trees;if result.materials.iter().any(|m|!m.used_by.is_empty()){result.warnings.push("A recolored hero material is also used by other game models; they change color too.".into());}if !result.animations.is_empty(){result.warnings.push("Animation replacement changes bone poses only. Original timing, events, root motion and skeleton remain required; test movement in game.".into());}if result.native_compile_required{result.warnings.push("Selected image or animation sources need the configured native compiler. Output contracts are checked before packaging.".into());}Ok(())})?;}
  safety::write_json(&self.root(project)?.join("customization-analysis.json"),&result)?;Ok(result)})
+    }
+    /// The project check of a project with a replacement model: its build makes the extras after
+    /// the model is compiled, so an extra it refuses is refused here first, with the same reason.
+    /// These are the build's own steps up to the native compilers (`stage`, `stage_texts` and the
+    /// objects' `check_rows`), written into a folder of the workspace that is removed again.
+    /// Returns the build's notes about animations it does not turn (`AnimationReceipt::unturned`).
+    /// `parent` is the step the check is timed in.
+    /// The rows the app adds by itself and the face movement are left to the build: neither is an
+    /// extra of the user's. Without such an extra no file of the game is read.
+    pub fn check_extras(&self, project: &Project, parent: Option<&str>) -> Result<Vec<String>> {
+        if !project.customization.active() {
+            return Ok(vec![]);
+        }
+        let selected = Selection { door_rows: vec![], items_out: Default::default(), ..selection(project)? };
+        if !selected.any() {
+            return Ok(vec![]);
+        }
+        self.clock.measure("Analyze character components", parent, |span| {
+            self.cancel.check()?;
+            let archive = self.archive(project)?;
+            crate::unread::whole(&archive, || {
+                let (content, game) = self.folders(project, "customization-build")?;
+                let _removed = OwnedMounts { paths: content.parent().map(Path::to_path_buf).into_iter().collect(), executor: None };
+                let mut receipt = self.stage(project, &archive, &selected, &content, &game, Some(span.id()), None, false)?;
+                if !selected.ability_objects.is_empty() {
+                    self.clock.measure("Check ability objects", Some(span.id()), |_| {
+                        crate::ability_objects::check_rows(&archive, &project.original_model, &selected.ability_objects, &self.root(project)?, self.cancel)
+                    })?;
+                }
+                self.stage_texts(project, &archive, &selected, &game, span.id(), &mut receipt)?;
+                self.cancel.check()?;
+                Ok(receipt.animations.unturned)
+            })
+        })
+    }
+    /// The extras a build writes after the ability objects: item names, hero tags with their
+    /// colours and name area, and the name picture. Each refuses what it cannot write.
+    fn stage_texts(&self, project: &Project, archive: &Vpk, selected: &Selection, game: &Path, parent: &str, receipt: &mut ComponentReceipt) -> Result<()> {
+        // Renamed items: whole language files written from the game's (only with rows).
+        if !selected.item_names.is_empty() {
+            receipt.item_names = self.clock.measure("Write item names", Some(parent), |_| {
+                crate::item_names::stage(&archive.path, &selected.item_names, game)
+            })?;
+        }
+        // Hero tags: the rows checked against the game's text; the app writes the text at install (only with rows).
+        if !selected.hero_tags.is_empty() {
+            receipt.hero_tags = self.clock.measure("Check hero tags", Some(parent), |_| {
+                crate::hero_tags::stage(archive, &project.original_model, &selected.hero_tags)
+            })?;
+        }
+        // Tag and icon colours: the hero's classes read and the game's stylesheets checked; the app writes them at install.
+        if let Some(colors) = &selected.hero_colors {
+            if !crate::hero_styles::switches().colors {
+                return Err(fail(crate::hero_styles::SWITCHED_OFF));
+            }
+            self.clock.measure("Check hero colors", Some(parent), |_| crate::hero_tags::stage_colors(archive, &project.original_model, colors, &mut receipt.hero_tags))?;
+        }
+        // The name area: the hero's classes read and the game's stylesheets checked; the app writes it at install.
+        if let Some(area) = &selected.name_area {
+            if !crate::name_area::switches().area {
+                return Err(fail(crate::name_area::SWITCHED_OFF));
+            }
+            self.clock.measure("Check the name area", Some(parent), |_| crate::hero_tags::stage_area(archive, &project.original_model, area, &mut receipt.hero_tags))?;
+        }
+        // The name picture: the game's two name pictures with the user's SVG (only with a row).
+        if !selected.name_pictures.is_empty() {
+            receipt.name_pictures = self.clock.measure("Write the name picture", Some(parent), |_| {
+                crate::name_pictures::stage_for(archive, &project.original_model, &selected.name_pictures, selected.name_area.as_ref().filter(|_| crate::name_area::switches().area), game, self.cancel)
+            })?;
+        }
+        Ok(())
     }
     pub(crate) fn mount(
         &self,
@@ -1463,6 +1581,7 @@ result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.an
         self.clock
             .measure("Build optional character components", None, |span| {
                 let archive = self.archive(project)?;
+                let receipt = crate::unread::whole(&archive, || {
                 let (content, game) = self.folders(project, "customization-build")?;
                 (self.log)("Checking selected character assets");
                 let mut receipt = self.stage(
@@ -1473,44 +1592,14 @@ result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.an
                     &game,
                     Some(span.id()),
                     meshes,
+                    true,
                 )?;
                 // Ability objects compile before the dependency closure, which covers their targets.
                 if !selected.ability_objects.is_empty() {
                     let builder = objects.ok_or_else(|| fail(crate::ability_objects::NO_BUILDER))?;
                     receipt.ability_objects = builder.build(project, &selected.ability_objects, &archive, &game)?;
                 }
-                // Renamed items: whole language files written from the game's (only with rows).
-                if !selected.item_names.is_empty() {
-                    receipt.item_names = self.clock.measure("Write item names", Some(span.id()), |_| {
-                        crate::item_names::stage(&archive.path, &selected.item_names, &game)
-                    })?;
-                }
-                // Hero tags: the rows checked against the game's text; the app writes the text at install (only with rows).
-                if !selected.hero_tags.is_empty() {
-                    receipt.hero_tags = self.clock.measure("Check hero tags", Some(span.id()), |_| {
-                        crate::hero_tags::stage(&archive, &project.original_model, &selected.hero_tags)
-                    })?;
-                }
-                // Tag and icon colours: the hero's classes read and the game's stylesheets checked; the app writes them at install.
-                if let Some(colors) = &selected.hero_colors {
-                    if !crate::hero_styles::switches().colors {
-                        return Err(fail(crate::hero_styles::SWITCHED_OFF));
-                    }
-                    self.clock.measure("Check hero colors", Some(span.id()), |_| crate::hero_tags::stage_colors(&archive, &project.original_model, colors, &mut receipt.hero_tags))?;
-                }
-                // The name area: the hero's classes read and the game's stylesheets checked; the app writes it at install.
-                if let Some(area) = &selected.name_area {
-                    if !crate::name_area::switches().area {
-                        return Err(fail(crate::name_area::SWITCHED_OFF));
-                    }
-                    self.clock.measure("Check the name area", Some(span.id()), |_| crate::hero_tags::stage_area(&archive, &project.original_model, area, &mut receipt.hero_tags))?;
-                }
-                // The name picture: the game's two name pictures with the user's SVG (only with a row).
-                if !selected.name_pictures.is_empty() {
-                    receipt.name_pictures = self.clock.measure("Write the name picture", Some(span.id()), |_| {
-                        crate::name_pictures::stage_for(&archive, &project.original_model, &selected.name_pictures, selected.name_area.as_ref().filter(|_| crate::name_area::switches().area), &game, self.cancel)
-                    })?;
-                }
+                self.stage_texts(project, &archive, &selected, &game, span.id(), &mut receipt)?;
                 // Only tag words or colours: the package would be empty, so it gets the project's small marker file.
                 if (!receipt.hero_tags.rows.is_empty() || receipt.hero_tags.colors.is_some() || receipt.hero_tags.name_area.is_some()) && !project.customization.model_enabled() && packaged(&receipt)?.is_empty() {
                     crate::hero_tags::mark(&mut receipt.hero_tags, &project.id, &game)?;
@@ -1555,6 +1644,8 @@ result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.an
                         }
                         Ok(())
                     })?;
+                Ok(receipt)
+                })?;
                 safety::write_json(
                     &self.root(project)?.join("customization-build.json"),
                     &receipt,
@@ -1581,7 +1672,7 @@ result.native_compile_required=!selected.ability_objects.is_empty()||!receipt.an
                     return Err(fail("Component receipt is for a different hero."));
                 }
                 let archive = self.archive(project)?;
-                verify_snapshot(&archive, receipt, directory, self.cancel)
+                crate::unread::whole(&archive, || verify_snapshot(&archive, receipt, directory, self.cancel))
             })
     }
     pub fn verify_install(

@@ -100,6 +100,9 @@ def write(job, rig, source, parents, source_roles, target_roles, mapping, follow
         'arm_deformation': audit.get('arm_deformation') or {},
         'target': [{'name': b['name'], 'parent': b.get('parent'), 'matrix': _m(b['matrix'])} for b in target],
     }
+    # Only with a Character size that is not the automatic one (worker.sized_record).
+    if audit.get('character_size'):
+        fit['character_size'] = audit['character_size']
     if not all(math.isfinite(x) for m in fit['maps'].values() for row in m for x in row):
         raise ValueError('non-finite rest map')
     Path(job['workspace'], FILE).write_text(json.dumps(fit, allow_nan=False), encoding='utf-8')

@@ -90,7 +90,7 @@ impl Application {
         let current = stamp(&pak)?;
         let mut guard = kept().lock().unwrap_or_else(|e| e.into_inner());
         if reload || !guard.as_ref().is_some_and(|k| k.pak == pak && k.stamp == current) {
-            let archive = deadlock_vpk::Vpk::open(&pak).map_err(|e| AppError::validation("Could not read the game archive", e))?;
+            let archive = deadlock_vpk::Vpk::open(&pak).map_err(|e| AppError::game_archive(&pak, e))?;
             let states = map_pictures::sheet_states(on, map_pictures::catalog(), &archive)?;
             let sizes = game_sizes(map_pictures::catalog(), &archive);
             *guard = Some(Kept { pak, stamp: current, archive: Arc::new(archive.released()), states, sizes, sheets: vec![] });

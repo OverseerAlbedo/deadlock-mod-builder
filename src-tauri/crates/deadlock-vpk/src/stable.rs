@@ -133,14 +133,14 @@ pub fn check_unlinked_path(path: &Path, missing_ok: bool) -> Result<()> {
                     if metadata.file_attributes() & 0x400 != 0 {
                         return Err(Error::invalid(format!(
                             "Linked or unqualified reparse package path: {}",
-                            current.display()
+                            deadlock_core::safety::plain_path(&current).display()
                         )));
                     }
                 }
                 if metadata.file_type().is_symlink() {
                     return Err(Error::invalid(format!(
                         "Linked package input is not supported: {}",
-                        current.display()
+                        deadlock_core::safety::plain_path(&current).display()
                     )));
                 }
             }
@@ -151,7 +151,7 @@ pub fn check_unlinked_path(path: &Path, missing_ok: bool) -> Result<()> {
                 {
                     return Err(Error::invalid(format!(
                         "Package path has a missing prefix before parent traversal: {}",
-                        path.display()
+                        deadlock_core::safety::plain_path(path).display()
                     )));
                 }
                 return Ok(());

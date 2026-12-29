@@ -123,7 +123,7 @@ impl Application {
         if let Some(line) = &line {
             let _ = self.append_log("info", line);
         }
-        line
+        crate::shared_tags::archive_line(line)
     }
     /// After an install (after the items), with map textures switched on: the
     /// installed project's map pictures applied (its problems are the line, not an error).
@@ -146,7 +146,7 @@ impl Application {
         if let Some(line) = &line {
             let _ = self.append_log("info", line);
         }
-        line
+        crate::shared_tags::archive_line(line)
     }
     pub fn inspect_project(&self, mut project: Project) -> Result<ProjectInspection> {
         self.with_pipeline("Analyze project", |service| {
@@ -157,10 +157,10 @@ impl Application {
             )?;
             // A picture the build could not stage stops Analyze here, naming its file.
             service.model.clock.measure("Check replacement pictures", None, |_| {
-                deadlock_components::service::check_pictures(&project, service.model.cancel)
+                deadlock_components::service::check_pictures(&project, std::path::Path::new(&service.model.settings.pak), service.model.cancel)
             })?;
             let report = if project.customization.model_enabled() {
-                let report = service.model.inspect(&mut project)?;
+                let report = service.model.inspect_for_build(&mut project)?;
                 project.meshes = report.project_mappings.clone();
                 project.materials = report.materials.clone();
                 InspectionDetails::Model(report)

@@ -485,6 +485,10 @@ impl Choice {
     }
 }
 
+/// What the names of a gun file's objects start with in the scene; must equal
+/// `weapon_source.py PREFIX`.
+const GUN_FILE_PREFIX: &str = "gun_file_";
+
 /// The left hand of a dual-wield hero.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Hand {
@@ -1112,6 +1116,142 @@ pub fn choice(options: &deadlock_project::PreparationOptions) -> Result<Choice> 
             Ok(choice)
         }
     }
+}
+
+/// Where and how one hand holds the fitted gun: every number of the Gun tab's Exact numbers.
+struct HandPlacement {
+    flip: bool,
+    turns: Vec3,
+    scale: f64,
+    offset: Vec3,
+}
+impl HandPlacement {
+    fn of(hand: &Choice) -> Self {
+        Self { flip: hand.flip, turns: [hand.roll, hand.pitch, hand.yaw], scale: hand.scale, offset: hand.offset }
+    }
+    /// Equal up to rounding; angles a whole turn apart are the same.
+    fn same(&self, other: &Self) -> bool {
+        const TOLERANCE: f64 = 1e-4;
+        let near = |a: f64, b: f64| (a - b).abs() <= TOLERANCE;
+        let turned = |a: f64, b: f64| {
+            let apart = (a - b).rem_euclid(360.);
+            apart.min(360. - apart) <= TOLERANCE
+        };
+        self.flip == other.flip
+            && near(self.scale, other.scale)
+            && self.turns.iter().zip(other.turns).all(|(a, b)| turned(*a, b))
+            && self.offset.iter().zip(other.offset).all(|(a, b)| near(*a, b))
+    }
+}
+/// The stored gun choice, or None without one. A stored null is a value never set; a choice that
+/// cannot be read is none.
+fn stored_choice(options: &deadlock_project::PreparationOptions) -> Option<Choice> {
+    let mut value = options.values.get("weapon")?.clone();
+    let stored = value.as_object_mut()?;
+    stored.retain(|_, v| !v.is_null());
+    if let Some(left) = stored.get_mut("left").and_then(serde_json::Value::as_object_mut) {
+        left.retain(|_, v| !v.is_null());
+    }
+    serde_json::from_value(value).ok()
+}
+/// The stored gun choice when it fits a gun of the user's (as `plan_choice` reads it), so its
+/// placement counts.
+fn placed_choice(options: &deadlock_project::PreparationOptions, weapon_model: bool) -> Option<Choice> {
+    stored_choice(options).filter(|choice| !choice.objects.is_empty() && (weapon_model || (choice.enabled && choice.action == "replace")))
+}
+/// Whether the conversion fitted a gun to the left hand, by its weapon receipt.
+fn left_fitted(audit: Option<&serde_json::Value>) -> bool {
+    let hands = audit.and_then(|a| a.get("hands")).and_then(serde_json::Value::as_array);
+    hands.is_some_and(|hands| hands.iter().any(|h| h.get("side").and_then(serde_json::Value::as_str) == Some("left")))
+}
+/// Whether the gun's placement in `now` differs from the one a conversion with the options `was`
+/// used, in a hand that holds a gun of the user's in both. `audit` is the conversion's weapon
+/// receipt: a left hand counts only when the conversion fitted a gun to it.
+pub fn placement_changed(was: &deadlock_project::PreparationOptions, now: &deadlock_project::PreparationOptions, audit: Option<&serde_json::Value>, weapon_model: bool) -> bool {
+    let (Some(was), Some(now)) = (placed_choice(was, weapon_model), placed_choice(now, weapon_model)) else { return false };
+    let changed = |was: &Choice, now: &Choice| !HandPlacement::of(was).same(&HandPlacement::of(now));
+    changed(&was, &now) || (left_fitted(audit) && !was.left.keep && !now.left.keep && changed(&was.for_left(), &now.for_left()))
+}
+
+/// What a gun choice does with the gun (as `plan_choice` reads it).
+#[derive(PartialEq)]
+enum Use {
+    /// The gun stays part of the model as it is.
+    Untouched,
+    LeftOut,
+    Fitted,
+}
+impl Use {
+    /// None for an action this version does not know.
+    fn of(choice: &Choice, weapon_model: bool) -> Option<Self> {
+        match choice.action.as_str() {
+            _ if weapon_model => Some(Self::Fitted),
+            "" | "keep" | "replace" | "remove" if !choice.enabled => Some(Self::Untouched),
+            "" | "keep" => Some(Self::Untouched),
+            "remove" => Some(Self::LeftOut),
+            "replace" => Some(Self::Fitted),
+            _ => None,
+        }
+    }
+}
+/// Whether a gun choice other than the placement (`placement_changed`) differs in `now` from the
+/// one a conversion with the options `was` used, in a way that changes the prepared model: what
+/// happens to the gun, which objects are the gun, its size choice, joined parts, skinning and bone,
+/// and the left hand's gun of a hero with two. A record without a gun choice, and a choice that
+/// cannot be read, are not compared. `audit` is the conversion's weapon receipt; `two_guns` tells
+/// whether the hero has a gun in each hand, asked only when the receipt cannot tell.
+pub fn choices_changed(was: &deadlock_project::PreparationOptions, now: &deadlock_project::PreparationOptions, audit: Option<&serde_json::Value>, weapon_model: bool, two_guns: impl Fn() -> bool) -> bool {
+    let set = |options: &deadlock_project::PreparationOptions| options.values.get("weapon").is_some_and(|v| !v.is_null());
+    if !set(was) {
+        return false;
+    }
+    let gun_file = was.values.get("weapon_source").and_then(serde_json::Value::as_str).is_some_and(|file| !file.trim().is_empty());
+    let Some(was) = stored_choice(was) else { return false };
+    let Some(now) = (if set(now) { stored_choice(now) } else { Some(Choice::default()) }) else { return false };
+    let (Some(did), Some(does)) = (Use::of(&was, weapon_model), Use::of(&now, weapon_model)) else { return false };
+    if did != does {
+        return true;
+    }
+    match did {
+        Use::Untouched => return false,
+        Use::LeftOut => {
+            // A gun file's guns are left out whether they are chosen or not (`Plan::drop`).
+            let gone = |c: &Choice| -> BTreeSet<String> {
+                c.objects.iter().chain(&c.left.objects).filter(|name| !(gun_file && name.starts_with(GUN_FILE_PREFIX))).cloned().collect()
+            };
+            return gone(&was) != gone(&now);
+        }
+        Use::Fitted => {}
+    }
+    let hand_changed = |was: &Choice, now: &Choice, one_bone: bool| {
+        let objects = |c: &Choice| c.objects.iter().cloned().collect::<BTreeSet<_>>();
+        let keeps_size = |c: &Choice| c.fit == "keep_size";
+        // A chosen bone holds the whole gun, whatever the skinning choice says.
+        let rigid = |c: &Choice| c.bone.is_empty() && !one_bone && c.skin == "rigid";
+        objects(was) != objects(now)
+            || keeps_size(was) != keeps_size(now)
+            || (was.objects.len() > 1 && was.merge != now.merge)
+            || was.bone != now.bone
+            || rigid(was) != rigid(now)
+    };
+    // The receipt's skinning is the right (or only) gun's: one that already followed one bone does
+    // so with either skinning choice.
+    let one_bone = audit.and_then(|a| a.get("skin")).and_then(serde_json::Value::as_str) == Some("rigid") && was.skin != "rigid";
+    if hand_changed(&was, &now, one_bone && !left_fitted(audit)) {
+        return true;
+    }
+    if weapon_model {
+        return false;
+    }
+    if was.left.keep {
+        return !now.left.keep && two_guns();
+    }
+    // Without a gun of its own the left hand holds a copy of the right one.
+    let left = |c: &Choice| {
+        let own = c.for_left();
+        if own.objects.is_empty() { Choice { objects: c.objects.clone(), ..own } } else { own }
+    };
+    left_fitted(audit) && (now.left.keep || hand_changed(&left(&was), &left(&now), false))
 }
 
 /// Compute the source->target fit for the chosen gun.
@@ -2488,6 +2628,11 @@ mod tests {
             side: side.map(str::to_string), hints: Hints::default(), shape: Shape::default(),
         }
     }
+    #[test]
+    fn a_gun_files_objects_are_named_as_blender_names_them() {
+        assert!(include_str!("../resources/blender/weapon_source.py").contains(&format!("\nPREFIX = '{GUN_FILE_PREFIX}'")));
+    }
+
     fn dual_reference() -> Reference {
         let right = pistol([-10., 0., 0.], [0., 0., 1.], [1., 0., 0.], 40.);
         let left = pistol([10., 0., 0.], [0., 0., 1.], [1., 0., 0.], 40.);

@@ -11,9 +11,9 @@
 //! is a clip that cannot be read. Each pose places the hero's own skeleton
 //! from the clip's bone values (a bone the clip does not hold keeps its rest).
 use crate::invalid;
-use deadlock_core::{CancellationToken, Result};
+use deadlock_core::{CancellationToken, CoreError, Result};
 use deadlock_preparation::clip_decode::{self, Clip, Local};
-use deadlock_preparation::own_arms::{HeroPoses, Pose, PoseFrame, CLIP_TIMES, POSES_POLICY};
+use deadlock_preparation::own_arms::{Fallback, HeroPoses, Pose, PoseFrame, CLIP_TIMES, POSES_POLICY};
 use deadlock_skeleton::Skeleton;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -68,7 +68,23 @@ fn stem(path: &str) -> String {
 
 /// The hero's arm poses (`HeroPoses`) for the model's own arms; `roles` are
 /// the hero's body roles its arm bones are found by (`own_arms::hero_roles`).
+/// Refused when one of the game's files could not be read: poses of only some
+/// of the clips would set the arms another way.
 pub fn sample(archive: &deadlock_vpk::Vpk, hero_model: &str, skeleton: &Skeleton, roles: &BTreeMap<String, String>, cancel: &CancellationToken) -> Result<HeroPoses> {
+    deadlock_components::unread::whole(archive, || sample_clips(archive, hero_model, skeleton, roles, cancel))
+}
+/// `sample` from the game's package `pak`; without them, what the preparation says of it and the error.
+pub fn from_game(pak: &std::path::Path, hero_model: &str, skeleton: &Skeleton, roles: &BTreeMap<String, String>, cancel: &CancellationToken) -> std::result::Result<HeroPoses, (Fallback, CoreError)> {
+    let archive = deadlock_vpk::Vpk::open(pak).map_err(|error| {
+        let reason = if deadlock_components::unread::held(&error) { Fallback::GameUnread } else { Fallback::Poses };
+        (reason, deadlock_components::unread::game_archive(pak, error))
+    })?;
+    sample(&archive, hero_model, skeleton, roles, cancel).map_err(|error| {
+        let unread = matches!(&error, CoreError::Integrity(text) if text.starts_with(deadlock_components::unread::UNREAD));
+        (if unread { Fallback::GameUnread } else { Fallback::Poses }, error)
+    })
+}
+fn sample_clips(archive: &deadlock_vpk::Vpk, hero_model: &str, skeleton: &Skeleton, roles: &BTreeMap<String, String>, cancel: &CancellationToken) -> Result<HeroPoses> {
     let wanted: BTreeSet<String> = deadlock_preparation::own_arms::pose_bones(skeleton, roles).into_iter().collect();
     let catalog = deadlock_components::motion::catalog(archive, hero_model, cancel, |_| {})?;
     let mut clips: Vec<String> = catalog.iter().filter(|c| c.details.graph_named && c.details.derived_from.is_none()).map(|c| c.row.target.clone()).collect();

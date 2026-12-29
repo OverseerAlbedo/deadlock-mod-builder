@@ -433,6 +433,7 @@ export interface EffectEditedTree {
  */
 export const EFFECTS_NOT_LOADED = 'The effect list is not loaded. Open Extras → Effects again';
 export const EFFECTS_GAME_CHANGED = 'The game files changed since the effects were loaded. Click Reload assets in Extras';
+export const EFFECTS_UNREAD = "Some of the game's files could not be read, for example because the game is being updated";
 /** `message` starts with this when a preview names an effect the loaded list does not have. */
 export const EFFECT_UNKNOWN_PREFIX = "This effect is not one of this hero's effects. Load the effects again";
 /** A 3D part's kind note when its Tint is offered (Rust `effect_trees::NO_OWN_COLOR_NOTE`). */

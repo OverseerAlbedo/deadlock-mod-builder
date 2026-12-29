@@ -8,8 +8,11 @@
 //! - unnamed pieces hanging from an arm or leg joint ([`LIMB_LINES`]), when
 //!   they hang ([`LIMB_HANG_SHARE`]) and stand clear of the limb
 //!   ([`LIMB_GAP`], [`LIMB_TIP_GAP`]; from a hand or foot also
-//!   [`EXTREMITY_DEGREES`] off the limb's direction), so twist and helper bones,
-//!   fingers and toes never count;
+//!   [`EXTREMITY_DEGREES`] off the limb's direction and no finger or toe by
+//!   name, [`DIGIT_HINTS`], [`PINYIN_DIGIT_HINTS`], and the everyday words
+//!   [`EVERYDAY_DIGIT_HINTS`], [`PINYIN_EVERYDAY_DIGIT_HINTS`] among fingers
+//!   named the same way), so twist and helper bones, fingers and toes never
+//!   count;
 //! - unnamed pieces with short side pieces ([`SIDE_PIECE_BONES`],
 //!   [`SIDE_PIECE_REACH`]) and several chains hanging from one shared joint;
 //! - pieces named with the words [`HINTS`];
@@ -82,6 +85,29 @@ pub const LIMB_GAP: f64 = 0.1;
 pub const LIMB_TIP_GAP: f64 = 0.25;
 /// A piece on a hand or foot leaves the limb's direction by at least this many degrees.
 pub const EXTREMITY_DEGREES: f64 = 30.;
+/// A piece on a hand or foot is no finger or toe (a thumb leaves the hand's
+/// direction too). The rule reads names by their own parts: any character
+/// other than an ASCII letter or digit separates them, as does camel case;
+/// ASCII words count as whole name parts or, from five letters on, anywhere.
+/// Words that always name a finger or toe (the others anywhere in the name):
+pub const DIGIT_HINTS: [&str; 8] = ["thumb", "finger", "pinky", "pinkie", "toe", "toes", "指", "趾"];
+/// Pinyin names of a finger or toe, ending name parts joined in a row
+/// (MuZhi, Shi_Zhi, Wumingzhi, Jt_XiaoMuZhi, damuzhi).
+pub const PINYIN_DIGIT_HINTS: [&str; 7] = ["muzhi", "shizhi", "zhongzhi", "wumingzhi", "xiaozhi", "shouzhi", "jiaozhi"];
+/// Everyday words that also name fingers (a ring on a chain, a tie's middle
+/// bone): they name one only when another bone below the same hand or foot,
+/// off the piece's main line, carries a finger word of [`FINGER_NAME_HINTS`]
+/// that the line does not carry (the hand's fingers are named that way), and
+/// the line has no name of its own beside them (`own_piece_name`: a Ring_Chain
+/// on a hand that has its ring finger, or beside a Middle_Tie on a hand
+/// without fingers).
+pub const EVERYDAY_DIGIT_HINTS: [&str; 5] = ["index", "middle", "mid", "ring", "little"];
+/// The finger names of the schemes that name fingers by words.
+pub const FINGER_NAME_HINTS: [&str; 8] = ["thumb", "index", "middle", "mid", "ring", "pinky", "pinkie", "little"];
+/// The pinyin word for finger, toe and branch, ending a name part (ShuZhi):
+/// it names a finger only when another bone below the same hand or foot,
+/// outside the piece, has a name part ending in it too.
+pub const PINYIN_EVERYDAY_DIGIT_HINTS: [&str; 1] = ["zhi"];
 /// The limb roles a piece may hang from, each with the two role joints whose
 /// line is that limb (a hand continues the forearm, a foot the shin).
 pub const LIMB_LINES: [(&str, &str, &str); 12] = [

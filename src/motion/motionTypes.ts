@@ -43,7 +43,10 @@ export interface ClipBone { name: string; parent: number; position: [number, num
 export interface ClipPacket { header: { bones: ClipBone[]; clips: PlayedClip[]; own_arms_at_rest?: boolean }; data: Float32Array }
 
 /** The Motion page's list of the hero's clips (Rust `clips::MotionCatalog`). */
-export interface MotionCatalog { hero_path: string; animations: import('../components/AssetCatalog').AnimationEntry[];
+export interface MotionCatalog { hero_path: string;
+  /** How many of the game's files could not be read for this list; 0 or absent: whole. */
+  unread?: number;
+  animations: import('../components/AssetCatalog').AnimationEntry[];
   /** The camera of the hero selection screen, when the game's maps give one for this hero. */
   select_view?: import('./selectView').SelectView;
   /** The game holds this hero's cloth still on its menu screens: the hero's own model has cloth and does not set it free there. */

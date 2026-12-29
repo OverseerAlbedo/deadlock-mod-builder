@@ -21,13 +21,21 @@ and choice.
 | Setup | Deadlock, Blender, Source 2 Viewer CLI and Reduced CSDK 13 (once, in Settings or the new-user guide). |
 | 1. Character & model | Pick the hero model to replace, your model file and, optionally, a gun file. |
 | 2. Prepare model | Turn your file into a DMX bound to the hero's exact skeleton. |
-| 3. Appearance & weapons | Tabs for materials, face, the gun, and accessories and props; the model, mesh options, texture folder and saved inputs are menus in the top bar. |
+| 3. Appearance & weapons | Tabs for materials, the gun, face, and accessories and props; the model, mesh options, texture folder and (in Expert) saved inputs are menus in the page's head. |
 | 4. Mesh mapping | Which of your meshes each part of the hero shows, with a live preview of the model as the game will show it; **Analyze and continue**. |
 | 5. Physics & preview | Secondary motion (hair, cloth, breasts, gun charms) and a 3D view of the prepared character. |
 | 6. Build & install | Inspect the project, compile the model and materials, pack the VPK and install it. |
 
 Blender runs in the background as a geometry engine. Your own file is never
 written.
+
+The pages share one plan: the step and its state in the head, the page's parts,
+where it has several, as a row of boxes that show their current value (called
+tabs here), the 3D view on the left where the page has one (above the rest in a
+narrow window), and the main button
+in the bar at the foot. **Explanations** in the head chooses **Full** or **Short** explaining
+text; Short folds it behind a **?**, while errors, warnings and values always
+show.
 
 ### Simple and Expert
 
@@ -47,7 +55,11 @@ game*, *Alternate*, *Not playable yet* or *In development*. Analyze warns when a
 project targets an *In development* model.
 
 A Blender, FBX, glTF or MMD (.pmx, .pmd) model goes straight to step 2 and is
-prepared automatically. A DMX is analysed as it is.
+prepared automatically. A DMX is analyzed as it is.
+
+**Setup progress**, under the three cards, shows which areas are ready. Its
+**Replacement model** row reads **Needs attention** when a build would stop
+because of the prepared model, with the reason and a button.
 
 ### 2. Prepare model
 
@@ -60,17 +72,23 @@ objects) run it again by themselves. A project that is already prepared, or that
 started from a DMX, says so and offers to continue.
 
 Before your model is checked, the page shows the model file, the optional gun
-file and the start buttons. After the check, a bar at the top names the file
-with its bones, meshes and vertices, and holds four menus: **Model file &
+file and the start buttons. After the check, the head of the page names the file
+with its bones, meshes and vertices, and holds its menus: **Model file &
 orientation** (the file, the orientation and the start buttons), the
 preparation mode, **Scene objects** and **Notes** (the inspection notes and
 **Re-detect body mapping**). Anything that needs a look, such as a file without
-a skeleton, is shown under the bar. The five tabs (**Body roles**, **Moving
-parts**, **Joint matches**, **Gun**, **Fit & review**) each show a short status;
-a model with shape keys has a sixth, **Shape keys**, between Gun and Fit &
-review.
+a skeleton, is shown under the head. The tabs stand in two groups: **You set**
+holds **Gun**, **Shape keys** (only for a model with shape keys), **Moving
+parts** and **Fit & review**, and **Found automatically** holds **Body roles**
+and **Joint matches**. Each shows a short status.
 
-Prepare model has one **3D view**, on the left of every tab, with three modes:
+When you change a choice after the model was prepared, the bar at the foot says
+that your choices changed since then, and a build waits until you click
+**Prepare model** again. The page also names your model file when it, or an
+image it uses, changed on disk.
+
+Prepare model has one **3D view**, beside every tab (above it in a narrow
+window), with three modes:
 *Your model* (the source file and its own animation), *Joint check* (the
 mapping viewer) and *Result* (the converted model). The Result view draws its
 grid at the game's floor, not at the model's lowest point.
@@ -80,7 +98,7 @@ labels the joints of the chosen body region (and always the selected one; a
 click selects that joint), **Joint matches** labels the selected bone, and
 **Moving parts** labels each kept group (a click finds it in the list). The
 surface the selected joint's or bone's bone moves lights up, also while a
-movement test bends the model; the line under the view says what is lit, or
+movement test bends the model; the line at the top of the view says what is lit, or
 that the bone moves no part of the model. **Show what it moves** turns this
 off.
 
@@ -98,8 +116,14 @@ view of your model that follows the sliders. **Fit & review**
 groups its choices as **Proportions** (Model fitting), **Feet** (Feet on the
 floor, foot direction), **Legs** (Leg joints), **Arms & hands** (arm skinning, arm alignment, finger bend, finger
 joints, skin influences) and, for a model with its own skeleton,
-**Face in the game** (Beta); each chip shows the current choice and opens
+**Face in the game** (Beta); each box shows the current choice and opens
 its group.
+
+**Character size** (under **Proportions**, with **Preserve source proportions**)
+makes the whole character smaller or larger, from 80% to 125%. 100% is the size
+the app gives by itself, from the height of the head joint; hair and hats are
+not counted. At another size the card names the **Leg joints** choice that keeps
+the hips, knees and ankles on the hero's joints.
 
 Preparation has two phases:
 
@@ -126,7 +150,7 @@ results are checked again by the next Build or Analyze. When nothing is left
 you can build directly, because the build checks the project again before it
 starts. Choosing another model or hero clears the list.
 
-**Installed mods**, lower on Build & install, lists every VPK in the game's
+**Installed mods**, a tab of its own on Build & install, lists every VPK in the game's
 `addons` folder and what it changes; see
 [Installed mods](PROJECTS.md#installed-mods).
 
@@ -157,7 +181,7 @@ there and inspect again.
 | Mirrored (negative scale) objects | Transform baked into the geometry, normals recomputed. |
 | Empty material slots | A placeholder material is assigned. |
 | Vertices without bone weights | Copy the nearest weighted vertex. |
-| Bone weights but no skeleton (the armature was deleted or not saved with the mesh) | A notice under the top bar of Prepare model and on **Body roles**. The file is prepared as a model without a skeleton: the saved weights are left out and new ones are made from joint positions estimated from the body's shape. Choose a file that includes the skeleton (an FBX or the original model), or add the skeleton back in Blender and save. |
+| Bone weights but no skeleton (the armature was deleted or not saved with the mesh) | A notice under the head of Prepare model and on **Body roles**. The file is prepared as a model without a skeleton: the saved weights are left out and new ones are made from joint positions estimated from the body's shape. Choose a file that includes the skeleton (an FBX or the original model), or add the skeleton back in Blender and save. |
 | Collection instances, linked libraries | Made real and local in the workspace copy. |
 | Multiple scenes in a `.blend` | The active scene is used. |
 | Missing, generated or sequence textures | Warning; the material keeps a flat color. |
@@ -224,11 +248,11 @@ material with a flat color. Preparing again later does not need the add-on.
 
 Bone names are tried first (Mixamo, Unreal, Biped, VRM, MMD, DAZ, Character
 Creator, Rigify DEF and common variants). When names are missing, ambiguous or
-contradictory, the body is recognised from the shape of the skeleton; skirts or
+contradictory, the body is recognized from the shape of the skeleton; skirts or
 hair that reach the floor are not taken for legs. Left and right come from side
 tokens in the names (`.L`, `_l`, `Left`, `lShldr`, `左` and so on) when they
 agree, otherwise from the direction the toes point. An MMD rig with every bone
-renamed `node0` to `nodeN` is recognised the same as its named version. Your
+renamed `node0` to `nodeN` is recognized the same as its named version. Your
 choices in **Body roles** always win.
 
 Extra leg bones that carry skin next to the legs (an MMD rig's 足D, ひざD and
@@ -336,7 +360,7 @@ joints and ride with the hand; when your model's palm is longer or shorter than
 the hero's, the fingers can then bend in the wrong places and splay on the gun.
 It applies only with **Align arms to hero joints**, which puts the hand on the
 hero's hand joint; with the arms not aligned the hand keeps its own place, so the
-tick is shown greyed out and the fingers stay with the hand. Match hero
+tick is shown grayed out and the fingers stay with the hand. Match hero
 proportions always places the finger joints on the hero's. The result
 notes say how far the joints moved and give both palm lengths. Projects prepared
 before this choice existed keep their prepared model until you prepare it again.
@@ -580,12 +604,12 @@ names keep exactly the name they had. Bone names are not changed.
 
 ## Mesh mapping
 
-![The Mesh mapping step with the live preview and the In game list](images/mesh-mapping.png)
-*Mesh mapping: the live preview of your model as the game will show it on the left, the suggestion and the In game list on the right.*
+![The Mesh mapping step with the live preview and the hero's parts in lanes](images/mesh-mapping.png)
+*Mesh mapping: the live preview of your model as the game will show it on the left, the hero's parts in lanes and the opened part on the right.*
 
 Mesh mapping is step 4, between Appearance & weapons and Physics & preview,
 because the movement preview needs it: an Analyze that meets a part without a
-choice stops before the moving parts. Every source mesh is a checkbox under each
+choice stops before the moving parts. Every source mesh can be ticked for each
 of the original model's render nodes. Prepared characters name their meshes after
 your source (Body, Face), not after the hero's render nodes, so the page offers
 a **suggested mapping**: all your meshes on the main body node and its lower
@@ -593,24 +617,30 @@ detail levels (also when only some of your meshes are named like the hero's
 parts), the original's other parts hidden, and its weapon parts (whatever they
 are named) and the things the hero carries (a turret being placed, a canister
 in the hand) kept. Nothing is applied until you click **Apply suggested
-mapping**, the green button at the top of the right-hand column; it turns plain
-once there is nothing left to apply. The **In game** list says, from the same
-rows, which of your meshes are **not shown in game** (no part uses them; its
-button adds them to the main node), which parts **need a choice**, which of
-your meshes are shown, and which parts of the hero are **kept** or **switched
-off**. The **Detail levels** strategy and its acknowledgement are on the same
-page.
+mapping**, the green button above the hero's parts; it turns plain
+once there is nothing left to apply.
 
-The preview on the left shows how your model turns out with the mapping as it
+Under it, **Parts of** the hero puts every part in a lane by what the game shows
+of it: **Needs a choice**, **Your meshes**, **Kept from** the hero or **Switched
+off**. Each part is a card with the buttons **Yours**, **Keep** and **Off**. One
+part is always open under the lanes, with its **Action**, the meshes it shows,
+your model's separate parts and the hero's own pieces. The strip **Not shown in
+game** holds your meshes that no part uses; its button adds them to the main
+node. A mesh the game draws as a plain shell (no image and no UV map) is marked
+there and is not added by itself. A search finds parts by the hero's names and
+by your meshes' names. The **Detail levels** strategy and its acknowledgement
+are on the same page.
+
+The preview shows how your model turns out with the mapping as it
 stands, and follows every tick and **Action** change at once, without an
-Analyze: your meshes in the accent colour, meshes no part shows in red outline,
+Analyze: your meshes in the accent color, meshes no part shows in red outline,
 parts that still need a choice in yellow, and a part set to **Disable** gone
 (faint with **Show switched-off parts**). The hero's own parts are drawn after
 they are loaded once: with **Show <hero>'s own parts**, by themselves with **Load
 3D previews automatically**, and by themselves whenever one of the hero's own
 pieces is kept (see below); a part set to **Keep original** is drawn as the
-hero's part. Pointing at a row lights its parts, and clicking a part marks its
-row. Parts the hero shows only while carrying something (another body-group
+hero's part. Pointing at a card lights its part, and clicking a part in the view
+opens its card. Parts the hero shows only while carrying something (another body-group
 choice) and a gun the game places by animation are not drawn; the page names
 them. Lower detail levels are not drawn.
 
@@ -628,15 +658,15 @@ animations move it onto a weapon bone (the crossbow from the back into the
 hands). Bags, backpacks, a mechanical arm, eyes, teeth and the like are not
 weapons and go with the body as before.
 
-Under a part that shows your meshes, **The hero's own pieces in this part**
-lists every piece with its size, a **weapon** tag where the rule says so, and a
+When a part that shows your meshes is open, **The hero's own pieces in this
+part** lists every piece with its size, a **weapon** tag where the rule says so, and a
 **Keep** switch. Weapons, and pieces the hero holds in a hand (tagged **held**),
 are kept by default; every other piece is off and can be kept by hand. When you fitted your own gun file on the bones a built-in gun
 uses, that gun is off by default so two guns are not drawn (a crossbow an
 ability shows stays on). A kept piece is the hero's own geometry with its own
 materials, moved by the hero's bones and animations as in the game, drawn beside
 your meshes in every detail level that shows them; it is listed as kept in the
-**In game** list and named by the suggestion, and the preview draws it as kept.
+lane **Kept from** the hero and named by the suggestion, and the preview draws it as kept.
 While a piece is kept (by default or by its switch), the page loads the hero's
 own parts by itself when it opens, once; a load that fails is not repeated by
 itself, and **Try again** loads them again.
@@ -649,7 +679,7 @@ before it can be installed.
 
 A model often comes as one mesh that also holds things you may not want in the
 game: a large ornament on the back, a cape, a hat. Analyze finds the parts of
-each of your meshes that are not connected to its main body, and under the part
+each of your meshes that are not connected to its main body. In the open part
 of the hero that shows the mesh, **Your model's separate parts** lists them,
 each with a **Keep** switch, on by default. The list is folded, with its count,
 while every part is kept. Pointing at a part lights it in the preview; a part
@@ -677,7 +707,7 @@ part off or on is a Mesh mapping change: Analyze again before building. A copy
 for another hero keeps your switches.
 
 **Analyze and continue** runs Analyze and goes on to Physics & preview. It is
-the main (coloured) button while the mapping, or anything else Analyze reads,
+the main (colored) button while the mapping, or anything else Analyze reads,
 changed since the last Analyze; when the analysis is current a click just goes
 on. When the new analysis still lists parts without a choice, the page stays
 open. Before the first Analyze the page offers **Analyze**, which lists the
@@ -690,7 +720,7 @@ checklist row and one line with a link to step 4.
 ### What counts as a moving part
 
 A bone chain becomes a selectable moving part when it has existing physics
-bindings, when it has a recognisable name (hair, ponytail, braid, ribbon, skirt,
+bindings, when it has a recognizable name (hair, ponytail, braid, ribbon, skirt,
 cape, tail, robe, sash, scarf, shawl, mantle, cloak, tassel, veil, and Japanese
 and Chinese equivalents), or when it is a long unnamed chain: at least three
 weighted bones in a single line, hanging from the pelvis, spine, chest, neck or
@@ -754,7 +784,7 @@ Build gives each moving part a type. You can change it under **Part type** on
   piece on one bone, or named bun, 団子, 丸子, 髻 or odango) are Rigid and follow the
   head.
 - **Tail.** Named tails, and unnamed long, round strands on the hips (four or
-  more weighted bones, not flat, not joined to other parts). A tail modelled
+  more weighted bones, not flat, not joined to other parts). A tail modeled
   level and straight past its base (as MMD models often are) hangs under
   gravity: its hold fades toward the tip and its travel allows a full hang.
 - **Ear.** Ear groups. On ears with three or more weighted joints, the base of
@@ -772,13 +802,13 @@ Build gives each moving part a type. You can change it under **Part type** on
   or accessory pieces that hang all round one arm or leg segment (such as
   sleeve pieces round a forearm, each at most 0.6 of the segment's length) form
   a ring: a piece of two or more joints keeps its root on the limb, and each
-  tip's travel limit is half the distance to its nearer neighbour's tip, so
+  tip's travel limit is half the distance to its nearer neighbor's tip, so
   the pieces do not swing through each other (Swing range scales it).
 - **Long skirt.** A panel that starts within 0.35 torso lengths of the pelvis,
   reaches 0.45 torso lengths below it and spans 0.6. A shorter panel (reaching
   0.4, spanning 0.5) joins the skirt when it shares mesh with it, panel by panel.
   Each skirt joint's travel is capped by the gap between its fabric and the
-  body. A panel modelled flared out (its weighted line at least 30° from straight
+  body. A panel modeled flared out (its weighted line at least 30° from straight
   down, such as a cape spread out from the waist) may also travel 0.8 of each
   joint's distance to where it would hang straight down, so it can fall.
   A cloak hanging from the chest (from a body bone that carries the arms, its
@@ -821,7 +851,7 @@ down (coat panels, sleeves, drapes), move as hanging pieces: a pull toward
 their place that fades toward the hem, part of the way to the values the
 game's own heroes give their sleeves and scarves, with a little drag, more
 gravity on long strips and a travel limit that grows with the distance from
-the root. Neighbouring columns of cloth whose mesh joins them stay together,
+the root. Neighboring columns of cloth whose mesh joins them stay together,
 sleeves and arm sheets get bend limits so they do not fold over themselves,
 and the joints of such pieces take their turn from the columns beside them or
 from the body bone they hang from, so the mesh on them does not twist or flip.
@@ -842,7 +872,7 @@ finds, not a breast-named pair that comes with the rig's own physics (also on a
 joint of its own, and not that joint), and no part typed Breast. A pair that
 hangs inside another moving part (a garment, or a joint with skin of its own
 that moves) moves with that part. Nothing else
-turns breast motion on; a saved choice is kept. Beside both switches, **Chest
+turns breast motion on; a saved choice is kept. With both switches, **Chest
 pair found** (green) or **No chest pair found** (red) says whether the check of
 the model found a chest pair, with breast motion on or off; on Physics &
 preview it reads the check of the prepared model. A pair the check finds that
@@ -909,8 +939,11 @@ and MMD rigid bodies. They are converted to the app's scale and used only when
 
 ### Fine-tune movement
 
-Physics & preview has four tabs beside the character preview: **Physics mode**,
-**Fine-tune**, **Moving parts** and **Tested cloth setup**. Fine-tune and Moving
+Physics & preview has four tabs, with the character preview beside them (above
+them in a narrow window):
+**Physics mode**, **Fine-tune**, **Moving parts** and **Tested cloth setup**.
+On **Physics mode**, **Default** stands on **Automatic secondary motion** when
+the model keeps moving parts, and otherwise on **Preserve original physics**. Fine-tune and Moving
 parts apply to **Automatic secondary motion**; in the other modes they say so
 and offer to switch. On **Fine-tune**, pick a part type found in the model (hair,
 streamers, tails, ears, cloth, long skirts, accessories, breasts, butt, gun
@@ -939,7 +972,7 @@ ignored, and Analyze says so.
 
 The per-part Movement choice (**Stiffer**, **More movement**) is applied first.
 The preset, **Saved presets**, **Save as preset** and **Reset all** sit in the
-bar at the top of the page. **Reset all** puts every slider back to automatic. Before the first Analyze,
+head of the page. **Reset all** puts every slider back to automatic. Before the first Analyze,
 every common part type is listed.
 
 The sliders are keyed by part type, not by moving part, so a saved preset fits
@@ -951,7 +984,7 @@ groups, parts and movement are made by the rules as they were.
 
 ### Movement preview
 
-**Movement**, in the bar above the character preview, plays the hero's own
+**Movement**, beside **Still** in the preview's bar, plays the hero's own
 clips on your prepared character at 1×, 0.75×, 0.5× or 0.25× and moves the
 moving parts with your Fine-tune values. The motions are **Stand**, **Run**,
 **Back**, **Left**, **Right** (running backwards and to each side), **Stop**,
@@ -978,13 +1011,13 @@ changed since the last Analyze, the Movement notice and that line each show one
 large **Analyze now** button (or **Go to Mesh mapping** while a part still needs
 a choice): what swings until then is from the last Analyze.
 
-Fine-tune lists every part type. A type your model had at the last Analyze
-shows how many parts it has; a type without a number is not in the model, and
-its values are kept for a model that has it. The list stays the same when a
+After an Analyze, Fine-tune lists the part types in two rows, **In your model**
+(with how many parts of each) and **Not in your model**; the values of the
+second row are kept for a model that has them. The list stays the same when a
 slider makes the analysis out of date.
 
-Both views of the preview show the colours of your assigned base-color images,
-with your colour edits; face details that are switched off are not drawn.
+Both views of the preview show the colors of your assigned base-color images,
+with your color edits; face details that are switched off are not drawn.
 **Solid** turns the textures off. The game's lighting, shaders and normal maps
 are not part of the preview.
 
@@ -1006,7 +1039,7 @@ those vertices and their materials are moved out of the body before the fit.
 
 ### The Gun tab
 
-The Gun tab summarises the hero's gun, your gun and what will happen, then
+The Gun tab summarizes the hero's gun, your gun and what will happen, then
 offers one choice as three cards:
 
 | Choice | Result |
@@ -1016,7 +1049,8 @@ offers one choice as three cards:
 | Keep my gun in the hand as an accessory | It follows the hand like any accessory, and the hero's gun stays too. |
 
 While your gun replaces the hero's, the fit preview with its adjust buttons
-takes the place of the page's 3D view, and the settings sit beside it. The Gun
+takes the place of the page's 3D view, and the settings sit beside it, or under
+it in a narrower window. The Gun
 tab of Appearance & weapons shows the same panel.
 
 For a dual-wield hero, **Right hand** and **Left hand** pick your gun for each.
@@ -1027,8 +1061,12 @@ left gun. **Swap hands** exchanges the two with their adjustments.
 
 A 3D preview updates by itself after every change: your right gun in amber, your
 left gun teal, the hero's guns see-through, and arrows along the line of fire.
-View buttons (Angled, Front, Side, Top) and Show buttons (the hand, **Both
-guns**, **Whole body**) frame it.
+View buttons (Angled, Front, Side, Top) and Show buttons (**Gun**, or the hand
+and **Both guns** for a hero with two guns, and **Whole body**) frame it.
+
+Three colored arrows stand on your gun: forward, up and right. Drag one and the
+gun follows the pointer along it, in steps of 0.25 inch; one drag is one Undo
+step, and Esc during a drag puts the gun back.
 
 **Pose: Holding / Rest** (Holding by default) shows the hero as it holds the gun
 in game. The fit itself is measured in the rest pose.
@@ -1038,8 +1076,8 @@ The adjust buttons (**Flip direction**, **Turn ⟲ 90°** and **Turn ⟳ 90°**,
 selected hand. **Both guns** moves a dual-wield hero's two guns together. Roll
 turns the gun around its barrel; pitch tilts the muzzle up and yaw turns it to
 the gun's right, both around the grip. **Advanced gun settings** holds size
-mode, skinning, the weapon bone, exact numbers per hand, the parts list and
-**Join each gun's parts into one mesh**.
+mode, skinning, the weapon bone and **Join each gun's parts into one mesh**.
+**Exact numbers** has the numbers per hand, with the parts list under it.
 
 ### How the fit works
 
@@ -1094,11 +1132,11 @@ runs the inspection again by itself.
 When the hero's gun is a separate model, the Gun tab's **Use my gun instead
 of the hero's** creates a gun project next to your project, prepares the gun and
 links it, so one VPK holds the character and the gun. The same preview and
-adjust buttons work on the gun project, and **Apply changes** makes the gun
-model again. **Appearance → Gun → Weapon model** (*Find this hero's weapon
+adjust buttons work on the gun project, and **Apply changes to …'s gun
+model** makes the gun model again. **Appearance & weapons → Gun → Weapon model** (*Find this hero's weapon
 models*, *Create weapon project*) remains for manual setups.
 
-A weapon project's source may be a gun-only file. When no object is recognisable
+A weapon project's source may be a gun-only file. When no object is recognizable
 as a gun (one unnamed, unrigged object such as `Cube`), the whole scene except
 ground planes and backdrops is offered as the gun. Without a rig, parts touching
 each other in a chain (barrel, suppressor) stay together.
@@ -1139,7 +1177,7 @@ hero. Lines other heroes say, and sounds other heroes also use, are marked
 Shared and need **Include this shared replacement** before they are built.
 
 To replace a sound, select it, listen to the original, and drop a WAV, MP3,
-FLAC or OGG file on the right or browse for one. **Include in build** keeps it
+FLAC or OGG file in its panel or browse for one. **Include in build** keeps it
 in the next build. Numbered copies of one sound are one row. Choose a variation
 to replace it on its own, or use **Replace all N variations with one file**;
 the page says which variations it could not set and why.
@@ -1297,11 +1335,12 @@ page; other pictures an ability uses stay in this list.
 **Extras → Items** lists the game's items from the game's own files: each
 item's name, category, tier and price come from the installed game, so the page
 follows game updates. Pick a category (Weapon, Vitality, Spirit, Legendary or
-Misc), find the item in its tier row or search for it, and drop a PNG or JPG on
-the right; square pictures work best. The icon editor's choices apply: fit
+Misc), find the item in its tier or search for it, select it, and drop a PNG or
+JPG in its panel (to the left of the items, or under them in a narrow window);
+square pictures work best. The icon editor's choices apply: fit
 inside, fill and crop, or stretch, **Include in build** and **Remove
 replacement**. Legendary holds the Street Brawl items; those the game has
-switched off are greyed out at the end and can still get an icon, ready in case
+switched off are grayed out at the end and can still get an icon, ready in case
 they come back. Misc holds the game's other item pictures, such as seasonal
 ones, and is hidden when there are none. Nothing about items is read until you
 open the page.
@@ -1312,7 +1351,7 @@ item changes of all your projects on this PC in one items file of its own in
 the game's `addons` folder. A project's changes reach it when you click
 **Apply item changes** on the page or install the project (no hero mod is
 built again for it); when two projects change the same item, the one applied
-later shows. The first time, the page is greyed under a notice that says so,
+later shows. The first time, the page is grayed under a notice that says so,
 accepted once on this PC. **Build & install → Installed mods** lists every
 applied change with its project, with **Back to the game's own** per change,
 **Reset all to default…** (two warnings) and **Make an item pack…**, which
@@ -1323,7 +1362,7 @@ working; their project's next build and install moves the changes out.
 ### Item names
 
 The same page renames an item. Select the item: its name is a field at the top
-of the panel on the right. Type the new name (up to 32 characters; the counter
+of its panel. Type the new name (up to 32 characters; the counter
 shows how many) and click **Save** or press Enter; **Cancel** or Esc drops what
 you typed. **Use the game's name** takes the rename off again. A renamed item
 shows its new name in the list (its tooltip also gives the game's name), the
@@ -1473,11 +1512,11 @@ stay where they are.
 ## Colors
 
 ![Extras → Colors with a material of the model selected](images/extras-colors.png)
-*Extras → Colors: your model's materials, the character in 3D, and the selected material's three tabs: Recolor parts, Whole material and Tint.*
+*Extras → Colors: the character in 3D, your model's materials, and the selected material's three tabs: Recolor parts, Whole material and Tint.*
 
-**Extras → Colors** is not part of preparation. It lists the materials on the
-left, shows the character in 3D in the middle (or a material's base color on
-the Texture tab), and edits the selected material on the right. Click a part of
+**Extras → Colors** is not part of preparation. It shows the character in 3D
+(or a material's base color on the Texture tab), lists the materials beside it
+(under it in a narrow window), and edits the selected material in a panel of its own. Click a part of
 the character to choose its material. Point at a material in the list and it
 lights up on the character; point at a part of the character and its row is
 marked in the list. The **Weapon** filter, beside **All** and **Changed** at the top of the
@@ -1494,7 +1533,7 @@ that has it. A new color is chosen in a color square with a hue strip; the
 picker also takes a hex value and keeps your recent colors, and **Exact
 values** holds the HSB or RGB sliders and typed values. Extras → Effects (the
 main color, a single color's replacement and a 3D part's **Tint**) and the hero
-tag colors of Select screen → Hero tags choose a color in the same square. **Undo** and **Redo** in the page's top bar are the project's own
+tag colors of Select screen → Hero tags choose a color in the same square. **Undo** and **Redo** in the row above the character are the project's own
 [Undo and Redo](PROJECTS.md#undo-and-redo) (Ctrl+Z, Ctrl+Y); a slider drag is
 one step.
 
@@ -1521,7 +1560,7 @@ so.
 
 With a replacement model the page edits the replacement's materials: tint, hue
 shift, saturation, brightness and color ranges. These are the same values as
-the surface changes of a material on the Appearance page's Materials tab,
+the surface changes of a material on the Materials tab of Appearance & weapons,
 which shows the color and links here (**Edit color in Extras → Colors**) and
 keeps roughness, metalness, opacity and glow as **Changes on top**. Color ranges need a base-color image (PNG, JPEG, TGA, TIFF or EXR); a
 plain base color takes the tint, hue, saturation and brightness. The preview
@@ -1534,7 +1573,7 @@ replacement model.
 A material can have up to 8 color ranges. Making one needs no button: the
 character is ready as soon as the page opens and, once a material is chosen,
 while its **Recolor parts** tab is open. Point at it (or at the image in
-the Texture view, which shows the whole image at every window size): what a
+the Texture tab, which shows the whole image at every window size): what a
 click would recolor lights up on the part under the pointer (it is outlined on
 the image), and a note at the pointer says which color it is, how much of its
 material it covers and what the click does. Click it. This works on every
@@ -1550,14 +1589,14 @@ color as it is; resting the pointer on another color offers to pick that one
 instead. The page sets the range for you:
 
 - It selects the clicked color's hue ±20°, its saturation ±35% (never below
-  10%, so grey and white stay out) and its brightness ±45% (shading keeps the
+  10%, so gray and white stay out) and its brightness ±45% (shading keeps the
   hue but changes brightness), with 25% softness.
 - It shifts the hue to the new color's and scales saturation and brightness by
   new ÷ clicked. A range can make a color at most twice as saturated or bright;
   past that the page shows the closest color it can make. It can always make a
-  color paler, darker, grey or black.
-- A grey, white or black spot has no hue of its own to shift, so it is given
-  the new color instead: the range selects the greys (or blacks) around the spot's
+  color paler, darker, gray or black.
+- A gray, white or black spot has no hue of its own to shift, so it is given
+  the new color instead: the range selects the grays (or blacks) around the spot's
   brightness, sets the new color's hue and strength, and keeps the light and
   shade.
 - A material whose image is one flat color has no color in it to pick out. The
@@ -1571,7 +1610,7 @@ mirrored halves of a model often do), and some pieces are large, such as a
 whole torso with the trousers. A spot on no part of the model recolors the
 color everywhere. This part only needs a base-color image.
 
-A project that uses a grey, white or black recolor or This part only is saved
+A project that uses a gray, white or black recolor or This part only is saved
 in a form that 0.13.0 and older cannot open (they stop with "Unsupported
 character extras version"); other projects are saved as before.
 
@@ -1579,7 +1618,7 @@ Each range card shows the two colors ("Blue → gold"), how much of the material
 it selects, **Use** and **Remove**, **Pick another color on the character**
 and **Change the new color…**. A range that selects nothing says why. Pointing
 at a card, or dragging one of its "What it selects" sliders, lights its pixels
-on the character (outlined in the Texture view). **Fine-tune this range** holds
+on the character (outlined on the Texture tab). **Fine-tune this range** holds
 every value: what it selects (hue, hue width, saturation and brightness ranges,
 softness) and what it changes it to (hue shift, saturation, brightness).
 **Set a range by hand** adds one to set by hand.
@@ -1604,7 +1643,7 @@ its base-color image before the hue shift, saturation and brightness.
 - Non-humanoid bodies (quadrupeds, characters without two legs and two arms),
   models whose limbs are not separated in the rest pose, and live rig controls
   that change the rest shape still need a manual source copy.
-- A separately modelled gun replaces the weapon model for every hero that shares
+- A separately modeled gun replaces the weapon model for every hero that shares
   that model.
 - Gun charms move only on guns that are part of the hero model.
 - Hero colors (without a replacement model) work only on `pbr.vfx` materials,

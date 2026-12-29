@@ -235,7 +235,8 @@ fn modified(path: &Path) -> Option<SystemTime> {
 
 /// Comparable form of a filesystem path (separators, case on Windows).
 fn key(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('\\', "/");
+    // A file chosen in a field is held in its long Windows spelling (`\\?\C:\…`) until the project is opened again.
+    let text = deadlock_core::safety::plain_path(path).to_string_lossy().replace('\\', "/");
     let text = text.trim_end_matches('/').to_owned();
     if cfg!(windows) {
         text.to_lowercase()
@@ -248,26 +249,30 @@ fn contains(parent: &Path, child: &str) -> bool {
     child == parent || child.starts_with(&format!("{parent}/"))
 }
 
+fn walk_references(value: &serde_json::Value, output: &mut BTreeSet<String>) {
+    match value {
+        serde_json::Value::String(text) => {
+            if deadlock_project::asset_paths::is_absolute(text) {
+                output.insert(key(Path::new(text)));
+            }
+        }
+        serde_json::Value::Array(values) => values.iter().for_each(|v| walk_references(v, output)),
+        serde_json::Value::Object(map) => map.values().for_each(|v| walk_references(v, output)),
+        _ => {}
+    }
+}
+
 /// Every absolute path a project mentions, in comparable form.
 pub fn references(project: &Project) -> BTreeSet<String> {
-    fn walk(value: &serde_json::Value, output: &mut BTreeSet<String>) {
-        match value {
-            serde_json::Value::String(text) => {
-                if deadlock_project::asset_paths::is_absolute(text) {
-                    output.insert(key(Path::new(text)));
-                }
-            }
-            serde_json::Value::Array(values) => values.iter().for_each(|v| walk(v, output)),
-            serde_json::Value::Object(map) => map.values().for_each(|v| walk(v, output)),
-            _ => {}
-        }
-    }
     let mut output = BTreeSet::new();
     if let Ok(value) = serde_json::to_value(project) {
-        walk(&value, &mut output);
+        walk_references(&value, &mut output);
     }
     output
 }
+
+/// The copies of a project that the builder keeps in its workspace folder.
+const WORKSPACE_COPIES: [&str; 2] = ["project.dmb.json", "last-project.dmb.json"];
 
 /// Projects that describe a workspace: the open project, saved files, and the
 /// snapshots the builder writes into the workspace itself.
@@ -283,7 +288,7 @@ fn describing_projects(root: &Path, known: Option<&KnownProject>) -> (Vec<Projec
             }
         }
     }
-    for name in ["project.dmb.json", "last-project.dmb.json"] {
+    for name in WORKSPACE_COPIES {
         let file = root.join(name);
         if file.is_file() {
             match Project::load(&file) {
@@ -297,6 +302,80 @@ fn describing_projects(root: &Path, known: Option<&KnownProject>) -> (Vec<Projec
 
 fn protected_paths(projects: &[Project]) -> BTreeSet<String> {
     projects.iter().flat_map(references).collect()
+}
+
+/// One state of a project the app knows, with every absolute path it names.
+#[derive(Debug, Clone, Default)]
+pub struct ProjectUse {
+    pub id: String,
+    pub name: String,
+    /// The saved project file; `None` for the open project's state in the app and for a
+    /// project known only by the copies the builder keeps in its workspace folder.
+    pub file: Option<PathBuf>,
+    /// The user has this project: it is open, or a saved file of it is known.
+    pub present: bool,
+    /// In comparable form (`references`).
+    pub references: BTreeSet<String>,
+}
+
+/// What a saved project file names: as the app reads it (a path saved relative to its file is
+/// made whole) and as it is written, so a file that is no longer accepted as a project still
+/// gives its paths. A file that cannot be read at all gives nothing.
+fn use_of_file(id: &str, file: &Path) -> ProjectUse {
+    let mut output = ProjectUse { id: id.to_owned(), ..Default::default() };
+    if let Some(value) = fs::read(file).ok().and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok()) {
+        output.name = value.get("name").and_then(|name| name.as_str()).unwrap_or_default().to_owned();
+        walk_references(&value, &mut output.references);
+    }
+    if let Ok(project) = Project::load(file) {
+        output.references.extend(references(&project));
+    }
+    output
+}
+
+/// Every project the app knows with the paths it names: the open one, every saved file, and,
+/// for a workspace folder without either (its project was never saved, or its file was moved),
+/// the copies the builder keeps in that folder. A project's own clean-up only knows its own
+/// files, so this is what tells it which of them another project still uses (a copy reads the
+/// first project's preparation report and, until it is prepared, may read its staged model).
+pub fn project_uses(settings: &Settings, known: &BTreeMap<String, KnownProject>) -> Vec<ProjectUse> {
+    let mut output = Vec::new();
+    for (id, project) in known {
+        if let Some(open) = &project.open {
+            output.push(ProjectUse { id: id.clone(), name: open.name.clone(), file: None, present: true, references: references(open) });
+        }
+        for file in &project.files {
+            output.push(ProjectUse { file: Some(file.clone()), present: true, ..use_of_file(id, file) });
+        }
+    }
+    let Ok(workspace) = workspace_root(settings) else { return output };
+    for (id, root) in top_level(&workspace) {
+        if !is_project_id(&id) || known.get(&id).is_some_and(|k| k.open.is_some() || !k.files.is_empty()) {
+            continue;
+        }
+        for file in WORKSPACE_COPIES.iter().map(|name| root.join(name)).filter(|file| file.is_file()) {
+            output.push(use_of_file(&id, &file));
+        }
+    }
+    output
+}
+
+/// The names of the projects that name `file`, without the project saved as `except`.
+pub fn projects_naming(uses: &[ProjectUse], file: &Path, except: &Path) -> Vec<String> {
+    let (file, except) = (key(file), key(except));
+    let mut names: Vec<String> = Vec::new();
+    for item in uses {
+        let own = item.file.as_deref().is_some_and(|saved| key(saved) == except);
+        if !own && item.references.contains(&file) && !names.contains(&item.name) {
+            names.push(item.name.clone());
+        }
+    }
+    names
+}
+
+/// Every path the projects name.
+pub fn named_paths(uses: &[ProjectUse]) -> BTreeSet<String> {
+    uses.iter().flat_map(|item| item.references.iter().cloned()).collect()
 }
 
 fn referenced(path: &Path, protected: &BTreeSet<String>) -> bool {
@@ -519,11 +598,13 @@ fn plan_project(
     root: &Path,
     compiler: &[PathBuf],
     known: Option<&KnownProject>,
+    named: &BTreeSet<String>,
     cancel: &CancellationToken,
 ) -> Result<(Plan, Vec<Project>)> {
     let retention = Retention::from_settings(settings);
     let (projects, complete) = describing_projects(root, known);
-    let protected = protected_paths(&projects);
+    let mut protected = protected_paths(&projects);
+    protected.extend(named.iter().cloned());
     let mut usage: BTreeMap<Kind, (u64, Vec<PathBuf>)> = BTreeMap::new();
     let mut removable: BTreeMap<Kind, Vec<PathBuf>> = BTreeMap::new();
     for (name, path) in top_level(root) {
@@ -586,6 +667,8 @@ pub fn report(
     cancel: &CancellationToken,
 ) -> Result<StorageReport> {
     let scan = scan(settings, known)?;
+    let uses = project_uses(settings, known);
+    let named = named_paths(&uses);
     let mut output = StorageReport {
         workspace: scan.workspace.to_string_lossy().into_owned(),
         ..Default::default()
@@ -597,7 +680,7 @@ pub fn report(
         let exists = root.is_dir();
         let compiler = scan.compiler.get(id).cloned().unwrap_or_default();
         let known_project = known.get(id);
-        let (plan, projects) = plan_project(settings, &root, &compiler, known_project, cancel)?;
+        let (plan, projects) = plan_project(settings, &root, &compiler, known_project, &named, cancel)?;
         if let Some(key) = exists.then(|| shared_key_of(&root)).flatten() {
             shared_users.entry(key).or_default().push(id.clone());
         }
@@ -615,13 +698,13 @@ pub fn report(
                 reclaimable: reclaimable.min(*bytes),
             });
         }
-        let named = projects.first();
+        let described = projects.first();
         let open = known_project.is_some_and(|k| k.open.is_some());
         let file = known_project.and_then(|k| k.files.first());
         let project = ProjectStorage {
             id: id.clone(),
-            name: named.map(|p| p.name.clone()).unwrap_or_default(),
-            hero: named.map(|p| p.hero_name.clone()).unwrap_or_default(),
+            name: described.map(|p| p.name.clone()).unwrap_or_default(),
+            hero: described.map(|p| p.hero_name.clone()).unwrap_or_default(),
             project_file: file.map(|p| p.to_string_lossy().into_owned()),
             open,
             locked: root.join("build.lock").exists(),
@@ -715,10 +798,12 @@ fn removable_compiler(id: &str, folders: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 /// All stored data of one project: its compiler folders, then its workspace.
-/// Refused for an unknown or open project and for a workspace with a build lock.
+/// Refused for an unknown or open project, for a workspace with a build lock and while another
+/// project (`uses`) names a file in it that is there.
 fn remove_project(
     scan: &Scan,
     known: &BTreeMap<String, KnownProject>,
+    uses: &[ProjectUse],
     id: &str,
     result: &mut ClearResult,
     cancel: &CancellationToken,
@@ -738,6 +823,22 @@ fn remove_project(
         ));
     }
     let compiler = scan.compiler.get(id).cloned().unwrap_or_default();
+    let mut users: Vec<String> = Vec::new();
+    for item in uses.iter().filter(|item| item.id != id) {
+        let used = item.references.iter().any(|path| {
+            (contains(&root, path) || compiler.iter().any(|folder| contains(folder, path))) && Path::new(path).exists()
+        });
+        let name = format!("“{}”", if item.name.is_empty() { &item.id } else { &item.name });
+        if used && !users.contains(&name) {
+            users.push(name);
+        }
+    }
+    if !users.is_empty() {
+        return Err(crate::invalid(format!(
+            "Nothing was removed: files in this project's stored data are still used by {}. Open that project and prepare its model again, so that it has files of its own, then remove this data.",
+            users.join(", ")
+        )));
+    }
     remove_all(&removable_compiler(id, &compiler), result, cancel)?;
     if root.is_dir() {
         remove_all(&[root], result, cancel)?;
@@ -790,17 +891,21 @@ pub fn clear(
     cancel: &CancellationToken,
 ) -> Result<ClearResult> {
     let scan = scan(settings, known)?;
+    let uses = project_uses(settings, known);
+    let named = named_paths(&uses);
     let mut result = ClearResult::default();
     if request.remove_project {
         let id = request
             .project
             .as_deref()
             .ok_or_else(|| crate::invalid("Choose the project to remove."))?;
-        remove_project(&scan, known, id, &mut result, cancel)?;
+        remove_project(&scan, known, &uses, id, &mut result, cancel)?;
     }
     if !request.projects.is_empty() {
+        // Leftover data whose project is gone does not hold back a project removed with it.
+        let staying: Vec<ProjectUse> = uses.iter().filter(|item| item.present || !request.projects.contains(&item.id)).cloned().collect();
         remove_projects(&request.projects, &mut result, cancel, |id, result| {
-            remove_project(&scan, known, id, result, cancel)
+            remove_project(&scan, known, &staying, id, result, cancel)
         });
     }
     if !request.kinds.is_empty() {
@@ -818,7 +923,7 @@ pub fn clear(
                 continue;
             }
             let compiler = scan.compiler.get(id).cloned().unwrap_or_default();
-            let (plan, _) = plan_project(settings, &root, &compiler, known.get(id), cancel)?;
+            let (plan, _) = plan_project(settings, &root, &compiler, known.get(id), &named, cancel)?;
             for kind in &request.kinds {
                 let paths = plan.removable.get(kind).cloned().unwrap_or_default();
                 let paths = if *kind == Kind::Compiler {
@@ -851,11 +956,13 @@ pub fn clear(
 /// results that no project uses. `keep` is the run just created.
 /// `current` are in-app states of the project (for example before and after
 /// Accept); `files` are its saved project files. Nothing is removed when a saved
-/// file cannot be read, because it might use any run.
+/// file cannot be read, because it might use any run. `named`: every path the projects
+/// the app knows name (`named_paths`), kept like its own.
 pub fn prune_preparation(
     settings: &Settings,
     current: &[&Project],
     files: &[PathBuf],
+    named: &BTreeSet<String>,
     keep: Option<&Path>,
     log: &dyn Fn(&str),
 ) {
@@ -875,7 +982,8 @@ pub fn prune_preparation(
         return;
     }
     projects.extend(current.iter().map(|p| (*p).clone()));
-    let protected = protected_paths(&projects);
+    let mut protected = protected_paths(&projects);
+    protected.extend(named.iter().cloned());
     let candidates =
         preparation_candidates(&root, &protected, keep, Retention::from_settings(settings));
     let mut result = ClearResult::default();
@@ -1019,6 +1127,82 @@ mod tests {
             preparation_candidates(root, &protected, Some(&prep.join("old")), keep_previous);
         found.sort();
         assert_eq!(found, vec![prep.join("previous"), used.join("prepared-b")]);
+    }
+
+    /// Keeping the reports copies read only ever removes LESS: whatever the layout, the run the
+    /// app works with and the retention, every folder removed with them is one that was removed
+    /// without them, or lies inside one; and with no copy it removes exactly the same.
+    #[test]
+    fn keeping_what_copies_read_only_ever_removes_less() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let prep = root.join("humanoid_preparation");
+        let runs = ["r0", "r1", "r2", "r3"];
+        for run in runs {
+            for result in ["prepared-1", "prepared-2", "prepared-3"] {
+                touch(&prep.join(run).join(result).join("report.json"), 10);
+                later();
+            }
+        }
+        let report = |run: &str, result: &str| key(&prep.join(run).join(result).join("report.json"));
+        let own = BTreeSet::from([report("r2", "prepared-3")]);
+        let copies = [report("r0", "prepared-1"), report("r1", "prepared-3"), report("r2", "prepared-1"), report("r3", "prepared-2")];
+        let inside = |path: &Path, of: &[PathBuf]| of.iter().any(|old| contains(old, &key(path)));
+        for keep in [None, Some(prep.join("r3")), Some(prep.join("r1"))] {
+            for keep_previous_preparation in [false, true] {
+                let retention = Retention { keep_backups: 1, keep_previous_preparation };
+                let before = preparation_candidates(root, &own, keep.as_deref(), retention);
+                for mask in 0..(1u32 << copies.len()) {
+                    let copied: BTreeSet<String> = copies.iter().enumerate().filter(|(i, _)| mask & (1 << i) != 0).map(|(_, c)| c.clone()).collect();
+                    let mut protected = own.clone();
+                    protected.extend(copied.iter().cloned());
+                    let after = preparation_candidates(root, &protected, keep.as_deref(), retention);
+                    if copied.is_empty() {
+                        assert_eq!(after, before);
+                    }
+                    for path in &after {
+                        assert!(inside(path, &before), "{} is removed only with the copies kept", path.display());
+                        assert!(!copied.iter().any(|c| contains(path, c)), "{} holds a report a copy reads", path.display());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Settings → Storage → Clear (Preparation) keeps a report a copy of the project still reads.
+    #[test]
+    fn clearing_preparation_keeps_what_a_copy_reads() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().join("workspaces");
+        let (first, copy) = ("0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210");
+        let prep = workspace.join(first).join("humanoid_preparation");
+        // Without a run to keep, the newest unused run stays ("newer"); older unused ones go.
+        for run in ["old", "newer", "used"] {
+            touch(&prep.join(run).join("prepared-1/report.json"), 10);
+            later();
+        }
+        let mut project = Project::default();
+        project.id = first.into();
+        project.preparation_report = prep.join("used/prepared-1/report.json").to_string_lossy().into_owned();
+        let mut copied = Project::default();
+        copied.id = copy.into();
+        copied.copied_report = prep.join("old/prepared-1/report.json").to_string_lossy().into_owned();
+        let file = temp.path().join("saved/copy.dmb.json");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, serde_json::to_vec(&copied).unwrap()).unwrap();
+        let known = BTreeMap::from([
+            (first.to_owned(), KnownProject { files: vec![], open: Some(project) }),
+            (copy.to_owned(), KnownProject { files: vec![file], open: None }),
+        ]);
+        let settings = Settings { keep_previous_preparation: false, ..settings(&workspace) };
+        let request = ClearRequest { project: Some(first.into()), kinds: vec![Kind::Preparation], ..Default::default() };
+        clear(&settings, &known, &request, &CancellationToken::new()).unwrap();
+        assert!(prep.join("old/prepared-1/report.json").is_file());
+        assert!(prep.join("newer").is_dir() && prep.join("used/prepared-1/report.json").is_file());
+        // Without the copy the unused run goes, as before.
+        let alone = BTreeMap::from([(first.to_owned(), known[first].clone())]);
+        clear(&settings, &alone, &request, &CancellationToken::new()).unwrap();
+        assert!(!prep.join("old").exists());
     }
 
     #[test]
@@ -1250,6 +1434,77 @@ mod tests {
         assert!(!workspace.join(first).exists() && !workspace.join(last).exists() && !compiler.exists());
         assert!(workspace.join(locked).join("split-dmx/a.dmx").is_file());
         assert!(workspace.join(open).join("split-dmx/a.dmx").is_file());
+    }
+
+    /// Removing a project whole is refused while another project names a file in its folder that
+    /// is there: a saved copy, an open one that was never saved, and one known only by the copy
+    /// the builder keeps in its workspace. The refusal names that project and removes nothing.
+    #[test]
+    fn a_project_another_one_still_reads_from_is_not_removed() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().join("ws");
+        let (first, second) = ("11111111111111111111111111111111", "22222222222222222222222222222222");
+        let model = workspace.join(first).join("humanoid_preparation/run/source/model.glb");
+        touch(&model, 10);
+        let settings = settings(&workspace);
+        let request = ClearRequest { project: Some(first.into()), remove_project: true, ..Default::default() };
+        let mut copy = Project::default();
+        copy.id = second.into();
+        copy.name = "Second".into();
+        copy.preparation_source = model.to_string_lossy().into_owned();
+        let saved = temp.path().join("saved/second.dmb.json");
+        fs::create_dir_all(saved.parent().unwrap()).unwrap();
+        fs::write(&saved, serde_json::to_vec(&copy).unwrap()).unwrap();
+        let by_file = BTreeMap::from([(second.to_owned(), KnownProject { files: vec![saved.clone()], open: None })]);
+        let by_open = BTreeMap::from([(second.to_owned(), KnownProject { files: vec![], open: Some(copy.clone()) })]);
+        for known in [&by_file, &by_open] {
+            let error = clear(&settings, known, &request, &CancellationToken::new()).unwrap_err().to_string();
+            assert!(error.contains("still used by “Second”."), "{error}");
+            assert!(model.is_file());
+            // Among several, it is the one that stays.
+            let several = ClearRequest { projects: vec![first.into()], ..Default::default() };
+            let result = clear(&settings, known, &several, &CancellationToken::new()).unwrap();
+            assert_eq!(result.projects_kept, vec![first.to_owned()]);
+            assert!(result.skipped[0].contains("“Second”") && model.is_file());
+        }
+        // Known only by the builder's copy: refused alone, removed together with that leftover.
+        fs::create_dir_all(workspace.join(second)).unwrap();
+        fs::copy(&saved, workspace.join(second).join("last-project.dmb.json")).unwrap();
+        let none = BTreeMap::new();
+        assert!(clear(&settings, &none, &request, &CancellationToken::new()).is_err());
+        assert!(model.is_file());
+        // A file that is not there holds nothing back; a project of its own files neither.
+        let mut own = copy.clone();
+        own.preparation_source = workspace.join(first).join("gone.glb").to_string_lossy().into_owned();
+        let by_own = BTreeMap::from([(second.to_owned(), KnownProject { files: vec![], open: Some(own) })]);
+        clear(&settings, &by_own, &request, &CancellationToken::new()).unwrap();
+        assert!(!workspace.join(first).exists());
+        touch(&model, 10);
+        let both = ClearRequest { projects: vec![first.into(), second.into()], ..Default::default() };
+        let result = clear(&settings, &none, &both, &CancellationToken::new()).unwrap();
+        assert_eq!(result.projects_removed, vec![first.to_owned(), second.to_owned()]);
+    }
+
+    /// Settings → Storage → Clear (Preparation) keeps the staged model another project reads.
+    #[test]
+    fn clearing_preparation_keeps_the_model_another_project_reads() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().join("ws");
+        let (first, second) = ("11111111111111111111111111111111", "22222222222222222222222222222222");
+        let prep = workspace.join(first).join("humanoid_preparation");
+        for run in ["read", "unused", "newest"] {
+            touch(&prep.join(run).join("source/model.glb"), 10);
+            later();
+        }
+        let mut other = Project::default();
+        other.id = second.into();
+        other.preparation_source = prep.join("read/source/model.glb").to_string_lossy().into_owned();
+        let known = BTreeMap::from([(second.to_owned(), KnownProject { files: vec![], open: Some(other) })]);
+        let settings = Settings { keep_previous_preparation: false, ..settings(&workspace) };
+        let request = ClearRequest { project: Some(first.into()), kinds: vec![Kind::Preparation], ..Default::default() };
+        clear(&settings, &known, &request, &CancellationToken::new()).unwrap();
+        assert!(prep.join("read/source/model.glb").is_file() && prep.join("newest").is_dir());
+        assert!(!prep.join("unused").exists());
     }
 
     /// A batch of one removes the same as the single removal.

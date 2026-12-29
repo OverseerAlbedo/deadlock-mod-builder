@@ -1,9 +1,11 @@
 // i18n-area: build
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { Project } from '../models';
 import type { HeroPiece, InspectionReport, OwnPart } from './models';
 import { tc, tp, useT } from '../i18n';
 import { T } from '../i18n/T';
 import { nameList } from './words';
+import { StudioOptionCards } from '../studio/StudioChoices';
 
 type Mapping = string | string[];
 export type Mappings = Record<string, Mapping>;
@@ -24,11 +26,41 @@ export function effectiveMappings(report: InspectionReport, saved: Mappings): Ma
   return result;
 }
 
-/** Source meshes that no render node uses. They would be missing in game. */
-export function unusedSourceMeshes(report: InspectionReport, saved: Mappings): string[] {
-  const used = new Set(Object.values(effectiveMappings(report, saved)).flatMap(mappedTargets));
+/** Whether a lower-detail level gets what its part shows, whatever its own row names (Rust `suggest_mappings`): with the
+ * detail levels reused (`strategy`), once its part has a choice. */
+const followsPart = (report: InspectionReport, effective: Mappings, node: { name: string; lower_lod: boolean }, strategy: string) =>
+  node.lower_lod && strategy === 'reuse' && effective[lodBase(node.name)] !== undefined && report.model.meshes.some(part => !part.lower_lod && part.name === lodBase(node.name));
+/** The rows as the build reads them: `effectiveMappings` with the levels that follow their part. */
+export function builtMappings(report: InspectionReport, saved: Mappings, strategy: string): Mappings {
+  const effective = effectiveMappings(report, saved), result = { ...effective };
+  for (const node of report.model.meshes) if (followsPart(report, effective, node, strategy)) result[node.name] = effective[lodBase(node.name)];
+  return result;
+}
+/** The meshes the game shows with these rows, a lower-detail level's too (it is seen from a distance). */
+function shownMeshes(report: InspectionReport, saved: Mappings, strategy: string): Set<string> {
+  return new Set(Object.values(builtMappings(report, saved, strategy)).flatMap(mappedTargets));
+}
+/** Source meshes that no part of the hero shows. They would be missing in game. */
+export function unusedSourceMeshes(report: InspectionReport, saved: Mappings, strategy = 'reuse'): string[] {
+  const used = shownMeshes(report, saved, strategy);
   return report.dmx.meshes.map(mesh => mesh.name).filter(name => !used.has(name));
 }
+
+/** The meshes of attached props that a build would refuse, as no part shows them. With a `fresh` analysis it is what that
+ * found; after a change the rows tell (`shownMeshes`), and the accessories that are replaced. */
+export function propsLeftOut(report: InspectionReport, project: Project, fresh: boolean): string[] {
+  const found = report.attached_props_left_out ?? [], names = report.attached_props ?? found;
+  if (fresh || !names.length) return found;
+  const shown = shownMeshes(report, project.meshes as Mappings, project.lod_strategy);
+  const {enabled, equipment} = project.customization;
+  if (enabled && equipment?.enabled) for (const row of equipment.meshes ?? []) if (row.action === 'replace') row.sources?.forEach(name => shown.add(name));
+  return names.filter(name => !shown.has(name));
+}
+/** What is said of attached props that no part shows. */
+export const propsLeftOutText = (names: string[]) => tp(names.length, { one: 'No part of the hero shows your attached prop: {names}. Add it in Mesh mapping.', other: 'No part of the hero shows your attached props: {names}. Add them in Mesh mapping.' }, { names: nameList(names) });
+
+/** What is said of meshes with moving parts that no part shows. */
+export const movingLeftOutText = (names: string[]) => tp(names.length, { one: 'Moving-part bones kept from your rig are only in meshes left out of the build: {names}. Add it in Mesh mapping.', other: 'Moving-part bones kept from your rig are only in meshes left out of the build: {names}. Add them in Mesh mapping.' }, { names: nameList(names) });
 
 const canonical = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 const weaponNode = (name: string) => /gun|weapon/.test(canonical(name));
@@ -75,14 +107,17 @@ export function addToMainNode(report: InspectionReport, saved: Mappings, meshes:
  * its detail levels show meshes and other source meshes are left over, the suggestion adds them
  * there. Analyze saves its own matches as the project's rows (`project_mappings`), so a row the
  * analysis matched cannot be told from one the user set: the suggestion only ever adds unused
- * meshes to rows that show meshes, and never removes or replaces what a row shows.
+ * meshes to rows that show meshes, and never removes or replaces what a row shows. A mesh named in
+ * `shells` (the game would draw it as a plain shell: no image and no UV map) is not added there; the
+ * first fill of a main node without a choice still gets every mesh.
  */
-export function suggestedMappings(report: InspectionReport, saved: Mappings, strategy: string): Mappings {
+export function suggestedMappings(report: InspectionReport, saved: Mappings, strategy: string, shells: readonly string[] = []): Mappings {
   const effective = effectiveMappings(report, saved);
   const nodes = report.model.meshes;
   const sources = report.dmx.meshes.map(mesh => mesh.name);
   const namedLikeNode = (source: string) => nodes.some(node => canonical(source) === canonical(node.name) || canonical(source) === canonical(lodBase(node.name)));
   const named = sources.length > 0 && sources.every(namedLikeNode);
+  const added = unusedSourceMeshes(report, saved, strategy).filter(name => !shells.includes(name));
 
   // The hero's own gun is kept unless a gun node shows the user's meshes, or the gun node named
   // as such is disabled. A part disabled on its own decides nothing for the others.
@@ -92,18 +127,17 @@ export function suggestedMappings(report: InspectionReport, saved: Mappings, str
 
   const result: Mappings = {};
   if (named || !main) return result;
-  const unused = unusedSourceMeshes(report, saved);
-  if (mappedTargets(effective[main.name]).length > 0 && unused.length > 0) {
+  if (mappedTargets(effective[main.name]).length > 0 && added.length > 0) {
     for (const node of nodes) {
       if (node.name !== main.name && !(node.lower_lod && lodBase(node.name) === main.name)) continue;
       const targets = mappedTargets(effective[node.name]);
-      if (targets.length === 0) continue;
-      const value = asMapping([...new Set([...targets, ...unused])]);
+      if (targets.length === 0 || added.every(name => targets.includes(name))) continue;
+      const value = asMapping([...new Set([...targets, ...added])]);
       if (value !== undefined) result[node.name] = value;
     }
   }
   for (const node of nodes.filter(node => !node.lower_lod && effective[node.name] === undefined)) {
-    const value = node.name === main.name ? asMapping(unused)
+    const value = node.name === main.name ? asMapping(unusedSourceMeshes(report, saved, strategy))
       : weaponNode(node.name) || node.carried || (node.gun_part && gunKept) ? '@keep' : '@disable';
     if (value !== undefined) result[node.name] = value;
   }
@@ -189,19 +223,19 @@ export function nodesNeedingChoice(report: InspectionReport, saved: Mappings): s
 }
 
 /** What the game shows with a mapping, read from the same rows the table edits (no analysis):
- * `missing` your meshes no render node uses, `choice` render nodes without a choice, `yours` your
- * meshes some render node shows, `kept` and `off` the hero's own parts kept or switched off
+ * `missing` your meshes no part shows, `choice` render nodes without a choice, `yours` your
+ * meshes some part shows (`shownMeshes`), `kept` and `off` the hero's own parts kept or switched off
  * (lower-detail levels are left out of those two; they follow their part), and `shows` the meshes
  * each render node shows; `pieces` the hero's own pieces kept beside your meshes. */
 export interface InGame { missing: string[]; choice: string[]; yours: string[]; kept: string[]; off: string[]; shows: Record<string, string[]>; pieces: KeptPiece[] }
-export function inGame(report: InspectionReport, saved: Mappings, choices: PieceChoices = {}): InGame {
-  const effective = effectiveMappings(report, saved);
+export function inGame(report: InspectionReport, saved: Mappings, choices: PieceChoices = {}, strategy = 'reuse'): InGame {
+  const effective = effectiveMappings(report, saved), built = builtMappings(report, saved, strategy);
   const shows: Record<string, string[]> = {};
-  for (const node of report.model.meshes) shows[node.name] = mappedTargets(effective[node.name]);
-  const used = new Set(Object.values(shows).flat());
+  for (const node of report.model.meshes) shows[node.name] = mappedTargets(built[node.name]);
   const base = report.model.meshes.filter(node => !node.lower_lod);
+  const used = shownMeshes(report, saved, strategy);
   return {
-    missing: unusedSourceMeshes(report, saved),
+    missing: unusedSourceMeshes(report, saved, strategy),
     choice: nodesNeedingChoice(report, saved),
     yours: report.dmx.meshes.map(mesh => mesh.name).filter(name => used.has(name)),
     kept: base.filter(node => effective[node.name] === '@keep').map(node => node.name),
@@ -211,211 +245,213 @@ export function inGame(report: InspectionReport, saved: Mappings, choices: Piece
   };
 }
 
-/** The suggestion's sentence: how many render nodes it sets and its first six rows ("node → what it shows"). */
-export function SuggestionText({ report, meshes, strategy = 'choose', pieces = {} }: { report: InspectionReport; meshes: Mappings; strategy?: string; pieces?: PieceChoices }) {
+/** The suggestion's rows of one part that get the same put together: a part and its lower-detail levels. A row that
+ * already shows meshes gets more of them (`added`: only those); a row without a choice gets its `value`. */
+interface SuggestedGroup { part: string; nodes: string[]; levels: number; value: Mapping; added: string[] }
+function suggestedGroups(report: InspectionReport, saved: Mappings, suggestion: Mappings): SuggestedGroup[] {
+  const effective = effectiveMappings(report, saved);
+  const lower = new Set(report.model.meshes.filter(node => node.lower_lod).map(node => node.name));
+  const groups = new Map<string, SuggestedGroup>();
+  for (const [name, value] of Object.entries(suggestion)) {
+    const part = lower.has(name) ? lodBase(name) : name, shown = mappedTargets(effective[name]);
+    const added = shown.length ? mappedTargets(value).filter(mesh => !shown.includes(mesh)) : [];
+    const key = JSON.stringify([part, added.length ? added : value, added.length > 0]);
+    const group = groups.get(key) ?? { part, nodes: [], levels: 0, value, added };
+    group.nodes.push(name); if (lower.has(name)) group.levels += 1;
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+/** A group's name: the part, the part and its lower-detail levels, or only its lower-detail levels. */
+const groupName = ({ part, nodes, levels }: SuggestedGroup) => levels === 0 ? part
+  : levels < nodes.length ? tp(levels, { one: '{part} and its lower-detail level', other: '{part} and its {count} lower-detail levels' }, { part })
+  : tp(levels, { one: '{count} lower-detail level of {part}', other: '{count} lower-detail levels of {part}' }, { part });
+
+/** Parts the suggestion's sentence names one by one; the rest are counted. */
+const NAMED_PARTS = 2;
+
+/** The suggestion in one short sentence of counts, from the rows it writes: how many of your meshes it adds to rows
+ * that already show some, and for the rows without a choice which part will show how many of your meshes, how many
+ * rows keep the hero's original or are switched off; then how many of the hero's own pieces stay. The names are in
+ * `SuggestionRows`. */
+export function SuggestionText({ report, meshes, suggestion, pieces = {} }: { report: InspectionReport; meshes: Mappings; suggestion: Mappings; pieces?: PieceChoices }) {
   const t = useT();
-  const effective = effectiveMappings(report, meshes);
-  const suggestion = suggestedMappings(report, meshes, strategy);
-  const suggested = Object.keys(suggestion);
-  if (!suggested.length) return null;
-  const shown = (name: string) => { const value = suggestion[name]; return value === undefined ? '' : special(value) ? (value === '@keep' ? t('keep original') : t('disable')) : mappedTargets(value).join(' + '); };
-  // Node and mesh names stay as they come.
-  const list = suggested.slice(0, 6).map(name => `${name} → ${shown(name)}`).join(tc('list separator', '; ')) + (suggested.length > 6 ? ' …' : '');
-  const withoutChoice = suggested.every(name => effective[name] === undefined);
-  // The hero's own pieces the mapping keeps beside your meshes once applied (piece labels stay as they come).
+  const groups = suggestedGroups(report, meshes, suggestion);
+  if (!groups.length) return null;
+  const adds = groups.filter(group => group.added.length > 0), fills = groups.filter(group => !group.added.length);
+  const yours = fills.filter(group => !special(group.value));
+  const count = (list: SuggestedGroup[]) => list.reduce((sum, group) => sum + group.nodes.length, 0);
+  const kept = count(fills.filter(group => group.value === '@keep')), off = count(fills.filter(group => group.value === '@disable'));
+  const more = count(yours.slice(NAMED_PARTS)), rows = count(fills), separator = tc('list separator', '; ');
+  const added = adds.map(group => t('adds {count} of your meshes that no part shows to {part}', { count: group.added.length, part: groupName(group) })).join(separator);
+  const list = [
+    ...yours.slice(0, NAMED_PARTS).map(group => t('{part} will show {count} of your meshes', { part: groupName(group), count: mappedTargets(group.value).length })),
+    ...more ? [t('{count} more will show your meshes', { count: more })] : [],
+    ...kept ? [t('{count} will keep the hero’s original', { count: kept })] : [],
+    ...off ? [t('{count} will be switched off', { count: off })] : [],
+  ].join(separator);
+  // The hero's own pieces the mapping keeps beside your meshes once applied.
+  const own = keptPieces(report, { ...meshes, ...suggestion }, pieces).length;
+  return <p>{adds.length > 0
+    ? <><T text="<strong>Suggested mapping</strong>: {list}." values={{ list: added }}/>{rows > 0 && <> {tp(rows, { one: 'For {count} render node without a choice: {list}.', other: 'For {count} render nodes without a choice: {list}.' }, { list })}</>}</>
+    : rows === 1 ? <T text="<strong>Suggested mapping</strong> for {count} render node without a choice: {list}." values={{count: rows, list}}/> : <T text="<strong>Suggested mapping</strong> for {count} render nodes without a choice: {list}." values={{count: rows, list}}/>}
+    {own > 0 && <> {tp(own, { one: '{count} of the hero’s own pieces stays beside your meshes.', other: '{count} of the hero’s own pieces stay beside your meshes.' })}</>}</p>;
+}
+
+/** The suggestion in full: a row per part (its lower-detail levels with it where they get the same) with the names of
+ * the meshes it will show, or of those added to what it shows, and the hero's own pieces that stay. Names and labels stay as they come. */
+export function SuggestionRows({ report, meshes, suggestion, pieces = {} }: { report: InspectionReport; meshes: Mappings; suggestion: Mappings; pieces?: PieceChoices }) {
+  const t = useT();
+  const groups = suggestedGroups(report, meshes, suggestion);
+  if (!groups.length) return null;
   const kept = keptPieces(report, { ...meshes, ...suggestion }, pieces);
   return <>
-    <p>{suggested.length === 1
-      ? withoutChoice ? <T text="<strong>Suggested mapping</strong> for {count} render node without a choice: {list}." values={{count: suggested.length, list}}/> : <T text="<strong>Suggested mapping</strong> for {count} render node: {list}." values={{count: suggested.length, list}}/>
-      : withoutChoice ? <T text="<strong>Suggested mapping</strong> for {count} render nodes without a choice: {list}." values={{count: suggested.length, list}}/> : <T text="<strong>Suggested mapping</strong> for {count} render nodes: {list}." values={{count: suggested.length, list}}/>}</p>
+    <dl className="mapping-suggested" aria-label={t('What each part gets')}>
+      {groups.map(group => <div key={group.nodes[0]} title={group.nodes.join('\n')}><dt>{groupName(group)}</dt><dd>{group.added.length ? t('adds {meshes}', { meshes: nameList(group.added) }) : group.value === '@keep' ? t('keep original') : group.value === '@disable' ? t('disable') : nameList(mappedTargets(group.value))}</dd></div>)}
+    </dl>
     {kept.length > 0 && <p>{t('Kept from the hero beside your meshes: {pieces}.', { pieces: nameList(kept.map(k => k.piece.label)) })}</p>}
   </>;
 }
 
-/** The suggestion with its Apply button, as one callout (shown only while it has something to apply). */
-export function MappingSuggestion({ report, meshes, busy, update, strategy = 'choose' }: { report: InspectionReport; meshes: Mappings; busy: boolean; update: (meshes: Mappings) => void; strategy?: string }) {
-  const t = useT();
-  const suggestion = suggestedMappings(report, meshes, strategy);
-  if (!Object.keys(suggestion).length) return null;
-  return <div className="callout mesh-suggestion" role="status">
-    <SuggestionText report={report} meshes={meshes} strategy={strategy}/>
-    <button disabled={busy} onClick={() => update({ ...meshes, ...suggestion })}>{t('Apply suggested mapping')}</button>
-  </div>;
-}
-
-/** Your meshes no render node uses, with the button that adds them to the main node and its detail levels. */
-export function UnusedMeshes({ report, meshes, busy, update }: { report: InspectionReport; meshes: Mappings; busy: boolean; update: (meshes: Mappings) => void }) {
-  const unused = unusedSourceMeshes(report, meshes);
-  if (!unused.length) return null;
-  return <div className="callout warning mesh-unused" role="status">
-    <p><T text="<strong>Not used by any render node, so missing in game:</strong> {names}" values={{names: nameList(unused)}}/></p>
-    <AddUnused report={report} meshes={meshes} busy={busy} update={update}/>
-  </div>;
-}
-/** The button that adds the unused meshes to the main node (none when there is no main node). */
-export function AddUnused({ report, meshes, busy, update, className }: { report: InspectionReport; meshes: Mappings; busy: boolean; update: (meshes: Mappings) => void; className?: string }) {
-  const unused = unusedSourceMeshes(report, meshes);
-  const main = addToMainNode(report, meshes, unused).node;
+/** The button that adds the unused meshes to the main node (none when there is no main node). Those named in `shells`
+ * (drawn as a plain shell) are added only when no other mesh is left. */
+export function AddUnused({ report, meshes, busy, update, className, shells = [], strategy }: { report: InspectionReport; meshes: Mappings; strategy?: string; busy: boolean; update: (meshes: Mappings) => void; className?: string; shells?: readonly string[] }) {
+  const unused = unusedSourceMeshes(report, meshes, strategy), others = unused.filter(name => !shells.includes(name));
+  const some = others.length > 0 && others.length < unused.length, added = addToMainNode(report, meshes, some ? others : unused), main = added.node;
   if (!unused.length || !main) return null;
-  return <button className={className} disabled={busy} onClick={() => update(addToMainNode(report, meshes, unused).meshes)}>{tp(unused.length, { one: 'Add it to {node} and its lower-detail levels', other: 'Add them to {node} and its lower-detail levels' }, { node: main })}</button>;
+  return <button className={className} disabled={busy} onClick={() => update(added.meshes)}>{some
+    ? tp(others.length, { one: 'Add the other mesh to {node} and its lower-detail levels', other: 'Add the other {count} to {node} and its lower-detail levels' }, { node: main })
+    : tp(unused.length, { one: 'Add it to {node} and its lower-detail levels', other: 'Add them to {node} and its lower-detail levels' }, { node: main })}</button>;
 }
 
-/** The table: one row per render node of the hero, its Action and the meshes it shows.
- * `point`: the row the pointer is on (or null), for a preview to light; `marked`: a row to mark
- * (for example the part clicked in a preview), scrolled into view when it changes. */
-export function MappingTable({ report, meshes, busy, update, point, marked, pieces, updatePieces, ownParts, updateOwnParts, pointPart }: {
-  report: InspectionReport; meshes: Mappings; busy: boolean; update: (meshes: Mappings) => void; point?: (node: string | null) => void; marked?: string | null;
-  /** The hero's own pieces as switched, and the edit of one switch (without it the pieces are not listed). */
-  pieces?: PieceChoices; updatePieces?: (pieces: PieceChoices) => void;
-  /** The separate parts of your meshes as switched, the edit of one switch (without it they are not
-   * listed), and the part the pointer is on (`ownPartKey`, or null). */
-  ownParts?: OwnPartChoices; updateOwnParts?: (parts: OwnPartChoices) => void; pointPart?: (key: string | null) => void;
-}) {
+/** A render node's state as the mapping leaves it (the same rows the table edits): `choice` (no
+ * choice yet: `nodesNeedingChoice`), `yours` (it shows meshes of yours), `kept` (Keep original),
+ * `off` (Disable), or `none` (a row an older report resolved by itself, showing no mesh). */
+export type NodeState = 'choice' | 'yours' | 'kept' | 'off' | 'none';
+export function nodeStates(report: InspectionReport, saved: Mappings): Record<string, NodeState> {
+  const effective = effectiveMappings(report, saved);
+  const choice = new Set(nodesNeedingChoice(report, saved));
+  return Object.fromEntries(report.model.meshes.map(node => {
+    const value = effective[node.name];
+    const state: NodeState = choice.has(node.name) ? 'choice' : value === '@keep' ? 'kept' : value === '@disable' ? 'off' : mappedTargets(value).length > 0 ? 'yours' : 'none';
+    return [node.name, state];
+  }));
+}
+
+/* A part's rows, as the opened part on Mesh mapping shows them. */
+
+/** The meshes a part shows as tick chips: the same ticks and handler as before ("Replacement meshes for <node>"). */
+export function MeshTicks({report, meshes, node, busy, set}: {report: InspectionReport; meshes: Mappings; node: string; busy: boolean; set: (node: string, value: Mapping | undefined) => void}) {
   const t = useT();
-  const effective = effectiveMappings(report, meshes);
-  const withPieces = new Set(updatePieces ? piecesNodes(report, meshes).map(node => node.name) : []);
-  const sources = report.dmx.meshes.map(mesh => mesh.name);
-  const withParts = updateOwnParts ? ownPartsNodes(report, meshes) : {};
-  const body = useRef<HTMLTableSectionElement>(null);
-  useEffect(() => {
-    if (!marked) return;
-    [...body.current?.querySelectorAll<HTMLElement>('tr[data-node]') ?? []].find(row => row.dataset.node === marked)?.scrollIntoView?.({ block: 'nearest' });
-  }, [marked]);
-  const set = (name: string, value: Mapping | undefined) => {
-    const next = { ...meshes };
-    if (value === undefined) delete next[name]; else next[name] = value;
-    update(next);
-  };
-  return <div className="table-scroll"><table className="mapping-table"><thead><tr><th>{t('Original render node')}</th><th>{tc('column', 'Action')}</th><th>{t('Replacement meshes')}</th></tr></thead><tbody ref={body}>
-    {report.model.meshes.map(node => {
-      const value = effective[node.name];
-      const fromAnalysis = meshes[node.name] === undefined && value !== undefined;
-      const selected = mappedTargets(value);
-      const own = withPieces.has(node.name) && updatePieces ? <PiecesRow key={`${node.name} pieces`} node={node.name} pieces={node.pieces ?? []} choices={pieces ?? {}} busy={busy} update={updatePieces}/> : null;
-      const gun = updatePieces && !node.lower_lod && value === '@keep' && (node.gun_pieces?.length ?? 0) > 0 ? <GunPiecesRow key={`${node.name} gun`} node={node.name} pieces={node.gun_pieces ?? []} choices={pieces ?? {}} busy={busy} update={updatePieces}/> : null;
-      const parts = updateOwnParts ? (withParts[node.name] ?? []).map(mesh => <OwnPartsRow key={`${node.name} own ${mesh}`} mesh={mesh} parts={report.own_parts?.[mesh] ?? []} choices={ownParts ?? {}} busy={busy} update={updateOwnParts} point={pointPart}/>) : [];
-      return [<tr key={node.name} data-node={node.name} className={marked === node.name ? 'marked' : undefined}
-        onMouseEnter={point && (() => point(node.name))} onMouseLeave={point && (() => point(null))}>
-        <td>{node.name}{node.lower_lod && <small className="muted"> · {t('Lower detail')}</small>}{fromAnalysis && <small className="muted"> · {t('Suggested')}</small>}</td>
-        <td><select aria-label={t('Action for {node}', { node: node.name })} value={special(value) ? value : 'map'} disabled={busy}
-          onChange={event => set(node.name, event.target.value === 'map' ? asMapping(selected.length ? selected : sources.slice(0, 1)) : event.target.value)}>
-          <option value="map">{t('Map replacement meshes')}</option><option value="@keep">{t('Keep original')}</option><option value="@disable">{t('Disable')}</option>
-        </select></td>
-        <td>{special(value) ? <span className="muted">{value === '@keep' ? t('Original geometry retained') : t('Render node disabled')}</span>
-          : <div className="mesh-choices" role="group" aria-label={t('Replacement meshes for {node}', { node: node.name })}>
-            {sources.map(source => <label key={source} className="checkbox">
-              <input type="checkbox" checked={selected.includes(source)} disabled={busy}
-                onChange={event => set(node.name, asMapping(event.target.checked ? [...selected, source] : selected.filter(name => name !== source)))} />
-              <span>{source}</span>
-            </label>)}
-          </div>}</td>
-      </tr>, ...parts, own, gun];
-    })}
-  </tbody></table></div>;
+  const value = effectiveMappings(report, meshes)[node];
+  const selected = mappedTargets(value);
+  if (special(value)) return <span className="muted mapping-drawer-none">{value === '@keep' ? t('Original geometry retained') : t('Render node disabled')}</span>;
+  return <div className="mesh-choices mapping-mesh-chips" role="group" aria-label={t('Replacement meshes for {node}', {node})}>
+    {report.dmx.meshes.map(mesh => mesh.name).map(source => <label key={source} className="mapping-mesh-chip">
+      <input type="checkbox" checked={selected.includes(source)} disabled={busy}
+        onChange={event => set(node, asMapping(event.target.checked ? [...selected, source] : selected.filter(name => name !== source)))}/>
+      <span>{source}</span>
+    </label>)}
+  </div>;
 }
 
-/** Under a render node that shows your meshes: the hero's own pieces in it, each with a Keep switch
- * (weapons built into the body mesh and pieces held in a hand are kept by default). Labels are the game's bone and material
- * names and stay as they come. */
-function PiecesRow({ node, pieces, choices, busy, update }: { node: string; pieces: HeroPiece[]; choices: PieceChoices; busy: boolean; update: (pieces: PieceChoices) => void }) {
+/** A part's Action as the three choice cards with their real labels and second lines. */
+export function ActionCards({report, meshes, node, busy, set, label}: {report: InspectionReport; meshes: Mappings; node: string; busy: boolean; set: (node: string, value: Mapping | undefined) => void; label?: string}) {
+  const t = useT();
+  const value = effectiveMappings(report, meshes)[node];
+  const selected = mappedTargets(value);
+  const sources = report.dmx.meshes.map(mesh => mesh.name);
+  const actions = [{value: 'map', title: t('Map replacement meshes')}, {value: '@keep', title: t('Keep original'), help: t('Original geometry retained')}, {value: '@disable', title: t('Disable'), help: t('Render node disabled')}];
+  return <StudioOptionCards layout="row" size="small" label={label ?? t('Action for {node}', {node})} name={`mapping-drawer-${node}`} disabled={busy}
+    value={special(value) ? value : value === undefined ? '' : 'map'} options={actions}
+    onChange={choice => set(node, choice === 'map' ? asMapping(selected.length ? selected : sources.slice(0, 1)) : choice)}/>;
+}
+
+/** A piece's label split into its name and the hero's part names in brackets (labels stay as they come). */
+function PieceName({label}: {label: string}) {
+  const at = label.indexOf(' (');
+  return at > 0 ? <span className="mapping-piece-name mono">{label.slice(0, at)}<small className="muted"> {label.slice(at + 1)}</small></span> : <span className="mapping-piece-name mono">{label}</span>;
+}
+
+/** The hero's own pieces in a part that shows your meshes, each with its Keep switch (weapons and held pieces kept by default). */
+export function PiecesBox({node, pieces, choices, busy, update}: {node: string; pieces: HeroPiece[]; choices: PieceChoices; busy: boolean; update: (pieces: PieceChoices) => void}) {
   const t = useT();
   const kept = pieces.filter(piece => pieceKept(piece, choices[node]?.[piece.id])).length;
-  return <tr className="mapping-pieces" data-pieces={node}><td colSpan={3}>
-    <div className="mapping-pieces-head"><strong>{t('The hero’s own pieces in this part')}</strong> <small className="muted">{t('{kept} of {count} kept beside your meshes', { kept, count: pieces.length })}</small></div>
-    <ul className="mapping-piece-list" aria-label={t('The hero’s own pieces in {node}', { node })}>
+  return <div className="mapping-pieces mapping-drawer-own" data-pieces={node}>
+    <div className="mapping-pieces-head"><strong>{t('The hero’s own pieces in this part')}</strong> <small className="muted">{t('{kept} of {count} kept beside your meshes', {kept, count: pieces.length})}</small></div>
+    <ul className="mapping-piece-list" aria-label={t('The hero’s own pieces in {node}', {node})}>
       {pieces.map(piece => {
         const on = pieceKept(piece, choices[node]?.[piece.id]);
-        return <li key={piece.id} className="mapping-piece">
+        return <li key={piece.id} className={`mapping-piece${piece.weapon && piece.gun_replaced ? ' wide' : ''}`}>
           <label className="motion-switch">
-            <input type="checkbox" role="switch" checked={on} disabled={busy} aria-label={t('Keep {piece}', { piece: piece.label })}
+            <input type="checkbox" role="switch" checked={on} disabled={busy} aria-label={t('Keep {piece}', {piece: piece.label})}
               onChange={event => update(withPieceChoice(choices, node, piece, event.target.checked))}/>
             <span className="motion-switch-track" aria-hidden="true"/>
-            <span className="mapping-piece-name">{piece.label}</span>
+            <PieceName label={piece.label}/>
           </label>
           {piece.weapon && <span className="mapping-piece-tag">{t('weapon')}</span>}
           {piece.held && <span className="mapping-piece-tag">{t('held')}</span>}
-          <small className="muted">{tp(piece.faces, { one: '{count} face', other: '{count} faces' })}</small>
-          {piece.weapon && piece.gun_replaced && <small className="muted">{t('Off by default: your fitted gun follows the same bones.')}</small>}
+          {piece.weapon && piece.gun_replaced && <small className="muted mapping-piece-note">{t('Off by default: your fitted gun follows the same bones.')}</small>}
+          <small className="muted mapping-piece-faces">{tp(piece.faces, {one: '{count} face', other: '{count} faces'})}</small>
         </li>;
       })}
     </ul>
-  </td></tr>;
+  </div>;
 }
 
-/** Under a gun node kept whole ("Keep original"): the connected pieces of the hero's gun, each with a
- * Keep switch, on by default, so one piece (a hose running to the back) can be left out alone. Folded
- * with its count while every piece is kept. Labels are the game's bone and material names. */
-function GunPiecesRow({ node, pieces, choices, busy, update }: { node: string; pieces: HeroPiece[]; choices: PieceChoices; busy: boolean; update: (pieces: PieceChoices) => void }) {
+/** The connected pieces of a gun part kept whole, each with a Keep switch on by default; folded while every one is kept. */
+export function GunPiecesBox({node, pieces, choices, busy, update}: {node: string; pieces: HeroPiece[]; choices: PieceChoices; busy: boolean; update: (pieces: PieceChoices) => void}) {
   const t = useT();
   const kept = pieces.filter(piece => gunPieceKept(choices, node, piece.id)).length;
   const [open, setOpen] = useState(kept < pieces.length);
   useEffect(() => { if (kept < pieces.length) setOpen(true); }, [kept, pieces.length]);
-  return <tr className="mapping-pieces mapping-gun-pieces" data-gun-pieces={node}><td colSpan={3}>
+  return <div className="mapping-pieces mapping-gun-pieces mapping-drawer-own" data-gun-pieces={node}>
     <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary className="mapping-pieces-head"><strong>{t('The hero’s own pieces in this part')}</strong> <small className="muted">{t('{kept} of {count} kept', { kept, count: pieces.length })}</small></summary>
-      <ul className="mapping-piece-list" aria-label={t('The hero’s own pieces in {node}', { node })}>
+      <summary className="mapping-pieces-head"><strong>{t('The hero’s own pieces in this part')}</strong> <small className="muted">{t('{kept} of {count} kept', {kept, count: pieces.length})}</small></summary>
+      <ul className="mapping-piece-list" aria-label={t('The hero’s own pieces in {node}', {node})}>
         {pieces.map(piece => <li key={piece.id} className="mapping-piece">
           <label className="motion-switch">
-            <input type="checkbox" role="switch" checked={gunPieceKept(choices, node, piece.id)} disabled={busy} aria-label={t('Keep {piece}', { piece: piece.label })}
+            <input type="checkbox" role="switch" checked={gunPieceKept(choices, node, piece.id)} disabled={busy} aria-label={t('Keep {piece}', {piece: piece.label})}
               onChange={event => update(withGunPieceChoice(choices, node, piece.id, event.target.checked))}/>
             <span className="motion-switch-track" aria-hidden="true"/>
-            <span className="mapping-piece-name">{piece.label}</span>
+            <PieceName label={piece.label}/>
           </label>
           {piece.on_body && <span className="mapping-piece-tag">{t('hangs on the body')}</span>}
-          <small className="muted">{tp(piece.faces, { one: '{count} face', other: '{count} faces' })}</small>
+          <small className="muted mapping-piece-faces">{tp(piece.faces, {one: '{count} face', other: '{count} faces'})}</small>
         </li>)}
       </ul>
     </details>
-  </td></tr>;
+  </div>;
 }
 
-/** A part's name: its materials as the model names them (file names without the eight-digit mark
- * preparation adds), the most used first. */
+/** A part's name: its materials as the model names them (file names without the eight-digit mark preparation adds). */
 const partName = (part: OwnPart) => nameList(part.materials.map(material => material.replace(/\\/g, '/').split('/').pop()!.replace(/\.vmat$/i, '').replace(/_[0-9a-f]{8}$/, '')));
 
-/** Under the render node that shows one of your meshes: the mesh's separate parts (pieces not
- * connected to its main body), each with a Keep switch, on by default. Folded with its count while
- * every part is kept. Pointing at a part lights it in the preview. Names are the model's material
- * names and stay as they come. */
-function OwnPartsRow({ mesh, parts, choices, busy, update, point }: { mesh: string; parts: OwnPart[]; choices: OwnPartChoices; busy: boolean; update: (parts: OwnPartChoices) => void; point?: (key: string | null) => void }) {
+/** One of your meshes' separate parts as a boxed fold ("Body: 20 of 20 kept"), each part with its Keep switch; folded while every one is kept. */
+export function OwnPartsFold({mesh, parts, choices, busy, update, point}: {mesh: string; parts: OwnPart[]; choices: OwnPartChoices; busy: boolean; update: (parts: OwnPartChoices) => void; point?: (key: string | null) => void}) {
   const t = useT();
   const kept = parts.filter(part => ownPartKept(choices, mesh, part.id)).length;
   const [open, setOpen] = useState(kept < parts.length);
   useEffect(() => { if (kept < parts.length) setOpen(true); }, [kept, parts.length]);
-  return <tr className="mapping-pieces mapping-own-parts" data-own-parts={mesh}><td colSpan={3}>
+  return <div className="mapping-pieces mapping-own-parts" data-own-parts={mesh}>
     <details open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary className="mapping-pieces-head"><strong>{t('Your model’s separate parts')}</strong> <small className="muted">{t('{mesh}: {kept} of {count} kept', { mesh, kept, count: parts.length })}</small></summary>
-      <ul className="mapping-piece-list" aria-label={t('Separate parts of {mesh}', { mesh })}>
+      <summary className="mapping-pieces-head"><strong className="sr-only">{t('Your model’s separate parts')} </strong><span>{t('{mesh}: {kept} of {count} kept', {mesh, kept, count: parts.length})}</span></summary>
+      <ul className="mapping-piece-list" aria-label={t('Separate parts of {mesh}', {mesh})}>
         {parts.map(part => {
           const name = partName(part);
-          const on = ownPartKept(choices, mesh, part.id);
           const key = ownPartKey(mesh, part.id);
           return <li key={part.id} className="mapping-piece" onMouseEnter={point && (() => point(key))} onMouseLeave={point && (() => point(null))}>
             <label className="motion-switch">
-              <input type="checkbox" role="switch" checked={on} disabled={busy} aria-label={t('Keep {part}', { part: name })}
+              <input type="checkbox" role="switch" checked={ownPartKept(choices, mesh, part.id)} disabled={busy} aria-label={t('Keep {part}', {part: name})}
                 onFocus={point && (() => point(key))} onBlur={point && (() => point(null))}
                 onChange={event => update(withOwnPartChoice(choices, mesh, part.id, event.target.checked))}/>
               <span className="motion-switch-track" aria-hidden="true"/>
               <span className="mapping-piece-name">{name}</span>
             </label>
-            <small className="muted">{tp(part.faces, { one: '{count} face', other: '{count} faces' })}</small>
+            <small className="muted mapping-piece-faces">{tp(part.faces, {one: '{count} face', other: '{count} faces'})}</small>
           </li>;
         })}
       </ul>
     </details>
-  </td></tr>;
-}
-
-/** The whole editor in one place: the explanation, the suggestion, the unused meshes and the table. */
-export function MeshMapping({ report, meshes, busy, update, strategy = 'choose' }: {
-  report: InspectionReport; meshes: Mappings; busy: boolean; update: (meshes: Mappings) => void; strategy?: string;
-}) {
-  const t = useT();
-  return <>
-    <p className="hint">{t('Map source meshes to each original render node. A render node can use several source meshes; tick every mesh it should show. Saved mappings are rechecked during preparation.')}</p>
-    <MappingSuggestion report={report} meshes={meshes} busy={busy} update={update} strategy={strategy}/>
-    {/* Shown even while a suggestion is pending, so an unused mesh always has its button (issue #6). */}
-    <UnusedMeshes report={report} meshes={meshes} busy={busy} update={update}/>
-    <MappingTable report={report} meshes={meshes} busy={busy} update={update}/>
-  </>;
+  </div>;
 }

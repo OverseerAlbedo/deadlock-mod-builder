@@ -5,12 +5,15 @@ import { BuildPage, SLOT_RESCAN_MS } from './BuildPage';
 import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 import { inspected, reviewedProject } from './testFixtures';
 import type { Project } from '../models';
+// The prepared model is checked already (preparedRefusal.test.tsx has the wait for that check).
+vi.mock('./handoffState', async original => ({ ...await original<typeof import('./handoffState')>(), useHandoffAnswer: () => ({ check: { state: 'passes' }, waiting: false, unknown: false }) }));
 const project={...reference.cases[0].expected,original_model:'models/heroes/test.vmdl',dmx:'',customization:{enabled:true,model_enabled:false}} as unknown as Project;
+const openBox=(name:RegExp)=>fireEvent.click(screen.getByRole('tab',{name}));
 const base={project,update:vi.fn(),report:null,fresh:false,prepared:null,original:null,busy:false,inspect:vi.fn(),prepare:vi.fn(),validateOriginal:vi.fn(),build:vi.fn(),result:null,install:vi.fn(),installed:null};
 describe('Native build results',()=>{
  it('supports assets-only analysis and build without inventing model input or compile readiness',()=>{
   render(<BuildPage {...base} report={{model_enabled:false,icons:[],animations:[],effects:[],audio:[],clothing:null,native_compile_required:true,warnings:[],native_validated:false,in_game_validated:false}} fresh/>);
-  expect(screen.getByRole('button',{name:'Re-analyze project'})).toBeEnabled();expect(screen.getByText('Extra assets inspected · compilation still required')).toBeInTheDocument();expect(screen.getByRole('button',{name:'Prepare source files'})).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Re-analyze project'})).toBeEnabled();expect(screen.getByText('Extra assets inspected · compilation still required')).toBeInTheDocument();openBox(/^Developer \/ compiler tools/);expect(screen.getByRole('button',{name:'Prepare source files'})).toBeDisabled();
   // A build always replaces this project's own earlier output; another mod's installed VPK only when confirmed.
   fireEvent.click(screen.getByRole('button',{name:'Build mod'}));expect(base.build).toHaveBeenCalledWith(true,false);
  });
@@ -81,6 +84,7 @@ describe('Native build results',()=>{
  it('prepares only a current reviewed model and forwards the offline workspace choice',()=>{
   const prepare=vi.fn();const props={...base,project:reviewedProject,report:inspected,fresh:true,prepare};
   const view=render(<BuildPage {...props}/>);
+  openBox(/^Developer \/ compiler tools/);
   fireEvent.click(screen.getByText('Developer / compiler tools',{selector:'summary > span'}));
   fireEvent.click(screen.getByLabelText('Prepare offline source workspace'));
   fireEvent.click(screen.getByRole('button',{name:'Prepare source files'}));
@@ -108,6 +112,22 @@ function Workflow({initial,first,next=inspected,build=vi.fn(),inspect=vi.fn(),bu
 const unreviewed={...reviewedProject,review_lods:false,materials:{'body.vmat':{mode:'generate',confirmed:false}}} as unknown as Project;
 const toReview={...inspected,needs_review:true,materials:unreviewed.materials};
 const item=(text:RegExp)=>screen.getByText(text).closest('li')!;
+// Every action in the list of things to do is a boxed button, never a bare-text tertiary one.
+const expectBoxedActions=()=>{
+ const actions=[...document.querySelectorAll('.build-blockers .review-issues button')];
+ expect(actions.length).toBeGreaterThan(0);
+ for (const action of actions) expect(action).not.toHaveClass('tertiary');
+};
+describe('The line about Mesh mapping',()=>{
+ it('says which attached prop no part shows, in place of Done',()=>{
+  const link=()=>document.querySelector('.mapping-link')!;
+  const view=render(<BuildPage {...base} project={reviewedProject} report={inspected} fresh/>);
+  expect(link()).toHaveClass('done');
+  view.rerender(<BuildPage {...base} project={reviewedProject} report={{...inspected,needs_review:true,attached_props:['prop_01_Hat'],attached_props_left_out:['prop_01_Hat']}} fresh/>);
+  expect(link()).toHaveClass('attention');expect(link()).not.toHaveTextContent('Done');
+  expect(link()).toHaveTextContent('Needs attentionMesh mapping · No part of the hero shows your attached prop: prop_01_Hat. Add it in Mesh mapping.');
+ });
+});
 describe('The list of the last analysis',()=>{
  it('ticks off as the project changes, and Build runs without analyzing again',()=>{
   const build=vi.fn(),inspect=vi.fn();
@@ -115,20 +135,23 @@ describe('The list of the last analysis',()=>{
   // Right after Analyze: both items open, Build disabled.
   expect(screen.getByRole('heading',{name:'2 issues blocking build'})).toBeInTheDocument();
   expect(screen.getByRole('button',{name:'Build mod'})).toBeDisabled();
+  expectBoxedActions();
   // Tick the LOD box: the LOD item is done, the material item stays, no new analysis.
   fireEvent.click(screen.getByRole('button',{name:'Acknowledge detail levels on Mesh mapping'}));
   expect(screen.getByRole('heading',{name:'1 of 2 left on the list from the last analysis'})).toBeInTheDocument();
+  expect(within(item(/material assignment needs review/)).getByRole('button')).toHaveClass('review-action');
+  expectBoxedActions();
   expect(item(/detail-level strategy/)).toHaveClass('review-item-done');
   expect(within(item(/detail-level strategy/)).getByText('Done')).toBeInTheDocument();
   expect(within(item(/detail-level strategy/)).queryByRole('button')).not.toBeInTheDocument();
-  expect(item(/material assignment need review/)).toHaveClass('review-item-open');
+  expect(item(/material assignment needs review/)).toHaveClass('review-item-open');
   expect(screen.getByRole('button',{name:'Build mod'})).toBeDisabled();
   expect(screen.getByText('Last analysis · project changed since')).toBeInTheDocument();
   expect(screen.getByRole('button',{name:'Re-analyze project'})).toHaveTextContent('Analyze again');
   // Confirm the material (as the material editor writes it): everything is handled.
   fireEvent.click(screen.getByRole('button',{name:'Confirm materials on Appearance'}));
   expect(screen.getByRole('heading',{name:'Everything on the list from the last analysis is handled'})).toBeInTheDocument();
-  expect(item(/material assignment need review/)).toHaveClass('review-item-done');
+  expect(item(/material assignment needs review/)).toHaveClass('review-item-done');
   expect(screen.getByText(/Everything on the list is handled\. Build checks the project again before it starts; Analyze again is optional\./)).toBeInTheDocument();
   expect(screen.getByText(/The project changed since the last analysis: Build checks it again before it starts/)).toBeInTheDocument();
   expect(screen.getByRole('button',{name:'Analyze project'})).not.toHaveClass('primary');
@@ -198,6 +221,10 @@ describe('The list of the last analysis',()=>{
   expect(screen.getByText('Analyze again to refresh the analysis details (optional).')).toBeInTheDocument();
   expect(screen.queryByText('Current analysis')).not.toBeInTheDocument();
   expect(screen.getByRole('button',{name:'Build mod'})).toBeEnabled();
+  // The bar says it once: its text says the last build checked the project, its title what is next.
+  const bar=document.querySelector('.studio-action-bar .studio-action-text')!;
+  expect(bar.textContent!.split('The last build checked this project').length).toBe(2);
+  expect(bar.querySelector('strong')).toHaveTextContent('Ready to build');
  });
 });
 describe('VPK slot status',()=>{
@@ -238,6 +265,7 @@ describe('Rebuilding into the same slot',()=>{
   const {unmount}=render(<BuildPage {...base} expert install={install} result={result} slots={own}/>);
   fireEvent.click(screen.getByRole('button',{name:'Validate and install this VPK'}));
   expect(install).toHaveBeenLastCalledWith('C:\\Out\\pak09_dir.vpk',false);
+  openBox(/^Developer \/ compiler tools/);
   fireEvent.click(screen.getByRole('button',{name:'Choose VPK to validate and install…'}));
   expect(install).toHaveBeenLastCalledWith(null,false);
   unmount();
@@ -245,6 +273,7 @@ describe('Rebuilding into the same slot',()=>{
   render(<BuildPage {...base} expert install={install} result={result} slots={{...own,configured_slot_own_install:false,configured_slot_occupied:true}}/>);
   fireEvent.click(screen.getByRole('button',{name:'Validate and install this VPK'}));
   expect(install).toHaveBeenLastCalledWith('C:\\Out\\pak09_dir.vpk',false);
+  openBox(/^Developer \/ compiler tools/);
   fireEvent.click(screen.getByRole('button',{name:'Choose VPK to validate and install…'}));
   expect(install).toHaveBeenLastCalledWith(null,false);
  });
@@ -255,9 +284,12 @@ describe('Rebuilding into the same slot',()=>{
   for(const slots of [own,{...own,configured_slot_own_install:false,configured_slot_occupied:true}]){
    install.mockClear();
    const {unmount}=render(<BuildPage {...base} expert install={install} result={result} slots={slots}/>);
+   openBox(/^Customize build/);
    fireEvent.click(screen.getByRole('checkbox',{name:'Replace an existing installed VPK at the selected slot'}));
+   openBox(/^Project checklist/);
    fireEvent.click(screen.getByRole('button',{name:'Validate and install this VPK'}));
    expect(install).toHaveBeenLastCalledWith('C:\\Out\\pak09_dir.vpk',true);
+   openBox(/^Developer \/ compiler tools/);
    fireEvent.click(screen.getByRole('button',{name:'Choose VPK to validate and install…'}));
    expect(install).toHaveBeenLastCalledWith(null,true);
    unmount();

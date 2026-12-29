@@ -9,7 +9,7 @@ import type { HeroCopy, Project, Settings } from './models';
 const mocks = vi.hoisted(() => ({
   sessionRecovery:vi.fn(),dismissRecovery:vi.fn(),restoreAutosave:vi.fn(),autosaveProject:vi.fn(),clearAutosaves:vi.fn(),checkSettingFields:vi.fn(),heroProportions:vi.fn(),operationDurations:vi.fn(),
   settings:vi.fn(),saveSettings:vi.fn(),newProject:vi.fn(),openProject:vi.fn(),saveProject:vi.fn(),latestTimings:vi.fn(),logs:vi.fn(),
-  heroes:vi.fn(),selectHero:vi.fn(),copyProjectForHero:vi.fn(),chooseFreeSlot:vi.fn(),preparationInspect:vi.fn(),
+  heroes:vi.fn(),selectHero:vi.fn(),copyProjectForHero:vi.fn(),chooseFreeSlot:vi.fn(),preparationInspect:vi.fn(),preparationHandoffCheck:vi.fn(),
   open:vi.fn(),save:vi.fn(),ask:vi.fn(),drop:vi.fn(),close:vi.fn(),
 }));
 vi.mock('./api', async original => ({...await original<typeof import('./api')>(),isDesktop:() => true,api:mocks}));
@@ -109,5 +109,15 @@ describe('Make a copy for another hero', () => {
     await waitFor(() => expect(header().getByRole('button', {name:'New'})).toBeEnabled());
     expect(mocks.copyProjectForHero).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Project name')).toHaveValue('Edited');
+  });
+});
+describe('The model orientation of a copy for another hero', () => {
+  const SIDE = [0, 0, 90];
+  it.each([['only the saved-model check tells', undefined, {state:'passes', asked_turn:SIDE}, SIDE], ['the check tells with a refusal', undefined, {state:'refused', asked_turn:SIDE, error:{kind:'validation', message:'x', details:'x'}}, SIDE], ['the project holds', [0, 0, 0], {state:'passes', asked_turn:SIDE}, [0, 0, 0]], ['nothing tells', undefined, {state:'passes'}, undefined], ['the check does not answer for', undefined, null, undefined]] as [string, number[] | undefined, unknown, number[] | undefined][])('is the one that %s', async (_, own, answer, carried) => {
+    const from = {...structuredClone(original), dmx:'D:\\made\\model.dmx', preparation_report:'D:\\made\\report.json', preparation_options:{...original.preparation_options, ...own && {source_rotation:own}}} as Project;
+    mocks.newProject.mockResolvedValue({path:'C:\\Projects\\my.dmb.json', project:structuredClone(from)}); if (answer) mocks.preparationHandoffCheck.mockResolvedValue(answer); else mocks.preparationHandoffCheck.mockRejectedValue(new Error('none'));
+    render(<App/>); await screen.findByLabelText('Project name'); fireEvent.click(screen.getByRole('button', {name:'Make a copy for another hero…'}));
+    fireEvent.click(within(await screen.findByRole('list', {name:'Heroes for the copy'})).getByRole('button', {name:/Haze/})); await waitFor(() => expect(mocks.copyProjectForHero).toHaveBeenCalledOnce());
+    const sent = mocks.copyProjectForHero.mock.calls[0][0] as Project; expect(sent.preparation_options.source_rotation).toEqual(carried); expect({...sent, preparation_options:from.preparation_options}).toEqual(from);
   });
 });

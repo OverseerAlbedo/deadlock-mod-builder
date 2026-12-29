@@ -33,7 +33,7 @@
   "Item name": "物品名称",
   "Cancel": "取消",
   "Save": "保存",
-  "Saved names for items the game no longer has": "游戏中已没有的物品的已保存名称",
+  "Saved names the app cannot apply": "应用无法使用的已保存名称",
   "Saved names for items this list does not show": "此列表未显示的物品的已保存名称",
   "#|{count} new icons": {
     "other": "{count} 个新图标"
@@ -46,7 +46,7 @@
   "{name}, switched off in the game, {state}": "{name}，已在游戏中关闭，{state}",
   "{name}, switched off in the game": "{name}，已在游戏中关闭",
   "{name}, {state}": "{name}，{state}",
-  "This picture has no item name in the shop, so only its picture can be replaced.": "这张图片在商店中没有物品名称，因此只能替换图片。",
+  "There is no name here that the app can change, so only the picture can be replaced.": "这里没有应用可以更改的名称，因此只能替换图片。",
   "{name}, renamed from {game}": "{name}，由 {game} 重命名",
   "{name} · renamed · in the game: {game}": "{name} · 已重命名 · 游戏中：{game}",
   "{text} · also {names}": "{text} · 也用于 {names}",

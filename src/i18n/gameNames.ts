@@ -11,6 +11,9 @@
  *   interface language is not English and the settings are loaded (`ready`), again when the
  *   language changes and when the saved game archive (`pak`) changes. English clears the maps
  *   without asking. A failed call leaves the maps empty; the newest request wins.
+ * - `askGameNamesAgain()`: names the game's files could not give at that moment are missing without a word about it, so
+ *   they are asked for again when the window comes back to the front and after the hero's assets were read again (the
+ *   backend keeps a whole answer, so this is cheap). Names already read stay when the new answer lacks them.
  * - `useGameNames()`: in a component that draws names; re-renders it when names arrive or the
  *   language changes.
  * - `shownHero(english)`, `shownHeroLabel(label)`, `shownItem(token, english)`, `shownAbility(record, english)`,
@@ -124,8 +127,9 @@ export function useGameNames(): GameNames {
   return currentGameNames();
 }
 
-/** Asks the command for `language` now (the newest request wins; English clears without asking). */
-export async function loadGameNames(language: string): Promise<void> {
+/** Asks the command for `language` now (the newest request wins; English clears without asking).
+ * `again`: for the same game, so what is held stays where the answer has nothing. */
+export async function loadGameNames(language: string, again = false): Promise<void> {
   const mine = ++ticket;
   if (language === 'en') { publish(EMPTY); return; }
   if (names.language !== language) publish({ ...EMPTY, language });
@@ -136,17 +140,24 @@ export async function loadGameNames(language: string): Promise<void> {
     answer = null;
   }
   if (mine !== ticket) return;
-  const map = (value: unknown) => (value && typeof value === 'object' ? value as Record<string, string> : {});
-  publish({
+  const before = again && names.language === language ? names : EMPTY;
+  const map = (key: 'heroes' | 'items' | 'hero_search' | 'item_search' | 'abilities' | 'hero_tags') => {
+    const value = answer?.[key];
+    return { ...before[key], ...(value && typeof value === 'object' ? value : {}) };
+  };
+  const next: GameNames = {
     language,
-    heroes: map(answer?.heroes),
-    items: map(answer?.items),
-    hero_search: map(answer?.hero_search),
-    item_search: map(answer?.item_search),
-    abilities: map(answer?.abilities),
-    hero_tags: map(answer?.hero_tags),
-    missing: answer && Array.isArray(answer.missing) ? answer.missing : [],
-  });
+    heroes: map('heroes'),
+    items: map('items'),
+    hero_search: map('hero_search'),
+    item_search: map('item_search'),
+    abilities: map('abilities'),
+    hero_tags: map('hero_tags'),
+    missing: answer && Array.isArray(answer.missing) ? answer.missing : before.missing,
+  };
+  // The same names again: nothing is drawn anew.
+  if (before === names && JSON.stringify(next) === JSON.stringify(names)) return;
+  publish(next);
 }
 
 /** App.tsx: keeps the names in step with the interface language and the saved game archive.
@@ -157,7 +168,16 @@ export function useGameNamesSource(ready: boolean, pak: string): void {
     if (language === 'en') { ticket++; if (names !== EMPTY) publish(EMPTY); return; }
     if (!ready) return;
     void loadGameNames(language);
+    asking = language;
+    window.addEventListener('focus', askGameNamesAgain);
+    return () => { asking = ''; window.removeEventListener('focus', askGameNamesAgain); };
   }, [ready, language, pak]);
+}
+/** The language whose names are asked for (none in English and before the settings are read). */
+let asking = '';
+/** Ask for the names once more, while they are used at all. */
+export function askGameNamesAgain(): void {
+  if (asking) void loadGameNames(asking, true);
 }
 
 /** Tests: forget the names held. */

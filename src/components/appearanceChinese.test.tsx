@@ -46,13 +46,14 @@ describe('Appearance & weapons in Chinese', () => {
   it('shows the tabs and menus in Chinese and saves material choices as their English values', async () => {
     render(<Page project={base}/>);
     await screen.findByTestId('viewport');
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['材质 1 个待检查', '面部 无需设置', '枪械 与模型一致', '配饰与道具 无']);
+    expect(within(screen.getByRole('tablist', {name: '外观与武器分区'})).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['材质 1 个待检查!', '枪械 与模型一致—', '面部 无需设置—', '配饰与道具 无—']);
     for (const name of ['模型', '网格选项', '贴图文件夹', '已保存的输入']) expect(screen.getByRole('button', {name})).toBeInTheDocument();
     // The labels on the character keep the material names and say their state in Chinese.
     const labels = probe.props!.labels as {items: {text: string; detail: string}[]; label: string};
     expect(labels.label).toBe('角色上的材质');
     expect(labels.items.map(item => [item.text, item.detail])).toEqual([['outfit', '已检查'], ['hair', '已选中']]);
     // The selected material (the one to review): a surface preset by its Chinese name is saved in English.
+    fireEvent.click(screen.getByRole('tab', {name: /^表面/}));
     fireEvent.change(screen.getByLabelText('表面预设'), {target: {value: 'painted metal'}});
     expect(within(screen.getByLabelText('表面预设')).getByRole('option', {name: '喷漆金属'})).toBeInTheDocument();
     expect(saved().materials[b].preset).toBe('painted metal');
@@ -61,7 +62,7 @@ describe('Appearance & weapons in Chinese', () => {
     expect(saved().materials[b].roughness).toBe(.5);
     fireEvent.click(screen.getByLabelText('我已检查此材质选择'));
     expect(saved().materials[b].confirmed).toBe(true);
-    expect(screen.getAllByRole('tab')[0]).toHaveTextContent('材质 已检查');
+    expect(within(screen.getByRole('tablist', {name: '外观与武器分区'})).getAllByRole('tab')[0]).toHaveTextContent('材质 已检查');
   });
   it('keeps an accessory action as its id and switches live without remounting the 3D view', async () => {
     render(<Page project={base}/>);

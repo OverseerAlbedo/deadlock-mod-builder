@@ -93,6 +93,31 @@ describe('Undo and Redo of the project', () => {
     expect(screen.getByLabelText('Project name')).toHaveValue(draft.name);
     expect(screen.getByLabelText('Unsaved project changes')).toBeInTheDocument();
   });
+  it('has no unsaved mark at the saved state, and closing does not ask there: Undo and an edit back take it away, Redo brings it', async () => {
+    mocks.open.mockResolvedValue('C:\\Projects\\a.dmb.json');
+    mocks.openProject.mockResolvedValue({path:'C:\\Projects\\a.dmb.json', project:{...structuredClone(draft), name:'As saved'}});
+    render(<App/>); await screen.findByLabelText('Project name');
+    fireEvent.click(header().getByRole('button', {name:/^Open/}));
+    await waitFor(() => expect(screen.getByLabelText('Project name')).toHaveValue('As saved'));
+    const mark = () => Boolean(screen.queryByLabelText('Unsaved project changes'));
+    const asksToClose = async () => { mocks.ask.mockClear(); mocks.ask.mockResolvedValue(false); const event = {preventDefault:vi.fn()}; await mocks.close.mock.calls.at(-1)![0](event); expect(event.preventDefault).toHaveBeenCalledTimes(mocks.ask.mock.calls.length); return mocks.ask.mock.calls.length === 1; };
+    expect(mark()).toBe(false); expect(await asksToClose()).toBe(false);
+    rename('Edited'); expect(mark()).toBe(true); expect(await asksToClose()).toBe(true);
+    fireEvent.click(undoButton()); expect(screen.getByLabelText('Project name')).toHaveValue('As saved'); expect(mark()).toBe(false); expect(await asksToClose()).toBe(false);
+    fireEvent.click(redoButton()); expect(mark()).toBe(true); expect(await asksToClose()).toBe(true);
+    rename('As saved'); expect(mark()).toBe(false);
+    fireEvent.click(undoButton()); expect(screen.getByLabelText('Project name')).toHaveValue('Edited'); expect(mark()).toBe(true);
+  });
+  it('follows the last save: Undo behind it brings the mark, Redo to it takes it away, also where saving fills something in', async () => {
+    mocks.save.mockResolvedValue('C:\\Projects\\a.dmb.json');
+    mocks.saveProject.mockImplementation(async (path: string, project: Project) => ({path, project:{...structuredClone(project), added_by_saving:1}}));
+    render(<App/>); await screen.findByLabelText('Project name');
+    rename('Saved name');
+    fireEvent.click(header().getByRole('button', {name:'Save'}));
+    await waitFor(() => expect(screen.queryByLabelText('Unsaved project changes')).not.toBeInTheDocument());
+    fireEvent.click(undoButton()); expect(screen.getByLabelText('Unsaved project changes')).toBeInTheDocument();
+    fireEvent.click(redoButton()); expect(screen.getByLabelText('Project name')).toHaveValue('Saved name'); expect(screen.queryByLabelText('Unsaved project changes')).not.toBeInTheDocument();
+  });
   it('starts fresh after an operation (Analyze), and an undo or redo makes the analysis current or stale as an edit does', async () => {
     mocks.newProject.mockResolvedValue({path:null,project:structuredClone(reviewedProject)});
     render(<App/>); await screen.findByLabelText('Project name');
@@ -104,9 +129,10 @@ describe('Undo and Redo of the project', () => {
     // The analysis is a fence: the rename before it cannot be undone any more.
     expect(undoButton()).toBeDisabled();
     navigate('Character & model'); rename('After analysis');
-    navigate('Build & install'); expect(screen.queryByText('Ready to build', {exact:true})).not.toBeInTheDocument();
+    navigate('Build & install'); await waitFor(() => expect(screen.queryByText('Checking…')).toBeNull());
+    expect(screen.queryByText('Ready to build', {exact:true})).not.toBeInTheDocument();
     fireEvent.click(undoButton());
-    expect(screen.getByText('Ready to build', {exact:true})).toBeInTheDocument();
+    expect(await screen.findByText('Ready to build', {exact:true})).toBeInTheDocument();
     fireEvent.click(redoButton());
     expect(screen.queryByText('Ready to build', {exact:true})).not.toBeInTheDocument();
     expect(screen.getByLabelText('Unsaved project changes')).toBeInTheDocument();

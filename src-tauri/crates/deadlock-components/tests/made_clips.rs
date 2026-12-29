@@ -32,6 +32,10 @@ fn with_skeleton(dir: &Path) -> Vpk {
 /// `with_skeleton`, with the clip marked additive when `additive`. The child
 /// track's rotation is stored as a fixed value (a still track).
 fn with_clip(dir: &Path, additive: bool) -> Vpk {
+    with_frames(dir, additive, usize::MAX)
+}
+/// `with_clip`, with at most `most` of the clip's frames.
+fn with_frames(dir: &Path, additive: bool, most: usize) -> Vpk {
     use deadlock_resource::{binary, container, Kind, Value};
     let fixture_archive = Vpk::open(fixture("components_dir.vpk")).unwrap();
     let one = fixture_archive.read(TARGET).unwrap();
@@ -50,9 +54,28 @@ fn with_clip(dir: &Path, additive: bool) -> Vpk {
         tracks.push(copy);
         let (_, flag) = rows.iter_mut().find(|(k, _)| k == "m_bIsAdditive").unwrap();
         *flag = Value::new(Kind::Bool(additive));
+        if most < first.frames.len() {
+            let list = |value: &mut Value| if let Kind::Array(list) = &mut value.kind { list.truncate(most) };
+            for (key, value) in rows.iter_mut() {
+                match (key.as_str(), &mut value.kind) {
+                    ("m_nNumFrames", kind) => *kind = Kind::I64(most as i64),
+                    ("m_compressedPoseOffsets", _) => list(value),
+                    ("m_rootMotion", Kind::Object(motion)) => {
+                        for (key, value) in motion {
+                            match key.as_str() {
+                                "m_nNumFrames" => value.kind = Kind::I64(most as i64),
+                                "m_transforms" => list(value),
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
     let child = deadlock_preparation::clip_decode::Local { position: [0., 0., 10.], rotation: [0., 0., 0., 1.], scale: 1. };
-    let frames: Vec<Vec<_>> = first.frames.iter().map(|f| vec![deadlock_preparation::clip_decode::Local { scale: 1., ..f[0] }, child]).collect();
+    let frames: Vec<Vec<_>> = first.frames.iter().take(most).map(|f| vec![deadlock_preparation::clip_decode::Local { scale: 1., ..f[0] }, child]).collect();
     deadlock_preparation::clip_encode::encode_with(&mut doc.root, &frames, deadlock_preparation::clip_encode::Ranges::Fresh, deadlock_preparation::clip_encode::Statics::Rewrite).unwrap();
     let raw = container::rebuild(&one, &BTreeMap::from([("DATA".to_string(), binary::encode(&doc.root, guid).unwrap())])).unwrap();
     let clip = Clip::decode(&raw).unwrap();
@@ -253,9 +276,33 @@ fn an_additive_clip_is_refused_before_and_while_making() {
     let (inputs, row, _) = setup(dir.path(), &archive);
     let error = made_clips::author_row(&archive, MODEL, TARGET, &row, &inputs, &cancel).err().unwrap().to_string();
     assert!(error.contains(clip_making::ADDITIVE), "{error}");
+    // The same where nothing was made for it: making it is no way out.
+    let bare = ResourceReplacement { made: Some(MadeClip::new("another")), ..row.clone() };
+    let error = made_clips::author_row(&archive, MODEL, TARGET, &bare, &inputs, &cancel).err().unwrap().to_string();
+    assert!(error.contains(clip_making::ADDITIVE), "{error}");
     // The ordinary clip can be made.
     let other = tempfile::tempdir().unwrap();
     assert_eq!(made_clips::refusal(&with_skeleton(other.path()), TARGET).unwrap(), None);
+}
+
+/// A single pose is refused in every way of playing, also where the menu screen allows the way and the clip was made.
+#[test]
+fn a_single_pose_is_refused_whatever_its_way() {
+    use deadlock_components::motion::MenuPlace;
+    use deadlock_project::taken_clip::TakenWay;
+    let (dir, whole) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let cancel = CancellationToken::new();
+    let (inputs, row, _) = setup(dir.path(), &with_skeleton(whole.path()));
+    let archive = with_frames(dir.path(), false, 1);
+    assert_eq!(made_clips::refusal(&archive, TARGET).unwrap(), Some(clip_making::SINGLE_POSE));
+    for way in [None, Some(TakenWay::Loop), Some(TakenWay::Once), Some(TakenWay::Hold)] {
+        let mut asked = row.clone();
+        asked.made.as_mut().unwrap().way = way;
+        for places in [&[MenuPlace::Hover][..], &[]] {
+            let error = made_clips::author_in(&archive, TARGET, &asked, &inputs, SWITCHES, places, &cancel).err().map(|e| e.to_string());
+            assert!(error.as_ref().is_some_and(|e| e.contains(clip_making::SINGLE_POSE)), "{way:?} {places:?}: {error:?}");
+        }
+    }
 }
 
 /// A clip made from an animation on a menu screen plays as its row's `way`
@@ -456,4 +503,17 @@ fn a_made_clip_puts_the_jaw_at_rest_where_the_action_leaves_it() {
     let entry = deadlock_components::motion::AnimationEntry { target: target.into(), source: blend.clone(), source_sha256: String::new(), original_sha256: String::new(), output_sha256: None, status: "verified".into(), made: Some(made_clips::entry(&before, SWITCHES)), taken: None, face: None };
     assert!(made_clips::same_rows(&[row.clone()], std::slice::from_ref(&entry), None, false));
     assert!(!made_clips::same_rows(&[row.clone()], &[entry], None, true));
+}
+
+/// Reading a made animation's file: stopped, it says so and not that the
+/// animation has to be made again.
+#[test]
+fn a_made_clip_stopped_while_it_is_read_is_cancelled() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = with_skeleton(dir.path());
+    let (inputs, row, _) = setup(dir.path(), &archive);
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let stopped = made_clips::author_with(&archive, TARGET, &row, &inputs, SWITCHES, &cancel).err().unwrap();
+    assert!(matches!(stopped, deadlock_components::CoreError::Cancelled), "{stopped:?}");
 }

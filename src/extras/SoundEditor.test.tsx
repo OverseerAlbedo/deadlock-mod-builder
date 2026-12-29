@@ -1,17 +1,19 @@
 import { useState } from "react";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { appVolume, forgetAppOutput, setAppVolume } from "../appVolume";
 import type { Project, ResourceReplacement } from "../models";
 import type { ComponentCatalog } from "../components/AssetCatalog";
 import { ExtrasWorkspace } from "./ExtrasPage";
 import { clearExtraMediaCache } from "./media";
+import { forgetGoneFiles } from "./goneFiles";
 import { soundCatalog } from "./soundFixtures";
 import { editValues, hasEdit, replaceAllWithPart, withEdit, withoutEdit } from "./soundEdit";
 import { assetItems } from "./models";
 import { silencedRow, withSource } from "./soundTags";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
 
-const native = vi.hoisted(() => ({ validateAssetPath: vi.fn(), previewExtra: vi.fn(), soundEditPreview: vi.fn() }));
+const native = vi.hoisted(() => ({ validateAssetPath: vi.fn(), previewExtra: vi.fn(), soundEditPreview: vi.fn(), filesGone: vi.fn() }));
 vi.mock("../api", async (original) => ({
   ...(await original<typeof import("../api")>()),
   api: native,
@@ -76,6 +78,7 @@ beforeEach(() => {
   clearExtraMediaCache();
   respond = (row) => answer(row);
   native.validateAssetPath.mockImplementation(async (path) => path);
+  native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => false));
   native.previewExtra.mockImplementation(async () => packet("audio/wav", {}));
   native.soundEditPreview.mockImplementation(async ({ row }: { row: ResourceReplacement }) => packet("audio/wav", respond(row)));
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:test"), revokeObjectURL: vi.fn() }));
@@ -232,6 +235,31 @@ describe("Extras → Sounds editor", () => {
     expect(screen.getByText(/3 of 5 variations now use song.wav/)).toBeVisible();
   });
 
+  it("gives a variation with Include in build off the same file and part, and keeps it off", async () => {
+    const paused: ResourceReplacement = {
+      enabled: false, source: "C:\\music\\older.wav", target: soundCatalog[1].target, allow_shared: false,
+      ...(soundCatalog[1].original_sha256 ? { original_sha256: soundCatalog[1].original_sha256 } : {}),
+      volume_percent: 80, audio_fit: "pad", start_seconds: 1, volume_db: -4, fade_out_seconds: 0.5,
+    };
+    const editor = await openEditor([{ ...fileRow({ target: family.target, original_sha256: family.original_sha256 ?? undefined }), start_seconds: 2.5, fade_in_seconds: 0.2 }, paused], /Assassinate · fire/);
+    fireEvent.click(editor.getByRole("button", { name: "Replace all 5 variations with this part" }));
+    fireEvent.click(editor.getByRole("button", { name: "Replace 5 variations" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Sound editor" })).toBeNull());
+    const rows = saved().customization.audio!;
+    const first = rows.find((r) => r.target === family.target)!, second = rows.find((r) => r.target === soundCatalog[1].target)!;
+    // The paused variation is still paused, and otherwise exactly like the others: the new file with the
+    // same part, volume and fades, nothing left of the old file's settings.
+    expect(second.enabled).toBe(false);
+    const { enabled: _a, target: _b, original_sha256: _c, allow_shared: _d, ...firstRest } = first;
+    const { enabled: _e, target: _f, original_sha256: _g, allow_shared: _h, ...secondRest } = second;
+    expect(secondRest).toEqual(firstRest);
+    expect(second).toMatchObject({ source: "C:\\music\\song.wav", start_seconds: 2.5, fade_in_seconds: 0.2 });
+    expect(second).not.toHaveProperty("volume_db");
+    expect(second).not.toHaveProperty("fade_out_seconds");
+    // The count says what was done: it is one of the variations that now use the file.
+    expect(screen.getByText(/3 of 5 variations now use song.wav/)).toBeVisible();
+  });
+
   it("replaces all variations with the part in the frame even when nothing was edited yet", async () => {
     const editor = await openEditor([fileRow({ target: family.target, original_sha256: family.original_sha256 ?? undefined, volume_percent: 150 })], /Assassinate · fire/);
     fireEvent.click(editor.getByRole("button", { name: "Replace all 5 variations with this part" }));
@@ -306,6 +334,195 @@ describe("Extras → Sounds editor", () => {
     expect(inspector.queryByLabelText("Sound timing")).toBeNull();
     expect(inspector.getByText(/Edited: listen to exactly what the game will play/)).toBeVisible();
     expect(native.soundEditPreview).not.toHaveBeenCalled();
+  });
+});
+
+describe("Extras → Sounds editor: playing", () => {
+  /** A stand-in for the browser's audio: decoding waits until the test lets it finish, and every
+   * sound made is recorded with whether it was started and stopped. */
+  const audio = { sources: [] as { started: boolean; stopped: boolean; buffer: unknown }[], decodes: [] as ((buffer: unknown) => void)[] };
+  class FakeAudioContext {
+    destination = {};
+    currentTime = 0;
+    async resume() {}
+    createGain() { return { gain: { value: 1, setTargetAtTime() {} }, connect() {}, disconnect() {} }; }
+    decodeAudioData(bytes: ArrayBuffer) { return new Promise((resolve) => audio.decodes.push(() => resolve({ bytes: bytes.byteLength }))); }
+    createBufferSource() {
+      const source = { buffer: null as unknown, onended: null as unknown, started: false, stopped: false, connect() {}, disconnect() {}, start() { source.started = true; }, stop() { source.stopped = true; } };
+      audio.sources.push(source);
+      return source;
+    }
+  }
+  const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+  it("plays only the newest request: a play overtaken by a newer click never starts, and Stop stops what sounds", async () => {
+    audio.sources = []; audio.decodes = [];
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    const editor = await openEditor([fileRow()]);
+    // The game's sound is still being fetched when Yours is clicked.
+    let fetched: (value: ArrayBuffer) => void = () => {};
+    native.previewExtra.mockImplementation(() => new Promise<ArrayBuffer>((resolve) => { fetched = resolve; }));
+    fireEvent.click(editor.getByRole("button", { name: /The game’s/ }));
+    await flush();
+    fireEvent.click(editor.getByRole("button", { name: /Yours/ }));
+    await flush();
+    expect(audio.decodes).toHaveLength(1);
+    await act(async () => { audio.decodes[0](null); });
+    await flush();
+    // The fetch ends after Yours started: the game's sound does not replace it.
+    await act(async () => { fetched(packet("audio/wav", {})); });
+    await flush();
+    audio.decodes.slice(1).forEach((decode) => decode(null));
+    await flush();
+    expect(audio.sources.filter((s) => s.started)).toHaveLength(1);
+    expect(editor.getByRole("button", { name: /Yours/ })).toHaveAttribute("aria-pressed", "true");
+    // Three quick clicks while the sound is still being read: the second stops the first, and only the third starts.
+    fireEvent.click(editor.getByRole("button", { name: /Yours/ }));
+    await flush();
+    audio.sources = []; audio.decodes = [];
+    fireEvent.click(editor.getByRole("button", { name: /Yours/ }));
+    await flush();
+    fireEvent.click(editor.getByRole("button", { name: /Yours/ }));
+    await flush();
+    fireEvent.click(editor.getByRole("button", { name: /Yours/ }));
+    await flush();
+    expect(audio.decodes).toHaveLength(2);
+    await act(async () => { audio.decodes[0](null); audio.decodes[1](null); });
+    await flush();
+    expect(audio.sources.filter((s) => s.started)).toHaveLength(1);
+    // Stop stops the sound that plays.
+    fireEvent.click(editor.getByRole("button", { name: /Yours/ }));
+    await flush();
+    expect(audio.sources.filter((s) => s.started && !s.stopped)).toHaveLength(0);
+    vi.unstubAllGlobals();
+  });
+  it("stops a play that is still loading with its own button: nothing sounds afterwards, and the next click plays", async () => {
+    audio.sources = []; audio.decodes = [];
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    const editor = await openEditor([fileRow()]);
+    const fetches: ((value: ArrayBuffer) => void)[] = [];
+    native.previewExtra.mockImplementation(() => new Promise<ArrayBuffer>((resolve) => { fetches.push(resolve); }));
+    const game = () => editor.getByRole("button", { name: /The game’s/ }), yours = () => editor.getByRole("button", { name: /Yours/ });
+    const started = () => audio.sources.filter((s) => s.started).length;
+    // The game's sound, stopped while it is fetched.
+    fireEvent.click(game()); await flush();
+    expect(game()).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(game()); await flush();
+    expect(game()).toHaveAttribute("aria-pressed", "false");
+    expect(game()).toHaveTextContent("▶");
+    await act(async () => { fetches[0](packet("audio/wav", {})); }); await flush();
+    audio.decodes.forEach((decode) => decode(null)); await flush();
+    expect(started()).toBe(0);
+    // Your sound, stopped while it is decoded.
+    audio.decodes = [];
+    fireEvent.click(yours()); await flush();
+    expect(audio.decodes).toHaveLength(1);
+    fireEvent.click(yours()); await flush();
+    await act(async () => { audio.decodes[0](null); }); await flush();
+    expect(started()).toBe(0);
+    expect(yours()).toHaveAttribute("aria-pressed", "false");
+    // The next click plays.
+    audio.decodes = [];
+    fireEvent.click(yours()); await flush();
+    await act(async () => { audio.decodes[0](null); }); await flush();
+    expect(started()).toBe(1);
+    expect(yours()).toHaveAttribute("aria-pressed", "true");
+    vi.unstubAllGlobals();
+  });
+  it("puts the button back when the sound cannot be loaded", async () => {
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    const editor = await openEditor([fileRow()]);
+    native.previewExtra.mockRejectedValue(new Error("The sound could not be read."));
+    fireEvent.click(editor.getByRole("button", { name: /The game’s/ })); await flush();
+    expect(editor.getByRole("button", { name: /The game’s/ })).toHaveAttribute("aria-pressed", "false");
+    expect(editor.getByText("The sound could not be read.")).toBeVisible();
+    vi.unstubAllGlobals();
+  });
+});
+
+describe("Extras → Sounds editor: the file is gone", () => {
+  let there = true;
+  const back = async () => { fireEvent.focus(window); await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); }); };
+  const gameWave = () => document.querySelector(".sound-wave.game .sound-wave-bars.game path");
+  beforeEach(() => {
+    there = true;
+    forgetGoneFiles();
+    native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => !there));
+    // One channel, two samples a bar: silent, then full scale.
+    vi.stubGlobal("OfflineAudioContext", class { async decodeAudioData() { return { numberOfChannels: 1, duration: 2, getChannelData: () => new Float32Array(960).map((_, i) => (i < 480 ? 0 : -1)) }; } });
+  });
+  afterEach(() => forgetGoneFiles());
+  const promise = /Used by the next build/;
+  it("opened then: the row's badge, no promise of a build, and the game's sound still drawn from the game's own file", async () => {
+    there = false;
+    render(<Harness start={project([fileRow()])} />);
+    fireEvent.click(screen.getByRole("tab", { name: /Sounds/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Flight · cast/ }));
+    await waitFor(() => expect(document.querySelector(".sounds-state.attention")).toHaveTextContent("File not found"));
+    native.previewExtra.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Edit the part, volume and fades" }));
+    const head = document.querySelector(".sound-edit-bar .extra-pill")!;
+    expect(head).toHaveTextContent("File not found");
+    expect(head).toHaveClass("attention");
+    expect(head).not.toHaveClass("ready");
+    expect(screen.queryByText(promise)).toBeNull();
+    await waitFor(() => expect(gameWave()).not.toBeNull());
+    // The second half is the loud one.
+    expect(gameWave()!.getAttribute("d")).toMatch(/^M0\.5 49\.816V50\.184.*M479\.5 4V96$/);
+    expect(native.previewExtra.mock.calls.map(([request]) => [request.target, request.source])).toEqual([[single.target, undefined]]);
+    expect(native.soundEditPreview).not.toHaveBeenCalled();
+    there = true;
+    await back();
+    expect(await screen.findByText(promise)).toBeInTheDocument();
+    expect(head).toHaveTextContent("Replaced");
+    expect(head).toHaveClass("ready");
+    expect(native.soundEditPreview).toHaveBeenCalledTimes(1);
+  });
+  it("gone while it is open: yours is no longer drawn or played, the game's sound stays", async () => {
+    const editor = await openEditor([fileRow()]);
+    expect(editor.getByText(promise)).toBeInTheDocument();
+    native.previewExtra.mockClear();
+    const drawn = gameWave()!.getAttribute("d");
+    there = false;
+    await back();
+    expect(document.querySelector(".sound-edit-bar .extra-pill")).toHaveTextContent("File not found");
+    expect(editor.queryByText(promise)).toBeNull();
+    expect(document.querySelector(".sound-wave.file .sound-wave-bars, .sound-wave.result .sound-wave-bars")).toBeNull();
+    expect(editor.getByRole("button", { name: /Yours/ })).toBeDisabled();
+    expect(gameWave()!.getAttribute("d")).toBe(drawn);
+    expect(native.previewExtra).not.toHaveBeenCalled();
+  });
+});
+
+describe("App volume is output only", () => {
+  afterEach(() => { localStorage.removeItem("dmb.appVolume"); forgetAppOutput(); });
+  /** The same edits at an app volume: what is saved, what the preview is asked for, what is shown. */
+  async function session(percent: number) {
+    setAppVolume(percent);
+    expect(appVolume()).toBe(percent);
+    const editor = await openEditor([fileRow()]);
+    typeValue(editor, "Starts at", "2.6");
+    typeValue(editor, "Volume", "+3");
+    typeValue(editor, "Fade in", "0.15");
+    await waitFor(() => expect(native.soundEditPreview).toHaveBeenCalledWith(expect.objectContaining({ row: expect.objectContaining({ fade_in_seconds: 0.15 }) })));
+    const result = {
+      project: saved(),
+      requests: native.soundEditPreview.mock.calls.map(([request]) => request),
+      shown: (editor.getByLabelText("Volume value") as HTMLInputElement).value,
+    };
+    cleanup();
+    vi.clearAllMocks();
+    clearExtraMediaCache();
+    return result;
+  }
+  it("the editor's own Volume, the saved project and the preview the build renders are the same at 20 % and at 100 %", async () => {
+    const low = await session(20), full = await session(100);
+    expect(low.shown).toBe("+3.0 dB");
+    expect(low.project.customization.audio![0]).toMatchObject({ start_seconds: 2.6, volume_db: 3, fade_in_seconds: 0.15, volume_percent: 100 });
+    expect(low.project).toEqual(full.project);
+    expect(low.requests).toEqual(full.requests);
+    expect(low.shown).toBe(full.shown);
+    // Nothing of the app volume is written into the project.
+    expect(JSON.stringify(low.project)).not.toMatch(/app_?volume/i);
   });
 });
 

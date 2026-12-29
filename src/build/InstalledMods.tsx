@@ -1,20 +1,23 @@
 // i18n-area: build
 import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ask } from '@tauri-apps/plugin-dialog';
-import { api } from '../api';
-import type { InstalledMod, ModUpdateReport, TagsCheck } from '../models';
+import { api, errorTranslations } from '../api';
+import type { ErrorHelp, InstalledMod, ModUpdateReport, TagsCheck } from '../models';
+import { shownHelp, shownReason } from '../components/Notifications';
 import { HeroTagsNotice, olderKeepText, outOfLine, ownState, rebuildHeroTags, refreshHeroTags, resetAllHeroTags, resetAllWhyNot, takenBackText, useHeroTags } from './heroTagsCheck';
 import { Section, StateLabel } from '../components/Primitives';
 import {
   contentsOf, contentsText, fromText, heroNames, heroText, hasItems, isOther, kindName, KIND_ORDER, matchesHero, matchesMade, matchesSearch,
   megabytes, readableStem, sharedText, stateOf, summary, type HeroFilter, type MadeFilter,
-  AREA_FILES, HELD_LINES, HELD_TITLES, OWN_FILE, OWN_FILES, TAGS_FILE_NAME, heldKinds, heroesOf, modBadges, rebuildLines, sharedFact,
+  AREA_FILES, HELD_LINES, HELD_TITLES, OWN_FILE, OWN_FILES, TAGS_FILE_NAME, heldKinds, heroesOf, modBadges, rebuildLines, sharedFact, noteText, unreadText,
 } from './installedModsText';
 import { tc, tp, useT } from '../i18n';
 import { T } from '../i18n/T';
 import { shownHero, useGameNames } from '../i18n/gameNames';
 import { closed, nameList, sentences } from './words';
+import { HelpSteps } from './writeFailure';
 import './installedMods.css';
+import { Explain, useExplanations } from '../studio/Explanations';
 import { RowSize, SizeDetails } from './ModSize';
 import { FileName } from '../components/Paths';
 import { ReachBadge } from '../components/ReachBadge';
@@ -29,6 +32,18 @@ function describe(error: unknown): string {
   if (error && typeof error === 'object' && 'message' in error) return String((error as {message: unknown}).message);
   return String(error);
 }
+/** An update that stopped: the first refusal ends it, and the mods before it are updated already. */
+interface Refusal { cause: unknown; /** By the folder read again afterwards; null for one mod, or when that failed. */ mods: { updated: string[]; left: string[] } | null }
+function Refused({ refusal }: { refusal: Refusal }) {
+  const t = useT(), { cause, mods } = refusal;
+  const help = shownHelp((cause as { help?: ErrorHelp | null } | null)?.help ?? null, errorTranslations(cause));
+  return <div className="installed-refused">
+    <p className="error-text" role="alert">{shownReason(cause)}</p>
+    <HelpSteps help={help}/>
+    {mods && <p role="status">{mods.updated.length > 0 && <>{t("Updated before it stopped: {list}. The previous files are in the app's backups folder.", { list: nameList(mods.updated) })}<br/></>}
+      {t('Not updated: {list}.', { list: nameList(mods.left) })}</p>}
+  </div>;
+}
 const sameFilter = (a: HeroFilter, b: HeroFilter) => a.kind === b.kind && (a.kind !== 'hero' || b.kind === 'hero' && a.name === b.name);
 
 /** Installed mods: every VPK in the game's addons folder, named by what is inside it (heroes and
@@ -37,13 +52,18 @@ const sameFilter = (a: HeroFilter, b: HeroFilter) => a.kind === b.kind && (a.kin
  * the in-place update for hero models compiled before the game's October 16, 2026 attachment
  * change (camera pivots rotated by 90 degrees in a match). Nothing is read before Check is
  * pressed: the scan takes the operation lease. */
-export function InstalledMods({busy = false, expert = true, onOpenProject}: {busy?: boolean; /** Expert shows the game files of the app's own file. */ expert?: boolean; onOpenProject?: (path: string) => void}) {
+export function InstalledMods({busy = false, expert = true, onOpenProject, onSummary}: {busy?: boolean; /** Expert shows the game files of the app's own file. */ expert?: boolean; onOpenProject?: (path: string) => void;
+  /** Told the list's count line once the folder was read (null before): Build & install shows it on the box that opens this section. */ onSummary?: (summary: {text: string; attention: boolean} | null) => void}) {
   const t = useT();
+  // In Short the list's "?" ends the line of its buttons.
+  const short = useExplanations()[0] === 'short';
+  const listHint = <Explain><p className="hint">{t("Every VPK in the game's addons folder, named by what is inside it: the heroes and the kind of change are read from the paths in each file, so the list stays right when a mod loader renames or renumbers files. Mods built before the game update of October 16, 2026 show the camera 90 degrees off in a match; those can be updated in place here, whichever tool made them, and the previous files are kept as backups.")}</p></Explain>;
   useGameNames();
   const [mods, setMods] = useState<InstalledMod[] | null>(null);
   const [working, setWorking] = useState<'scan' | 'update' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reports, setReports] = useState<ModUpdateReport[]>([]);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [query, setQuery] = useState('');
   const [hero, setHero] = useState<HeroFilter>({kind: 'all'});
   const [made, setMade] = useState<MadeFilter>('all');
@@ -54,6 +74,8 @@ export function InstalledMods({busy = false, expert = true, onOpenProject}: {bus
   const labelRef = useRef<HTMLInputElement>(null);
   const openRef = useRef<string | null>(null);
   const affected = (mods ?? []).filter(mod => mod.status === 'needs_update');
+  // While a hero model of the game cannot be read, the app refuses the update of a mod that has it, and with it the rest of the list.
+  const updatable = affected.filter(mod => !mod.unread);
   const disabled = busy || working !== null;
   const tags = useHeroTags();
   // The shared hero tags file is checked when the page opens and whenever an operation ends
@@ -80,8 +102,26 @@ export function InstalledMods({busy = false, expert = true, onOpenProject}: {bus
     void Promise.resolve().then(() => api.scanInstalledMods()).then(setMods, cause => setError(describe(cause)));
   }, [writes]);
 
+  // A mod whose hero models could not all be compared: asked again when the window comes back, the list staying meanwhile.
+  const waiting = (mods ?? []).some(mod => mod.unread) && !disabled;
+  const asking = useRef(false);
+  const shownMods = useRef(mods);
+  shownMods.current = mods;
+  useEffect(() => {
+    if (!waiting) return;
+    const back = () => {
+      if (asking.current) return;
+      asking.current = true;
+      const before = shownMods.current;
+      // A list read or changed meanwhile (Scan again, an update, a label) stays.
+      void Promise.resolve().then(() => api.scanInstalledMods()).then(found => { if (shownMods.current === before) setMods(found); }).catch(() => undefined).finally(() => { asking.current = false; });
+    };
+    window.addEventListener('focus', back);
+    return () => window.removeEventListener('focus', back);
+  }, [waiting]);
+
   async function scan() {
-    setWorking('scan'); setError(null); setReports([]);
+    setWorking('scan'); setError(null); setReports([]); setRefusal(null);
     try { setMods(await api.scanInstalledMods()); } catch (cause) { setError(describe(cause)); } finally { setWorking(null); }
     await refreshHeroTags();
     await refreshItemsFile();
@@ -96,12 +136,18 @@ export function InstalledMods({busy = false, expert = true, onOpenProject}: {bus
         : tp(names.length, {one: "Update {count} mod in the game's addons folder? The hero models inside take the game's current attachment values; the previous files are kept as backups.", other: "Update {count} mods in the game's addons folder? The hero models inside take the game's current attachment values; the previous files are kept as backups."}), {title: t('Update installed mods'), kind: 'warning'});
     } catch { /* no dialog outside the desktop app */ }
     if (!confirmed) return;
-    setWorking('update'); setError(null);
+    setWorking('update'); setError(null); setReports([]); setRefusal(null);
+    let done: ModUpdateReport[] | null = null;
+    try { done = await api.updateInstalledMods(targets.map(mod => mod.path)); setReports(done); }
+    catch (cause) { setRefusal({cause, mods: null}); }
     try {
-      const done = await api.updateInstalledMods(targets.map(mod => mod.path));
-      setReports(done);
-      setMods(await api.scanInstalledMods());
-    } catch (cause) { setError(describe(cause)); } finally { setWorking(null); }
+      const found = await api.scanInstalledMods();
+      setMods(found);
+      if (!done && targets.length > 1) {
+        const updated = (mod: InstalledMod) => found.some(row => row.path === mod.path && row.status === 'up_to_date');
+        setRefusal(now => now && {...now, mods: {updated: targets.filter(updated).map(mod => mod.file), left: targets.filter(mod => !updated(mod)).map(mod => mod.file)}});
+      }
+    } catch (cause) { if (done) setError(describe(cause)); } finally { setWorking(null); }
     await refreshHeroTags();
   }
   async function reveal(path?: string) {
@@ -163,6 +209,12 @@ export function InstalledMods({busy = false, expert = true, onOpenProject}: {bus
   const selected = (mods ?? []).find(mod => mod.path === open && !mod.own_package) ?? null;
   const total = (mods ?? []).reduce((sum, mod) => sum + mod.bytes, 0);
   const overlapping = (mods ?? []).filter(mod => (mod.shared ?? []).length > 0).length;
+  const countLine = mods ? [tp(mods.length, {one: '{count} file · {size}', other: '{count} files · {size}'}, {size: megabytes(total)}), affected.length > 0 ? tp(affected.length, {one: '{count} needs an update', other: '{count} need an update'}) : ''].filter(Boolean).join(' · ') : null;
+  // The app's own files are checked without a scan: one that is out of line (or could not be checked) shows its notice here, so the box says it too.
+  const offLine = (state?: string) => Boolean(state) && state !== 'none' && state !== 'in_line';
+  const noticeShown = offLine(check?.state) || (itemsOn && offLine(itemsCheck?.state)) || (mapsOn && offLine(mapsCheck?.state));
+  const boxLine = countLine ?? (noticeShown ? t('Needs attention') : null);
+  useEffect(() => { onSummary?.(boxLine === null ? null : {text: boxLine, attention: affected.length > 0 || noticeShown}); }, [boxLine, affected.length > 0, noticeShown]); // eslint-disable-line react-hooks/exhaustive-deps
   // The chip's key is the filter, never its shown label.
   const chip = (filter: HeroFilter, label: string, n: number) =>
     <button type="button" key={filter.kind === 'hero' ? `hero:${filter.name}` : filter.kind} className="installed-chip" aria-pressed={sameFilter(hero, filter)} onClick={() => setHero(filter)}>{label} <small>{n}</small></button>;
@@ -171,10 +223,12 @@ export function InstalledMods({busy = false, expert = true, onOpenProject}: {bus
   return <Section title={t('Installed mods')} id="installed-mods" className="installed-section" actions={<div className="row">
       <button disabled={disabled} onClick={() => void scan()}>{working === 'scan' ? t('Checking…') : mods ? t('Scan again') : t('Check installed mods')}</button>
       <button type="button" onClick={() => void reveal()}>{t('Open the addons folder')}</button>
-      {affected.length > 0 && <button className="primary" disabled={disabled} onClick={() => void update(affected)}>{working === 'update' ? t('Updating…') : tp(affected.length, {one: 'Update {count} mod', other: 'Update {count} mods'})}</button>}
+      {updatable.length > 0 && <button className="primary" disabled={disabled} onClick={() => void update(updatable)}>{working === 'update' ? t('Updating…') : tp(updatable.length, {one: 'Update {count} mod', other: 'Update {count} mods'})}</button>}
+      {short && listHint}
     </div>}>
-    <p className="hint">{t("Every VPK in the game's addons folder, named by what is inside it: the heroes and the kind of change are read from the paths in each file, so the list stays right when a mod loader renames or renumbers files. Mods built before the game update of October 16, 2026 show the camera 90 degrees off in a match; those can be updated in place here, whichever tool made them, and the previous files are kept as backups.")}</p>
+    {!short&&listHint}
     {error && <p className="error-text" role="alert">{error}</p>}
+    {refusal && <Refused refusal={refusal}/>}
     <HeroTagsNotice busy={disabled}/>
     {itemsOn && <ItemsFileNotice busy={disabled}/>}
     {mapsOn && <MapTexturesNotice busy={disabled}/>}
@@ -227,11 +281,12 @@ export function InstalledMods({busy = false, expert = true, onOpenProject}: {bus
             <div className="installed-what"><span>{summary(mod)}</span><small>{fromText(mod)}</small>{shared && <small className="installed-shared">{shared}</small>}
               {hides && <small className="installed-shared">{t('Its hero text does not show while this app’s hero tags file is installed (both change the same game file; the app’s file comes first).')}</small>}
               {takesArea && <small className="installed-shared">{t('It changes the game’s style files for the hero’s name and has a lower number than this app’s hero tags file, so the name area of your mods does not show while it is installed.')}</small>}
+              {mod.unread && <small className="installed-shared">{unreadText()}</small>}
               {rebuildLines(mod).map(line => <small key={line} className="installed-shared">{line}</small>)}
               {takesText && <small className="installed-shared">{t('It changes the game’s hero text and has a lower number than this app’s hero tags file, so the tag words of your mods do not show while it is installed.')}</small>}</div>
             <div className="installed-state">{state.label && <StateLabel tone={state.tone}>{state.label}</StateLabel>}</div>
             <div className="installed-actions">
-              {mod.status === 'needs_update' && <button type="button" className="primary" disabled={disabled} onClick={() => void update([mod])} aria-label={t('Update {file}', {file: mod.file})}>{t('Update')}</button>}
+              {mod.status === 'needs_update' && !mod.unread && <button type="button" className="primary" disabled={disabled} onClick={() => void update([mod])} aria-label={t('Update {file}', {file: mod.file})}>{t('Update')}</button>}
               <button type="button" className="installed-details-button" aria-expanded={isOpen} aria-controls="installed-details" onClick={() => toggle(mod)}>{t('Details')} <span aria-hidden="true">{isOpen ? '▴' : '▾'}</span></button>
             </div>
           </li>
@@ -338,7 +393,7 @@ function Details({mod, refs, draft, setDraft, labelState, save, reset, reveal, r
         : made
         ? built
         : t('Not made by this app, or installed by it before it kept a record of installs')}</dd>
-      <dt>{tc('column', 'State')}</dt><dd>{stateOf(mod).label}{mod.note && ` · ${mod.note}`}{rebuildLines(mod).map(line => ` · ${line}`).join('')}</dd>
+      <dt>{tc('column', 'State')}</dt><dd>{stateOf(mod).label}{mod.note && ` · ${noteText(mod)}`}{rebuildLines(mod).map(line => ` · ${line}`).join('')}</dd>
       <dt><label htmlFor="installed-label-input">{t('Your label')}</label></dt><dd className="installed-label-field">
         {mod.identity ? <>
           <input id="installed-label-input" ref={refs.label} value={draft} maxLength={80} placeholder={t('For example: main skin')} onChange={event => setDraft(event.target.value)}

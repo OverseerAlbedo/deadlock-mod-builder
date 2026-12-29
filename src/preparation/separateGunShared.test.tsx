@@ -1,0 +1,120 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { SeparateGun, type SeparateGunProps } from './SeparateGun';
+import type { Project } from '../models';
+import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
+
+const base = { ...reference.cases[1].expected, original_model: 'models/heroes/sample/sample.vmdl', hero_name: 'Haze', customization: { enabled: true, model_enabled: false } } as unknown as Project;
+const native = vi.hoisted(() => ({ openProject: vi.fn(), saveProject: vi.fn(), saveProjectAs: vi.fn(), projectLinkedBy: vi.fn(), preparationResume: vi.fn(), preparationInspect: vi.fn(), preparationReview: vi.fn(), preparationConvert: vi.fn(), preparationAccept: vi.fn(), preparationWeaponPreview: vi.fn(), discoverWeaponModels: vi.fn(), newProject: vi.fn(), selectHero: vi.fn() }));
+vi.mock('../api', async load => { const actual = await load<typeof import('../api')>(); return { ...actual, api: { ...actual.api, ...native } }; });
+vi.mock('./WeaponViewport', () => ({ default: () => null }));
+afterEach(cleanup);
+
+it('a weapon project another project links too is copied, never saved over', async () => {
+  const model = 'models/weapons/sample_gun.vmdl', gun = 'C:\\Projects\\my weapon.dmb.json', own = 'C:\\Projects\\Copy.gun-sample_gun.dmb.json';
+  const weapon = { objects: ['Gun'], enabled: true, action: 'replace' };
+  const child = { ...structuredClone(base), id: 'gun', preparation_options: { weapon } };
+  native.openProject.mockImplementation(async (path: string) => ({ path, project: child }));
+  native.projectLinkedBy.mockImplementation(async (file: string) => file === gun ? ['First'] : []);
+  native.saveProjectAs.mockImplementation(async (path: string, project: object) => ({ document: { path, project: { ...project, id: 'gun copy' } }, copy: true, prepare_again: true, gun_again: false }));
+  native.preparationResume.mockResolvedValue({ analysis: { analysis: {} } });
+  native.preparationInspect.mockResolvedValue({ analysis: { weapons: [] }, weapon_suggestion: { objects: ['Gun'] } });
+  native.preparationReview.mockResolvedValue([]);
+  native.preparationConvert.mockResolvedValue({});
+  native.preparationAccept.mockImplementation(async (project: object) => project);
+  native.saveProject.mockImplementation(async (path: string, project: object) => ({ path, project }));
+  native.preparationWeaponPreview.mockRejectedValue(new Error('no preview here'));
+  const project = structuredClone(base);
+  project.customization.equipment = { enabled: true, variants: [{ enabled: true, model, project: gun }] };
+  const updateProject = vi.fn();
+  const operate = async (_label: string, run: () => Promise<void>) => { await run(); };
+  const props = { project, analysis: { analysis: {} }, options: { weapon_source: 'C:\\Guns\\gun.glb' }, busy: false, operate, change: vi.fn(), projectPath: 'C:\\Projects\\Copy.dmb.json', updateProject } as unknown as SeparateGunProps;
+  render(<SeparateGun {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust the fit' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Make it again' }));
+  await waitFor(() => expect(updateProject).toHaveBeenCalled());
+  expect(native.saveProjectAs).toHaveBeenCalledWith(own, child, gun);
+  expect(native.saveProject.mock.calls.map(call => [call[0], call[1].id])).toEqual([[own, 'gun copy']]);
+  expect(updateProject.mock.calls[0][0].customization.equipment.variants).toEqual([{ enabled: true, model, project: own }]);
+});
+
+it.each([['the character\'s file is checked in the project\'s turn', '', [0, 0, 90], [0, 0, 90]], ['the character\'s file without a turn is checked as it is', '', undefined, [0, 0, 0]], ['a file of its own is checked as it is', 'C:\\Guns\\gun.glb', [0, 0, 90], [0, 0, 0]]])('a gun from %s', async (_, weapon_source, source_rotation, asked) => {
+  vi.clearAllMocks();
+  const model = 'models/weapons/sample_gun.vmdl', gun = 'C:\\Projects\\Copy.gun-sample_gun.dmb.json', file = 'C:\\Models\\character.blend';
+  native.openProject.mockResolvedValue({ path: gun, project: { ...structuredClone(base), id: 'gun', preparation_options: { weapon: { objects: ['Gun'] } } } });
+  native.preparationResume.mockResolvedValue({ analysis: { analysis: {} } });
+  native.preparationInspect.mockResolvedValue({ analysis: { weapons: [] }, weapon_suggestion: { objects: ['Gun'] } });
+  native.preparationReview.mockResolvedValue([]); native.preparationConvert.mockResolvedValue({});
+  native.preparationAccept.mockImplementation(async (project: object) => project);
+  native.saveProject.mockImplementation(async (path: string, project: object) => ({ path, project }));
+  native.preparationWeaponPreview.mockRejectedValue(new Error('no preview here'));
+  const project = { ...structuredClone(base), preparation_source: file };
+  project.customization.equipment = { enabled: true, variants: [{ enabled: true, model, project: gun }] };
+  const options = { ...weapon_source && { weapon_source }, ...source_rotation && { source_rotation } }, updateProject = vi.fn();
+  const operate = async (_label: string, run: () => Promise<void>) => { await run(); };
+  const props = { project, analysis: { analysis: {} }, options, busy: false, operate, change: vi.fn(), projectPath: 'C:\\Projects\\Copy.dmb.json', updateProject } as unknown as SeparateGunProps;
+  render(<SeparateGun {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust the fit' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Make it again' }));
+  await waitFor(() => expect(updateProject).toHaveBeenCalled());
+  expect(native.preparationInspect.mock.calls.map(call => call.slice(1))).toEqual([[weapon_source || file, asked]]);
+  // The gun project says the turn it was checked in, so that a later check of it asks for the same.
+  expect(native.preparationConvert.mock.calls[0][0].preparation_options.source_rotation).toEqual(weapon_source ? undefined : source_rotation);
+});
+
+it('a gun model linked in other letters is the one of the list, and is replaced in the mod once', async () => {
+  vi.clearAllMocks();
+  const first = 'models/weapons/sample/other_gun.vmdl', model = 'models/weapons/sample/sample_gun.vmdl', typed = 'Models/Weapons/Sample/SAMPLE_gun.vmdl_c';
+  const weapon = { objects: ['Gun'] };
+  native.discoverWeaponModels.mockResolvedValue([first, model].map(path => ({ path, target: path, label: `Weapon model: ${path.split('/').pop()}`, hero: 'Haze', supported: true, requires_model_project: true, kind: 'weapon' })));
+  native.projectLinkedBy.mockResolvedValue([]);
+  native.openProject.mockRejectedValue(new Error('not made yet'));
+  native.newProject.mockResolvedValue({ path: null, project: { ...structuredClone(base), id: 'gun' } });
+  native.selectHero.mockImplementation(async (project: object) => project);
+  native.preparationInspect.mockResolvedValue({ analysis: { weapons: [] }, weapon_suggestion: weapon });
+  native.preparationReview.mockResolvedValue([]); native.preparationConvert.mockResolvedValue({});
+  native.preparationAccept.mockImplementation(async (project: object) => project);
+  native.saveProject.mockImplementation(async (path: string, project: object) => ({ path, project }));
+  native.preparationWeaponPreview.mockRejectedValue(new Error('no preview here'));
+  const project = { ...structuredClone(base), preparation_source: 'C:\\Models\\character.blend' };
+  // The row that a copy made by Save as keeps: the gun model, without a gun project.
+  project.customization.equipment = { enabled: true, variants: [{ enabled: false, model: typed }] };
+  const updateProject = vi.fn();
+  const operate = async (_label: string, run: () => Promise<void>) => { await run(); };
+  const props = { project, analysis: { analysis: {} }, options: {}, busy: false, operate, change: vi.fn(), projectPath: 'C:\\Projects\\Copy.dmb.json', updateProject } as unknown as SeparateGunProps;
+  render(<SeparateGun {...props} />);
+  await waitFor(() => expect(screen.getByRole('combobox')).toHaveValue(model));
+  fireEvent.click(screen.getByRole('button', { name: /^Use my gun instead of/ }));
+  await waitFor(() => expect(updateProject).toHaveBeenCalled());
+  expect(updateProject.mock.calls[0][0].customization.equipment.variants).toEqual([{ enabled: true, model, project: 'C:\\Projects\\Copy.gun-sample_gun.dmb.json' }]);
+});
+
+it('a gun project linked in other letters while the tab is open is prepared again in place', async () => {
+  vi.clearAllMocks();
+  const model = 'models/weapons/sample/sample_gun.vmdl', typed = 'Models/Weapons/Sample/SAMPLE_gun.vmdl', gun = 'C:\\Projects\\my gun.dmb.json';
+  native.discoverWeaponModels.mockResolvedValue([{ path: model, target: model, label: 'Weapon model: sample_gun.vmdl', hero: 'Haze', supported: true, requires_model_project: true, kind: 'weapon' }]);
+  native.projectLinkedBy.mockResolvedValue([]);
+  native.openProject.mockResolvedValue({ path: gun, project: { ...structuredClone(base), id: 'gun', preparation_options: { weapon: { objects: ['Gun'] } } } });
+  native.newProject.mockResolvedValue({ path: null, project: { ...structuredClone(base), id: 'another' } });
+  native.selectHero.mockImplementation(async (project: object) => project);
+  native.preparationResume.mockResolvedValue({ analysis: { analysis: {} } });
+  native.preparationInspect.mockResolvedValue({ analysis: { weapons: [] }, weapon_suggestion: { objects: ['Gun'] } });
+  native.preparationReview.mockResolvedValue([]); native.preparationConvert.mockResolvedValue({});
+  native.preparationAccept.mockImplementation(async (project: object) => project);
+  native.saveProject.mockImplementation(async (path: string, project: object) => ({ path, project }));
+  native.preparationWeaponPreview.mockRejectedValue(new Error('no preview here'));
+  const project = { ...structuredClone(base), preparation_source: 'C:\\Models\\character.blend' };
+  const updateProject = vi.fn();
+  const operate = async (_label: string, run: () => Promise<void>) => { await run(); };
+  const props = { project, analysis: { analysis: {} }, options: {}, busy: false, operate, change: vi.fn(), projectPath: 'C:\\Projects\\Copy.dmb.json', updateProject } as unknown as SeparateGunProps;
+  const view = render(<SeparateGun {...props} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Use my gun instead of/ })).toBeEnabled());
+  const linked = structuredClone(project);
+  linked.customization.equipment = { enabled: true, variants: [{ enabled: true, model: typed, project: gun }] };
+  view.rerender(<SeparateGun {...props} project={linked} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Adjust the fit' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Make it again' }));
+  await waitFor(() => expect(updateProject).toHaveBeenCalled());
+  expect(native.saveProject.mock.calls.map(call => [call[0], call[1].id])).toEqual([[gun, 'gun']]);
+  expect(updateProject.mock.calls[0][0].customization.equipment.variants).toEqual([{ enabled: true, model, project: gun }]);
+});

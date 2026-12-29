@@ -111,11 +111,92 @@ fn english(path: &Path) -> String {
 #[test]
 fn with_the_items_file_on_item_changes_go_into_the_apps_items_file() {
     switch::open_for_test(Some(true));
-    let result = std::panic::catch_unwind(run);
+    let result = std::panic::catch_unwind(|| {
+        run();
+        a_game_picture_that_cannot_be_read_stops_the_write();
+        a_name_of_a_seasonal_item_is_left_out_with_its_reason();
+        a_picture_whose_game_file_changed_stops_apply_item_changes_until_it_is_kept();
+    });
     switch::open_for_test(None);
     if let Err(panic) = result {
         std::panic::resume_unwind(panic);
     }
+}
+
+/// Whether the game changed an item's picture is not known while the picture cannot be read: the
+/// items file and the pack are not written with it, the check says so, and once it can be read
+/// all of them go on.
+fn a_game_picture_that_cannot_be_read_stops_the_write() {
+    let temp = tempfile::tempdir().unwrap();
+    let settings = game(temp.path());
+    let app = Application::new(temp.path().join("state")).unwrap();
+    app.save_settings(&settings).unwrap();
+    let sample = project("First sample", 30, MAGAZINE, "contain", "Renamed Magazine");
+    app.build_project(sample.clone(), false, false, Some(temp.path().join("sample.dmb.json"))).unwrap();
+    let items = Path::new(&settings.deadlock).join("game/citadel/addons/pak99_dir.vpk");
+    let whole = fs::read(&settings.pak).unwrap();
+    let written = fs::read(&items).unwrap();
+    let entry = Vpk::open(Path::new(&settings.pak)).unwrap().entries[MAGAZINE].clone();
+    let mut damaged = whole.clone();
+    let start = 28 + u32::from_le_bytes(whole[8..12].try_into().unwrap()) as usize + entry.offset as usize;
+    damaged[start + entry.length as usize / 2] ^= 0xff;
+    fs::write(&settings.pak, damaged).unwrap();
+    assert!(Vpk::open(Path::new(&settings.pak)).unwrap().read(MAGAZINE).is_err());
+
+    let unread = deadlock_components::unread::UNREAD;
+    let found = app.check_items_file().unwrap();
+    assert_eq!(found.state, items_file::CheckState::Unknown, "{found:?}");
+    assert!(found.doubt.as_deref().is_some_and(|d| d.contains(unread)), "{found:?}");
+    let line = app.rewrite_items_file().unwrap().unwrap();
+    assert!(line.contains(items_file::NOT_APPLIED) && line.contains(unread), "{line}");
+    assert_eq!(fs::read(&items).unwrap(), written);
+    let pack = temp.path().join("out/pak40_dir.vpk");
+    let refused = app.make_item_pack(pack.clone(), PackKind::PicturesOnly).unwrap_err();
+    assert!(refused.to_string().contains(unread), "{refused}");
+    assert!(!pack.exists());
+
+    fs::write(&settings.pak, whole).unwrap();
+    assert_eq!(app.check_items_file().unwrap().state, items_file::CheckState::InLine);
+    app.rewrite_items_file().unwrap();
+    app.make_item_pack(pack.clone(), PackKind::PicturesOnly).unwrap();
+    assert!(pack.is_file());
+}
+
+/// Apply item changes stops at a picture chosen for another version of the game's file, with the
+/// sentence of its help, and writes nothing; with the file's present fingerprint it goes on.
+fn a_picture_whose_game_file_changed_stops_apply_item_changes_until_it_is_kept() {
+    let temp = tempfile::tempdir().unwrap();
+    let settings = game(temp.path());
+    let app = Application::new(temp.path().join("state")).unwrap();
+    app.save_settings(&settings).unwrap();
+    let items = Path::new(&settings.deadlock).join("game/citadel/addons/pak99_dir.vpk");
+    let mut sample = project("First sample", 30, MAGAZINE, "contain", "Renamed Magazine");
+    sample.customization.item_icons.as_mut().unwrap()[0].original_sha256 = Some("0".repeat(64));
+    let line = app.apply_project_items(sample.clone(), None, vec![]).unwrap().unwrap();
+    assert!(line.contains(items_file::NOT_APPLIED) && line.contains(&format!("Item icon {MAGAZINE}: {}", deadlock_components::item_icons::ITEM_ICON_CHANGED)), "{line}");
+    assert!(!items.exists());
+    let now = deadlock_components::resource_fingerprint(&Vpk::open(Path::new(&settings.pak)).unwrap().read(MAGAZINE).unwrap());
+    sample.customization.item_icons.as_mut().unwrap()[0].original_sha256 = Some(now);
+    let line = app.apply_project_items(sample, None, vec![]).unwrap().unwrap();
+    assert!(line.contains("now holds 1 item picture and 1 item name"), "{line}");
+    assert!(items.is_file());
+}
+
+/// The picture of the project is applied; the name of a seasonal item is not, and the line does not
+/// say that the game has no such item.
+fn a_name_of_a_seasonal_item_is_left_out_with_its_reason() {
+    let temp = tempfile::tempdir().unwrap();
+    let settings = game(temp.path());
+    let seasonal = item_names::folder(Path::new(&settings.pak)).with_file_name("citadel_christmas_items");
+    fs::create_dir_all(&seasonal).unwrap();
+    fs::write(seasonal.join("citadel_christmas_items_english.txt"), "\"lang\"\n{\n\"Tokens\"\n{\n\"upgrade_winter_item\" \"Winter Item\"\n}\n}\n").unwrap();
+    let app = Application::new(temp.path().join("state")).unwrap();
+    app.save_settings(&settings).unwrap();
+    let mut sample = project("First sample", 30, MAGAZINE, "contain", "Renamed");
+    sample.customization.item_names.as_mut().unwrap()[0].item = "upgrade_winter_item".into();
+    let line = app.apply_project_items(sample, None, vec![]).unwrap().unwrap();
+    assert!(line.contains("now holds 1 item picture and 0 item names"), "{line}");
+    assert!(line.contains("Left out: The app cannot rename seasonal items yet, only replace their pictures: upgrade_winter_item."), "{line}");
 }
 
 fn run() {

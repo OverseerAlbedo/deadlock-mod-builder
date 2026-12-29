@@ -1,4 +1,23 @@
 {
+  "#|{count} clips: their files are not where they were. Put them back, or choose them again in the clips’ cards.": {
+    "other": "{count} 个动画片段的文件不在原来的位置。请把它们放回原处，或在各片段的卡片中重新选择。"
+  },
+  "“{clip}”: its file is not where it was. Put it back, or choose it again in the clip’s card.": "“{clip}”的文件不在原来的位置。请把它放回原处，或在该片段的卡片中重新选择。",
+  "“{clip}” has to be made again. Click Make it again in the clip’s card.": "“{clip}”需要重新制作。请在该片段的卡片中点击“重新制作”。",
+  "“{clip}” does not fit the game’s clip. The clip’s card says what differs.": "“{clip}”与游戏的片段不匹配。差异见该片段的卡片。",
+  "“{clip}”: {reason}": "“{clip}”：{reason}",
+  "#|{count} clips cannot be built as they are. Each clip’s card says why.": {
+    "other": "{count} 个动画片段目前无法构建。原因见各片段的卡片。"
+  },
+  "#|{count} clips have to be made again. Click Make it again in each clip’s card.": {
+    "other": "{count} 个动画片段需要重新制作。请在各片段的卡片中点击“重新制作”。"
+  },
+  "#|{count} clips do not fit the game’s clips. Each clip’s card says what differs.": {
+    "other": "{count} 个动画片段与游戏的片段不匹配。差异见各片段的卡片。"
+  },
+  "#|{count} more clips are marked.": {
+    "other": "另有 {count} 个动画片段带有标记。"
+  },
   "fit status|checked": "已检查",
   "fit status|does not fit": "不匹配",
   "fit status|not checked": "未检查",
@@ -18,7 +37,7 @@
   "Fit checks": "匹配检查",
   "<strong>Checked after compiling, at build.</strong> The steps before compiling pass; the build compiles your clip and refuses it if it does not fit.": "<strong>在构建时编译后检查。</strong>编译前的步骤已通过；构建会编译你的动画片段，如果不匹配则拒绝使用。",
   "<strong>Fits:</strong> only the poses differ from the game’s clip.": "<strong>匹配：</strong>与游戏的动画片段相比，只有姿势不同。",
-  "<strong>The build stops on a clip that does not fit.</strong> {reason} The game reads sounds, effects and movement from these values, so only the poses may differ. Make the clip again, or switch it off below.": "<strong>动画片段不匹配时，构建会停止。</strong>{reason} 游戏会从这些数值中读取声音、特效和移动，因此只有姿势可以不同。请重新制作动画片段，或在下方将其关闭。",
+  "<strong>The build stops on a clip that does not fit.</strong> {reason} The game reads sounds, effects and movement from these values, so only the poses may differ. Make the clip again, or switch it off above.": "<strong>动画片段不匹配时，构建会停止。</strong>{reason} 游戏会从这些数值中读取声音、特效和移动，因此只有姿势可以不同。请重新制作动画片段，或在上方将其关闭。",
   "A compiled clip file": "编译好的动画片段文件",
   "Make it from my animation": "用我的动画制作",
   "Clip": "动画片段",
@@ -78,6 +97,8 @@
   "No clip selected": "未选择动画片段",
   "on your character": "在你的角色上",
   "This clip could not be played here: {reason}": "无法在这里播放此动画片段：{reason}",
+  "Your clip is not shown: its file was not found.": "未显示你的动画片段：找不到它的文件。",
+  "Your animation is not shown: its file was not found.": "未显示你的动画：找不到它的文件。",
   "Prepare your model first (step 2): the clip plays on your prepared character. The list, replacing and the fit checks work without it.": "请先准备你的模型（第 2 步）：动画片段会在你准备好的角色上播放。列表、替换和匹配检查无需模型也可使用。",
   "See the selected clip played on your prepared character.": "查看所选动画片段在你准备好的角色上播放的效果。",
   "Show my character": "显示我的角色",
@@ -212,6 +233,7 @@
   "Which bones follow your animation": "哪些骨骼跟随你的动画",
   "What the app makes": "本应用制作的内容",
   "Reading what the app makes…": "正在读取本应用制作的内容…",
+  "Other requests kept taking the place of this one.": "其他请求一再取代了此请求。",
   "Shown once the clip is made.": "动画片段制作完成后显示。",
   "A clip made from your animation is saved for this clip.": "已为此动画片段保存了一个用你的动画制作的动画片段。",
   "switch|On": "开",
@@ -228,6 +250,9 @@
   "clip state|Original": "原版",
   "clip state|Replaced": "已替换",
   "clip state|Off": "已关闭",
+  "clip state|File not found": "找不到文件",
+  "clip state|Needs attention": "需要处理",
+  "clip state|Make again": "需重新制作",
   "clip state|Does not fit": "不匹配",
   "Preserve original animations": "保留原版动画",
   "The hero’s animation references stay as the game has them.": "英雄的动画引用保持游戏原样。",
@@ -255,7 +280,7 @@
   "Animation policy": "动画策略",
   "Animation graph mode": "动画图模式",
   "Remove all replacements": "移除所有替换",
-  "<strong>Remove all {count} saved clip replacement?</strong> The hero plays the game’s own clips again; your files stay where they are.": "<strong>要移除全部 {count} 个已保存的动画片段替换吗？</strong>英雄将重新播放游戏自己的动画片段；你的文件保留在原处。",
+  "<strong>Remove your saved clip replacement?</strong> The hero plays the game’s own clip again; your files stay where they are.": "<strong>要移除你保存的动画片段替换吗？</strong>英雄将重新播放游戏自己的动画片段；你的文件保留在原处。",
   "<strong>Remove all {count} saved clip replacements?</strong> The hero plays the game’s own clips again; your files stay where they are.": "<strong>要移除全部 {count} 个已保存的动画片段替换吗？</strong>英雄将重新播放游戏自己的动画片段；你的文件保留在原处。",
   "Remove all": "全部移除",
   "Cancel": "取消",
@@ -279,6 +304,8 @@
   "The same move as {hero}’s: suggested first.": "与 {hero} 的动作相同：优先推荐。",
   "Fit it to this animation’s length": "适配到此动画的长度",
   "Play a part at its own speed": "按原速播放其中一部分",
+  "This animation ({length}) is shorter than the clip it replaces ({clip}), so no part of it can fill the clip. Choose another way to play it.": "此动画（{length}）比它要替换的动画片段（{clip}）短，它的任何一部分都无法填满该动画片段。请选择其他播放方式。",
+  "Your animation ({length}) is shorter than this clip ({clip}), so no part of it can fill the clip. Choose another way to play it.": "你的动画（{length}）比此动画片段（{clip}）短，它的任何一部分都无法填满此动画片段。请选择其他播放方式。",
   "Your clip made from your animation stays in use until you choose an animation here.": "在你在这里选择动画之前，用你的动画制作的动画片段会继续使用。",
   "Hero": "英雄",
   "Search heroes…": "搜索英雄…",
@@ -305,6 +332,7 @@
   "#|All {count} are taken from {hero}.": {
     "other": "全部 {count} 个都已取自 {hero}。"
   },
+  "Some of the game’s files could not be read, for example because the game is being updated, so some heroes may be greyed out for now.": "无法读取游戏的某些文件，例如因为游戏正在更新，因此某些英雄可能暂时无法选择。",
   "#|Take all {count} from {hero}": {
     "other": "从 {hero} 取用全部 {count} 个"
   },
@@ -462,10 +490,14 @@
   "Placed at {hero}’s own height for this menu pose": "放在此菜单姿势中 {hero} 自己的高度",
   "Turned {amount}° to the left to face the camera of the hero selection screen": "向左旋转 {amount}°，以朝向英雄选择界面的镜头",
   "Turned {amount}° to the right to face the camera of the hero selection screen": "向右旋转 {amount}°，以朝向英雄选择界面的镜头",
+  "Stood upright: {hero} is placed leaning on the hero selection screen": "已扶正：{hero} 在英雄选择界面中是倾斜放置的",
+  "Stood upright, because {hero} is placed leaning on the hero selection screen, and turned {amount}° to the left to face its camera": "已扶正（{hero} 在英雄选择界面中是倾斜放置的），并向左旋转 {amount}° 以朝向该界面的镜头",
+  "Stood upright, because {hero} is placed leaning on the hero selection screen, and turned {amount}° to the right to face its camera": "已扶正（{hero} 在英雄选择界面中是倾斜放置的），并向右旋转 {amount}° 以朝向该界面的镜头",
+  "{hero} stands leaning on the hero selection screen, and this pose leans as well. Choose \"Towards the camera\" to stand it upright.": "{hero} 在英雄选择界面中是倾斜站立的，此姿势也会随之倾斜。选择“朝向镜头”可将其扶正。",
   "Not turned to face the camera of the hero selection screen: {reason}": "未旋转以朝向英雄选择界面的镜头：{reason}",
   "The feet end {amount} in above where {hero}’s own pose has them: the pose may look seated or floating": "双脚最终比 {hero} 自己的姿势高 {amount} 英寸：姿势可能看起来像坐着或悬空",
   "The feet end {amount} in above where {hero}’s own pose has them: the pose may look seated or floating, because {other}’s own menu scene has something to sit or stand on": "双脚最终比 {hero} 自己的姿势高 {amount} 英寸：姿势可能看起来像坐着或悬空，因为 {other} 自己的菜单场景中有可坐或可站的物体",
-  "The feet end {amount} in below where {hero}’s own pose has them: they may go through the floor": "双脚最终比 {hero} 自己的姿势低 {amount} 英寸：可能会穿过地面",
+  "The feet end {amount} in below where {hero}’s own pose has them: the pose may look too low": "双脚最终比 {hero} 自己的姿势低 {amount} 英寸：姿势可能看起来过低",
   "While the hero is hovered the game holds the pose at {at} s: it never loops there.": "鼠标悬停在英雄上时，游戏会定格 {at} 秒处的姿势：那里从不循环。",
   "The game plays this animation in the shop, where it repeats it, and on the hero selection screen, where it plays it once: no one way suits both, so it plays as the game plays it.": "游戏会在商店里重复播放这个动画，并在英雄选择界面上播放一次：没有一种方式同时适合两处，因此它按游戏的方式播放。",
   "A held pose of one frame, as {hero}’s own: the pose of {source} at {at} is held": "与 {hero} 自己的一样，是只有一帧的定格姿势：定格 {source} 在 {at} 处的姿势",
@@ -484,5 +516,6 @@
   "The game holds a hero’s cloth still there, which would leave loose parts such as straps, hair or coat tails behind while this animation moves the body.": "游戏会让英雄的布料在那里保持静止，这样当这个动画移动身体时，带子、头发或衣摆等松散部分就会留在原处。",
   "For this, the mod also holds a copy of {hero}’s own model from the game with one setting changed, which makes it a few megabytes bigger. Build it again after a game update that changes {hero}, and do not use it together with another mod that replaces {hero}’s model.": "为此，模组还带有游戏中 {hero} 自身模型的副本，只更改了一项设置，因此模组会大几兆字节。游戏更新改动了 {hero} 之后，请重新构建；不要与其他替换 {hero} 模型的模组一起使用。",
   "The app cannot change this for {hero} as the game stores the model now, so the mod leaves {hero}’s model as it is.": "按游戏现在存储模型的方式，本应用无法为 {hero} 更改这一点，因此模组不会改动 {hero} 的模型。",
-  "A clip is made from an animation in a Blender, FBX or glTF file (.blend, .fbx, .glb or .gltf).": "动画片段要用 Blender、FBX 或 glTF 文件（.blend、.fbx、.glb 或 .gltf）中的动画制作。"
+  "A clip is made from an animation in a Blender, FBX or glTF file (.blend, .fbx, .glb or .gltf).": "动画片段要用 Blender、FBX 或 glTF 文件（.blend、.fbx、.glb 或 .gltf）中的动画制作。",
+  "Choose the hero your mod replaces in Character & model first.": "请先在“角色与模型”中选择模组要替换的英雄。"
 }

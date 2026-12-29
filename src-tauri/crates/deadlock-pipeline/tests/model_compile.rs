@@ -56,6 +56,16 @@ fn setup(root: &Path) -> (Settings, Project, PathBuf, PathBuf) {
     write(&game.join("models/test/cloth.vmat_c"), b"CSDK MATERIAL");
     (s, p, content, game)
 }
+/// A replacement for the two meshes of the hero, on the hero's own skeleton.
+fn replacement(path: &Path) {
+    let data = container::read_blocks(&raw(), "DATA").unwrap().remove(0);
+    let skeleton =
+        deadlock_skeleton::Skeleton::from_value(data.root.get("m_modelSkeleton").unwrap()).unwrap();
+    let mesh = |name: &str| serde_json::json!({"name":name,"positions":[[0.,0.,0.],[1.,0.,0.],[0.,1.,0.]],"normals":[[0.,0.,1.],[0.,0.,1.],[0.,0.,1.]],"uvs":[[[0.,0.],[1.,0.],[0.,1.]]],"colors":[],"weights":[[["root",1.]],[["root",1.]],[["root",1.]]],"faces":[{"vertices":[0,1,2],"corners":[0,1,2],"material":"models/test/cloth.vmat"}]});
+    let prepared: deadlock_skeleton::export::PreparedReport =
+        serde_json::from_value(serde_json::json!({"meshes":[mesh("body"),mesh("cape")]})).unwrap();
+    deadlock_skeleton::export::export_dmx(&prepared, &skeleton, path).unwrap();
+}
 struct CompilerDouble {
     output: PathBuf,
     logs: PathBuf,
@@ -464,14 +474,8 @@ fn full_compiled_validation_uses_snapshot_fallback_and_real_fullprecision_reader
         ("body".into(), MeshMapping::One("body".into())),
         ("cape".into(), MeshMapping::One("cape".into())),
     ]);
-    let data = container::read_blocks(&raw(), "DATA").unwrap().remove(0);
-    let skeleton =
-        deadlock_skeleton::Skeleton::from_value(data.root.get("m_modelSkeleton").unwrap()).unwrap();
-    let mesh = |name: &str| serde_json::json!({"name":name,"positions":[[0.,0.,0.],[1.,0.,0.],[0.,1.,0.]],"normals":[[0.,0.,1.],[0.,0.,1.],[0.,0.,1.]],"uvs":[[[0.,0.],[1.,0.],[0.,1.]]],"colors":[],"weights":[[["root",1.]],[["root",1.]],[["root",1.]]],"faces":[{"vertices":[0,1,2],"corners":[0,1,2],"material":"models/test/cloth.vmat"}]});
-    let prepared: deadlock_skeleton::export::PreparedReport =
-        serde_json::from_value(serde_json::json!({"meshes":[mesh("body"),mesh("cape")]})).unwrap();
     let path = temp.path().join("replacement.dmx");
-    deadlock_skeleton::export::export_dmx(&prepared, &skeleton, &path).unwrap();
+    replacement(&path);
     project.dmx = path.display().to_string();
     let token = CancellationToken::new();
     let clock = TimingRecorder::new("full-model-validation");
@@ -508,4 +512,85 @@ fn full_compiled_validation_uses_snapshot_fallback_and_real_fullprecision_reader
     assert!(pipeline
         .validate_compiled(&project, &output, &report)
         .is_err());
+}
+
+/// The bytes of `path` in a package written in one file, changed so that its check sum fails.
+fn damage(pak: &Path, path: &str) {
+    let entry = deadlock_vpk::Vpk::open(pak).unwrap().entries[path].clone();
+    let mut bytes = fs::read(pak).unwrap();
+    let header = if bytes[4] == 2 { 28 } else { 12 };
+    let start = header + u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize + entry.offset as usize;
+    bytes[start + entry.length as usize / 2] ^= 0xff;
+    fs::write(pak, bytes).unwrap();
+    let game = deadlock_vpk::Vpk::open(pak).unwrap();
+    assert!(game.read(path).is_err() && game.read(&format!("{MODEL}_c")).is_ok());
+}
+/// The check of a replacement model stops when one of the hero's animation graphs or the game's
+/// hero definitions cannot be read: which of the hero's own pieces are kept hangs on them. A graph
+/// that reads and is not understood is no reason to stop.
+#[test]
+fn a_replacement_is_not_checked_against_half_of_the_hero_s_files() {
+    use deadlock_core::process::{Runner, RunnerOptions};
+    const HEROES: &str = "scripts/heroes.vdata";
+    let graph = "animgraphs/test/game.vnmgraph_c";
+    for (graphs, broken) in [("{ }", None), ("no known contents", None), ("{ }", Some(graph)), ("{ }", Some(HEROES))] {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut settings, mut project, content, _) = setup(temp.path());
+        let game = temp.path().join("game-files");
+        let mut files = vec![format!("{MODEL}_c"), HEROES.to_owned()];
+        write(&game.join(&files[0]), raw());
+        write(&game.join(HEROES), format!("{{ hero_sample = {{ m_strModelName = \"{MODEL}\" }} }}"));
+        for node in deadlock_model::ag2::source_nodes(&source()).unwrap() {
+            let name = format!("{}_c", node.filename);
+            write(&game.join(&name), graphs);
+            files.push(name);
+        }
+        let pak = temp.path().join("original_dir.vpk");
+        deadlock_vpk::write_vpk(&game, &files, &pak, None, 1, &mut || Ok(())).unwrap();
+        if let Some(path) = broken {
+            damage(&pak, path);
+        }
+        settings.pak = pak.display().to_string();
+        project.imported_source = content.display().to_string();
+        project.generate_materials = false;
+        project.meshes = BTreeMap::from([("body".into(), MeshMapping::One("body".into())), ("cape".into(), MeshMapping::One("cape".into()))]);
+        let path = temp.path().join("replacement.dmx");
+        replacement(&path);
+        project.dmx = path.display().to_string();
+        let (token, clock) = (CancellationToken::new(), TimingRecorder::new("half-read"));
+        let runner = Runner::new(temp.path().join("reader-logs"), token.clone(), RunnerOptions::default()).unwrap();
+        let reader = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../resources/native/cloth-reader").canonicalize().unwrap();
+        let pipeline = ModelPipeline { settings: &settings, runner: &runner, cancel: &token, clock: &clock, log: &|_| {}, reader_root: &reader };
+        let checked = pipeline.inspect(&mut project);
+        match broken {
+            None => {
+                checked.unwrap();
+                // A taken animation for a clip the hero does not have: refused as the build refuses it.
+                let taken = serde_json::json!({"hero": "models/heroes_staging/hornet_v3/hornet.vmdl", "clip": "models/heroes_staging/hornet_v3/ui_hero_select.vnmclip_c", "way": "once", "turn": "camera"});
+                let row = serde_json::json!({"enabled": true, "target": "models/test/ui_hero_select.vnmclip_c", "allow_shared": false, "taken": taken});
+                project.customization.enabled = Some(true);
+                project.customization.animations = Some(vec![serde_json::from_value(row).unwrap()]);
+                let refused = pipeline.inspect_for_build(&mut project).unwrap_err().to_string();
+                assert!(refused.contains("Choose an animation belonging to the selected hero: models/test/ui_hero_select.vnmclip_c"), "{graphs}: {refused}");
+                // The check is a part of the project's check in the step timings, not counted beside it.
+                let steps = clock.report().steps;
+                let step = |name: &str| steps.iter().rfind(|s| s.name == name).unwrap();
+                assert_eq!(step("Analyze character components").parent_id.as_deref(), Some(step("Analyze replacement").id.as_str()));
+                // No extra is built where the model is only prepared, an installed mod is checked or
+                // Compile replacement model is off: the row does not stop them.
+                pipeline.inspect(&mut project).unwrap();
+                project.compile_model = false;
+                pipeline.inspect_for_build(&mut project).unwrap();
+                project.compile_model = true;
+                assert!(pipeline.inspect_for_build(&mut project).is_err());
+                // Switched off, it is not asked about.
+                project.customization.animations.as_mut().unwrap()[0].enabled = Some(false);
+                pipeline.inspect_for_build(&mut project).unwrap();
+            }
+            Some(path) => {
+                let error = checked.map(|_| format!("checked without {path}")).unwrap_err().to_string();
+                assert!(error.contains(deadlock_components::unread::UNREAD), "{path}: {error}");
+            }
+        }
+    }
 }

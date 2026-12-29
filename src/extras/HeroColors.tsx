@@ -23,6 +23,8 @@ import { ColorEditor, firstStep, stepUsable, type PickState, type StepNumber } f
 import { ColorTextureView, type TexturePick, type TexturePoint } from "./ColorTextureView";
 import { HeroImageLoader, useColorTextures, useFileImages, usePixels, type ImageState, type Pixels } from "./colorImages";
 import { flatImage, recipeColor, recipeFor, uvAverage, uvPixel, zeroUvs } from "./colorPixels";
+import { shownReason } from "../components/Notifications";
+import { OpenSettings } from "../components/OpenSettings";
 import { forgetScene, GUN_AWAY_REASON, heroSceneKey, loadHeroScene, loadReplacementScene, replacementSceneKey, useScene, type HeroSceneMesh } from "./colorScenes";
 import type { Highlight, ScenePick, ScenePoint } from "./ColorScene";
 import { candidateFor, covers, sameCandidate, stays, type HoverCandidate } from "./colorHover";
@@ -31,11 +33,14 @@ import { cachedCoverage, percentText, selectionKey, useCoverages } from "./color
 import { glowColorFor } from "./colorGlow";
 import { rangeColors } from "./ColorRangeCard";
 import { cssColor, rememberColor, sameColor } from "./colorMath";
+import { useConfirmBox } from "./confirmBox";
 import { useHistory } from "../history/useProjectHistory";
-import { m, tc, tp, useLanguage, useT } from "../i18n";
+import { m, t, tc, tp, useLanguage, useT } from "../i18n";
+import { showHiddenReason } from "./viewOnlyReasons";
 import { STEP_NAMES } from "../preparation/pageNames";
 import { nameList } from "../build/words";
 import "./colors.css";
+import { followingHeight, useRoomToBar } from "./roomToBar";
 import { ViewLookButton } from "../theme/ViewBackdrop";
 // i18n-area: colors
 
@@ -69,6 +74,7 @@ const fromBytes = (bytes: Bytes): Rgb => [bytes[0] / 255, bytes[1] / 255, bytes[
 
 /** The reason shown for a hidden part when the scene gives none (English; shown in the language shown). */
 const NOT_SHOWN = m("Not shown in game by default");
+const shownHidden = (reason: string) => (reason === NOT_SHOWN ? t(NOT_SHOWN) : showHiddenReason(reason));
 /** A line under the view, kept as what it says (built in the language shown when drawn). */
 type Notice = { kind: "other"; part: string | null; material: string } | { kind: "no-uvs" } | { kind: "loading" } | null;
 /** Why a material's colors cannot be picked now ("" when they can): no color ranges for it (or
@@ -86,6 +92,36 @@ type View = "original" | "yours";
 /** The line under the view while the Weapon filter draws weapon parts the view hides at first. */
 export const weaponShownNote = (count: number) =>
   tp(count, { one: "Weapon: {count} part the game places by animation is shown where the model keeps it.", other: "Weapon: {count} parts the game places by animation are shown where the model keeps them." });
+
+/** A page-side identity for each color range of one material (the saved ranges have none), so a
+ * range card and an open pick stay with their own range when another one is removed, or when Undo
+ * and Redo change the list. In order: the identity this range object already had; else, while the
+ * list keeps its length (a range edited in place makes a new object), the identity at its place;
+ * else a new one. It errs towards forgetting (a new identity), never towards another range. */
+export function useRangeIds(owner: string, ranges: HeroColorRange[]): number[] {
+  const memory = useRef({ known: new WeakMap<HeroColorRange, number>(), next: 1, owner: "", ids: [] as number[] });
+  return useMemo(() => {
+    const held = memory.current;
+    const samePlaces = held.owner === owner && held.ids.length === ranges.length;
+    const used = new Set<number>();
+    const ids: (number | undefined)[] = ranges.map((range) => {
+      const id = range && typeof range === "object" ? held.known.get(range) : undefined;
+      if (id === undefined || used.has(id)) return undefined;
+      used.add(id);
+      return id;
+    });
+    for (let i = 0; i < ids.length; i++) {
+      if (ids[i] !== undefined) continue;
+      const placed = samePlaces ? held.ids[i] : undefined;
+      ids[i] = placed !== undefined && !used.has(placed) ? placed : held.next++;
+      used.add(ids[i]!);
+    }
+    ranges.forEach((range, i) => { if (range && typeof range === "object") held.known.set(range, ids[i]!); });
+    held.owner = owner;
+    held.ids = ids as number[];
+    return held.ids;
+  }, [owner, ranges]);
+}
 
 export function HeroColors({
   project,
@@ -126,14 +162,15 @@ export function HeroColors({
   const [filter, setFilter] = useState<ListFilter>("all");
   const [tab, setTab] = useState<Tab>("character");
   const [view, setView] = useState<View>("yours");
-  const [pick, setPick] = useState<PickState | null>(null);
+  // The pick as it was opened; `pick` below is where it stands in the material's ranges now.
+  const [heldPick, setPick] = useState<PickState | null>(null);
   // The editor's tab the user opened, and for which material (another material keeps it when it
   // has that setting; otherwise it opens on its own first tab).
   const [option, setOption] = useState<{ step: StepNumber; for: string } | null>(null);
   const [showHidden, setShowHidden] = useState(false);
   const [resetView, setResetView] = useState(0);
   const [dragging, setDragging] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const confirm = useConfirmBox();
   const [notice, setNotice] = useState<Notice>(null);
   const [attempt, setAttempt] = useState(0);
   // Pointing: a row of the list (lights the material), a part of the character (marks the row),
@@ -149,6 +186,9 @@ export function HeroColors({
   const pointLabel = useRef<HTMLSpanElement>(null);
   const pointAtSpot = useRef<{ x: number; y: number } | null>(null);
   const stageBox = useRef<HTMLDivElement>(null);
+  const room = useRef<HTMLDivElement>(null);
+  // The stage, the lines under it (and the list beside it) end above the page's foot bar: `--colors-room` on the tab.
+  useRoomToBar(stageBox, { name: "--colors-room", host: room, below: followingHeight });
   const showHover = (next: Hover | null) => { if (!sameHover(hoverNow.current, next)) { hoverNow.current = next; setHover(next); } };
   const litTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const selectDragging = useRef(false);
@@ -174,11 +214,11 @@ export function HeroColors({
   useEffect(() => () => { if (dragOpen.current) historyRef.current?.gesture(false); }, []);
 
   // The character: the hero's own model (after the catalog is loaded) or the prepared replacement.
-  const sceneKey = hero ? (catalog ? heroSceneKey(project, revision) : null) : replacementSceneKey(project);
+  const sceneKey = hero ? (catalog ? heroSceneKey(project) : null) : replacementSceneKey(project);
   // A prepared model may have been prepared again under the same path: read it again each time the page opens.
   useEffect(() => { const key = replacementSceneKey(project); if (key) forgetScene(key); // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening
   }, []);
-  const scene = useScene(sceneKey, hero ? () => loadHeroScene(project) : loadReplacementScene(project), true, attempt);
+  const scene = useScene(sceneKey, hero ? () => loadHeroScene(project, true) : loadReplacementScene(project), true, attempt);
   useEffect(() => { if (scene.status === "failed") setTab("texture"); }, [scene.status]);
   const ids = useMemo(() => new Map(materials.map((m) => [fold(m.id), m.id])), [materials]);
   const meshes = (scene.scene?.metadata.meshes ?? []) as HeroSceneMesh[];
@@ -246,6 +286,20 @@ export function HeroColors({
 
   // Picking: the range a pick would make, and how much each range (and the pick) selects.
   const ranges = useMemo(() => material?.values?.ranges ?? [], [material]);
+  const rangeIds = useRangeIds(material?.id ?? "", ranges);
+  /** A pick on range `index`: it keeps that range's identity, so it follows the range. */
+  const onRange = (index: number | null) => (index === null ? { index } : { index, range: rangeIds[index] });
+  // The open pick on the range it was opened on, wherever a Remove, Undo or Redo has moved that
+  // range; none once the range is gone (it never passes to another range). A pick for a new range
+  // is none once the material holds every range it can (one added by hand, or brought by Redo).
+  const pick = useMemo((): PickState | null => {
+    if (!heldPick) return null;
+    if (heldPick.index === null) return ranges.length < RANGE_LIMIT ? heldPick : null;
+    const at = heldPick.range === undefined ? (heldPick.index < ranges.length ? heldPick.index : -1) : rangeIds.indexOf(heldPick.range);
+    return at < 0 ? null : at === heldPick.index ? heldPick : { ...heldPick, index: at };
+  }, [heldPick, rangeIds, ranges.length]);
+  // Such a pick is dropped for good (an Undo or Redo that brings the range or the room back does not reopen it).
+  useEffect(() => { if (heldPick && !pick) setPick(null); }, [heldPick, pick]);
   // The parts of a material (colorParts.ts), for ranges that change one part: worked out from the
   // shown model's meshes once per material and scene, only for materials that need them.
   const partsCache = useMemo(() => new Map<string, MaterialParts | null>(), [scene.scene, meshMaterials]);
@@ -314,8 +368,10 @@ export function HeroColors({
   // While choosing, your view shows the range the pick would make.
   const shownValues = (m: ColorMaterial) => {
     if (!pickResult || m.id !== material?.id) return m.values;
+    const at = pick!.index ?? ranges.length;
+    if (at > ranges.length) return m.values;
     const next = [...ranges];
-    next[pick!.index ?? ranges.length] = pickResult.range;
+    next[at] = pickResult.range;
     return { ...(m.values ?? {}), ranges: next };
   };
 
@@ -398,18 +454,18 @@ export function HeroColors({
   function picked(target: ColorMaterial, bytes: Bytes, spot: { x: number; y: number; w: number } | null, uv?: { u: number; v: number }) {
     const moved = target.id !== material?.id;
     const open = moved ? null : pick;
-    const index = open?.index ?? null;
+    const at = onRange(open?.index ?? null);
     showHover(null);
     if (moved) { setSelected(target.id); setLitRange(null); }
     setNotice(null);
-    if (flat(target.id)) { setPick({ stage: "point", index, keep: false, note: "flat" }); return; }
+    if (flat(target.id)) { setPick({ stage: "point", ...at, keep: false, note: "flat" }); return; }
     const grey = huelessPick(bytes);
     // Grey, white and black are given a new color only with the switch set_colour.
-    if (grey && !switches.set_colour) { setPick({ stage: "point", index, keep: false, note: grey }); return; }
+    if (grey && !switches.set_colour) { setPick({ stage: "point", ...at, keep: false, note: grey }); return; }
     // This part only (switch part_only): the spot's part, if the model has one there.
     const spotPart = switches.part_only && uv ? (partsOf(target.id)?.at(uv.u, uv.v) ? partSpot(uv) : null) : undefined;
     setPick({
-      stage: "choose", index, keep: false, from: bytes, // Another click while a new color is chosen keeps that new color (not one never chosen).
+      stage: "choose", ...at, keep: false, from: bytes, // Another click while a new color is chosen keeps that new color (not one never chosen).
       to: open?.stage === "choose" && !open.keep && !sameColor(fromBytes(open.from), open.to) ? open.to : fromBytes(bytes), spot,
       ...(spotPart !== undefined ? { part: spotPart, scope: spotPart ? "part" : "everywhere" } : {}),
     });
@@ -515,13 +571,16 @@ export function HeroColors({
     if (!range) return;
     const { from, to } = rangeColors(range, coverages[index]);
     // A range for one part keeps its part (its card switches it to Everywhere).
-    setPick({ stage: "choose", index, keep: true, from: toBytes(from), to, spot: null, ...(range.part ? { part: range.part, scope: "part" as const } : {}) });
+    setPick({ stage: "choose", ...onRange(index), keep: true, from: toBytes(from), to, spot: null, ...(range.part ? { part: range.part, scope: "part" as const } : {}) });
   }
   /** Keeps the color being chosen (nothing to keep while the new color equals the picked one). */
   function finishPick() {
     if (!pickResult || !pick || pick.stage !== "choose" || pickSame || disabled || !material?.editable) return;
+    // Never past the end: a range picked again that is no longer in the list ends the pick unsaved.
+    const at = pick.index ?? ranges.length;
+    if (at > ranges.length || (pick.index !== null && !ranges[at])) { cancelPick(); return; }
     const next = [...ranges];
-    next[pick.index ?? ranges.length] = pickResult.range;
+    next[at] = pickResult.range;
     edit({ ranges: next });
     rememberColor(pick.to);
     setPick(null);
@@ -689,10 +748,11 @@ export function HeroColors({
     if (scene.status === "failed") return (
       <div className="color-stage-message" role="alert">
         <strong>{hero ? t("The hero's model could not be shown") : t("Your model could not be shown")}</strong>
-        <p>{scene.message}</p>
+        <p>{shownReason(scene.error)}</p>
         <p>{t("The Texture tab still shows each material's base color, and every setting can be changed.")}</p>
         <div className="row-actions">
           <button className="extra-secondary" onClick={() => setAttempt((v) => v + 1)}>{t("Try again")}</button>
+          <OpenSettings error={scene.error} open={openSetup} className="extra-secondary" />
           <button className="extra-secondary" onClick={() => setTab("texture")}>{t("Show the Texture tab")}</button>
         </div>
       </div>
@@ -736,7 +796,7 @@ export function HeroColors({
     : hero ? t("Click a part of the character to choose its material · approximate: the game's lighting and shaders differ") : t("Click a part of the character to choose its material · the game's lighting differs");
 
   return (
-    <div id="extras-panel" role="tabpanel" aria-labelledby="extras-tab-colors" className="colors-studio" ref={root}>
+    <div id="extras-panel" role="tabpanel" aria-labelledby="extras-tab-colors" className="colors-studio" ref={(element) => { root.current = element; room.current = element; }}>
       {loaders}
       <header className="colors-head colors-topbar">
         <h2>{t("Colors")}</h2>
@@ -750,16 +810,16 @@ export function HeroColors({
         <button type="button" className="extra-secondary small color-history" disabled={disabled || !history?.canRedo} aria-keyshortcuts="Control+Y Control+Shift+Z" title={t("Redo ({keys})", { keys: "Ctrl+Y" })} onClick={() => travel("redo")}>
           <span aria-hidden="true">↷ </span>{t("Redo")}
         </button>
-        <span className="color-reset-all">
-          <button type="button" className="extra-text-button" disabled={disabled || !changed} aria-expanded={confirmReset} onClick={() => setConfirmReset(!confirmReset)}>{t("Reset all colors…")}</button>
-          {confirmReset && (
-            <div className="color-confirm" role="dialog" aria-label={t("Reset all colors")}>
+        <span className="color-reset-all" onKeyDown={confirm.onKeyDown}>
+          <button type="button" ref={confirm.opener} className="extra-text-button" disabled={disabled || !changed} aria-expanded={confirm.open} onClick={() => confirm.setOpen(!confirm.open)}>{t("Reset all colors…")}</button>
+          {confirm.open && (
+            <div className="color-confirm" role="dialog" tabIndex={-1} aria-label={t("Reset all colors")}>
               <p>{hero
-                ? tp(changed, { one: "Remove your colors from all {count} material? The hero keeps the game's colors. Undo brings them back.", other: "Remove your colors from all {count} materials? The hero keeps the game's colors. Undo brings them back." })
-                : tp(changed, { one: "Remove your colors from all {count} material? Other surface changes stay. Undo brings them back.", other: "Remove your colors from all {count} materials? Other surface changes stay. Undo brings them back." })}</p>
+                ? changed === 1 ? t("Remove your colors from the one material you changed? The hero keeps the game's colors. Undo brings them back.") : tp(changed, { other: "Remove your colors from all {count} materials? The hero keeps the game's colors. Undo brings them back." })
+                : changed === 1 ? t("Remove your colors from the one material you changed? Other surface changes stay. Undo brings them back.") : tp(changed, { other: "Remove your colors from all {count} materials? Other surface changes stay. Undo brings them back." })}</p>
               <div className="row-actions">
-                <button type="button" className="extra-remove" onClick={() => { apply(adapter.resetAll(), materials.filter((m) => m.values).map((m) => m.id)); setConfirmReset(false); setPick(null); }}>{t("Reset all")}</button>
-                <button type="button" className="extra-secondary" autoFocus onClick={() => setConfirmReset(false)}>{t("Cancel")}</button>
+                <button type="button" className="studio-action-box color-confirm-remove" onClick={() => { apply(adapter.resetAll(), materials.filter((m) => m.values).map((m) => m.id)); confirm.setOpen(false); setPick(null); }}>{t("Reset all")}</button>
+                <button type="button" className="studio-action-box" autoFocus onClick={confirm.cancel}>{t("Cancel")}</button>
               </div>
             </div>
           )}
@@ -791,6 +851,8 @@ export function HeroColors({
           thumbnails={thumbnails}
           seen={markSeen}
           empty={listEmpty}
+          keep={(ids) => apply(adapter.keep(ids), ids)}
+          disabled={disabled}
           point={setPointedRow}
           pointed={character ? pointedPart ?? (highlight?.kind === "material" ? pointedRow : null) : null}
         />
@@ -809,9 +871,9 @@ export function HeroColors({
               </div>
             )}
             <span className="color-picker-spacer" />
-            {chip && <span className={`color-view-chip ${litName || pick || armed || unchosen ? "lit" : ""}`} role="status" style={glowCss && litName ? ({ "--glow": glowCss } as CSSProperties) : undefined}>{chip}</span>}
+            {chip && <span className={`color-view-chip ${litName || pick || armed || unchosen ? "lit" : ""}`} role="status" title={chip} style={glowCss && litName ? ({ "--glow": glowCss } as CSSProperties) : undefined}>{chip}</span>}
             {tab === "character" && hiddenMeshes.length > 0 && (
-              <label className="hero-color-check" title={hiddenReasons.map(([reason, count]) => `${reason === NOT_SHOWN ? t(NOT_SHOWN) : reason} (${count})`).join("\n")}>
+              <label className="hero-color-check" title={hiddenReasons.map(([reason, count]) => `${shownHidden(reason)} (${count})`).join("\n")}>
                 <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} />
                 {t("Show hidden parts ({count})", { count: hiddenMeshes.length })}
               </label>
@@ -821,7 +883,7 @@ export function HeroColors({
           </div>
           {tab === "character" && showHidden && hiddenReasons.length > 0 && (
             <ul className="color-hidden-reasons" aria-label={t("Why these parts are hidden")}>
-              {hiddenReasons.map(([reason, count]) => <li key={reason}>{count > 1 ? tp(count, { other: "{reason} ({count} parts)" }, { reason: reason === NOT_SHOWN ? t(NOT_SHOWN) : reason }) : reason === NOT_SHOWN ? t(NOT_SHOWN) : reason}</li>)}
+              {hiddenReasons.map(([reason, count]) => <li key={reason}>{count > 1 ? tp(count, { other: "{reason} ({count} parts)" }, { reason: shownHidden(reason) }) : shownHidden(reason)}</li>)}
             </ul>
           )}
           {character && weaponShown.length > 0 && (
@@ -832,8 +894,11 @@ export function HeroColors({
           )}
           {tab === "texture" && scene.status === "failed" && (
             <p className="hint color-view-notice" role="status">
-              {hero ? t("The hero's model could not be shown in 3D: {message}", { message: scene.message ?? "" }) : t("Your model could not be shown in 3D: {message}", { message: scene.message ?? "" })}{" "}
-              <button type="button" className="extra-text-button" onClick={() => { setAttempt((v) => v + 1); setTab("character"); }}>{t("Try again")}</button>
+              {hero ? t("The hero's model could not be shown in 3D: {message}", { message: shownReason(scene.error) }) : t("Your model could not be shown in 3D: {message}", { message: shownReason(scene.error) })}{" "}
+              <span className="again-or-settings">
+                <button type="button" className="extra-text-button" onClick={() => { setAttempt((v) => v + 1); setTab("character"); }}>{t("Try again")}</button>
+                <OpenSettings error={scene.error} open={openSetup} className="extra-text-button" />
+              </span>
             </p>
           )}
           <div className={`color-stage ${tab}`} ref={stageBox} style={glowCss ? ({ "--glow": glowCss } as CSSProperties) : undefined}>
@@ -855,6 +920,7 @@ export function HeroColors({
               thumbnail={thumbnails[material.id] ?? ""}
               edit={edit}
               remove={() => { apply(adapter.remove(material.id), [material.id]); setPick(null); }}
+              keep={() => apply(adapter.keep([material.id]), [material.id])}
               coverages={coverages}
               pickCoverage={pickCoverage}
               pick={shownPick}
@@ -864,7 +930,7 @@ export function HeroColors({
               ready={armed}
               flat={flat(material.id)}
               readyHint={readyHint}
-              startPick={(index) => { setOption({ step: 1, for: material.id }); setPick({ stage: "point", index, keep: false, note: "" }); setNotice(null); }}
+              startPick={(index) => { setOption({ step: 1, for: material.id }); setPick({ stage: "point", ...onRange(index), keep: false, note: "" }); setNotice(null); }}
               changeColor={changeColor}
               setPickColor={(to) => setPick((current) => (current?.stage === "choose" ? { ...current, to } : current))}
               finishPick={finishPick}
@@ -885,6 +951,7 @@ export function HeroColors({
               everywhereCoverages={everywhereCoverages}
               pickShares={pickShares}
               setPickScope={(scope) => setPick((current) => (current?.stage === "choose" ? { ...current, scope } : current))}
+              rangeIds={rangeIds}
             />
           ) : (
             <div className="extra-editor-empty">

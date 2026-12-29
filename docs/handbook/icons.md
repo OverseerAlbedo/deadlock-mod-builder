@@ -6,9 +6,10 @@ The **Icons** tab replaces pictures of the hero and its weapon with your own.
 
 1. On **Extras**, open **Icons** and click **Load character assets** if the
    list is empty.
-2. Find the picture in **Icons library**. **Search icons…** finds it by name.
-   Each row shows the picture's size and where the game shows it.
-3. Click it. The right side shows the **Original**.
+2. Find the picture in **Icons library** on the right. **Search icons…** finds
+   it by name; **All assets**, **Changed** and **Replaceable** narrow the list.
+   Each picture in the list shows its size and where the game shows it.
+3. Click it. The left side shows the **Original**.
 4. Drop your PNG or JPG on **Drop your icon here**, or click **Choose file**.
 5. Choose **Image fit**:
    - **Fit inside**: keeps your whole picture inside the frame.
@@ -27,6 +28,8 @@ The **Icons** tab replaces pictures of the hero and its weapon with your own.
 - **Shared**: other heroes use it too.
 - **Needs attention**: something needs your choice, for example the tick for a
   shared picture.
+- **File not found**, **Not a picture** and **Changed by a game update**: see
+  [When a change needs you](extras.md#when-a-change-needs-you).
 
 A project can hold up to 128 replaced pictures.
 

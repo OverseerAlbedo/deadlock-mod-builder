@@ -5,6 +5,7 @@ import type { Project } from "../models";
 import type { ComponentCatalog, HeroMaterialEntry } from "../components/AssetCatalog";
 import { MIRROR_KEY, setLanguage } from "../i18n";
 import { clearExtraMediaCache } from "./media";
+import { clearPictureChecks, markPicture } from "./pictureChecks";
 import { forgetItemCatalog, Items } from "./Items";
 import { itemCatalogFixture, itemsFileAnswers } from "./itemFixtures";
 import { NAME_REFUSED_CHAR, type ItemNameRow, type ItemNamesState } from "./itemNames";
@@ -53,8 +54,8 @@ let operate: ReturnType<typeof vi.fn>;
 let items = itemCatalogFixture();
 const fail = vi.fn();
 
-function Page({ tab }: { tab: "items" | "objects" | "colors" }) {
-  const [p, set] = useState(() => structuredClone(base));
+function Page({ tab, start = base }: { tab: "items" | "objects" | "colors"; start?: Project }) {
+  const [p, set] = useState(() => structuredClone(start));
   return (
     <>
       {tab === "items" && <Items project={p} update={set} disabled={false} canLoad revision={0} />}
@@ -112,6 +113,19 @@ describe("Extras in Chinese", () => {
     expect(screen.getByText("2 items match “extra” in every category")).toBeInTheDocument();
     await act(() => setLanguage("zh-CN"));
     expect(screen.getByRole("region", { name: "物品图标" })).toBeInTheDocument();
+  });
+
+  it("Items says in Chinese that a saved icon's file is not a picture, on its square and in the panel", async () => {
+    const item = items.items.find((entry) => entry.label === "Extra Health")!;
+    render(<Page tab="items" start={{ ...base, customization: { ...base.customization, item_icons: [{ enabled: true, source: "C:/art/notes.png", target: item.target }] } } as unknown as Project} />);
+    try {
+      const library = within(screen.getByRole("region", { name: "物品图标" }));
+      fireEvent.click(await library.findByRole("tab", { name: /^活力/ }));
+      act(() => markPicture("C:/art/notes.png", false));
+      fireEvent.click(await library.findByRole("button", { name: /^Extra Health.*不是图片/ }));
+      expect([...document.querySelectorAll(".items-pills .extra-pill")].map((pill) => pill.textContent)).toEqual(["不是图片"]);
+      expect(document.body).not.toHaveTextContent(/not a picture/i);
+    } finally { act(() => clearPictureChecks()); }
   });
 
   it("Items saves a new name exactly as typed and shows the name rules as they come", async () => {

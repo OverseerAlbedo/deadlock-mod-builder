@@ -5,7 +5,7 @@ import { OBJECT_FEATURES, OBJECT_KIND_TEXTS, OBJECT_MOTION_TEXTS, showKeptItem, 
 import { kindText } from './objectCatalog';
 import { OBJECT_MOTION_NOT_READ, type ObjectRow } from './objectTypes';
 
-const RUST = ['src-tauri/crates/deadlock-components/src/ability_objects.rs'];
+const RUST = ['src-tauri/crates/deadlock-components/src/ability_objects.rs', 'src-tauri/crates/deadlock-components/src/object_morphs.rs'];
 
 afterEach(() => setLanguage('en'));
 

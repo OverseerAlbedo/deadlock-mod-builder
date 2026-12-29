@@ -7,8 +7,8 @@ import { PreparationPage } from './PreparationPage';
 import type { PreparationAnalysis } from './models';
 import type { Project } from '../models';
 import type { MorphGroup, ShapeKeyView } from '../preview/shapeView';
-import { faceBox, frontView, shapeOverrides } from '../preview/shapeView';
-import { Box3, Vector3 } from 'three';
+import { faceBox, frontView, headJoints, shapeOverrides } from '../preview/shapeView';
+import { Bone, Box3, Vector3 } from 'three';
 import sourceFixture from '../../src-tauri/crates/deadlock-preparation/tests/fixtures/reference.json';
 import projectFixture from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 const native=vi.hoisted(()=>({preparationInspect:vi.fn(),preparationResume:vi.fn(),preparationSuggest:vi.fn(),preparationReview:vi.fn(),preparationConvert:vi.fn(),preparationAccept:vi.fn(),preparationSaveMappingPreset:vi.fn(),preparationWeaponPreview:vi.fn(),validateAssetPath:vi.fn(),previewSource:vi.fn()}));
@@ -38,9 +38,9 @@ const choose=(value:string)=>fireEvent.click(radios().find(radio=>radio.value===
 beforeEach(()=>{vi.clearAllMocks();seen.shapes=[];native.preparationInspect.mockResolvedValue(withMorphs(KEYS));native.preparationSuggest.mockResolvedValue(base.suggestions);native.preparationReview.mockResolvedValue([]);native.previewSource.mockResolvedValue(new ArrayBuffer(8));native.validateAssetPath.mockImplementation(async(path:string)=>path);native.preparationWeaponPreview.mockReturnValue(new Promise(()=>undefined));});
 
 describe('Prepare model → Shape keys tab',()=>{
-  it('sits between Gun and Fit & review and says the choice made; Fit & review has no Shape keys chip',async()=>{
+  it('sits between Gun and Moving parts and says the choice made; Fit & review has no Shape keys chip',async()=>{
     render(<Harness/>);await check();
-    expect(tabs().map(tab=>tab.textContent!.split(' ')[0])).toEqual(['Body','Moving','Joint','Gun','Shape','Fit']);
+    expect(tabs().map(tab=>tab.textContent!.split(' ')[0])).toEqual(['Gun','Shape','Moving','Fit','Body','Joint']);
     expect(shapesTab()).toHaveTextContent('Shape keys Needs your choice');
     expect(screen.getByRole('tab',{name:/Fit & review/})).not.toHaveTextContent('Needs your choice');
     fireEvent.click(screen.getByRole('tab',{name:/Fit & review/}));
@@ -176,9 +176,23 @@ describe('Shape keys tab: values, columns, group counts and the open tab',()=>{
     const row=css.match(/\.sk-row \{[^}]*grid-template-columns:([^;]+);/)![1];
     // No column follows the row's own width or content: the slider column is a share of the list.
     expect(row).not.toMatch(/%|auto|min-content|max-content/);
+    // Nor the number of rows: the scroll bar's place stays when a search leaves few of them.
+    expect(css).toMatch(/\.sk-list \{[^}]*overflow-y: auto;[^}]*scrollbar-gutter: stable;/);
     // The file's own name stays beside the readable one, on a second line when it does not fit.
     expect(css).toMatch(/\.sk-name \{[^}]*flex-wrap: wrap;/);
     expect(css).not.toMatch(/\.sk-name[^{]*\{[^}]*(white-space: nowrap|text-overflow)/);
+  });
+  it('stacks the choices in every language, one rule for all of them',()=>{
+    const css=readFileSync('src/preparation/panels/shapeKeys.css','utf8');
+    // A rule for one language would win over the stacked cards and make the page wider than its window.
+    expect(css).not.toMatch(/:lang\([^)]*\)[^{]*\{[^}]*grid-template-columns/);
+    expect(css.match(/\.sk-choices \.studio-options \{[^}]*grid-template-columns:[^;]+;/g)).toEqual(['.sk-choices .studio-options { grid-template-columns: minmax(0, 1fr);']);
+  });
+  it('holds the view over the list only while it shows the model that follows the sliders, as wide as the list',()=>{
+    const css=readFileSync('src/preparation/panels/shapeKeys.css','utf8'),narrow=css.slice(css.indexOf('@container prep-studio (max-width: 960px)'));
+    expect(narrow).toMatch(/:has\(\.shape-keys-view\) > \.prep-studio-view \{ position: sticky; max-width: none;/);
+    expect(css.match(/position: sticky/g)).toHaveLength(2);
+    expect(narrow).toMatch(/\n  \.sk-group-head \{ top: calc\(-1px - /);expect(narrow).toMatch(/:has\(\.shape-keys-view\) \.sk-group-head \{ top: calc\(var\(--sk-view-h/);
   });
   it('counts in a group head what it shows while a search or Changed only is on',async()=>{
     render(<Harness start={withFace(initial,{'Face/怒り':.6})}/>);await openTab();
@@ -238,5 +252,40 @@ describe('the view’s weights and framing',()=>{
     expect(around.toArray().map(v=>+v.toFixed(3))).toEqual([0,8.1,.2]);
     const top=faceBox(bounds,null).getCenter(new Vector3());
     expect(top.toArray().map(v=>+v.toFixed(3))).toEqual([0,8.8,0]);
+  });
+  it('reaches up to the head’s own joints when the head bone sits at the neck, so the eyes stay in the view',()=>{
+    // 10 tall, the head bone at the neck (8), the eyes 0.9 above it, the head's tip 1.4 above it.
+    const bounds=new Box3(new Vector3(-1,0,-1),new Vector3(1,10,1)),head=new Vector3(0,8,0);
+    const joints=[new Vector3(.2,8.9,.3),new Vector3(-.2,8.9,.3),new Vector3(0,9.4,0)];
+    const before=faceBox(bounds,head),box=faceBox(bounds,head,joints);
+    expect(before.max.y).toBeLessThan(8.9);
+    expect(box.min.y).toBeCloseTo(before.min.y);
+    expect(box.max.y).toBeCloseTo(9.6);
+    const size=box.getSize(new Vector3());
+    expect(size.x).toBeCloseTo(size.y);expect(size.z).toBeCloseTo(size.y);
+    const {top,bottom}=frontView(box);
+    expect(top).toBeGreaterThan(9.4);expect(bottom).toBeLessThan(head.y);
+    // Joints below the bone (hair hanging down) or far above it (a raised prop) change nothing; nor do none.
+    for(const others of [[],[new Vector3(0,6,0)],[new Vector3(0,9.8,0)]])expect(faceBox(bounds,head,others)).toEqual(before);
+    // A head bone near the jaw whose joints stay inside the usual box keeps the usual box.
+    expect(faceBox(bounds,head,[new Vector3(0,8.3,.2)])).toEqual(before);
+  });
+  it('frames the face of a head with a tall hat: from the head bone and its joints, not from the top of the mesh',()=>{
+    // 20 tall with a hat up to 20: the body ends at 17.6. Head bone at the neck (15.6), eyes 0.8 above
+    // it, the head's tip 1.9 above it, and a bone of the hat at 19.4 (too far above to be the face).
+    const neck=new Bone(),eyeL=new Bone(),eyeR=new Bone(),tip=new Bone(),hat=new Bone();
+    neck.position.set(0,15.6,0);eyeL.position.set(.3,.8,.5);eyeR.position.set(-.3,.8,.5);tip.position.set(0,1.9,0);hat.position.set(0,1.9,0);
+    neck.add(eyeL,eyeR,tip);tip.add(hat);
+    const joints=headJoints(neck);
+    expect(joints.map(p=>+p.y.toFixed(3))).toEqual([16.4,16.4,17.5,19.4]);
+    const bounds=new Box3(new Vector3(-2,0,-2),new Vector3(2,20,2)),head=neck.getWorldPosition(new Vector3());
+    const box=faceBox(bounds,head,joints),{top,bottom}=frontView(box);
+    // Eyes, brows and mouth (from just under the bone up to the head's tip) are in the view; the hat's top is not.
+    expect(top).toBeGreaterThan(17.5);expect(bottom).toBeLessThan(15.4);
+    expect(box.max.y).toBeLessThan(19.4);
+    expect(box.max.y).toBeCloseTo(17.5+.4);
+    // Without its joints, the box near the top of the mesh (the old way) would miss the eyes.
+    const old=faceBox(bounds,null);
+    expect(old.min.y).toBeGreaterThan(16.4);
   });
 });

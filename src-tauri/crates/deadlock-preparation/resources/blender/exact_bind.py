@@ -13,6 +13,7 @@ import hashlib
 import json
 import math
 import numpy as np
+from refusals import Refused
 
 SCALE_POLICY = 'source2-local-scale-dmx-v1'
 METADATA_KEY = 'dmb_exact_bind_json'
@@ -198,27 +199,27 @@ def store_bind_metadata(rig, target):
 def load_correction_bind(rig, target):
     raw = rig.get(METADATA_KEY)
     if not isinstance(raw, str):
-        raise ValueError('Prepared correction file is missing exact bind metadata. Re-import the original GLB/glTF/FBX and prepare again.')
+        raise Refused('Prepared correction file is missing exact bind metadata. Re-import the original GLB/glTF/FBX and prepare again.')
     try:
         metadata = json.loads(raw)
     except (TypeError, ValueError) as ex:
         raise ValueError('Prepared correction exact bind metadata is invalid.') from ex
     if metadata.get('policy') != SCALE_POLICY or metadata.get('display_policy') != DISPLAY_POLICY:
-        raise ValueError('Prepared correction bind policy is incompatible; prepare from the original source again.')
+        raise Refused('Prepared correction bind policy is incompatible; prepare from the original source again.')
     canonical = canonical_bones(target)
     if (metadata.get('canonical_sha256') != canonical_hash(metadata.get('bones', []))
             or metadata.get('bones') != canonical):
         raise ValueError('Prepared correction canonical bind data differs from the selected target.')
     if _display_snapshot(rig) != metadata.get('display_bones'):
-        raise ValueError('Prepared correction display hierarchy/rest bones changed. Restore the saved rest skeleton or prepare from the original source.')
+        raise Refused('Prepared correction display hierarchy/rest bones changed. Restore the saved rest skeleton or prepare from the original source.')
     if [list(row) for row in rig.matrix_world] != metadata.get('object_matrix'):
-        raise ValueError('Prepared correction armature object transform changed. Restore it before correction export.')
+        raise Refused('Prepared correction armature object transform changed. Restore it before correction export.')
     if any(p.constraints for p in rig.pose.bones):
-        raise ValueError('Prepared correction has pose constraints. Remove them and restore the saved rest pose before correction export.')
+        raise Refused('Prepared correction has pose constraints. Remove them and restore the saved rest pose before correction export.')
     if (rig.animation_data and (rig.animation_data.action or rig.animation_data.nla_tracks or rig.animation_data.drivers)):
-        raise ValueError('Prepared correction has pose animation/drivers. Remove them and restore the saved rest pose before correction export.')
+        raise Refused('Prepared correction has pose animation/drivers. Remove them and restore the saved rest pose before correction export.')
     if any(not np.array_equal(np.asarray(p.matrix_basis), np.eye(4)) for p in rig.pose.bones):
-        raise ValueError('Prepared correction is posed. Restore the saved rest pose before exporting mesh/weight corrections.')
+        raise Refused('Prepared correction is posed. Restore the saved rest pose before exporting mesh/weight corrections.')
     return {b['name']: np.asarray(b['matrix'], dtype=float) for b in canonical}, {
         'policy': SCALE_POLICY, 'canonical_sha256': canonical_hash(canonical),
         'source': 'verified-prepared-blend-exact-bind-metadata', 'hierarchy_and_display_rest_unchanged': True}

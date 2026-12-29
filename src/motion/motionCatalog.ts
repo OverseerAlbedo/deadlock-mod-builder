@@ -5,6 +5,8 @@
 import type { AnimationEntry, ClipGroup, ComponentCatalog } from '../components/AssetCatalog';
 import { m, mc, t } from '../i18n';
 import type { Project, ResourceReplacement } from '../models';
+import { isFileGone } from '../extras/goneFiles';
+import { clipRefused, mustMakeAgain } from './madeChecks';
 import type { FitReport } from './motionTypes';
 
 /** The list groups in Rust's order, with the page's titles (English; shown with `tc('clip group', title)`). */
@@ -91,18 +93,25 @@ export function motionList(catalog: ComponentCatalog | null, rows: ResourceRepla
 /** The fit cache key of a row. */
 export const fitKey = (target: string, source: string) => `${fold(target)}|${source}`;
 
-export type ClipState = 'original' | 'replaced' | 'off' | 'does_not_fit';
+export type ClipState = 'original' | 'replaced' | 'off' | 'gone' | 'refused' | 'not_made' | 'does_not_fit';
+/** The states a build stops at, in the order a box names one. */
+export const STOPS: readonly ClipState[] = ['gone', 'refused', 'not_made', 'does_not_fit'];
 /** A clip's badge: Replaced (an included row), Off (a row not included, or customization off),
- * Does not fit (a checked row the build refuses). */
+ * File not found (the row's own file is not on the disk now; the page asks: `useGoneFiles`), Needs attention (made from an
+ * animation, and refused for a reason that making it again does not cure: `clipReason`), Make again (it has to be made again: `madeChecks.ts`), Does not fit
+ * (a checked row the build refuses). */
 export function clipState(project: Project, item: ClipItem, fits: Map<string, FitReport | 'checking' | Error>): ClipState {
   if (!item.row) return 'original';
   if (item.row.enabled === false || !project.customization.enabled) return 'off';
+  if (isFileGone(item.row.source)) return 'gone';
+  if (clipRefused(project, item.row)) return 'refused';
+  if (mustMakeAgain(project, item.row)) return 'not_made';
   const fit = fits.get(fitKey(item.entry.target, item.row.source ?? ''));
   if (fit && typeof fit === 'object' && !(fit instanceof Error) && !fit.fits) return 'does_not_fit';
   return 'replaced';
 }
 /** A clip's badge words (English; shown with `tc('clip state', word)`). */
-export const STATE_WORDS: Record<ClipState, string> = {original: mc('clip state', 'Original'), replaced: mc('clip state', 'Replaced'), off: mc('clip state', 'Off'), does_not_fit: mc('clip state', 'Does not fit')};
+export const STATE_WORDS: Record<ClipState, string> = {original: mc('clip state', 'Original'), replaced: mc('clip state', 'Replaced'), off: mc('clip state', 'Off'), gone: mc('clip state', 'File not found'), refused: mc('clip state', 'Needs attention'), not_made: mc('clip state', 'Make again'), does_not_fit: mc('clip state', 'Does not fit')};
 
 /** Whether an item matches the search words (name, clip name or path, all words). */
 export function matches(item: ClipItem, query: string): boolean {

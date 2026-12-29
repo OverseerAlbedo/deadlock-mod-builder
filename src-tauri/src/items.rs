@@ -9,6 +9,7 @@ use crate::catalogs::ExtraPreviewRequest;
 use deadlock_components::item_icons::{self, ItemCatalog};
 use deadlock_components::item_names;
 use deadlock_components::shown_names::{self, ShownNames};
+use deadlock_components::unread;
 use deadlock_core::{text::casefold, CancellationToken};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -38,6 +39,8 @@ struct ItemCache {
     catalog: Arc<ItemCatalog>,
     /// Casefolded target → the picture's fingerprint.
     pictures: BTreeMap<String, String>,
+    /// Every file of the catalog could be read; else the next call reads it again.
+    whole: bool,
 }
 fn cache() -> &'static Mutex<Option<ItemCache>> {
     static CACHE: OnceLock<Mutex<Option<ItemCache>>> = OnceLock::new();
@@ -69,7 +72,7 @@ impl Application {
         let current = stamp(&settings.pak)?;
         if !reload {
             let kept = cache().lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(kept) = kept.as_ref().filter(|c| c.pak == settings.pak && c.stamp == current) {
+            if let Some(kept) = kept.as_ref().filter(|c| c.whole && c.pak == settings.pak && c.stamp == current) {
                 return Ok((*kept.catalog).clone());
             }
         }
@@ -81,16 +84,29 @@ impl Application {
         let _reading = READING.lock().unwrap_or_else(|e| e.into_inner());
         if !reload {
             let kept = cache().lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(kept) = kept.as_ref().filter(|c| c.pak == settings.pak && c.stamp == current) {
+            if let Some(kept) = kept.as_ref().filter(|c| c.whole && c.pak == settings.pak && c.stamp == current) {
                 return Ok((*kept.catalog).clone());
             }
         }
         let started = std::time::Instant::now();
         let cancel = CancellationToken::new();
         let catalog = {
-            let archive = deadlock_vpk::Vpk::open(&settings.pak).map_err(|e| AppError::validation("Could not read the game archive", e))?;
+            let archive = deadlock_vpk::Vpk::open(&settings.pak).map_err(|e| AppError::game_archive(&settings.pak, e))?;
+            let since = unread::Since::now(Some(&archive));
             let names = item_icons::Names::beside(Path::new(&settings.pak));
-            let catalog = item_icons::catalog(&archive, &names, &cancel)?;
+            let mut catalog = item_icons::catalog(&archive, &names, &cancel)?;
+            let log = |line: &str| {
+                let _ = self.append_log("warning", line);
+            };
+            let files = unread::Files::new(&log);
+            for item in &mut catalog.items {
+                item.reason = files.shown(std::mem::take(&mut item.reason));
+            }
+            drop(files);
+            let whole = since.count(Some(&archive)) == 0;
+            if !whole {
+                catalog.warnings.push(unread::warning(&[]));
+            }
             let count = |c: &str| catalog.items.iter().filter(|r| r.category == c).count();
             self.append_log(
                 "info",
@@ -117,6 +133,7 @@ impl Application {
                 archive: Arc::new(archive.released()),
                 catalog: Arc::new(catalog.clone()),
                 pictures,
+                whole,
             });
             catalog
         };
@@ -140,8 +157,11 @@ impl Application {
         let game = match kept {
             Some(game) => game,
             None => {
+                let since = unread::Since::now(None);
                 let game = Arc::new(item_names::game_names(archive));
-                *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some((settings.pak.clone(), stamp, game.clone()));
+                if since.count(None) == 0 {
+                    *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some((settings.pak.clone(), stamp, game.clone()));
+                }
                 game
             }
         };
@@ -177,9 +197,18 @@ impl Application {
             return Ok(ShownNames { language: id.to_owned(), ..(**kept).clone() });
         }
         let roster = deadlock_components::heroes::roster().unwrap_or_default();
+        let since = unread::Since::now(None);
         let answer = Arc::new(shown_names::read(archive, id, &roster, || {
-            deadlock_vpk::Vpk::open(archive).ok().and_then(|vpk| deadlock_components::heroes::GameModels::read(&vpk).ok().flatten())
+            let vpk = deadlock_vpk::Vpk::open(archive).map_err(|_| unread::note()).ok()?;
+            let models = deadlock_components::heroes::GameModels::read(&vpk).ok().flatten();
+            if vpk.unread() > 0 {
+                unread::note();
+            }
+            models
         }));
+        if since.count(None) > 0 {
+            return Ok((*answer).clone());
+        }
         let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
         kept.retain(|(k, _)| !(k.0 == key.0 && k.1 == key.1));
         kept.push((key, answer.clone()));
@@ -203,7 +232,7 @@ impl Application {
                 .ok_or_else(|| AppError::validation("Choose a picture from the game's item list", &target))?;
             (kept.archive.clone(), hash.clone())
         };
-        let original = archive.read(&target).map_err(|e| AppError::validation(ITEMS_GAME_CHANGED, e))?;
+        let original = archive.read(&target).map_err(|e| AppError::validation(crate::catalogs::EFFECTS_UNREAD, e))?;
         if deadlock_components::resource_fingerprint(&original) != expected {
             return Err(AppError::validation(ITEMS_GAME_CHANGED, &target));
         }

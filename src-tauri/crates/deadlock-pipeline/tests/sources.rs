@@ -134,7 +134,8 @@ fn game_archive_sources_are_shared_per_hero_and_game_version() {
     use deadlock_pipeline::sources::{base_dir, BaseFingerprint};
     let temp = tempfile::tempdir().unwrap();
     let pak = temp.path().join("pak01_dir.vpk");
-    write(&pak, b"game archive index");
+    // The smallest package: version 1 with an empty list.
+    write(&pak, &[0x34, 0x12, 0xaa, 0x55, 1, 0, 0, 0, 1, 0, 0, 0, 0]);
     let mut settings = Settings::default();
     settings.workspace = temp.path().join("work").display().to_string();
     settings.pak = pak.display().to_string();

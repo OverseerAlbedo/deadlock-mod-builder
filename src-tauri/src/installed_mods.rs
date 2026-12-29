@@ -423,7 +423,7 @@ impl Application {
     pub fn apply_project_items(&self, project: Project, project_path: Option<PathBuf>, again: Vec<String>) -> Result<Option<String>> {
         let (settings, place) = self.items_place()?;
         let file = project_path.or_else(|| self.project_file(&settings, &project.id).map(PathBuf::from));
-        self.items_operation("Apply item changes", |token| Ok(crate::items_file::apply_project(&place, &project, file.as_deref(), &again, token)))
+        self.items_operation("Apply item changes", |token| Ok(crate::shared_tags::archive_error(crate::items_file::apply_project(&place, &project, file.as_deref(), &again, token))?))
     }
     /// "Back to the game's own" for one row of the list: the change of every project the row names, in one step.
     pub fn take_back_item(&self, projects: Vec<String>, kind: crate::items_file::ChangeKind, key: String) -> Result<Option<String>> {
@@ -531,7 +531,7 @@ impl Application {
     pub fn apply_project_map_textures(&self, project: Project, project_path: Option<PathBuf>, again: Vec<String>) -> Result<Option<String>> {
         let (settings, place) = self.maps_place()?;
         let file = project_path.or_else(|| self.project_file(&settings, &project.id).map(PathBuf::from));
-        let line = self.maps_operation("Apply map texture changes", |service| Ok(crate::map_textures_file::apply_with(service, &place, &project, file.as_deref(), &again).0))?;
+        let line = self.maps_operation("Apply map texture changes", |service| Ok(crate::shared_tags::archive_error(crate::map_textures_file::apply_with(service, &place, &project, file.as_deref(), &again).0)?))?;
         Ok(self.log_line(line))
     }
     /// "Use the game's own" for one row of the list, for every project it names.
@@ -609,11 +609,11 @@ impl Application {
         let parent = file.parent().map(fs::canonicalize).transpose().map_err(|e| AppError::io("The file is no longer in the addons folder", e))?;
         let name = file.file_name().filter(|n| *n != ".." && *n != ".");
         if !file.is_file() {
-            return Err(AppError::io("The file is no longer in the addons folder", file.display()));
+            return Err(AppError::io("The file is no longer in the addons folder", deadlock_core::safety::plain_path(file).display()));
         }
         match (parent, name) {
             (Some(parent), Some(name)) if parent == folder => Ok(folder.join(name)),
-            _ => Err(AppError::validation("Only files in the game's addons folder are shown here", file.display().to_string())),
+            _ => Err(AppError::validation("Only files in the game's addons folder are shown here", deadlock_core::safety::plain_path(file).display().to_string())),
         }
     }
     /// A saved project file of a project this app knows, for Show in folder.
@@ -627,7 +627,7 @@ impl Application {
         if known || workspace {
             Ok(target)
         } else {
-            Err(AppError::validation("Only saved project files this app knows are shown here", target.display().to_string()))
+            Err(AppError::validation("Only saved project files this app knows are shown here", deadlock_core::safety::plain_path(&target).display().to_string()))
         }
     }
 }
@@ -805,6 +805,7 @@ mod tests {
             note: String::new(),
             identity: identity.into(),
             unreadable: None,
+            unread: false,
             contents: Contents::default(),
             shared: vec![],
             own_package: false,

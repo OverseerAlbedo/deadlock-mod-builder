@@ -905,8 +905,9 @@ pub(crate) fn append_capped(
             let torsos = a.strand_length_inches / (2. * a.short_hair_limit_inches);
             ((torsos - HANGING_HAIR) / 0.5).clamp(0., 1.)
         });
-        let up = match (sk.indices().get("head"), sk.indices().get("pelvis")) {
-            (Some(&h), Some(&v)) => unit(sub(pos(&sk.names[h]), pos(&sk.names[v]))).unwrap_or([0., 0., 1.]),
+        let hero = deadlock_preparation::hero_bones::HeroBones::new(sk);
+        let up = match (hero.bone("head"), hero.bone("pelvis")) {
+            (Some(h), Some(v)) => unit(sub(pos(&sk.names[h]), pos(&sk.names[v]))).unwrap_or([0., 0., 1.]),
             _ => [0., 0., 1.],
         };
         for name in simulated_bones(group, lookup, sk) {

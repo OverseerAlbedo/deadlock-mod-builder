@@ -1,0 +1,168 @@
+/* The gun panel in the studio design, on Prepare model → Gun and Appearance & weapons → Gun (both show
+   the same WeaponPanel). Every rule starts at the panel's own root, .prep-gun.gun-studio, so nothing
+   here reaches another page. Theme tokens only; the three move colours are derived from the theme's
+   shade the way the app's fixed swatches are. */
+.prep-gun.gun-studio {
+  --gun-axis-0: hsl(from #ff6159 h s calc(var(--shade-flip-n) + var(--shade-sign) * l));
+  --gun-axis-1: hsl(from #f3c331 h s calc(var(--shade-flip-n) + var(--shade-sign) * l));
+  --gun-axis-2: hsl(from #4f9dff h s calc(var(--shade-flip-n) + var(--shade-sign) * l));
+}
+
+/* The right window: summary, Apply, the three choices in a row, then two columns. */
+.prep-gun.gun-studio .prep-gun-summary { gap: 4px; margin: 4px 0 12px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface-secondary); }
+.prep-gun.gun-studio .prep-gun-summary .prep-gun-result { padding-top: 0; border-top: 0; }
+.prep-workspace .prep-gun.gun-studio .gun-hold { margin: 14px 0 0; }
+.prep-gun.gun-studio .gun-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 24px; align-items: start; margin-top: 4px; }
+/* Two columns only where each is wide enough for the longest choice of a select (Gun skinning). */
+@container prep-gun-settings (min-width: 1000px) {
+  .prep-gun.gun-studio .gun-columns.two { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+}
+.prep-gun.gun-studio .gun-column { min-width: 0; }
+.prep-gun.gun-studio .prep-gun-file { margin-top: 14px; }
+/* Short: the "?" of the gun file and of Hands sits at the end of the label or heading line it explains,
+   not on a line of its own under the fields. */
+.prep-gun.gun-studio :is(.prep-gun-file, .prep-gun-section) { position: relative; }
+.prep-gun.gun-studio .prep-gun-file > .studio-explain { position: absolute; top: -3px; right: 0; }
+.prep-gun.gun-studio .prep-gun-section > .studio-explain { position: absolute; top: 9px; right: 0; }
+
+/* Exact numbers: Move (each field marked in its move's colour), Turn, Size and direction. */
+.prep-gun.gun-studio .gun-exact { display: grid; gap: 10px; margin: 0; padding: 0; border-top: 0; }
+.prep-gun.gun-studio .gun-exact + .gun-exact { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.prep-gun.gun-studio .gun-exact-hand { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.prep-gun.gun-studio .gun-exact-label { margin: 0 0 5px; font-size: 10.5px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: var(--secondary); }
+.prep-gun.gun-studio .gun-exact-fields { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); align-items: end; }
+.prep-gun.gun-studio .gun-exact-fields .number-field > span { overflow-wrap: anywhere; }
+.prep-gun.gun-studio .gun-axis { min-width: 0; }
+.prep-gun.gun-studio .gun-axis .number-field > span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--gun-axis-color); vertical-align: 0; }
+.prep-gun.gun-studio .gun-axis-0 { --gun-axis-color: var(--gun-axis-0); }
+.prep-gun.gun-studio .gun-axis-1 { --gun-axis-color: var(--gun-axis-1); }
+.prep-gun.gun-studio .gun-axis-2 { --gun-axis-color: var(--gun-axis-2); }
+.prep-workspace .prep-gun.gun-studio .gun-exact .checkbox-line { align-self: end; }
+.prep-gun.gun-studio .gun-column > .prep-gun-parts:first-of-type { margin-top: 14px; }
+
+/* The gun view: its stage, then ONE dock of pads at its foot (a pad per move in its colour with the
+   step and the value, the turn pads, Scale, Flip direction and Reset), then the fit line and hints. */
+.prep-gun.gun-studio .gun-viewer { border-bottom: 0; }
+.prep-gun.gun-studio .gun-viewer .studio-viewer-mid { border-bottom: 0; }
+.prep-gun.gun-studio .gun-viewer > .studio-dock { margin: 10px 12px 0; box-shadow: none; }
+.prep-gun.gun-studio .gun-dock-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.prep-gun.gun-studio .gun-dock-head > strong { font-size: 12.5px; font-weight: 600; color: var(--secondary); }
+.prep-gun.gun-studio .gun-pads { display: grid; gap: 8px; }
+.prep-gun.gun-studio .gun-pad-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.prep-gun.gun-studio .gun-pad { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 7px 9px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-secondary); }
+.prep-gun.gun-studio .gun-pad.gun-axis { border-left: 4px solid var(--gun-axis-color); }
+.prep-gun.gun-studio .gun-pad.wide { grid-column: span 2; }
+.prep-gun.gun-studio .gun-pad-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; min-width: 0; font-size: 11.5px; color: var(--secondary); }
+.prep-gun.gun-studio .gun-pad-caption { min-width: 0; overflow-wrap: anywhere; }
+.prep-gun.gun-studio .gun-pad.gun-axis .gun-pad-caption::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--gun-axis-color); }
+.prep-gun.gun-studio .gun-pad-step { font-size: 10.5px; color: var(--secondary); white-space: nowrap; opacity: .85; }
+.prep-gun.gun-studio .gun-pad-head .studio-value { margin-left: auto; min-height: 20px; padding: 0 7px; font-size: 11.5px; }
+.prep-gun.gun-studio .gun-pad-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 5px; }
+.prep-gun.gun-studio .gun-pad.gun-pad-end { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); align-content: end; }
+.prep-workspace .prep-gun.gun-studio .gun-pad button { min-width: 0; min-height: 30px; margin: 0; padding: 3px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prep-workspace .prep-gun.gun-studio .gun-pad button:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); }
+.prep-workspace .prep-gun.gun-studio .gun-pad button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.prep-gun.gun-studio .gun-view-foot { display: grid; gap: 4px; padding: 8px 12px 12px; }
+.prep-gun.gun-studio .gun-view-foot .hint, .prep-gun.gun-studio .gun-view-foot .studio-explanation { margin: 0; font-size: 11.5px; max-width: none; }
+.prep-gun.gun-studio .gun-view-foot .prep-gun-fit-line { font-size: 12px; color: var(--text); }
+@container studio-viewer (max-width: 470px) {
+  .prep-gun.gun-studio .gun-pad-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container studio-viewer (max-width: 300px) {
+  .prep-gun.gun-studio .gun-pad-row { grid-template-columns: minmax(0, 1fr); }
+  .prep-gun.gun-studio .gun-pad.wide { grid-column: auto; }
+}
+/* A column taller than the window does not stick: its dock would sit below the window's edge. */
+@media (max-height: 1000px) { .prep-gun.gun-studio .prep-gun-fitcol { position: static; } }
+
+/* The drag handles over the gun: three arrows from the grip and a tag at each tip. Only the arrows and
+   the tags take the pointer; the rest of the view still orbits and zooms. */
+.prep-gun.gun-studio .prep-weapon-canvas { position: relative; }
+.prep-gun.gun-studio .gun-handles { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.prep-gun.gun-studio .gun-handles-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.prep-gun.gun-studio .gun-handle { cursor: grab; touch-action: none; }
+.prep-gun.gun-studio .gun-handle-hit { stroke: transparent; stroke-width: 18px; stroke-linecap: round; pointer-events: stroke; }
+.prep-gun.gun-studio .gun-handle-shaft { stroke: currentColor; stroke-width: 3px; stroke-linecap: round; pointer-events: none; }
+.prep-gun.gun-studio .gun-handle-head { fill: currentColor; pointer-events: all; }
+.prep-gun.gun-studio .gun-handle-track { stroke: currentColor; stroke-width: 1.5px; stroke-dasharray: 6 6; opacity: .55; pointer-events: none; }
+.prep-gun.gun-studio .gun-handle.held .gun-handle-shaft { stroke-width: 5px; }
+.prep-gun.gun-studio .gun-handle-grip { fill: var(--gun-handle-paper, var(--surface)); stroke: var(--gun-handle-ink, var(--text)); stroke-width: 2px; }
+.prep-gun.gun-studio .gun-handle-tag { position: absolute; transform: translate(-50%, -50%); padding: 1px 8px; border: 1.5px solid currentColor; border-radius: 6px; background: var(--gun-handle-paper, var(--surface)); font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap; cursor: grab; pointer-events: auto; touch-action: none; user-select: none; }
+.prep-gun.gun-studio .gun-handle-tag.held { cursor: grabbing; }
+.prep-gun.gun-studio .gun-handles.held, .prep-gun.gun-studio .gun-handles.held .gun-handle { cursor: grabbing; }
+.prep-gun.gun-studio .gun-handle-readout { position: absolute; transform: translate(14px, 14px); padding: 4px 10px; border: 1.5px solid currentColor; border-radius: 8px; background: var(--gun-handle-paper, var(--surface)); box-shadow: 0 6px 18px rgb(0 0 0 / .3); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.prep-gun.gun-studio .gun-handle-readout > span { color: var(--text); }
+.prep-gun.gun-studio .gun-handles.disabled { opacity: .45; }
+.prep-gun.gun-studio .gun-handles.disabled .gun-handle, .prep-gun.gun-studio .gun-handles.disabled .gun-handle-tag { pointer-events: none; }
+/* What should your character hold: the three cards side by side where three fit, else one under the
+   other at full width (never two and one). */
+.prep-gun.gun-studio .gun-hold { container: gun-hold / inline-size; min-width: 0; }
+.prep-gun.gun-studio .gun-hold .studio-options.row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@container gun-hold (max-width: 559px) {
+  .prep-gun.gun-studio .gun-hold .studio-options.row { grid-template-columns: minmax(0, 1fr); }
+}
+/* A pad's button label wraps inside its button instead of running past its edge. */
+.prep-workspace .prep-gun.gun-studio .gun-pad button { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
+/* The gun's choices: the label above its field, so a long choice shows whole (and whole in a tooltip). */
+.prep-gun.gun-studio .prep-gun-selects .field { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.prep-gun.gun-studio .prep-gun-selects select { text-overflow: ellipsis; }
+
+/* The view's bar: each group of view switches joined in one segmented box; Light backdrop at its end. */
+.prep-gun.gun-studio .prep-gun-view .prep-weapon-view { gap: 6px 14px; padding: 8px 12px; }
+.prep-gun.gun-studio .prep-gun-view .prep-weapon-view-group { display: inline-flex; align-items: center; }
+.prep-gun.gun-studio .prep-gun-view .prep-weapon-view-group > span { margin: 0 8px 0 0; }
+.prep-gun.gun-studio .prep-gun-view .prep-weapon-view-group > button { margin: 0; border-radius: 0; border-left-width: 0; }
+.prep-gun.gun-studio .prep-gun-view .prep-weapon-view-group > span + button { border-left-width: 1px; border-radius: 8px 0 0 8px; }
+.prep-gun.gun-studio .prep-gun-view .prep-weapon-view-group > button:last-child { border-radius: 0 8px 8px 0; }
+.prep-gun.gun-studio .prep-gun-view .prep-weapon-view-group > span + button:last-child { border-radius: 8px; }
+.prep-gun.gun-studio .prep-gun-view .prep-weapon-view > .view-look-button { margin-left: auto; }
+/* The legend (original gun, your gun) at the top of the stage; the line about the arrows in the card's foot. */
+.prep-gun.gun-studio .prep-gun-view .prep-weapon-viewport > .prep-weapon-view { order: 0; }
+.prep-gun.gun-studio .prep-gun-view .prep-weapon-viewport > p.hint { order: 1; padding: 8px 12px 0; background: transparent; }
+.prep-gun.gun-studio .prep-gun-view .prep-weapon-viewport > .prep-weapon-canvas { order: 2; }
+.prep-gun.gun-studio .gun-view-foot-slot { display: contents; }
+/* "Adjustments are kept…" at the end of the line before it: while it is not said, its words take their room unseen. */
+.prep-gun.gun-studio .gun-view-foot .gun-kept:empty::before { content: attr(data-room) / ""; visibility: hidden; }
+/* The last pad: Flip direction wide, Reset beside it. */
+.prep-gun.gun-studio .gun-pad.gun-pad-end { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+
+/* The right window: the hold question as a plain heading, then boxes (the gun file, the advanced settings,
+   the exact numbers, the parts). */
+.prep-workspace .prep-gun.gun-studio .prep-weapon-actions legend { margin-bottom: 10px; font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text); }
+.prep-gun.gun-studio .gun-columns { gap: 14px 16px; margin-top: 16px; }
+.prep-gun.gun-studio .gun-column { display: grid; gap: 14px; align-content: start; }
+.prep-gun.gun-studio .gun-column > :is(.prep-gun-file, .prep-gun-section, .prep-gun-parts) { margin: 0; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); }
+.prep-gun.gun-studio .gun-column > .prep-gun-section > .prep-section-heading:first-child { margin-top: 0; }
+.prep-gun.gun-studio .gun-column > .prep-gun-file > .studio-explain { top: 9px; right: 12px; }
+.prep-gun.gun-studio .gun-column > .prep-gun-section > .studio-explain { top: 10px; right: 12px; }
+.prep-gun.gun-studio .gun-column > .prep-gun-parts:first-of-type { margin-top: 0; }
+.prep-gun.gun-studio .gun-column > .prep-gun-parts { padding-top: 6px; padding-bottom: 6px; }
+/* Exact numbers three a row where they fit. */
+@container prep-gun-settings (min-width: 1100px) {
+  .prep-gun.gun-studio .gun-exact-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* Wide: the settings window wider than the view. */
+@container prep-gun (min-width: 1700px) {
+  .prep-gun.gun-studio.with-fit .prep-gun-grid { grid-template-columns: minmax(0, 1fr) minmax(380px, 1.35fr); }
+}
+/* The view and its whole dock end above the bar at the page's foot (sticky in tall windows) where they
+   fit: the stage gets the window's height less the page's head and boxes, the legend, the dock and the
+   card's foot (two hands: the hand switch's row too), the bar and the strip under the page. It is never
+   under 360 px, in any window (one step of the pads then moves the gun about 2 px or more); where that
+   does not fit above the bar, the page scrolls. */
+.prep-gun.gun-studio .prep-gun-view .prep-weapon-canvas { height: clamp(360px, calc(100dvh - 892px - var(--studio-foot-h, 0px)), 560px); }
+.prep-gun.gun-studio .prep-gun-view:has(.gun-dock-head) .prep-weapon-canvas { height: clamp(360px, calc(100dvh - 942px - var(--studio-foot-h, 0px)), 560px); }
+/* Under 1100 px the view stands above the settings, so the settings column is wide enough for the whole
+   value of every select (a select cannot wrap) and the view takes the panel's width. */
+@container prep-gun (max-width: 1099px) {
+  .prep-gun.gun-studio .prep-gun-grid { grid-template-columns: minmax(0, 1fr); }
+}
+/* The band that offers to apply the gun changes: green, the accent's panel colours. */
+.prep-gun.gun-studio .prep-gun-settings .prep-gun-apply { border-color: var(--accent-panel-border); background: var(--accent-panel); }
+/* At the end of the settings, under both columns: the page's own card (Appearance & weapons: the heroes whose
+   gun is its own model) as one more box, its title as the boxes' headings. */
+.prep-gun.gun-studio .gun-panel-end { margin-top: 14px; }
+.prep-gun.gun-studio .gun-panel-end > .studio-card { margin: 0; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); box-shadow: none; }
+.prep-gun.gun-studio .gun-panel-end > .studio-card > .studio-card-head h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--secondary); }
+/* The line on how the hero is shown starts a line of its own: its first letter as a capital. */
+.prep-gun.gun-studio .prep-weapon-shown::first-letter { text-transform: uppercase; }

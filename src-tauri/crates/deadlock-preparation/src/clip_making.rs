@@ -19,7 +19,7 @@
 use crate::clip_author::{self, Bones, Export, Options, Timing};
 use crate::clip_decode::{Clip, Skeleton};
 use crate::clip_encode::{self, Ranges, Statics};
-use crate::{blender::BlenderBridge, invalid, path_text, source, write_json, Result};
+use crate::{blender::BlenderBridge, invalid, path_text, provenance::{self, SourceProof}, row_state::{self, Digests, Refusal, RowState}, source::{self, Outside}, write_json, Result};
 use deadlock_core::{safety, CancellationToken};
 use deadlock_project::made_clip::{ClipBones, MadeClip};
 use deadlock_project::Project;
@@ -50,7 +50,7 @@ pub const NO_FIT: &str = "This character was prepared before clips could be made
 pub const READY_MADE_MODEL: &str = "This project uses a ready-made DMX model. A clip is made from an animation of a rigged character that the app prepared: prepare your rigged character file on Prepare model, then make the clip";
 /// A model prepared as Unrigged humanoid: it has no skeleton of its own to animate.
 pub const UNRIGGED_MODEL: &str = "This model was prepared without a skeleton of its own (Unrigged humanoid), so there is no animation of it to make a clip from. A clip is made from an animation of a rigged character that the app prepared: prepare a rigged character file on Prepare model, then make the clip";
-pub const NOT_MADE: &str = "This clip is not made from its animation yet, or the animation file, the animation or the prepared model changed since. Make the clip again on the Motion page";
+pub const NOT_MADE: &str = "This clip is not made from its animation yet, or the animation file, the animation or the prepared model changed since. Make the clip again where it is listed: on the Motion page, or on the Select screen page for an animation of a menu screen";
 /// The animation file a clip is made from is not there any more (moved, renamed or deleted).
 /// A title: the file is the error's details.
 pub const SOURCE_MISSING: &str = "Your animation file was not found";
@@ -160,6 +160,10 @@ pub struct Made {
     pub source_size: u64,
     pub source_modified: u128,
     pub source_sha256: String,
+    /// The buffers outside it that a glTF names, which hold its animations, as they were then. Absent for another kind of file, and where an earlier
+    /// version of the app wrote the stamp: not known, and taken as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside_files: Option<Vec<SourceProof>>,
     pub action: String,
     pub mode: String,
     pub fit_sha256: String,
@@ -213,7 +217,7 @@ pub fn fit_path(project: &Project) -> Result<PathBuf> {
 /// is refused (`ONLY_ANIMATION_FILES`).
 pub fn check_source(source: &Path) -> Result<PathBuf> {
     if !deadlock_project::made_clip::is_animation_file(&path_text(source)?) {
-        return Err(invalid(format!("{ONLY_ANIMATION_FILES}: {}", source.display())));
+        return Err(invalid(format!("{ONLY_ANIMATION_FILES}: {}", safety::plain_path(source).display())));
     }
     source::resolve_source(&path_text(source)?)
 }
@@ -294,6 +298,8 @@ pub fn current(folder: &Path, source: &Path, fit: &Path, made: &MadeClip, cancel
         && saved.source == path_text(source).ok()?
         && saved.source_size == size
         && saved.source_modified == modified
+        && provenance::outside_known(source, Outside::Buffers, saved.outside_files.as_deref())
+        && provenance::outside_unchanged(source, saved.outside_files.as_deref(), cancel).ok()?
         && saved.action == made.action
         && saved.mode == made.mode.name()
         && saved.script_sha256 == script_digest()
@@ -313,6 +319,7 @@ pub fn make_packet(bridge: &BlenderBridge, project_root: &Path, source: &Path, f
         return Ok(kept);
     }
     let before = safety::digest_with_cancel(&source, cancel)?;
+    let outside_files = provenance::outside_proof(&source, Outside::Buffers, cancel)?;
     let fit_sha = safety::digest_with_cancel(fit, cancel)?;
     let (size, modified) = stamp(&source)?;
     if folder.exists() {
@@ -332,7 +339,9 @@ pub fn make_packet(bridge: &BlenderBridge, project_root: &Path, source: &Path, f
         &Job { operation: "sample", source: path_text(&open)?, fit: path_text(fit)?, action: Some(&made.action), mode: Some(made.mode.name()), packet: Some(path_text(&packet)?) },
         &folder.join("blender"),
     )?;
-    if safety::digest_with_cancel(&source, cancel)? != before || safety::digest_with_cancel(fit, cancel)? != fit_sha {
+    if safety::digest_with_cancel(&source, cancel)? != before
+        || provenance::outside_proof(&source, Outside::Buffers, cancel)? != outside_files
+        || safety::digest_with_cancel(fit, cancel)? != fit_sha {
         return Err(invalid(CHANGED_WHILE_MAKING));
     }
     remove_copy(&folder);
@@ -343,6 +352,7 @@ pub fn make_packet(bridge: &BlenderBridge, project_root: &Path, source: &Path, f
         source_size: size,
         source_modified: modified,
         source_sha256: before,
+        outside_files,
         action: made.action.clone(),
         mode: made.mode.name().into(),
         fit_sha256: fit_sha,
@@ -371,6 +381,7 @@ pub fn store_packet(project_root: &Path, source: &Path, fit: &Path, made: &MadeC
         source_size: size,
         source_modified: modified,
         source_sha256: safety::digest_with_cancel(&source, cancel)?,
+        outside_files: provenance::outside_proof(&source, Outside::Buffers, cancel)?,
         action: made.action.clone(),
         mode: made.mode.name().into(),
         fit_sha256: safety::digest_with_cancel(fit, cancel)?,
@@ -392,29 +403,44 @@ fn read_packet(path: &Path) -> Result<Export> {
     Ok(export)
 }
 
-/// The kept packet for a build or the preview, with no Blender: refused with
-/// `NOT_MADE` unless it was made for this file, action and mode and the
-/// file, the fit and the packet still have the digests it was made from (the
-/// file's stamp and the script's digest only decide reuse in `make_packet`,
-/// so a touched file or an updated script never stops a build).
-pub fn load(project_root: &Path, source: &Path, fit: &Path, made: &MadeClip, cancel: &CancellationToken) -> Result<(Made, Export)> {
-    let not_made = || invalid(format!("{NOT_MADE}: {} ({})", made.action, source.display()));
-    let source = check_source(source).map_err(|_| not_made())?;
+/// The kept packet with its stamp, unless a build refuses it (`load`).
+fn verified(project_root: &Path, source: &Path, fit: &Path, made: &MadeClip, digests: Digests, cancel: &CancellationToken) -> std::result::Result<(Made, Export), Refusal> {
+    let source = check_source(source).map_err(|_| Refusal::Again)?;
     let folder = packet_folder(project_root, &source, made);
-    let saved: Made = fs::read(folder.join("made.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).ok_or_else(not_made)?;
+    let saved: Made = fs::read(folder.join("made.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).ok_or(Refusal::Again)?;
     let packet = folder.join("packet.json");
     if saved.version != STAMP_VERSION
         || saved.source != path_text(&source)?
         || saved.action != made.action
         || saved.mode != made.mode.name()
         || !packet.is_file()
-        || safety::digest_with_cancel(fit, cancel)? != saved.fit_sha256
-        || safety::digest_with_cancel(&source, cancel)? != saved.source_sha256
-        || safety::digest_with_cancel(&packet, cancel)? != saved.packet_sha256
+        || !row_state::same(fit, &saved.fit_sha256, digests)?
+        || !row_state::same(&source, &saved.source_sha256, digests)?
+        || !provenance::outside_unchanged_by(&source, saved.outside_files.as_deref(), digests, cancel)?
+        || !row_state::same(&packet, &saved.packet_sha256, digests)?
     {
-        return Err(not_made());
+        return Err(Refusal::Again);
     }
-    Ok((saved, read_packet(&packet).map_err(|_| not_made())?))
+    Ok((saved, read_packet(&packet).map_err(|_| Refusal::Again)?))
+}
+/// The kept packet for a build or the preview, with no Blender: refused with
+/// `NOT_MADE` unless it was made for this file, action and mode and the
+/// file, the fit and the packet still have the digests it was made from (the
+/// file's stamp and the script's digest only decide reuse in `make_packet`,
+/// so a touched file or an updated script never stops a build).
+pub fn load(project_root: &Path, source: &Path, fit: &Path, made: &MadeClip, cancel: &CancellationToken) -> Result<(Made, Export)> {
+    verified(project_root, source, fit, made, &|path| Some(safety::digest_with_cancel(path, cancel).map_err(Into::into)), cancel).map_err(|refusal| match refusal {
+        Refusal::Other(error) => error,
+        _ => invalid(format!("{NOT_MADE}: {} ({})", made.action, safety::plain_path(source).display())),
+    })
+}
+/// Whether a build takes the clip `made` from `source`, as `load` decides it.
+/// `fit`: the prepared model's (`fit_path`), or why it has none, which a build says first.
+pub fn state(project_root: &Path, source: &Path, fit: &std::result::Result<PathBuf, String>, made: &MadeClip) -> RowState {
+    match fit {
+        Ok(fit) => row_state::of(source, |digests| verified(project_root, source, fit, made, digests, &CancellationToken::new())),
+        Err(reason) => RowState::Refused { reason: reason.clone() },
+    }
 }
 
 /// Why the game's clip cannot be made from an animation, or None.
@@ -827,7 +853,88 @@ mod tests {
             let other = temp.path().join(name);
             fs::write(&other, b"data").unwrap();
             assert!(check_source(&other).unwrap_err().to_string().starts_with(ONLY_ANIMATION_FILES), "{name}");
+            let long = PathBuf::from(format!(r"\\?\{}", safety::plain_path(&other).display()));
+            assert!(!check_source(&long).unwrap_err().to_string().contains(r"\\?\"), "{name} is named as the user knows it");
         }
+    }
+
+    /// What a page is told of a made clip and what a build does with it are one decision, asked twice so that kept checksums count too.
+    #[test]
+    fn the_state_of_a_made_clip_is_what_a_build_decides() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = deadlock_project::asset_paths::resolve(temp.path()).unwrap();
+        let [source, buffer, fit] = ["moves.gltf", "moves.bin", "fit.json"].map(|name| home.join(name));
+        fs::write(&source, br#"{"buffers":[{"uri":"moves.bin"}]}"#).unwrap();
+        for file in [&buffer, &fit] {
+            fs::write(file, b"first").unwrap();
+        }
+        let (wave, cancel) = (MadeClip::new("Wave"), CancellationToken::new());
+        let asked = |made: &MadeClip| {
+            let told = state(&home, &source, &Ok(fit.clone()), made);
+            assert_eq!(state(&home, &source, &Ok(fit.clone()), made), told);
+            let built = load(&home, &source, &fit, made, &cancel).map(|_| ()).map_err(|e| e.to_string());
+            assert_eq!(built.is_ok(), told == RowState::Fine, "{told:?}: {built:?}");
+            assert!(built.is_ok() || built.unwrap_err().starts_with(NOT_MADE));
+            told
+        };
+        assert_eq!(asked(&wave), RowState::Again, "never made");
+        let export = |policy: &str| serde_json::from_value::<Export>(serde_json::json!({"policy": policy, "action": "Wave", "fps": 30., "length": 1., "bones": [], "samples": [{"time": 0., "bones": {}}]})).unwrap();
+        store_packet(&home, &source, &fit, &wave, &export(PACKET_POLICY), &cancel).unwrap();
+        assert_eq!(asked(&wave), RowState::Fine);
+        assert_eq!(asked(&MadeClip::new("Run")), RowState::Again, "another animation of the file");
+        let packet = packet_folder(&home, &source, &wave).join("packet.json");
+        for file in [&buffer, &source, &fit, &packet] {
+            let was = fs::read(file).unwrap();
+            fs::write(file, "something longer than it was").unwrap();
+            assert_eq!(asked(&wave), RowState::Again, "{} changed", file.display());
+            fs::write(file, was).unwrap();
+            assert_eq!(asked(&wave), RowState::Fine, "{} back", file.display());
+        }
+        fs::remove_file(&buffer).unwrap();
+        assert_eq!(asked(&wave), RowState::Again, "a build says no more of a missing buffer");
+        fs::write(&buffer, b"first").unwrap();
+        let away = home.join("away.gltf");
+        fs::rename(&source, &away).unwrap();
+        assert_eq!(asked(&wave), RowState::Missing { file: safety::plain_path(&source).display().to_string() });
+        fs::rename(&away, &source).unwrap();
+        // Kept by a version that wrote packets in another form.
+        store_packet(&home, &source, &fit, &wave, &export("another form"), &cancel).unwrap();
+        assert_eq!(asked(&wave), RowState::Again);
+        assert_eq!(state(&home, &source, &Err(NO_FIT.into()), &wave), RowState::Refused { reason: NO_FIT.into() });
+    }
+    /// A .gltf keeps its animations in the buffer beside it; its pictures are nothing to a clip.
+    #[test]
+    fn a_clip_is_made_again_once_the_buffer_beside_its_gltf_changed() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("moves")).unwrap();
+        let [source, buffer, above, picture, fit] = ["moves/moves.gltf", "moves/moves.bin", "shared.bin", "moves/skin.png", "fit.json"].map(|name| temp.path().join(name));
+        // Blender reads the file in its own place, so a buffer above its folder is found too.
+        fs::write(&source, br#"{"buffers":[{"uri":"moves.bin"},{"uri":"../shared.bin"}],"images":[{"uri":"skin.png"}]}"#).unwrap();
+        for file in [&buffer, &above, &picture, &fit] {
+            fs::write(file, b"first").unwrap();
+        }
+        let (wave, cancel) = (MadeClip::new("Wave"), CancellationToken::new());
+        let export: Export = serde_json::from_value(serde_json::json!({"policy": PACKET_POLICY, "action": "Wave", "fps": 30., "length": 1., "bones": [], "samples": [{"time": 0., "bones": {}}]})).unwrap();
+        store_packet(temp.path(), &source, &fit, &wave, &export, &cancel).unwrap();
+        let folder = packet_folder(temp.path(), &source::resolve_source(source.to_str().unwrap()).unwrap(), &wave);
+        let read = || load(temp.path(), &source, &fit, &wave, &cancel).map(|_| ()).map_err(|e| e.to_string());
+        let kept = || current(&folder, &source::resolve_source(source.to_str().unwrap()).unwrap(), &fit, &wave, &cancel).is_some();
+        fs::write(&picture, b"other").unwrap();
+        assert_eq!((read(), kept()), (Ok(()), true));
+        for file in [&buffer, &above] {
+            fs::write(file, b"other").unwrap();
+            assert!(read().is_err_and(|e| e.starts_with(NOT_MADE)) && !kept());
+            fs::remove_file(file).unwrap();
+            assert!(read().is_err_and(|e| e.starts_with(NOT_MADE)) && !kept());
+            fs::write(file, b"first").unwrap();
+            assert_eq!((read(), kept()), (Ok(()), true));
+        }
+        // Made by an earlier version, whose stamp does not tell the buffer: used as before, and made anew when asked for.
+        fs::write(&buffer, b"other").unwrap();
+        let mut made: serde_json::Value = serde_json::from_slice(&fs::read(folder.join("made.json")).unwrap()).unwrap();
+        made.as_object_mut().unwrap().remove("outside_files").unwrap();
+        write_json(&folder.join("made.json"), &made).unwrap();
+        assert_eq!((read(), kept()), (Ok(()), false));
     }
 
     #[test]

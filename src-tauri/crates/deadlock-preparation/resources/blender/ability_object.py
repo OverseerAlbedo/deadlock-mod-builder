@@ -8,8 +8,9 @@ applied), triangulated and written in world space as
 the app's prepared-mesh form: positions, corner normals, the first UV map and
 each polygon's material path. Materials are read by material_textures.py
 (texture_and_materials, imported, never changed): each material's colour image
-and basic values, copied beside the packet. A small preview copy (at most
-PREVIEW_TRIANGLES) is added when the object is larger.
+and basic values, copied beside the packet. A lighter preview copy (about
+PREVIEW_TRIANGLES, more where a piece would lose a part of itself) is added
+when the object is larger.
 
 The job (job.json) holds: source, root (the object's folder in the game, the
 material paths' prefix), packet (where to write it), result, workspace (the
@@ -24,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import bpy
 import bmesh
 import numpy as np
+from mathutils.bvhtree import BVHTree
 import mesh_export as mx
 import staged_images
 import material_textures
@@ -31,6 +33,20 @@ from material_textures import texture_and_materials
 
 VERSION = 'ability-object-packet-v2'
 PREVIEW_TRIANGLES = 20000
+# A piece of at most SMALL_PIECE triangles is never thinned.
+SMALL_PIECE = 200
+# A thinned piece is right when no place of the full one lies further from it than
+# PREVIEW_GAP of the piece's size (of a fifth of the whole object's, for a smaller
+# piece) and it keeps PREVIEW_AREA of its area. If not, it is tried again with
+# PREVIEW_STEP times the triangles, up to PREVIEW_MOST of them.
+PREVIEW_GAP = 0.01
+PREVIEW_AREA = 0.9
+PREVIEW_STEP = 4
+PREVIEW_MOST = 320000
+# Its edges sharper than this stay creases (30 degrees).
+PREVIEW_CREASE = 0.5236
+# Places of the full piece that are looked at.
+PREVIEW_PLACES = 20000
 MAX_VERTICES = 2_000_000
 DEFAULT_MATERIAL = 'dmb_object_default'
 
@@ -123,17 +139,36 @@ def baked_objects():
     return baked, notes, armature
 
 
-def exported(objects, paths, with_uvs=True):
+def directed(mesh, normals):
+    """The corner normals, with the face's own for a corner that has none: a
+    small closed piece made lighter ends as two faces back to back, whose
+    directions cancel out at the points they share."""
+    without = np.flatnonzero(np.linalg.norm(normals, axis=1) <= 0.)
+    if len(without):
+        own = np.empty(len(mesh.polygons) * 3)
+        mesh.polygons.foreach_get('normal', own)
+        totals = np.empty(len(mesh.polygons), dtype=np.int32)
+        mesh.polygons.foreach_get('loop_total', totals)
+        normals[without] = np.repeat(own.reshape(-1, 3), totals, axis=0)[without]
+    return normals
+
+
+def exported(objects, paths, lighter=False):
+    """`lighter`: the preview copy, without weights and with `directed` normals."""
     out = []
     for obj in objects:
         mesh = obj.data
-        normals = mx.transformed_normals(mx.corner_normals(mesh), np.eye(3), 'Invalid normal on ' + obj.name, 0.)
-        uvs = mx.uvs(mesh)[:1] if with_uvs else []
+        normals = mx.corner_normals(mesh)
+        if lighter:
+            normals = directed(mesh, normals)
+        # Named as in the user's file: the copy's own name has another number at its end.
+        normals = mx.transformed_normals(normals, np.eye(3), 'Invalid normal on ' + obj.get('dmb_part', obj.name), 0.)
+        uvs = mx.uvs(mesh)[:1]
         entry = {'name': obj.name, 'positions': mx.positions(mesh).tolist(), 'normals': normals,
                  'uvs': uvs, 'faces': mx.faces(mesh, mx.material_paths(obj, paths))}
         if 'dmb_part' in obj:
             entry['part'] = obj['dmb_part']
-        if 'dmb_weights' in obj:
+        if 'dmb_weights' in obj and not lighter:
             entry['weights'] = json.loads(obj['dmb_weights'])
         out.append(entry)
     return out
@@ -143,32 +178,134 @@ def triangles(objects):
     return sum(len(o.data.polygons) for o in objects)
 
 
-def preview(objects, paths):
-    """A lighter copy for the fit view, when the object is large."""
-    total = triangles(objects)
-    if total <= PREVIEW_TRIANGLES:
+def shares(counts):
+    """How many triangles of the lighter copy each piece gets: a small piece all
+    of its own; of the rest, or of a quarter of the copy where small pieces fill
+    it, one half is shared equally, the other by size."""
+    out = [n if n <= SMALL_PIECE else 0 for n in counts]
+    while True:
+        left = max(PREVIEW_TRIANGLES - sum(out), PREVIEW_TRIANGLES / 4)
+        large = [i for i, n in enumerate(out) if not n]
+        total = sum(counts[i] for i in large)
+        share = {i: left / 2 / len(large) + left / 2 * counts[i] / total for i in large}
+        whole = [i for i in large if share[i] >= counts[i]]
+        if not whole:
+            return [share.get(i, n) for i, n in enumerate(out)]
+        for i in whole:
+            out[i] = counts[i]
+
+
+def corners_of(mesh):
+    out = np.empty(len(mesh.loops), dtype=np.int32)
+    mesh.loops.foreach_get('vertex_index', out)
+    return out.reshape(-1, 3)
+
+
+def joined(mesh):
+    """The triangulated mesh with one point where several lie on the same place.
+    A file keeps a point apart for each face where its shading or its image
+    breaks, and thinning takes faces that hang together with no other out whole.
+    The back of a sheet drawn from both sides keeps points of its own."""
+    points = mx.positions(mesh)
+    step = float(np.ptp(points, axis=0).max()) * 1e-6 or 1.
+    _, place = np.unique(np.round(points / step), axis=0, return_inverse=True)
+    corners = place.reshape(-1)[corners_of(mesh)]
+    real = (corners[:, 0] != corners[:, 1]) & (corners[:, 1] != corners[:, 2]) & (corners[:, 2] != corners[:, 0])
+    slots = np.empty(len(mesh.polygons), dtype=np.int32)
+    mesh.polygons.foreach_get('material_index', slots)
+    corners, slots = corners[real], slots[real]
+    if not len(corners):
         return None
-    ratio = PREVIEW_TRIANGLES / total
-    graph = bpy.context.evaluated_depsgraph_get()
+    _, first = np.unique(np.sort(corners, axis=1), axis=0, return_index=True)
+    second = np.ones(len(corners), dtype=bool)
+    second[first] = False
+    corners[second] += len(points)
+    used, corners = np.unique(corners, return_inverse=True)
+    where = np.zeros(2 * len(points), dtype=np.int64)
+    where[place.reshape(-1)] = np.arange(len(points))
+    where[place.reshape(-1) + len(points)] = np.arange(len(points))
+    out = bpy.data.meshes.new(mesh.name + ' joined')
+    out.from_pydata(points[where[used]].tolist(), [], corners.reshape(-1, 3).tolist())
+    for material in mesh.materials:
+        out.materials.append(material)
+    out.polygons.foreach_set('material_index', slots)
+    # The picture's places stay with the corners, so that the view can draw the object's own pictures.
+    for uv in mx.uvs(mesh)[:1]:
+        out.uv_layers.new(name='UVMap').data.foreach_set('uv', np.asarray(uv, dtype=np.float32).reshape(-1, 3, 2)[real].ravel())
+    return out
+
+
+def area(mesh):
+    a, b, c = np.moveaxis(mx.positions(mesh)[corners_of(mesh)], 1, 0)
+    return float(np.linalg.norm(np.cross(b - a, c - a), axis=1).sum())
+
+
+def span(points):
+    return float(np.linalg.norm(np.ptp(points, axis=0)))
+
+
+def keeps(places, size, full, mesh):
+    """Whether the thinned mesh has nearly the full piece's area and lies beside every one of its places."""
+    if not mesh.polygons or area(mesh) < PREVIEW_AREA * area(full):
+        return False
+    tree = BVHTree.FromPolygons(mx.positions(mesh).tolist(), corners_of(mesh).tolist())
+    return all(tree.find_nearest(p, size)[0] is not None for p in places)
+
+
+def thinned(obj, share, stage, least):
+    """`obj`'s mesh with about `share` triangles, or more where that many leave a
+    part of it out; None when it needs its own. `stage`: a scene without other
+    objects, so that each step evaluates this piece alone."""
+    count = len(obj.data.polygons)
+    full = joined(obj.data)
+    if full is None:
+        return None
+    points = mx.positions(full)
+    size = max(span(points), least) * PREVIEW_GAP
+    places = np.concatenate([points, points[corners_of(full)].mean(axis=1)])
+    places = places[np.linspace(0, len(places) - 1, min(len(places), PREVIEW_PLACES)).astype(int)].tolist()
+    part = bpy.data.objects.new(obj.name + ' joined', full)
+    stage.collection.objects.link(part)
+    layer = stage.view_layers[0]
+    modifier = part.modifiers.new('dmb preview', 'DECIMATE')
+    modifier.use_collapse_triangulate = True
+    mesh = None
+    while share < count:
+        modifier.ratio = min(share / len(full.polygons), 1.)
+        layer.update()
+        graph = layer.depsgraph
+        mesh = bpy.data.meshes.new_from_object(part.evaluated_get(graph), depsgraph=graph)
+        if keeps(places, size, full, mesh) or mesh.polygons and count > PREVIEW_MOST < share * PREVIEW_STEP:
+            break
+        bpy.data.meshes.remove(mesh)
+        mesh = None
+        share *= PREVIEW_STEP
+    bpy.data.objects.remove(part)
+    bpy.data.meshes.remove(full)
+    return mesh
+
+
+def preview(objects, paths):
+    """A lighter copy for the fit view, when the object is large: each piece
+    whole enough to judge its place, size and turn."""
+    if triangles(objects) <= PREVIEW_TRIANGLES:
+        return None
     light = []
-    for obj in objects:
-        modifier = obj.modifiers.new('dmb preview', 'DECIMATE')
-        modifier.ratio = ratio
-        bpy.context.view_layer.update()
-        graph = bpy.context.evaluated_depsgraph_get()
-        mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(graph), depsgraph=graph)
-        obj.modifiers.remove(modifier)
-        bm = bmesh.new()
-        bm.from_mesh(mesh)
-        bmesh.ops.triangulate(bm, faces=bm.faces[:])
-        bm.to_mesh(mesh)
-        bm.free()
-        copy = bpy.data.objects.new(obj.name + ' preview', mesh)
-        for i, slot in enumerate(obj.material_slots):
-            if i < len(copy.material_slots):
-                copy.material_slots[i].material = slot.material
-        light.append(copy)
-    return exported(light, paths, with_uvs=False)
+    stage = bpy.data.scenes.new('dmb preview')
+    counts = [len(o.data.polygons) for o in objects]
+    least = span(np.concatenate([mx.positions(o.data) for o in objects])) / 5
+    for obj, count, share in zip(objects, counts, shares(counts)):
+        mesh = thinned(obj, share, stage, least) if share < count else None
+        if mesh is None:
+            light.append(obj)
+            continue
+        mesh.polygons.foreach_set('use_smooth', np.ones(len(mesh.polygons), dtype=bool))
+        mesh.set_sharp_from_angle(angle=PREVIEW_CREASE)
+        light.append(bpy.data.objects.new(obj.name + ' preview', mesh))
+    # No piece could be made lighter: the object itself is drawn.
+    if all(a is b for a, b in zip(light, objects)):
+        return None
+    return exported(light, paths, lighter=True)
 
 
 def main():

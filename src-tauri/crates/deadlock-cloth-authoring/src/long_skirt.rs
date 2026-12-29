@@ -147,7 +147,8 @@ pub(crate) fn analyze(
     let sk = &bind.skeleton;
     let state = transforms::bind_state(sk)?;
     let lookup = sk.indices();
-    let named = |n: &str| sk.names.iter().position(|v| v.eq_ignore_ascii_case(n));
+    let hero = deadlock_preparation::hero_bones::HeroBones::new(sk);
+    let named = |n: &str| hero.any_case(n);
     let explicit = overrides.values().any(|v| v == "long_skirt");
     let missing = || invalid("Long-skirt support needs a waist-height garment with connected weighted panels and head/pelvis landmarks. Choose Cloth for an independent piece.");
     let (Some(head), Some(pelvis)) = (named("head"), named("pelvis")) else {
@@ -175,7 +176,7 @@ pub(crate) fn analyze(
     let mut arm_carriers = BTreeSet::new();
     if open {
         let carrier = |arm: &str| {
-            let mut at = *lookup.get(arm)? as i32;
+            let mut at = hero.bone(arm)? as i32;
             while at >= 0 && !body.contains(&(at as usize)) { at = sk.parents[at as usize]; }
             (at >= 0).then_some(at as usize)
         };

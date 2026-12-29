@@ -1,0 +1,29 @@
+/* Logs in the studio frame (`.logs-studio`, LogView's root; `.logs-tool-output`, the Complete tool output box below
+   it). The log rows keep their height (ROW_HEIGHT in LogView.tsx drives the virtual list): nothing here adds
+   padding, margin or a border to `.log-line`. */
+.logs-studio.logs-studio .log-panel { padding: 14px 16px 4px; border: 1px solid var(--studio-border); border-radius: 12px; background: var(--studio-card); }
+.logs-studio.logs-studio .log-panel .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 12px; }
+.logs-studio.logs-studio .log-panel .toolbar > input { flex: 1 1 260px; min-width: 0; }
+/* Follow output is a switch of the view: drawn boxed, filled while on. */
+.logs-studio.logs-studio .logs-follow { min-height: 34px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-secondary); color: var(--text); cursor: pointer; }
+.logs-studio.logs-studio .logs-follow:has(input:checked) { background: var(--accent-soft); border-color: var(--accent-soft-border); }
+.logs-studio.logs-studio .log-panel-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 8px; }
+.logs-studio.logs-studio .log-panel-heading .muted { font-size: 12px; }
+/* The log takes the height the head, toolbar, footer, bar and tool output box leave on a full screen; smaller windows scroll the page. */
+.logs-studio.logs-studio .log-viewport { height: clamp(260px, calc(100dvh - 560px), 740px); min-height: 260px; border-radius: 8px; border-color: var(--border-subtle); }
+.logs-studio.logs-studio .log-line.log-warning { background: rgba(var(--warn-rgb), .09); }
+.logs-studio.logs-studio .log-line.log-error { background: rgba(var(--problem-rgb), .10); }
+.logs-studio.logs-studio .log-severity { font-weight: 600; }
+.logs-studio.logs-studio .log-footer { justify-content: flex-end; margin: 8px 0 10px; }
+.logs-studio.logs-studio > .studio-action-bar { margin: 14px 0 0; }
+.logs-tool-output.logs-tool-output.section { margin-top: 14px; }
+.logs-tool-output.logs-tool-output .section-heading { gap: 12px; }
+.logs-tool-output.logs-tool-output .hint { margin: 4px 0 0; }
+
+/* Short explanations: the "?" of Complete tool output stands right after its heading; the button keeps the right edge. */
+.logs-tool-output.logs-tool-output > .section-heading > .studio-explain { margin: 0 auto 0 8px; }
+
+/* While the bar sticks, the log view is as tall as the room left above the bar (measured; at least 260 px), and the
+   tool output box closes the page with no margin under it, so a page that fits does not scroll. */
+.logs-studio.logs-studio .log-viewport[data-room] { height: max(260px, var(--room-to-bar)); max-height: none; }
+.logs-studio.logs-studio > .logs-tool-output.logs-tool-output.section { margin-bottom: 0; }

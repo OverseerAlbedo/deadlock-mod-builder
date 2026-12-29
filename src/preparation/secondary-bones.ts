@@ -77,13 +77,15 @@ export function hangsFromGun(root:string,bones:Bone[],sourceRoles:Partial<Record
   while(cursor){if(roles.has(cursor.name)||steps>=512)return false;const marks=gunMarks(cursor);if(gun===undefined?marks.length>0:marks.includes(gun))return true;cursor=names.get(cursor.parent??'');steps++;}
   return false;
 }
+/** What the names of a gun file's objects and bones start with once they are in the model (`weapon_source.py`). */
+export const GUN_FILE_PREFIX='gun_file_';
 /** Guns this conversion leaves out, as candidate ids (as weapon.rs plan_choice): both hands when the guns are left out,
  * and gun-file guns that no hand uses (a pair's second gun on a hero with one gun). Gun-file candidates are the
  * bone marks whose objects carry the gun_file_ prefix. */
 export function removedGuns(options:PreparationOptions,bones:Bone[]):string[]{
   const weapon=options.weapon;
   if(!weapon?.enabled||!['remove','replace'].includes(weapon.action??''))return [];
-  const fileGuns=[...new Set(bones.flatMap(b=>gunMarks(b)).filter(id=>id.startsWith('gun_file_')))];
+  const fileGuns=[...new Set(bones.flatMap(b=>gunMarks(b)).filter(id=>id.startsWith(GUN_FILE_PREFIX)))];
   const right=(weapon.objects??[]).join('+'),left=weapon.left?.keep?'':(weapon.left?.objects??[]).join('+');
   if(weapon.action==='remove')return [...new Set([right,left,...fileGuns].filter(Boolean))];
   return fileGuns.filter(id=>id!==right&&id!==left);
@@ -195,8 +197,9 @@ function sidedChestPairs(bones:Bone[],names:Map<string,Bone>,children:Map<string
  * The same values as wider_detection.rs (SWITCH and the same names) and secondary_bones.py (deadlock-preparation
  * tests/wider_detection.rs reads these lines). With it on: pieces hanging from arm and leg joints (LIMB_LINES) that hang
  * (LIMB_HANG_SHARE) and stand clear of the limb (LIMB_GAP, LIMB_TIP_GAP; from a hand or foot also EXTREMITY_DEGREES off its
- * direction), pieces with short side pieces (SIDE_PIECE_BONES, SIDE_PIECE_REACH) or several chains from one shared joint,
- * pieces named with WIDER_HINTS, and breasts carried by a joint (breastHubs), never collarbones (COLLARBONE_HINTS). */
+ * direction and no finger or toe by name, DIGIT_HINTS and the words after it), pieces with short side pieces (SIDE_PIECE_BONES,
+ * SIDE_PIECE_REACH) or several chains from one shared joint, pieces named with WIDER_HINTS, and breasts carried by a joint
+ * (breastHubs), never collarbones (COLLARBONE_HINTS). */
 export const WIDER_DETECTION=true;
 export const WIDER_HINTS=['coat','sleeve'];
 export const COLLARBONE_HINTS=['clavicle','clav','collarbone','collar','鎖骨','锁骨'];
@@ -206,6 +209,17 @@ export const LIMB_HANG_SHARE=0.4;
 export const LIMB_GAP=0.1;
 export const LIMB_TIP_GAP=0.25;
 export const EXTREMITY_DEGREES=30;
+/** A piece on a hand or foot is no finger or toe (digitLine). The rule reads names by their own parts (digitWords): ASCII words
+ * count as whole name parts (or anywhere from five letters on), the others anywhere. DIGIT_HINTS always name a finger or toe;
+ * PINYIN_DIGIT_HINTS too, ending name parts joined in a row (MuZhi, Shi_Zhi, Jt_XiaoMuZhi, damuzhi). The everyday words
+ * EVERYDAY_DIGIT_HINTS name a finger only when another bone below the same hand or foot, off the piece's main line, carries a
+ * word of FINGER_NAME_HINTS that the line does not, and the line has no name of its own (ownPieceName); a name part ending in PINYIN_EVERYDAY_DIGIT_HINTS (ShuZhi) only when a bone
+ * below the same hand or foot outside the piece has such a part too. */
+export const DIGIT_HINTS=['thumb','finger','pinky','pinkie','toe','toes','指','趾'];
+export const PINYIN_DIGIT_HINTS=['muzhi','shizhi','zhongzhi','wumingzhi','xiaozhi','shouzhi','jiaozhi'];
+export const EVERYDAY_DIGIT_HINTS=['index','middle','mid','ring','little'];
+export const FINGER_NAME_HINTS=['thumb','index','middle','mid','ring','pinky','pinkie','little'];
+export const PINYIN_EVERYDAY_DIGIT_HINTS=['zhi'];
 /** The limb roles a piece may hang from, each with the two role joints whose line is that limb. */
 const LIMB_LINES:Record<string,[string,string]>=Object.fromEntries(['_L','_R'].flatMap(side=>([
   ['upperarm','upperarm','forearm'],['forearm','forearm','hand'],['hand','forearm','hand'],
@@ -213,6 +227,70 @@ const LIMB_LINES:Record<string,[string,string]>=Object.fromEntries(['_L','_R'].f
 ] as const).map(([role,a,b])=>[role+side,[a+side,b+side]])));
 /** Named as a moving part by WIDER_HINTS (anywhere in the name). Same as secondary_bones.rs wider_named. */
 const widerNamed=(name:string)=>{const n=name.toLowerCase();return WIDER_HINTS.some(h=>n.includes(h));};
+const asciiLower=(name:string)=>name.replace(/[A-Z]/g,c=>c.toLowerCase());
+/** The name parts the finger and toe rule reads: ASCII letters and digits only (any other character separates), split on camel
+ * case, in lower case, without trailing digits. Same as secondary_bones.rs digit_words. */
+function digitWords(name:string):string[]{
+  const out:string[]=[];let word='',previousLower=false;
+  for(const c of name){
+    const upper=c>='A'&&c<='Z',lower=c>='a'&&c<='z',digit=c>='0'&&c<='9';
+    if(!(upper||lower||digit)){if(word)out.push(word);word='';previousLower=false;continue;}
+    if(upper&&previousLower&&word){out.push(word);word='';}
+    previousLower=lower||digit;word+=asciiLower(c);
+  }
+  if(word)out.push(word);
+  return out.map(t=>t.replace(/[0-9]+$/,'')).filter(Boolean);
+}
+/** The ASCII word `hint` in a name: a whole name part, or from five letters on anywhere. */
+const digitWord=(words:string[],lower:string,hint:string)=>words.includes(hint)||(hint.length>=5&&lower.includes(hint));
+/** Always named as a finger or a toe (DIGIT_HINTS, PINYIN_DIGIT_HINTS). Same as secondary_bones.rs digit_named. */
+export const digitNamed=(name:string)=>{const words=digitWords(name),lower=asciiLower(name);
+  return DIGIT_HINTS.some(h=>isAscii(h)?digitWord(words,lower,h):name.includes(h))
+    ||words.some((_,j)=>{const run=words.slice(0,j+1).join('');return PINYIN_DIGIT_HINTS.some(h=>run.endsWith(h));});};
+/** The finger words (FINGER_NAME_HINTS) a name carries. */
+const fingerWords=(name:string)=>{const words=digitWords(name),lower=asciiLower(name);return FINGER_NAME_HINTS.filter(h=>digitWord(words,lower,h));};
+/** A name part ends in the pinyin word PINYIN_EVERYDAY_DIGIT_HINTS. */
+const zhiNamed=(name:string)=>digitWords(name).some(w=>PINYIN_EVERYDAY_DIGIT_HINTS.some(h=>w.endsWith(h)));
+/** Named with an everyday word that also names a finger (EVERYDAY_DIGIT_HINTS, PINYIN_EVERYDAY_DIGIT_HINTS). Same as
+ * secondary_bones.rs everyday_digit_named. */
+export const everydayDigitNamed=(name:string)=>fingerWords(name).some(w=>EVERYDAY_DIGIT_HINTS.includes(w))||zhiNamed(name);
+/** The name parts of a bone named with finger words, without those words, in order: what the names of one hand's fingers have in
+ * common (LeftHandRing1 and LeftHandIndex1: hand, left). */
+const fingerFrame=(name:string)=>digitWords(name).filter(w=>!FINGER_NAME_HINTS.some(h=>w===h||(h.length>=5&&w.includes(h)))).sort();
+/** Whether a line with everyday finger words is a piece with a name of its own after all: `line` are the names of its bones,
+ * `off` those of the other bones below the hand or foot. Every bone of the line with a finger word also has a name part (three
+ * letters or more: Ring_Chain, Middle_Tie) that no bone named after another finger has; and either the hand has no fingers by
+ * name (no digitNamed bone, no two different finger words in names alike but for them), or each everyday word of the line
+ * already names one of the hand's fingers: another bone carries it in a name like that of a different finger (fingerFrame).
+ * Same as secondary_bones.rs own_piece_name. */
+function ownPieceName(line:string[],off:string[]):boolean{
+  const read=(names:string[])=>names.map(n=>({words:fingerWords(n),frame:fingerFrame(n)})).filter(n=>n.words.length);
+  const own=read(line),others=read(off),lineWords=new Set(own.flatMap(n=>n.words));
+  const taken=new Set(others.filter(n=>n.words.some(w=>!lineWords.has(w))).flatMap(n=>n.frame));
+  if(!own.every(n=>n.frame.some(part=>part.length>=3&&!taken.has(part))))return false;
+  // The finger words of the bones named like a bone of a different finger.
+  const alike=(a:string[],b:string[])=>a.length===b.length&&a.every((part,at)=>part===b[at]);
+  const fingers=new Set(others.filter(n=>others.some(more=>alike(more.frame,n.frame)&&more.words.some(w=>!n.words.includes(w)))).flatMap(n=>n.words));
+  if(!fingers.size&&!off.some(digitNamed))return true;
+  return [...lineWords].every(w=>fingers.has(w));
+}
+/** Whether the main line `chain` of the piece `branch` hanging from the hand or foot `extremity` is a finger or toe: a bone of the
+ * line is named as one (digitNamed); or the line carries an everyday finger word (EVERYDAY_DIGIT_HINTS) and another bone below
+ * the hand or foot, off the line, carries a finger word the line does not (FINGER_NAME_HINTS), unless the line has a name of its
+ * own (ownPieceName); or a name part of the line ends in zhi (PINYIN_EVERYDAY_DIGIT_HINTS) and a bone below the hand or foot outside the piece has such a part too. Same as
+ * secondary_bones.rs digit_line. */
+function digitLine(chain:Bone[],branch:string[],extremity:string,children:Map<string,string[]>):boolean{
+  if(chain.some(b=>digitNamed(b.name)))return true;
+  const lineWords=new Set(chain.flatMap(b=>fingerWords(b.name)));
+  const everyday=[...lineWords].some(w=>EVERYDAY_DIGIT_HINTS.includes(w)),zhi=chain.some(b=>zhiNamed(b.name));
+  if(!everyday&&!zhi)return false;
+  const line=new Set(chain.map(b=>b.name)),piece=new Set(branch);
+  // Every bone below the hand or foot.
+  const below:string[]=[],seen=new Set([extremity]),following=[...(children.get(extremity)??[])];
+  for(let at=0;at<following.length;at++){const name=following[at];if(seen.has(name))continue;seen.add(name);below.push(name);following.push(...(children.get(name)??[]));}
+  const off=below.filter(n=>!line.has(n));
+  return (everyday&&off.some(n=>fingerWords(n).some(w=>!lineWords.has(w)))&&!ownPieceName([...line],off))||(zhi&&below.some(n=>!piece.has(n)&&zhiNamed(n)));
+}
 /** Drape fans (deadlock-preparation wider_detection.rs DRAPE_FANS; switched on): single weighted end joints hung side by side
  * under a helper joint of a limb (drapeFans) are kept as one chain under the helper's other weighted child above them. The same
  * values as wider_detection.rs and secondary_bones.py (tests/wider_detection.rs reads these lines). */
@@ -441,9 +519,9 @@ function hangingLine(name:string,names:Map<string,Bone>,children:Map<string,stri
  * line (`chain`) lies below its root by at least LIMB_HANG_SHARE of the line's length; every bone of the line after the root
  * lies at least LIMB_GAP limb lengths from the limb's line (LIMB_LINES) and its end at least LIMB_TIP_GAP; a root on the limb's line
  * lies within LIMB_GAP limb lengths of one of its joints (no twist or helper joint along the limb); from a hand or foot
- * it leaves the limb's direction by at least EXTREMITY_DEGREES; and no bone of its `branch` belongs to a gun. Same as
- * secondary_bones.rs limb_piece. */
-function limbPiece(chain:Bone[],branch:string[],limb:string,names:Map<string,Bone>,sourceRoles:Partial<Record<string,string>>):boolean{
+ * it leaves the limb's direction by at least EXTREMITY_DEGREES and its line is no finger or toe (digitLine: a thumb leaves the
+ * hand's direction too); and no bone of its `branch` belongs to a gun. Same as secondary_bones.rs limb_piece. */
+function limbPiece(chain:Bone[],branch:string[],limb:string,names:Map<string,Bone>,children:Map<string,string[]>,sourceRoles:Partial<Record<string,string>>):boolean{
   const [a,b]=LIMB_LINES[limb],first=names.get(sourceRoles[a]??''),second=names.get(sourceRoles[b]??'');
   if(!first||!second)return false;
   const start=first.position,axis=[0,1,2].map(k=>second.position[k]-start[k]),size=Math.sqrt(axis.reduce((s,v)=>s+v*v,0));
@@ -458,6 +536,8 @@ function limbPiece(chain:Bone[],branch:string[],limb:string,names:Map<string,Bon
   const along=(p:Vec3)=>[0,1,2].reduce((s,k)=>s+(p[k]-start[k])*unit[k],0)/size;
   if(off(top)<LIMB_GAP&&along(top)>LIMB_GAP&&along(top)<1-LIMB_GAP)return false;
   if(limb.startsWith('hand_')||limb.startsWith('foot_')){
+    const extremity=sourceRoles[limb];
+    if(extremity===undefined||digitLine(chain,branch,extremity,children))return false;
     const d=[0,1,2].map(k=>end[k]-top[k]),n=Math.sqrt(d.reduce((s,v)=>s+v*v,0));
     if(n<=1e-9||Math.acos(Math.max(-1,Math.min(1,d.reduce((s,v,k)=>s+v*unit[k],0)/n)))*180/Math.PI<EXTREMITY_DEGREES)return false;
   }
@@ -480,7 +560,7 @@ function hangingChain(bone:Bone,names:Map<string,Bone>,children:Map<string,strin
     const branch=[bone.name];for(let at=0;at<branch.length&&branch.length<=512;at++)branch.push(...(children.get(branch[at])??[]));
     const chain=line.map(n=>names.get(n)!);
     if(!(chain.length>=3&&chain.filter(b=>weighted.has(b.name)).length>=3&&!branch.some(n=>roles.has(n))&&distance(chain[0].position,chain[chain.length-1].position)>=0.25*torso))return false;
-    return limb===undefined||limbPiece(chain,branch,limb,names,sourceRoles);
+    return limb===undefined||limbPiece(chain,branch,limb,names,children,sourceRoles);
   }
   const chain=[bone];let cursor=bone.name;
   while(children.get(cursor)?.length){const next=children.get(cursor)!;if(next.length!==1||chain.length>=512||!names.has(next[0]))return false;cursor=next[0];chain.push(names.get(cursor)!);}
@@ -677,10 +757,18 @@ export function keptPhysicsBones(groups:PhysicsGroup[],options:PreparationOption
  * Analyze check it). The same number is MAX_KEPT_GROUPS in secondary_bones.rs and secondary_bones.py
  * (deadlock-preparation tests/kept_bone_limit.rs reads this line). */
 export const MAX_KEPT_GROUPS=1024;
-/** The name stem of a group's root: the root without its trailing ASCII digits and separators (_ . - space), or the whole
- * root when nothing else is left. Same as secondary_bones.rs group_stem (shared cases in
- * deadlock-preparation/tests/fixtures/group-stems.json). */
-export const groupStem=(root:string)=>root.replace(/[0-9_.\- ]+$/,'')||root;
+/** The name stem of a group's root: without its trailing digits and separators (_ . - and space), or the whole root when
+ * nothing else is left. A number before a side mark (SIDE_WORDS, 左, 右) goes too and the mark stays, so left and right are
+ * two stems (Sleeve10_0.R is Sleeve.R). Same as secondary_bones.rs group_stem (shared cases in
+ * tests/fixtures/group-stems.json). */
+export function groupStem(root:string):string{
+  const bare=(name:string)=>name.replace(/[0-9_.\- ]+$/,''),stem=bare(root);
+  if(!stem)return root;
+  const mark=/[0-9]([^0-9]*)$/.exec(stem)?.[1]??'',word=mark.replace(/^[_.\- [\]()]+|[_.\- [\]()]+$/g,'').toLowerCase();
+  if(![...SIDE_WORDS,'左','右'].includes(word))return stem;
+  const name=bare(stem.slice(0,stem.length-mark.length));
+  return name?name+mark:stem;
+}
 /** Groups with one anchor bone and one name stem, as the review's message names them. */
 export interface GroupFamily {anchor:string;stem:string;roots:string[]}
 /** The families of `groups`, the largest first, then by stem and anchor (as secondary_bones.rs group_families). */

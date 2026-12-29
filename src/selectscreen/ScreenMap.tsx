@@ -13,7 +13,7 @@ export const SCREEN_PARTS: readonly {id: ScreenPart; mark: string; at: [number, 
   {id: 'roster', mark: '2', at: [48, 72], shapes: [{kind: 'rect', x: 34, y: 58, w: 18, h: 29, r: 2, tone: 'card'}]},
   {id: 'name', mark: '3', at: [210, 108], shapes: [{kind: 'rect', x: 218, y: 112, w: 84, h: 16, r: 2, tone: 'name'}]},
   {id: 'tags', mark: '4', at: [302, 137], shapes: [0, 1, 2].map(i => ({kind: 'rect' as const, x: 216 + i * 30, y: 133, w: 26, h: 8, r: 1.5, tone: 'tag'}))},
-  {id: 'abilities', mark: '5', at: [309, 162], shapes: [0, 1, 2, 3].map(i => ({kind: 'circle' as const, x: 228 + i * 20, y: 156, r: 6.5, tone: 'ability'}))},
+  {id: 'abilities', mark: '5', at: [304, 160], shapes: [0, 1, 2, 3].map(i => ({kind: 'circle' as const, x: 228 + i * 20, y: 156, r: 6.5, tone: 'ability'}))},
 ];
 type Shape = {kind: 'rect'; x: number; y: number; w: number; h: number; r: number; tone: string} | {kind: 'circle'; x: number; y: number; r: number; tone: string} | {kind: 'path'; d: string; tone: string};
 

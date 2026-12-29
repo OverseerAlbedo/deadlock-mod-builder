@@ -5,6 +5,9 @@
   "material label|choose an image": "请选择图片",
   "material label|no image found": "未找到图片",
   "material label|needs review": "需要检查",
+  "material label|file not found": "找不到文件",
+  "A material’s image is not where it was: it was moved, renamed or deleted. Put it back, or choose it again under Materials.": "某个材质的图片不在原来的位置：它被移动、重命名或删除了。请把它放回原处，或在“材质”下重新选择。",
+  "A prop’s file is not where it was: it was moved, renamed or deleted. Put it back, or choose it again under Accessories & props.": "某个道具的文件不在原来的位置：它被移动、重命名或删除了。请把它放回原处，或在“配饰与道具”下重新选择。",
   "detail levels|Reuse replacement at original levels": "在原有细节级别上复用替换模型",
   "detail levels|Preserve original lower-detail meshes": "保留原版的低细节网格",
   "detail levels|Choose per mapping": "按映射分别选择",
@@ -29,6 +32,8 @@
   "nothing to set": "无需设置",
   "Gun": "枪械",
   "as in the model": "与模型一致",
+  "your gun": "你的枪械",
+  "both guns": "两把枪",
   "Accessories & props": "配饰与道具",
   "#|{count} changes": {
     "other": "{count} 项更改"
@@ -154,9 +159,7 @@
   "Accessories and props": "配饰与道具",
   "Keep, hide, or replace accessories. Props require model preparation; alternate forms use separate projects to retain their own skeletons.": "保留、隐藏或替换配饰。道具需要准备模型；其他形态使用单独的项目，以保留各自的骨架。",
   "Include equipment changes": "包含装备更改",
-  "#|Weapons and accessories ({count})": {
-    "other": "武器与配饰（{count}）"
-  },
+  "Weapons and accessories": "武器与配饰",
   "Add accessory change": "添加配饰更改",
   "Accessory {index}": "配饰 {index}",
   "Accessory handling {index}": "配饰 {index} 的处理方式",
@@ -168,18 +171,14 @@
   "Choose a source mesh…": "选择源网格…",
   "Apply accessory {index} to matching detail levels": "将配饰 {index} 应用到对应的细节级别",
   "Replace uses one or more of your prepared meshes, chosen in the list beside it.": "“替换”会使用你在旁边列表中选择的一个或多个准备好的网格。",
-  "#|Attached props ({count})": {
-    "other": "附加的道具（{count}）"
-  },
+  "Attached props": "附加的道具",
   "Attach a prop": "附加道具",
   "Include prop {index}": "包含道具 {index}",
   "Prop model {index}": "道具模型 {index}",
   "Attach prop {index} to bone": "将道具 {index} 附加到骨骼",
   "Choose a model bone…": "选择模型骨骼…",
+  "Prepare model added the bone {bone} itself, so a prop cannot be attached to it. Choose one of the hero’s own bones.": "骨骼 {bone} 是“准备模型”自行添加的，道具无法附加到它。请选择英雄自带的骨骼。",
   "Prop scale {index}": "道具缩放 {index}",
-  "#|Alternate forms ({count})": {
-    "other": "其他形态（{count}）"
-  },
   "Add alternate form": "添加其他形态",
   "Include alternate form {index}": "包含其他形态 {index}",
   "No alternate model selected": "未选择其他形态的模型",
@@ -385,5 +384,14 @@
   "Open Prepare model →": "打开“准备模型” →",
   "Faces inward: drawn without an outline": "面朝内：绘制时不加轮廓",
   "No shape keys are chosen yet. Choose them on Prepare model → Shape keys → Choose an expression (static).": "尚未选择形态键。请在“准备模型 → 形态键 → 选择表情（静态）”中选择。",
-  "Some heroes carry their gun as a separate model. To replace it with your gun, create a weapon project for that model: it uses your character file or a separate gun file, keeps only the gun and fits it to the original gun's grip, barrel and size. It is built into this mod together with the character. Open the new project afterwards and prepare its model once on Prepare model.": "有些英雄的枪械是单独的模型。要把它换成你的枪械，请为该模型创建一个武器项目：它使用你的角色文件或单独的枪械文件，只保留枪械，并按原版枪械的握把、枪管和尺寸进行适配。它会与角色一起构建到这个模组中。之后打开新项目，在“准备模型”中为它准备一次模型。"
+  "Some heroes carry their gun as a separate model. To replace it with your gun, create a weapon project for that model: it uses your character file or a separate gun file, keeps only the gun and fits it to the original gun's grip, barrel and size. It is built into this mod together with the character. Open the new project afterwards and prepare its model once on Prepare model.": "有些英雄的枪械是单独的模型。要把它换成你的枪械，请为该模型创建一个武器项目：它使用你的角色文件或单独的枪械文件，只保留枪械，并按原版枪械的握把、枪管和尺寸进行适配。它会与角色一起构建到这个模组中。之后打开新项目，在“准备模型”中为它准备一次模型。",
+  "Step {step} of {total}": "第 {step} 步，共 {total} 步",
+  "You set": "由你设置",
+  "Check materials and weapons, then build your mod.": "检查材质和武器，然后构建你的模组。",
+  "{count} of {total} set": "已设置 {count}/{total}",
+  "Material settings": "材质设置",
+  "Alternate forms": "其他形态",
+  "prop values|Position": "位置",
+  "prop values|Rotation": "旋转",
+  "prop values|Scale": "缩放"
 }

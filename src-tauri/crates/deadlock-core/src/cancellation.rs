@@ -24,4 +24,10 @@ impl CancellationToken {
             Ok(())
         }
     }
+    /// What a step that failed with `error` answers: `Cancelled` once this
+    /// token is, so that a step stopped on its way never names its own failure
+    /// as the reason; else `error`.
+    pub fn cancelled_or(&self, error: CoreError) -> CoreError {
+        self.check().err().unwrap_or(error)
+    }
 }

@@ -1,14 +1,16 @@
 import { act, cleanup, render, screen, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { FieldCheck, Settings, SetupTest } from '../models';
+import type { FieldCheck, Project, Settings, SetupTest } from '../models';
 import { SettingsPage, SetupTestPanel } from '../components/SettingsPage';
 import { setLanguage } from '../i18n';
+import { namesBlender } from '../askedRow';
+import { OnboardingPage } from './OnboardingPage';
 import { missingInRust } from '../i18n/backendTextRust';
 import { FIELD_LINES, TEST_LINES, shownSetupLine } from './setupLines';
 
 // The setup's back-end lines (the path check under each tool field and the steps of Test my setup)
 // are drawn in Chinese in the Chinese interface; what the back end wrote stays English underneath.
-const RUST = ['src-tauri/crates/deadlock-tools/src/setup_checks.rs', 'src-tauri/crates/deadlock-tools/src/toolchain.rs', 'src-tauri/src/setup_test.rs'];
+const RUST = ['src-tauri/crates/deadlock-tools/src/setup_checks.rs', 'src-tauri/crates/deadlock-tools/src/toolchain.rs', 'src-tauri/src/setup_test.rs', 'src-tauri/src/blender_check.rs'];
 const NOT_SET = 'The model compiler is not set up. Choose Reduced CSDK 13 as the Community SDK in Settings: it compiles the hero model too, so nothing else needs installing.';
 const BLENDER = 'Blender is not set. It is needed to prepare Blender, FBX, glTF and MMD models; Detect tools finds an installed Blender.';
 const empty: Settings = {steam:'',deadlock:'',pak:'',csdk:'',resourcecompiler:'',cswin:'',cswin_resourcecompiler:'',model_backend:'auto',model_game:'',model_format:'auto',optional_cs2:'',source2viewer:'',vpk_tool:'',vpk_backend:'builtin',ag2_adapter:'',workspace:'',last_project:'',blender:''};
@@ -32,6 +34,22 @@ const noop = () => undefined;
 
 afterEach(async () => { cleanup(); await act(() => setLanguage('en')); });
 
+describe('The setup guide', () => {
+  const project = {name:'New mod',original_model:'',dmx:'',preparation_source:'',customization:{}} as unknown as Project;
+  const files = {Deadlock:true,'Original VPK':true,CSDK:true,'Resource compiler':true,'Source 2 Viewer CLI':true};
+  it.each([
+    ['tools that are not found', {files_found:{...files,Deadlock:false,'Original VPK':false,'Source 2 Viewer CLI':false},model_status:'',model_files_found:false}, '', '仍需设置：Deadlock 安装位置、Deadlock 游戏资源包、Source 2 Viewer CLI、模型编译器、工作区文件夹。', 'Still needed: Deadlock, Original VPK, Source 2 Viewer CLI, Model compiler, Workspace folder.'],
+    ['no Community SDK', {files_found:{...files,CSDK:false},model_status:'',model_files_found:false}, 'C:\\Work', '仍需设置：Reduced CSDK 13（社区 SDK）。', 'Still needed: Reduced CSDK 13 (Community SDK).'],
+    ['wrong paths', {files_found:files,model_status:'',model_files_found:true,fields:['deadlock','resourcecompiler','cswin_resourcecompiler'].map(field => ({field,state:'problem' as const,message:'x'}))}, 'C:\\Work', '仍需设置：Deadlock 安装位置（路径错误）、资源编译器（路径错误）、模型编译器可执行文件（路径错误）。', 'Still needed: Deadlock installation (wrong path), Resource compiler (wrong path), Model compiler executable (wrong path).'],
+  ])('names what is still needed in the interface language: %s', async (_what, status, workspace, chinese, english) => {
+    render(<OnboardingPage startStep={1} active project={project} settings={{...empty, workspace}} busy={false} dirty={false} status={status}
+      updateSettings={noop} saveSettings={noop} detect={noop} check={noop} verify={noop} fail={noop} go={noop} openProject={noop} chooseModel={noop} analyze={noop}/>);
+    expect(screen.getByText(/^Still needed/).textContent).toBe(english);
+    await act(() => setLanguage('zh-CN'));
+    expect(screen.getByText(/^仍需设置/).textContent).toBe(chinese);
+  });
+});
+
 describe('The setup lines of the back end', () => {
   it('match the English the Rust code writes', () => {
     expect(missingInRust([...FIELD_LINES, ...TEST_LINES], RUST)).toEqual([]);
@@ -51,8 +69,19 @@ describe('The setup lines of the back end', () => {
     expect(shownSetupLine(checks[4].message)).toContain('Blender 5.2 尚未安装 MMD Tools。');
     // Lines put together from two sentences, and names inside a line.
     expect(shownSetupLine(String.raw`This is a folder inside the SDK. The SDK itself is C:\CSDK13.`)).toBe(String.raw`这是 SDK 里面的一个文件夹。SDK 本身是 C:\CSDK13。`);
+    expect(shownSetupLine(String.raw`This file is not a readable game archive: choose pak01_dir.vpk in game\citadel, or let Steam verify the game files.`)).toBe(String.raw`此文件不是可读取的游戏资源包：请选择 game\citadel 中的 pak01_dir.vpk，或让 Steam 验证游戏文件。`);
+    expect(shownSetupLine(String.raw`game\citadel\pak01_dir.vpk in this folder is not a readable game archive. Let Steam verify the game files, or choose the folder that Steam runs the game from.`)).toBe(String.raw`此文件夹中的 game\citadel\pak01_dir.vpk 不是可读取的游戏资源包。请让 Steam 验证游戏文件，或选择 Steam 运行游戏所用的文件夹。`);
     expect(shownSetupLine('VPK tool found.')).toBe('已找到 VPK 工具。');
     expect(shownSetupLine('This is not blender.exe.')).toBe('这不是 blender.exe。');
+    expect(shownSetupLine('This is not Blender.')).toBe('这不是 Blender。');
+    expect(shownSetupLine('This program could not be started.')).toBe('无法启动此程序。');
+    // The notes of Test my setup, also behind the step's sentence, and the field they lead to.
+    for (const note of TEST_LINES.filter(line => line.includes('as Blender in Settings'))) {
+      const shown = shownSetupLine(`Every required path in Settings points at the right file or folder. ${note}`);
+      expect(shown.replace(/blender\.exe|Blender|FBX|glTF|MMD/g, ''), note).not.toMatch(/[A-Za-z]/);
+      expect(namesBlender(note)).toBe(true);
+    }
+    expect(shownSetupLine('This is Blender 4.1.2, which the app does not support. Supported: Blender 4.2–4.5, 5.0, 5.2 LTS or 5.3.')).toBe('这是 Blender 4.1.2，应用不支持此版本。支持的版本：Blender 4.2–4.5、5.0、5.2 LTS 或 5.3。');
     expect(shownSetupLine(failed.steps[2].detail)).toContain('读取 ModelDoc 格式 37。');
     expect(shownSetupLine('The cswin model compiler answers and reads an unknown format. Compile your hero once to be sure it builds.')).toBe('cswin 模型编译器有响应，读取未知格式。请编译一次你的英雄，确认能够构建。');
     expect(shownSetupLine('Something the list does not know.')).toBe('Something the list does not know.');

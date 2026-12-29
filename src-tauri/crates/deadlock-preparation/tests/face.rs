@@ -213,7 +213,7 @@ fn the_worker_knows_the_same_hero_face_bones() {
 HERO_FACE_BONES=({})
 ", names.join(","))), "worker.py HERO_FACE_BONES differs from face::HERO_BONES");
     let retarget = include_str!("../resources/blender/retarget.py");
-    assert!(retarget.contains("face_bones=None):") && retarget.contains("if face_bones and geometry_anchor in face_bones"));
+    assert!(retarget.contains("face_bones=None, character_size=1.):") && retarget.contains("if face_bones and geometry_anchor in face_bones"));
 }
 
 #[test]

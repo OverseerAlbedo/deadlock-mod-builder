@@ -425,7 +425,7 @@ pub fn discover(archive: &Vpk, model: &str, cancel: &CancellationToken) -> Resul
         match read(archive,&key).and_then(|raw|definition(&raw)) {
             Ok(value) => Ok(Some(value)),
             Err(deadlock_core::CoreError::Cancelled) => Err(deadlock_core::CoreError::Cancelled),
-            Err(e) => { result.warnings.push(format!("Could not read {name} image references: {e}. Name-based images are still shown.")); Ok(None) },
+            Err(e) => { result.warnings.push(crate::unread::note_of(&format!("Could not read {name} image references: {{}}. Name-based images are still shown."), &e)); Ok(None) },
         }
     };
     let heroes_doc = load("heroes")?;

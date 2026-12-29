@@ -33,6 +33,8 @@ const OLDER = [
   'Choose a supported Model fitting option in Fit & review.',
   "Choose what to do with the gun: fit it to the hero's gun, leave it out, or keep it on the hand.",
   'The chosen weapon bone is not in the hero skeleton: weapon_hand_R',
+  'The model file changed since the model was checked. On Prepare model, click Load and check only (under Model file & orientation), then click Prepare model.',
+  'The attached props changed since the model was checked. On Prepare model, click Load and check only (under Model file & orientation), then click Prepare model.',
   'The gun file changed since the model was checked. On Prepare model, click Load and check only (under Model file & orientation), then prepare the model again.',
 ];
 const SHAPES = 'This source has 70 shape keys. On the Shape keys tab, choose Keep the saved shape (static), Use the base shape (static) or Choose an expression (static). Animated morphs are not exported; the original source keeps its shape keys.';
@@ -44,6 +46,17 @@ afterEach(async () => { await setLanguage('en'); localStorage.removeItem(MIRROR_
 describe('the check list items the review writes', () => {
   it('follow the English the Rust code writes', () => {
     expect(missingInRust(REVIEW_ISSUE_TEXTS, RUST)).toEqual([]);
+  });
+
+  it('name the gun file that changed or is gone, as it comes', async () => {
+    const line = 'The gun file changed since the model was checked: C:\\files\\my gun.fbx. On Prepare model, click Load and check only (under Model file & orientation), then prepare the model again.';
+    expect(shownIssue(line)).toBe(line);
+    await setLanguage('zh-CN');
+    expect(shownIssue(line)).toContain('枪械文件已更改：C:\\files\\my gun.fbx。');
+    expect(shownIssue(line).replace('C:\\files\\my gun.fbx', '')).not.toMatch(/[A-Za-z]/);
+    const gone = 'The gun file is not where it was when the model was checked: C:\\files\\my gun.fbx. Put it back, or choose it again. If you choose it again, click Load and check only on Prepare model (under Model file & orientation), then prepare the model again.';
+    expect(shownIssue(gone)).toContain('枪械文件已不在检查模型时的位置：C:\\files\\my gun.fbx。');
+    expect(shownIssue(gone).replace('C:\\files\\my gun.fbx', '')).not.toMatch(/[A-Za-z]/);
   });
 
   it('read in Chinese, the choices named as the Shape keys tab names them', async () => {

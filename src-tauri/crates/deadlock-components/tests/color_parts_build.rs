@@ -184,3 +184,26 @@ fn a_part_range_recolors_only_its_part_and_is_refused_when_its_switch_is_turned_
 fn project_with(part: ColorPart) -> Project {
     project(part)
 }
+
+/// Reading the hero's meshes for a part: stopped, it says so and not that the
+/// parts could not be read.
+#[test]
+fn a_part_range_stopped_while_the_heros_meshes_are_read_is_cancelled() {
+    struct Stopped<'a>(&'a CancellationToken);
+    impl HeroMeshes for Stopped<'_> {
+        fn hero_meshes(&self, _: &Project, _: &str) -> Result<Vec<PartMesh>, String> {
+            self.0.cancel();
+            Err("Operation cancelled".into())
+        }
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let pak = game(temp.path(), b"model one");
+    let cancel = CancellationToken::new();
+    let settings = Settings { workspace: temp.path().join("workspace").to_string_lossy().into(), pak: pak.to_string_lossy().into(), ..Default::default() };
+    let runner = Runner::new(temp.path().join("logs"), cancel.clone(), RunnerOptions::default()).unwrap();
+    let clock = TimingRecorder::new("color parts");
+    let log = |_: &str| {};
+    let service = ComponentService { settings: &settings, runner: &runner, cancel: &cancel, clock: &clock, log: &log };
+    let stopped = service.compile_full(&project(ColorPart { u: 0.3, v: 0.25 }), &temp.path().join("game"), None, Some(&Stopped(&cancel))).unwrap_err();
+    assert!(matches!(stopped, deadlock_components::CoreError::Cancelled), "{stopped:?}");
+}

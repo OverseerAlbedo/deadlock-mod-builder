@@ -1,8 +1,8 @@
 # Installed mods and the hero tags file
 
-**Installed mods** is at the bottom of **Build & install**. It lists every VPK
-in the game's `addons` folder, also the mods you got elsewhere, and says what
-each one changes.
+**Installed mods** is a box on **Build & install**, under **Game and tools**.
+It lists every VPK in the game's `addons` folder, also the mods you got
+elsewhere, and says what each one changes.
 
 ![Installed mods with this app's own files first and the map textures file's Details open](../images/handbook-installed-own-files.png)
 *Installed mods: the app's own files first (here the items file and the map textures file), the map textures file's Details open.*
@@ -29,9 +29,9 @@ each one changes.
    again and install it.
 3. **Scan again** reads the folder again.
 
-**Search hero, file or label…**, the hero chips and **Made by** (**Made
-here** or **From elsewhere**) narrow the list. **Open the addons folder** opens
-the folder in Windows.
+**Search hero, file or label…**, the hero buttons and the buttons **Made here**
+and **From elsewhere** narrow the list. **Open the addons folder** opens the
+folder in Windows.
 
 ## Details of a mod
 
@@ -57,7 +57,10 @@ Mods built before the game update of October 16, 2026 show the camera turned
 90 degrees in a match. Rows that need it say **Needs an update for the current
 game**. Click **Update** on the row, or **Update … mod(s)** above the list. The
 app fixes the hero models inside the file and keeps the previous file as a
-backup. This works for mods from any tool.
+backup. This works for mods from any tool. When some of the game's files cannot
+be read at that moment, for example while Steam updates the game, the mod stays
+as it is and the page says so. When only some of several mods could be updated,
+the page names both groups with the reason.
 
 ## The shared hero tags file
 
@@ -100,7 +103,7 @@ many mods. Your projects keep their tags and colors, and a mod's tags and
 colors come back when you install it again. A mod built by an earlier version of
 the app keeps its own tag words until it is built again or removed. When no
 file is left, the line above the list names the mods that were reset. While
-the button is greyed, its hover text says why: no mod's tags or colors are in
+the button is grayed, its hover text says why: no mod's tags or colors are in
 force (and, when the file is missing or was changed, that **Rebuild the tags
 file** writes it again), or another task is running.
 
@@ -179,11 +182,12 @@ A file from elsewhere that changes some of the same map pictures is named
 under the table; the app never touches it.
 
 The file holds each changed picture's whole sheet as the game had it. After a
-game update that changes such a sheet, a notice says so, and **Apply map
-texture changes** writes the file again without that sheet: its pictures show
-the game's own until a version of the app knows the new sheet. The app never
-rewrites the file by itself. A map texture pack you gave away cannot bring
-itself up to date: make it again after a game update.
+game update that changes such a sheet, a notice says so. When the app knows the
+new sheet, **Apply map texture changes** paints your pictures on it again. A
+sheet the app does not know yet is left out of the file: its pictures show the
+game's own until a version of the app knows it.
+The app never rewrites the file by itself. A map texture pack you gave away
+cannot bring itself up to date: make it again after a game update.
 
 > **If it goes wrong**
 >

@@ -2,6 +2,7 @@
 import type { CatalogEntry, PictureGroup } from "../components/AssetCatalog";
 import type { ResourceReplacement } from "../models";
 import { m } from "../i18n";
+import { FILE_GONE, isFileGone } from "./goneFiles";
 import { NOT_A_PICTURE_STATUS, isUnreadablePicture } from "./pictureChecks";
 import { showPictureName, showPicturePlace } from "./pictureTexts";
 export type ExtraKind = "icons" | "audio" | "effects";
@@ -195,9 +196,31 @@ export function detailNumber(entry: CatalogEntry, key: string): number | null {
 export function isSilenced(row: ResourceReplacement | undefined): boolean {
   return row?.silence === true && !(row.source ?? "").trim();
 }
+/** The status of a saved row whose game file is not the one it was made for (a game update). */
+export const GAME_CHANGED = m("Changed by a game update");
 /** The status words `replacementStatus` and the Sounds rows give (identifiers, compared in
  * English); they are translated where they are drawn, with `t(status)`. */
-export const STATUS_WORDS = [m("Original"), m("Paused"), m("Needs attention"), m("Silenced"), m("Replaced"), m("Changed"), m("View only"), m("Shared")] as const;
+export const STATUS_WORDS = [m("Original"), m("Paused"), m("Needs attention"), m("Silenced"), m("Replaced"), m("Changed"), m("View only"), m("Shared"), GAME_CHANGED, FILE_GONE] as const;
+/** The game's file as loaded now is another than the one `saved` was made for. Without either fingerprint nothing is said. */
+export const gameFileChanged = (saved: { original_sha256?: string | null } | null | undefined, now: { original_sha256?: string | null }) =>
+  Boolean(saved?.original_sha256 && now.original_sha256 && saved.original_sha256 !== now.original_sha256);
+/** The rows a list marks with `GAME_CHANGED`. */
+export const changedByGame = (items: AssetItem[], active: boolean) => items.filter((item) => replacementStatus(item, active) === GAME_CHANGED);
+/** What a list's box says first of its rows: a file that is gone, then one that is no picture (both stop a build), then a
+ * game update; null for none of them. */
+export function attentionOf(items: AssetItem[], active: boolean): string | null {
+  const states = items.map((item) => replacementStatus(item, active));
+  return [FILE_GONE, NOT_A_PICTURE_STATUS, GAME_CHANGED].find((word) => states.includes(word)) ?? null;
+}
+/** The saved rows with these items' rows kept for the game's files as they are loaded now: only their fingerprint is written. */
+export const keepReplacements = (rows: ResourceReplacement[], items: AssetItem[]): ResourceReplacement[] =>
+  rows.map((row, index) => {
+    const now = items.find((item) => item.index === index)?.entry.original_sha256;
+    return now ? { ...row, original_sha256: now } : row;
+  });
+/** The look of the badge that shows a status in an editor's head (`.extra-pill`), as the row's. */
+export const statusPill = (status: string | null) =>
+  status === "Replaced" || status === "Silenced" ? "ready" : status && [FILE_GONE, GAME_CHANGED, "Needs attention", NOT_A_PICTURE_STATUS].includes(status) ? "attention" : "";
 export function replacementStatus(item: AssetItem, active: boolean) {
   if (!item.row) return "Original";
   if (!active || item.row.enabled === false) return "Paused";
@@ -210,6 +233,9 @@ export function replacementStatus(item: AssetItem, active: boolean) {
     (item.entry.shared && !item.row.allow_shared)
   )
     return "Needs attention";
+  // Before a game update's mark: that one asks to compare your file with the game's, which needs the file.
+  if (isFileGone(item.row.source)) return FILE_GONE;
+  if (gameFileChanged(item.row, item.entry)) return GAME_CHANGED;
   // A picture whose file its preview could not read (a text file named .png).
   if (isUnreadablePicture(item.row.source)) return NOT_A_PICTURE_STATUS;
   return silenced ? "Silenced" : "Replaced";

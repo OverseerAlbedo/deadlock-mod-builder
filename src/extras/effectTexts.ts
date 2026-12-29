@@ -3,9 +3,11 @@
  * `effect_colors.rs`), shown in the interface language. Ability names as the game's text has them in that
  * language (`shownAbility`, by the group's record); file names stay as they
  * come. Display only: what is saved, searched and compared stays English. */
-import { m, mc, t, tc } from '../i18n';
+import { nameList } from '../build/words';
+import { getLanguage, m, mc, t, tc } from '../i18n';
 import { backendTexts } from '../i18n/backendText';
-import { shownAbility, shownHero } from '../i18n/gameNames';
+import { shownAbility, shownHero, shownItem } from '../i18n/gameNames';
+import type { EffectAlsoUsed, EffectRecordUse } from './effectTypes';
 
 /** The headings of the weapon groups and the two groups without a definition. */
 const GROUPS = [m('Weapon'), m('Second weapon'), m('Melee'), m('Used elsewhere in the game'), m("Other files in {hero}'s folders")];
@@ -37,6 +39,26 @@ const DRIVERS = [
   m('changing with noise'),
   m('chosen by the game while it plays'),
 ];
+
+/** The notes of the groups the page explains (`unlinked_note`, `elsewhere_note`, `empty_ability_note`). */
+const GROUP_NOTES = [
+  m("Nothing in the game's definitions, the hero's model or its animations names these files. The game may still play some of them, or none."),
+  m('No ability of {hero} names these, but other game effects or definitions do (see Also used by).'),
+  m("The game's definitions link none of {hero}'s own effect files to this ability. If it has any, they are under Other files."),
+];
+/** Who else uses an effect (`also_used_by.note`): at most `ALSO_USED_NAMES` users by name (`NOTE_NAMES`), the
+ * rest counted. */
+export const ALSO_USED_NAMES = 6;
+const USED_BY = m('Also used by: {names}');
+const USED_BY_MORE = m('Also used by: {names} and {count} more');
+/** A user as the note names it (`User::text`, and an effect by its label). */
+const USER = {
+  hero: m('{name} ({heroes})'),
+  every_hero: m('{name} (every hero)'),
+  item: m('{name} (item)'),
+  other: m('{name} (game {file})'),
+  effect: m('{name} (effect)'),
+} as const;
 
 /** The names of the effects on a part of the hero (`resources/catalog/part_effects.json`): a new group or
  * effect there needs its name here and in the catalogs (the test reads the table). */
@@ -130,6 +152,8 @@ export const EFFECT_TEXTS = {
   noteValues: [...INPUT, ...TEXTURE_WHY] as readonly string[],
   trees: [...GROUPS] as readonly string[],
   colors: [...ROLES, ...DRIVEN] as readonly string[],
+  /** The notes of groups. */
+  groupNotes: GROUP_NOTES as readonly string[],
   /** Checked as quoted literals. */
   drivers: DRIVERS as readonly string[],
   /** Names from the table of effects on hero parts. */
@@ -161,6 +185,23 @@ export function showEffectGroup(group: { key: string; name: string }): string {
   } finally {
     naming = '';
   }
+}
+/** A group's note in the interface language. */
+export const showGroupNote = backendTexts(GROUP_NOTES, { values: { hero: shownHero } });
+function shownUser(user: EffectRecordUse): string {
+  const name = user.kind === 'item' ? shownItem(user.record, user.name) : shownAbility(user.record, user.name);
+  if (user.kind === 'hero') return user.heroes?.length ? t(USER.hero, { name, heroes: nameList(user.heroes.map(shownHero)) }) : name;
+  if (user.kind === 'other') return t(USER.other, { name, file: (user.file || 'data').replace(/_/g, ' ') });
+  return Object.prototype.hasOwnProperty.call(USER, user.kind) ? t(USER[user.kind], { name }) : user.text;
+}
+/** Who else uses an effect, as the note names them: in English the note itself, in another language made from
+ * the same users, abilities and heroes by the game's names for them. */
+export function showAlsoUsed(used: EffectAlsoUsed): string {
+  if (getLanguage() === 'en') return used.note;
+  const names = [...used.records.map(shownUser), ...used.effects.map((effect) => t(USER.effect, { name: effect.label }))];
+  if (!names.length) return used.note;
+  const shown = nameList(names.slice(0, ALSO_USED_NAMES));
+  return names.length > ALSO_USED_NAMES ? t(USED_BY_MORE, { names: shown, count: names.length - ALSO_USED_NAMES }) : t(USED_BY, { names: shown });
 }
 /** Weapon groups, named "Weapon", "Second weapon" or "Melee" by Rust. */
 const WEAPON_GROUP = /^(weapon|melee):/;

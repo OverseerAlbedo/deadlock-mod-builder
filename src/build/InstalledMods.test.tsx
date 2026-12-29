@@ -1,13 +1,15 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InstalledMod, TagsCheck, VpkContents } from '../models';
+import { MIRROR_KEY, setLanguage } from '../i18n';
+import { EFFECTS_UNREAD } from '../extras/effectTypes';
 import { resetHeroTags } from './heroTagsCheck';
 import { InstalledMods } from './InstalledMods';
 import { fromText, heroText, modBadges, sharedFact, sharedText, stateOf, summary } from './installedModsText';
 
 const api = vi.hoisted(() => ({ scanInstalledMods: vi.fn(), updateInstalledMods: vi.fn(), setInstalledModLabel: vi.fn(), showInstalledMod: vi.fn(), showProjectFile: vi.fn(), checkHeroTags: vi.fn(), rebuildHeroTags: vi.fn() }));
 const dialog = vi.hoisted(() => ({ ask: vi.fn() }));
-vi.mock('../api', () => ({ api }));
+vi.mock('../api', async original => ({ ...await original<typeof import('../api')>(), api }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ ask: dialog.ask }));
 
 const contents = (o: Partial<VpkContents>): VpkContents => ({ files: 0, kinds: {}, heroes: [], every_hero: 0, unattributed: 0, ability_objects: [], samples: {}, ...o });
@@ -38,6 +40,71 @@ async function scanned() {
   fireEvent.click(screen.getByRole('button', { name: 'Check installed mods' }));
   await screen.findByRole('list', { name: 'Installed mods' });
 }
+
+describe('Installed mods: a mod whose hero models could not all be compared', () => {
+  const sentence = `${EFFECTS_UNREAD}, so its hero models were not all compared with the game's.`;
+  // As the scan answers them (mod_update.rs): the sentence stands alone or after another note.
+  const alone: InstalledMod = { ...mods[2], status: 'unknown', note: sentence, unread: true, shared: [] };
+  const known: InstalledMod = { ...mods[0], note: `${mods[0].note} ${sentence}`, unread: true, shared: [] };
+  const shown = 'Some of the game’s files could not be read, for example because the game is being updated, so its hero models were not all compared with the game’s.';
+  async function listed(rows: InstalledMod[]) {
+    api.scanInstalledMods.mockResolvedValue(rows);
+    render(<InstalledMods />);
+    fireEvent.click(screen.getByRole('button', { name: 'Check installed mods' }));
+    await screen.findByRole('list', { name: 'Installed mods' });
+  }
+  const back = () => act(async () => { window.dispatchEvent(new Event('focus')); await Promise.resolve(); });
+
+  it('has a state of its own and the reason in the interface language, in the row and in Details', async () => {
+    await listed([alone]);
+    const at = within(row(alone.file));
+    expect(at.getByText('Could not be checked')).toBeVisible();
+    expect(at.queryByText('Left alone')).toBeNull();
+    expect(at.getByText(shown)).toBeVisible();
+    fireEvent.click(at.getByRole('button', { name: /Details/ }));
+    expect(screen.getByText(`Could not be checked · ${shown}`)).toBeVisible();
+    await act(async () => { await setLanguage('zh-CN'); });
+    try { expect(row(alone.file)).toHaveTextContent('无法读取游戏的某些文件，例如因为游戏正在更新'); expect(document.body).not.toHaveTextContent(/could not be read|Could not be checked/); }
+    finally { await act(async () => { await setLanguage('en'); }); localStorage.removeItem(MIRROR_KEY); }
+    // Without the mark an unknown state reads as before.
+    expect(stateOf({ ...alone, unread: undefined }).label).toBe('Left alone');
+  });
+
+  it('is not offered an update, which the app would refuse, and does not stop the update of the others', async () => {
+    await listed([known]);
+    expect(within(row(known.file)).getByText('Needs an update for the current game')).toBeVisible();
+    expect(within(row(known.file)).getByText(shown)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Update/ })).toBeNull();
+    const other = { ...mods[0], path: `${ADDONS}pak11_dir.vpk`, file: 'pak11_dir.vpk', identity: id(7) };
+    api.scanInstalledMods.mockResolvedValue([known, other]);
+    api.updateInstalledMods.mockResolvedValue([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Scan again' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Update 1 mod' }));
+    await waitFor(() => expect(api.updateInstalledMods).toHaveBeenCalledWith([other.path]));
+  });
+
+  it('is asked for again when the window comes back, the list staying meanwhile, and only while one is left', async () => {
+    await listed([alone]);
+    expect(api.scanInstalledMods).toHaveBeenCalledTimes(1);
+    let answer: (rows: InstalledMod[]) => void = () => undefined;
+    api.scanInstalledMods.mockImplementation(() => new Promise(done => { answer = done; }));
+    await back(); await back();
+    expect(api.scanInstalledMods).toHaveBeenCalledTimes(2);
+    expect(within(row(alone.file)).getByText('Could not be checked')).toBeVisible();
+    await act(async () => { answer([mods[2]]); });
+    expect(within(row(alone.file)).getByText('Up to date')).toBeVisible();
+    await back();
+    expect(api.scanInstalledMods).toHaveBeenCalledTimes(2);
+  });
+
+  it('stays as it is, without an error, when the folder cannot be read at the return', async () => {
+    await listed([alone]);
+    api.scanInstalledMods.mockRejectedValue({ kind: 'busy', message: 'Another operation is running', details: '' });
+    await back();
+    expect(within(row(alone.file)).getByText('Could not be checked')).toBeVisible();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
 
 describe('Installed mods: what every VPK is', () => {
   it('scans only on request and names each file by its contents', async () => {
@@ -174,6 +241,35 @@ describe('Installed mods: what every VPK is', () => {
     expect(api.scanInstalledMods).toHaveBeenCalledTimes(2);
   });
 
+  describe('several mods, the second refused', () => {
+    const three = ['first.vpk', 'second.vpk', 'third.vpk'].map((file, i): InstalledMod => ({ ...mods[0], path: `${ADDONS}${file}`, file, identity: id(i + 1), shared: [], made: undefined, label: undefined }));
+    const refusal = { message: "Some of the game's files could not be read", details: 'sample.vmdl_c: in use', help: { cause: 'Another program has it open.', steps: ['Wait until Steam has finished.', 'Then do the same again.'], action: null },
+      translations: { 'zh-CN': { message: '无法读取部分游戏文件', help: { cause: '另一个程序打开了它。', steps: ['请等待 Steam 完成。'], action: null } } } };
+    const update = async () => { render(<InstalledMods />); fireEvent.click(screen.getByRole('button', { name: 'Check installed mods' })); fireEvent.click(await screen.findByRole('button', { name: 'Update 3 mods' })); await waitFor(() => expect(api.updateInstalledMods).toHaveBeenCalledOnce()); };
+    it('scans again, says which were updated and which were not, and keeps the refusal with its help', async () => {
+      // The refused one may read as anything but updated afterwards.
+      api.scanInstalledMods.mockResolvedValueOnce(three).mockResolvedValueOnce([{ ...three[0], status: 'up_to_date', note: '' }, { ...three[1], status: 'unknown' }, three[2]]);
+      api.updateInstalledMods.mockRejectedValue(refusal);
+      await update();
+      expect(await screen.findByText(/Updated before it stopped: first\.vpk\./)).toHaveTextContent("Updated before it stopped: first.vpk. The previous files are in the app's backups folder.Not updated: second.vpk, third.vpk.");
+      expect(screen.getByRole('alert')).toHaveTextContent(/^Some of the game's files could not be read$/);
+      expect(screen.getByText('Another program has it open.')).toBeVisible(); expect(screen.getByText('Then do the same again.')).toBeVisible();
+      expect(api.scanInstalledMods).toHaveBeenCalledTimes(2); expect(within(row('first.vpk')).getByText('Up to date')).toBeVisible(); expect(screen.getByRole('button', { name: 'Update 1 mod' })).toBeEnabled();
+      try {
+        await act(() => setLanguage('zh-CN'));
+        expect(screen.getByRole('alert')).toHaveTextContent('无法读取部分游戏文件'); expect(screen.getByText('请等待 Steam 完成。')).toBeVisible(); expect(screen.getByText(/停止前已更新：first\.vpk。/)).toHaveTextContent('未更新：second.vpk、third.vpk。');
+      } finally { await act(() => setLanguage('en')); }
+      // The next check of the folder ends it.
+      api.scanInstalledMods.mockResolvedValue(three); fireEvent.click(screen.getByRole('button', { name: 'Scan again' })); await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    });
+    it('keeps the refusal and claims nothing when the folder cannot be read afterwards', async () => {
+      api.scanInstalledMods.mockResolvedValueOnce(three).mockRejectedValue({ message: 'No folder' }); api.updateInstalledMods.mockRejectedValue(refusal);
+      await update();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Update 3 mods' })).toBeEnabled());
+      expect(screen.getByRole('alert')).toHaveTextContent("Some of the game's files could not be read"); expect(screen.queryByText(/pdated.*: /)).toBeNull();
+    });
+  });
+
   it('does nothing when the confirmation is declined and shows backend errors', async () => {
     api.scanInstalledMods.mockResolvedValue(mods);
     dialog.ask.mockResolvedValueOnce(false);
@@ -251,6 +347,26 @@ describe('Installed mods: the shared hero tags file', () => {
   const check = (o: Partial<TagsCheck>): TagsCheck => ({ state: 'in_line', reasons: [], file: 'pak02_dir.vpk', holds: [{ model: 'models/heroes_staging/haze/haze.vmdl', hero: 'Haze', source: 'Sample mod' }], hidden: [], doubt: null, ...o });
   beforeEach(() => { resetHeroTags(); api.rebuildHeroTags.mockResolvedValue("Hero tags: the app's shared package pak02_dir.vpk now holds the tag words of the installed mods."); });
 
+  it('names the game file that could not be read, for the check and for a rebuild that stopped, in both languages', async () => {
+    const doubt = "The game's hero definitions could not be read, so the app's shared package was left as it is.";
+    const shown = async (english: string, chinese: string) => {
+      expect(await screen.findByText(english)).toBeVisible();
+      await act(async () => { await setLanguage('zh-CN'); });
+      try { expect(screen.getByText(chinese)).toBeVisible(); }
+      finally { await act(async () => { await setLanguage('en'); }); localStorage.removeItem(MIRROR_KEY); }
+    };
+    api.checkHeroTags.mockResolvedValue(check({ state: 'unknown', doubt }));
+    const { unmount } = render(<InstalledMods />);
+    await shown(`The hero tags file could not be checked: ${doubt}`, '无法检查英雄标签文件：无法读取游戏的英雄定义，因此本应用的英雄标签文件保持原样。');
+    unmount(); resetHeroTags();
+    api.checkHeroTags.mockResolvedValue(check({ state: 'out_of_line', reasons: [{ kind: 'game_updated' }] }));
+    // A stopped write is kept on the page where the file is not out of line afterwards.
+    api.rebuildHeroTags.mockImplementation(async () => { api.checkHeroTags.mockResolvedValue(check({})); return `Hero tags are not applied: ${doubt}`; });
+    render(<InstalledMods />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rebuild the tags file' }));
+    await shown(`Hero tags are not applied: ${doubt}`, '英雄标签未应用：无法读取游戏的英雄定义，因此本应用的英雄标签文件保持原样。');
+  });
+
   it('checks when the page opens, says why the file is out of date before any scan, and rebuilds on request', async () => {
     api.checkHeroTags.mockResolvedValueOnce(check({ state: 'out_of_line', reasons: [{ kind: 'game_updated' }, { kind: 'mod_removed', mods: [{ source: 'Sample mod B', heroes: ['Lady Geist'] }] }] })).mockResolvedValue(check({}));
     render(<InstalledMods />);
@@ -260,7 +376,10 @@ describe('Installed mods: the shared hero tags file', () => {
     expect(screen.getByText(/It never rewrites the file by itself/)).toBeVisible();
     expect(api.scanInstalledMods).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Rebuild the tags file' }));
-    expect(await screen.findByText(/now holds the tag words of the installed mods/)).toBeVisible();
+    expect(await screen.findByText("Hero tags: the app's shared package pak02_dir.vpk now holds the tag words of the installed mods.")).toBeVisible();
+    await act(async () => { await setLanguage('zh-CN'); });
+    try { expect(screen.getByText('英雄标签：本应用的英雄标签文件 pak02_dir.vpk 现在包含已安装模组的标签文字。')).toBeVisible(); }
+    finally { await act(async () => { await setLanguage('en'); }); localStorage.removeItem(MIRROR_KEY); }
     expect(api.rebuildHeroTags).toHaveBeenCalledTimes(1);
     expect(api.checkHeroTags).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('The hero tags file is out of date')).toBeNull();

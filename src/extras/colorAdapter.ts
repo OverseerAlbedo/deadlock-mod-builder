@@ -13,10 +13,11 @@ import type { AppearanceMaterial, HeroColorRange, HeroMaterial, Project } from "
 import type { ComponentCatalog, HeroMaterialEntry } from "../components/AssetCatalog";
 import { changeCustomization } from "../components/customization";
 import { modelEnabled } from "../build/readiness";
-import type { ExtraPreviewRequest } from "./models";
+import { gameFileChanged, type ExtraPreviewRequest } from "./models";
 import { t, tp } from "../i18n";
 import { STEP_NAMES } from "../preparation/pageNames";
 import { withoutIntegrityHead } from "../errorDetails";
+import { showViewOnlyReason } from "./viewOnlyReasons";
 
 export type Rgb = [number, number, number];
 export type ColorMode = "hero" | "replacement";
@@ -31,7 +32,8 @@ export interface ColorValues {
 export type ColorKey = keyof ColorValues;
 export const COLOR_KEYS: ColorKey[] = ["color", "hue", "saturation", "brightness", "ranges"];
 export interface ColorCapabilities { tint: boolean; hue: boolean; saturation: boolean; brightness: boolean; ranges: boolean }
-export type ColorState = "changed" | "paused" | "shared" | "view-only" | "missing" | "original";
+/** `game-changed`: a saved color whose material a game update changed (the build refuses it until it is kept). */
+export type ColorState = "changed" | "game-changed" | "paused" | "shared" | "view-only" | "missing" | "original";
 /** Where a material's base-color image comes from: the game (Extras preview) or a file on this PC. */
 export type TextureSource =
   | { kind: "hero"; request: ExtraPreviewRequest; identity: string }
@@ -87,6 +89,8 @@ export interface ColorAdapter {
   edit(id: string, changes: ColorEdit, removed?: ColorKey[]): Project | null;
   /** Next project with this material's colors removed (Remove color / Reset). */
   remove(id: string): Project;
+  /** Next project with these materials' saved colors kept for the game's materials as they are loaded now. */
+  keep(ids: string[]): Project;
   /** Next project with every material's colors removed. */
   resetAll(): Project;
 }
@@ -172,10 +176,10 @@ export function heroColorAdapter(project: Project, catalog: ComponentCatalog | n
     const { entry, row, missing } = item;
     const values = colorValues(row);
     const state: ColorState = row
-      ? row.enabled === false || !active ? "paused" : "changed"
+      ? row.enabled === false || !active ? "paused" : entry.supported && !missing && gameFileChanged(row, entry) ? "game-changed" : "changed"
       : missing ? "missing" : !entry.supported ? "view-only" : entry.shared ? "shared" : "original";
     const editable = entry.supported && !missing && (Boolean(row) || !full);
-    const reason = withoutIntegrityHead(entry.reason);
+    const reason = showViewOnlyReason(withoutIntegrityHead(entry.reason));
     return {
       id: entry.target,
       label: entry.label,
@@ -236,6 +240,10 @@ export function heroColorAdapter(project: Project, catalog: ComponentCatalog | n
     remove(id) {
       const item = find(id);
       return item && item.index >= 0 ? setRows(rows.filter((_, i) => i !== item.index), false) : project;
+    },
+    keep(ids) {
+      const now = new Map(ids.map(find).flatMap((item) => (item && item.index >= 0 && item.entry.original_sha256 ? [[item.index, item.entry.original_sha256] as const] : [])));
+      return changeCustomization(project, { hero_materials: { ...colors, materials: rows.map((row, index) => (now.has(index) ? { ...row, original_sha256: now.get(index) } : row)) } }, false);
     },
     resetAll() {
       return setRows([], false);
@@ -356,6 +364,8 @@ export function replacementColorAdapter(project: Project): ColorAdapter {
       if (index < 0) return project;
       return setRows(strip(rows, (_, i) => i === index));
     },
+    // The replacement model's materials are the user's own: no game update changes them.
+    keep: () => project,
     resetAll() {
       return setRows(strip(rows, (row) => Boolean(colorValues(row))));
     },

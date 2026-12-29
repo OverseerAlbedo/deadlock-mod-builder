@@ -5,7 +5,7 @@
  * picks it and the new color is chosen here. Below: Include in build, shared material, the build
  * note and File details. A tab's controls are shown only when the material has that setting;
  * otherwise the tab says why. */
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { HeroColorRange } from "../models";
 import { ExtraIcon } from "./Icons";
 import { RANGE_DEFAULTS } from "./heroColorRanges";
@@ -14,6 +14,7 @@ import { ColorRangeCard, ScopeChoice } from "./ColorRangeCard";
 import { GradientSlider, percentUnit, shiftUnit } from "./GradientSlider";
 import { cssColor, fromHsb, sameColor, toHex, toHsb } from "./colorMath";
 import { RANGE_LIMIT, type ColorEdit, type ColorKey, type ColorMaterial, type ColorMode, type Rgb } from "./colorAdapter";
+import { GameChangedNotice } from "./GameChanged";
 import { MATERIAL_BADGE, STATE_PILLS, materialAlsoUsed, materialUsers } from "./ColorMaterialList";
 import { shownColorName, shownRangeName, tintHidesRanges, type Bytes, type PickResult } from "./colorPick";
 import { OTHER_KEYS } from "./colorAdapter";
@@ -23,6 +24,7 @@ import { m, mc, t, tc, tp, useT } from "../i18n";
 import { T } from "../i18n/T";
 import { STEP_NAMES } from "../preparation/pageNames";
 import { ReachBadge } from "../components/ReachBadge";
+import { Explain, useExplanations } from "../studio/Explanations";
 // i18n-area: colors
 
 /** Recolor by picking: a click on a color, then its new color ("choose"). "point" is the wait
@@ -30,10 +32,12 @@ import { ReachBadge } from "../components/ReachBadge";
  * that could not be used is explained: its `note` says why (a grey or black spot, or a material
  * whose image is one flat color, "flat"). A new color needs no "point": with the Recolor parts
  * tab open the page takes the click at once. */
+/** `index`: the range picked again (null: a new range); `range`: that range's page-side identity
+ * (`useRangeIds`), which keeps the pick on it when the list changes under it. */
 export type PickState =
-  | { stage: "point"; index: number | null; keep: false; note: "" | "grey" | "black" | "flat" }
+  | { stage: "point"; index: number | null; range?: number; keep: false; note: "" | "grey" | "black" | "flat" }
   | {
-      stage: "choose"; index: number | null; keep: boolean; from: Bytes; to: Rgb; spot: { x: number; y: number; w: number } | null;
+      stage: "choose"; index: number | null; range?: number; keep: boolean; from: Bytes; to: Rgb; spot: { x: number; y: number; w: number } | null;
       /** Switch part_only: the texture coordinates of the clicked part (null: no part there), and
        * whether the range changes that part only or the color everywhere. */
       part?: { u: number; v: number } | null; scope?: "part" | "everywhere";
@@ -50,6 +54,8 @@ export interface EditorProps {
   thumbnail: string;
   edit: (changes: ColorEdit, removed?: ColorKey[]) => void;
   remove: () => void;
+  /** Keeps the saved color for the game's material as it is now. */
+  keep?: () => void;
   /** How much each saved range selects (null while unknown), and the picked color's candidate. */
   coverages: (Coverage | null)[];
   pickCoverage: Coverage | null;
@@ -86,6 +92,9 @@ export interface EditorProps {
   /** While choosing with switch part_only: the share of each choice, and the choice. */
   pickShares?: { part: Coverage | null; everywhere: Coverage | null } | null;
   setPickScope?: (scope: "part" | "everywhere") => void;
+  /** Each range's page-side identity (`useRangeIds`): a card stays with its own range, and what it
+   * remembers (a This part only spot) with it, when another range is removed. */
+  rangeIds?: number[];
 }
 
 const SELECTION_FIELDS: (keyof HeroColorRange)[] = ["hue", "hue_width", "saturation_range", "brightness_range", "softness"];
@@ -144,7 +153,7 @@ function limitSentence(limits: ("saturation" | "brightness")[], tint: boolean): 
 }
 
 export function ColorEditor(props: EditorProps) {
-  const { material, mode, disabled, average, thumbnail, edit, remove, coverages, pickCoverage, pick, step, setStep, ready, readyHint, flat, pickResult, startPick, changeColor, setPickColor, finishPick, cancelPick, pickHint, rangesUnsupported, onDrag, litRange, pointRange, selectRange, everywhereCoverages = [], pickShares = null, setPickScope } = props;
+  const { material, mode, disabled, average, thumbnail, edit, remove, keep, coverages, pickCoverage, pick, step, setStep, ready, readyHint, flat, pickResult, startPick, changeColor, setPickColor, finishPick, cancelPick, pickHint, rangesUnsupported, onDrag, litRange, pointRange, selectRange, everywhereCoverages = [], pickShares = null, setPickScope, rangeIds = [] } = props;
   const t = useT();
   const { capabilities: can, values } = material;
   const editable = material.editable && !disabled;
@@ -156,6 +165,8 @@ export function ColorEditor(props: EditorProps) {
   const hueShift = values?.hue ?? 0;
   const shifted = fromHsb([h + hueShift, s, v]);
   const rangesOk = can.ranges && !rangesUnsupported;
+  // Full: each explanation stands where it belongs. Short: one "?" ends the tabs' line with the open tab's explanations.
+  const short = useExplanations()[0] === "short";
   const canPick = rangesOk && editable;
   const [added, setAdded] = useState<number | null>(null);
   const only = setStep;
@@ -301,6 +312,44 @@ export function ColorEditor(props: EditorProps) {
     );
   }
 
+  /** What each tab does. Null where the material has nothing for it to change: the tab says that itself. */
+  const tabAbout: Record<StepNumber, ReactNode> = {
+    1: rangesOk ? <p className="hint">{t("Recolors the colors you pick and their close shades. The material's other colors stay as they are.")}</p> : null,
+    2: can.hue ? <p className="hint">{t("Shifts the hue of all the material's colors together, and sets their saturation and brightness.")}</p>
+      : whole ? <p className="hint">{t("Sets the saturation and brightness of all the material's colors together.")}</p> : null,
+    3: <p className="hint">{mode === "hero" ? t("The color the game multiplies this material by.") : t("The color this material's base color is multiplied by.")}</p>,
+  };
+  /** What is worth knowing beside it (null: nothing to add). */
+  const tabNotes: Record<StepNumber, ReactNode> = {
+    // Only while a color range changes something is a recolored copy packaged (the note under the tabs says the same).
+    1: rangesOk && recoloring ? <p className="hint">{mode === "hero" ? t("The mod gets a recolored copy of this material's base-color texture.") : t("The build recolors a copy of this material's base-color image.")}</p> : null,
+    2: mode === "hero" ? <p className="hint">{t("For black clothes, set the tint to black or the brightness to 0%.")}</p> : null,
+    3: null,
+  };
+  const orderNote = <p className="hint color-steps-order">{t("Applied in this order: recolored parts first, then the whole material, then the tint on top.")}</p>;
+  const tabRow = (
+    <div className="color-tabs" role="tablist" aria-label={t("What to change")}>
+      {([1, 2, 3] as const).map((n) => (
+        <button
+          key={n}
+          ref={(element) => { tabs.current[n] = element; }}
+          type="button"
+          role="tab"
+          id={`${tabId}-${n}`}
+          aria-controls={`${tabId}-panel`}
+          aria-selected={step === n}
+          tabIndex={step === n ? 0 : -1}
+          className={`color-tab ${stepUsable(material, n, rangesOk) ? "" : "off"}`}
+          aria-label={t("{n}. {title}: {summary}", { n, title: t(STEP_TITLES[n]), summary: sums[n] })}
+          onClick={() => setStep(n)}
+          onKeyDown={(event) => tabKeys(event, n)}
+        >
+          <span className="color-tab-title">{t(STEP_TITLES[n])}</span>
+          <span className={`color-tab-sum ${n === 3 && summary.darkens ? "warn" : ""}`}>{sums[n]}</span>
+        </button>
+      ))}
+    </div>
+  );
   return (
     <div className="color-editor">
       <header className="color-editor-head">
@@ -322,30 +371,12 @@ export function ColorEditor(props: EditorProps) {
       ) : !material.editable && material.blocked ? (
         <p className="extra-error">{material.blocked}</p>
       ) : null}
+      {material.state === "game-changed" && keep && <GameChangedNotice colors disabled={disabled} keep={keep} />}
       {!material.missing && material.state !== "view-only" && (
         <div className="color-steps">
-          <div className="color-tabs" role="tablist" aria-label={t("What to change")}>
-            {([1, 2, 3] as const).map((n) => (
-              <button
-                key={n}
-                ref={(element) => { tabs.current[n] = element; }}
-                type="button"
-                role="tab"
-                id={`${tabId}-${n}`}
-                aria-controls={`${tabId}-panel`}
-                aria-selected={step === n}
-                tabIndex={step === n ? 0 : -1}
-                className={`color-tab ${stepUsable(material, n, rangesOk) ? "" : "off"}`}
-                aria-label={t("{n}. {title}: {summary}", { n, title: t(STEP_TITLES[n]), summary: sums[n] })}
-                onClick={() => setStep(n)}
-                onKeyDown={(event) => tabKeys(event, n)}
-              >
-                <span className="color-tab-title">{t(STEP_TITLES[n])}</span>
-                <span className={`color-tab-sum ${n === 3 && summary.darkens ? "warn" : ""}`}>{sums[n]}</span>
-              </button>
-            ))}
-          </div>
+          {short ? <div className="color-tabs-line">{tabRow}<Explain label={t("What to change")}>{tabAbout[step]}{tabNotes[step]}{orderNote}</Explain></div> : tabRow}
           <div className="color-tab-panel" role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${step}`}>
+            {!short && tabAbout[step]}
             {step === 1 && (!can.ranges || rangesUnsupported ? (
               <>
                 <p className="hint">{can.ranges ? rangesUnsupported : material.notes.ranges}</p>
@@ -360,7 +391,7 @@ export function ColorEditor(props: EditorProps) {
                 ) : null}
                 {ranges.map((range, index) => (
                   <ColorRangeCard
-                    key={index}
+                    key={rangeIds[index] ?? `at-${index}`}
                     index={index}
                     range={range}
                     disabled={!editable}
@@ -400,8 +431,7 @@ export function ColorEditor(props: EditorProps) {
                     {t("Set a range by hand")}
                   </button>
                 </div>
-                {/* Only while a color range changes something is a recolored copy packaged (the note under the tabs says the same). */}
-                {recoloring && <p className="hint">{mode === "hero" ? t("The mod gets a recolored copy of this material's base-color texture.") : t("The build recolors a copy of this material's base-color image.")}</p>}
+                {!short && tabNotes[1]}
               </>
             ))}
             {step === 2 && (
@@ -426,12 +456,11 @@ export function ColorEditor(props: EditorProps) {
                     {material.notes.whole && <p className="hint">{material.notes.whole}</p>}
                   </div>
                 ) : <p className="hint">{material.notes.whole}</p>}
-                {mode === "hero" && <p className="hint">{t("For black clothes, set the tint to black or the brightness to 0%.")}</p>}
+                {!short && tabNotes[2]}
               </>
             )}
             {step === 3 && (
               <>
-                <p className="hint">{mode === "hero" ? t("The color the game multiplies this material by.") : t("The color this material's base color is multiplied by.")}</p>
                 {can.tint ? (
                   <>
                     <ColorPicker
@@ -458,7 +487,7 @@ export function ColorEditor(props: EditorProps) {
               </>
             )}
           </div>
-          <p className="hint color-steps-order">{t("Applied in this order: recolored parts first, then the whole material, then the tint on top.")}</p>
+          {!short && orderNote}
         </div>
       )}
       {materialAlsoUsed(material) && (

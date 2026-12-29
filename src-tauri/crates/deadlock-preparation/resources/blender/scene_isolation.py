@@ -23,6 +23,7 @@ The receipt lists everything so the UI can show it and let the user override.
 import json
 import re
 import numpy as np
+from refusals import Refused
 
 POLICY = 'character-scene-isolation-v1'
 IGNORED = {'CAMERA', 'LIGHT', 'EMPTY', 'LIGHT_PROBE', 'SPEAKER', 'LATTICE', 'IMAGE'}
@@ -481,7 +482,8 @@ def _bake_mirror(obj, receipt):
     matrix = obj.matrix_world.copy()
     if obj.data.users > 1:
         obj.data = obj.data.copy()
-    obj.data.transform(matrix)
+    # The shape keys hold positions of their own.
+    obj.data.transform(matrix, shape_keys=True)
     obj.data.flip_normals()
     if obj.data.has_custom_normals and hasattr(obj.data, 'normals_split_custom_set'):
         obj.data.normals_split_custom_set([(0., 0., 0.) for _ in obj.data.loops])
@@ -588,7 +590,7 @@ def isolate(bpy, imported, scene_choices=None, allow_shape_keys=False, reports=N
             receipt.mark(obj, 'excluded', 'no faces (edges or points only)')
             meshes.remove(obj)
     if not meshes:
-        raise ValueError('No renderable mesh objects were found in the source. Check that the character is not hidden from rendering.')
+        raise Refused('No renderable mesh objects were found in the source. Check that the character is not hidden from rendering.')
     # Single-user data before any per-object edit.
     seen = set()
     for obj in meshes:
@@ -653,7 +655,7 @@ def _select_character(bpy, meshes, rigs, choices, receipt, select_source_rig, re
     if choices['character']:
         chosen = next((r for r in rigs if r.name == choices['character']), None)
         if chosen is None:
-            raise ValueError('The chosen character rig is not in this source: ' + choices['character'])
+            raise Refused('The chosen character rig is not in this source: ' + choices['character'])
         primary = chosen
     elif not used:
         return meshes, None
@@ -684,7 +686,7 @@ def _select_character(bpy, meshes, rigs, choices, receipt, select_source_rig, re
     # Meshes bound to other rigs: nearby ones become loose accessories, others are set aside.
     primary_meshes = [m for m in meshes if primary in owners.get(m, set())]
     if not primary_meshes:
-        raise ValueError('The character rig ' + primary.name + ' has no meshes bound to it.')
+        raise Refused('The character rig ' + primary.name + ' has no meshes bound to it.')
     box = bounds(np.concatenate([world_points(m) for m in primary_meshes]))
     span = float(np.linalg.norm(box[1] - box[0]))
     kept = []
@@ -815,7 +817,7 @@ def _normalize(bpy, obj, rig, receipt, allow_shape_keys):
     apply_modifiers(bpy, obj, receipt, defer_shape_keys=allow_shape_keys)
     determinant = obj.matrix_world.to_3x3().determinant()
     if abs(determinant) < 1e-12:
-        raise ValueError('Object ' + obj.name + ' has a collapsed (zero) scale. Fix its scale or exclude it.')
+        raise Refused('Object ' + obj.name + ' has a collapsed (zero) scale. Fix its scale or exclude it.')
     if determinant < 0:
         # Keep armature binding: geometry moves to world space with identity transform.
         _bake_mirror(obj, receipt)
@@ -848,7 +850,7 @@ def _bind_loose(bpy, meshes, rig, receipt, keep=frozenset()):
     deform, used = _deform_weighted(meshes, rig)
     skinned = [m for m in meshes if _has_skin(m, deform)]
     if not skinned:
-        raise ValueError('No mesh is weighted to the character rig ' + rig.name + '. Weight the character or choose another rig.')
+        raise Refused('No mesh is weighted to the character rig ' + rig.name + '. Weight the character or choose another rig.')
     box = bounds(np.concatenate([world_points(m) for m in skinned]))
     height = max(float(box[1][2] - box[0][2]), 1e-6)
     source = None

@@ -146,6 +146,44 @@ fn file_stamps_follow_the_preview_image_path_rule() {
     assert!(first.modified_ms > 0);
     // Paths preview_image would refuse have none: missing, not an image, a folder.
     assert_eq!(&stamps[1..], &[None, None, None]);
+    // Another kind of file has its own endings: a model file is no picture, a picture no model file.
+    let model = temp.path().join("object.glb");
+    std::fs::write(&model, b"glTF").unwrap();
+    assert_eq!(file_stamps(&[model.clone()]), [None]);
+    let of = |path: &std::path::Path| deadlock_desktop::catalogs::file_stamps_of(&[path.to_path_buf()], deadlock_desktop::intake::AssetKind::Prop, None)[0];
+    assert_eq!(of(&model).unwrap().len, 4);
+    assert_eq!(of(&image), None);
+    // The page's word for it, and every ending an object's file may have.
+    assert!(matches!(serde_json::from_str("\"prop\"").unwrap(), deadlock_desktop::intake::AssetKind::Prop));
+    for ending in ["blend", "fbx", "gltf"] {
+        let other = model.with_extension(ending);
+        std::fs::copy(&model, &other).unwrap();
+        assert_eq!(of(&other).unwrap().len, 4, "{ending}");
+    }
+    // A glTF is stamped with the files it names: each changed, gone or back is another stamp, the same again the same one.
+    let (object, data, skin) = (temp.path().join("wand.gltf"), temp.path().join("wand 1.bin"), temp.path().join("skin.png"));
+    std::fs::write(&object, br#"{"buffers":[{"uri":"wand%201.bin"},{"uri":"data:,AAAA"}],"images":[{"uri":"skin.png"}]}"#).unwrap();
+    let at = |file: &std::path::Path, content: &[u8], seconds: u64| {
+        std::fs::write(file, content).unwrap();
+        std::fs::File::options().write(true).open(file).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds)).unwrap();
+    };
+    at(&data, b"shapes", 1_000);
+    at(&skin, b"skin", 1_000);
+    let whole = of(&object).unwrap();
+    assert_eq!(whole.len, std::fs::metadata(&object).unwrap().len() + 10);
+    assert!(whole.modified_ms < 1 << 53, "a number of the page holds it exactly");
+    at(&temp.path().join("other.bin"), b"not named", 2_000);
+    assert_eq!(of(&object), Some(whole));
+    for (file, content) in [(&data, &b"shapes"[..]), (&skin, b"skin")] {
+        // Another file copied over it, here an older one of the same size; then none at all.
+        at(file, content, 500);
+        let older = of(&object).unwrap();
+        std::fs::remove_file(file).unwrap();
+        let gone = of(&object).unwrap();
+        at(file, content, 1_000);
+        assert!(older != whole && gone != whole && gone != older, "{}", file.display());
+        assert_eq!(of(&object), Some(whole));
+    }
     // A rewritten file gets a different stamp.
     std::fs::write(&image, b"\x89PNG\r\n\x1a\nchanged").unwrap();
     assert_ne!(file_stamps(&[image])[0], Some(first));

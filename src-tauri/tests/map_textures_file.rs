@@ -38,6 +38,7 @@ fn sheet(texture: &str, name: &str, crc: u32) -> Sheet {
         width: 64,
         height: 64,
         crc32: format!("{crc:08x}"),
+        other_crc32: vec![],
         companions: vec![],
         pictures: vec![picture(&format!("{name}/1")), picture(&format!("{name}/2"))],
     }
@@ -177,6 +178,34 @@ fn apply_writes_one_file_and_an_unchanged_sheet_is_carried_over_without_a_build(
     assert_eq!(painted.carried, [A, B]);
 }
 
+/// The game's package held by another program: which sheets the game changed is not known, so the
+/// check does not name them all as changed, and a write leaves the file as it is instead of taking
+/// the pictures out of it.
+#[cfg(windows)]
+#[test]
+fn a_package_that_cannot_be_opened_is_not_a_game_with_other_sheets() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let w = world();
+    let red = w.picture("red.png", "red");
+    let blue = w.picture("blue.png", "blue");
+    w.apply(&project("First sample", &[("sheet_a/1", &red, "fill")]), &[]);
+    let written = fs::read(w.file().unwrap()).unwrap();
+    let held = fs::OpenOptions::new().read(true).share_mode(0).open(&w.place.archive).unwrap();
+    let unread = deadlock_components::unread::UNREAD;
+    let found = w.check();
+    assert_eq!(found.state, maps::CheckState::Unknown, "{found:?}");
+    assert!(found.reasons.is_empty() && found.doubt.as_deref().is_some_and(|d| d.contains(unread)), "{found:?}");
+    let second = project("Second sample", &[("sheet_b/1", &blue, "fill")]);
+    let (line, _) = w.apply(&second, &[]);
+    let line = line.unwrap();
+    assert!(line.contains(maps::NOT_APPLIED) && line.contains(unread), "{line}");
+    assert_eq!(fs::read(w.file().unwrap()).unwrap(), written);
+    drop(held);
+    w.with(|p| maps::rewrite(&w.place, p, &CancellationToken::new()));
+    assert_eq!(w.check().state, maps::CheckState::InLine);
+    assert!(w.sheet(A).is_some() && w.sheet(B).is_some(), "both projects are painted once the package opens");
+}
+
 #[test]
 fn the_later_applied_project_is_painted_and_the_same_change_of_two_projects_is_one_row() {
     let w = world();
@@ -254,6 +283,64 @@ fn a_sheet_the_game_changed_is_found_by_the_check_and_taken_out_by_the_fix() {
     again.id = first.id.clone();
     w.apply(&again, &[]);
     assert!(w.file().is_none());
+}
+
+/// The game puts other pictures on a sheet for a season, and the list knows both: the file is made
+/// again on the sheet the game has now, and nothing is left out.
+#[test]
+fn a_sheet_with_the_pictures_of_a_season_is_painted_again() {
+    let mut w = world();
+    let red = w.picture("red.png", "red");
+    w.apply(&project("First sample", &[("sheet_a/1", &red, "fill")]), &[]);
+    w.calls();
+    let usual = w.catalog.sheets[0].crc32.clone();
+    write_game(&w.root, b"sheet A in winter");
+    w.catalog.sheets[0].crc32 = format!("{:08x}", Vpk::open(&w.place.archive).unwrap().entries[A].crc);
+    w.catalog.sheets[0].other_crc32 = vec![usual];
+    for season in [&b"sheet A in winter"[..], b"the game's sheet A"] {
+        write_game(&w.root, season);
+        let found = w.check();
+        assert_eq!(found.reasons, [Reason::SheetsReady { sheets: vec![A.to_owned()] }]);
+        assert_eq!(found.rows[0].locked, None, "its pictures can still be painted");
+        let (_, painted) = w.with(|p| maps::rewrite(&w.place, p, &CancellationToken::new()));
+        assert_eq!(painted.skipped, []);
+        assert_eq!(w.calls(), [[A]]);
+        assert!(w.sheet(A).is_some());
+        assert_eq!(w.check().state, maps::CheckState::InLine);
+    }
+}
+
+/// A picture that was left out because the list did not know the game's sheet is not in the file.
+/// Once the sheet is known, the check says so, until the changes are applied.
+#[test]
+fn a_picture_left_out_with_its_sheet_is_told_once_the_sheet_is_known() {
+    let mut w = world();
+    let red = w.picture("red.png", "red");
+    let blue = w.picture("blue.png", "blue");
+    let first = project("First sample", &[("sheet_a/1", &red, "fill"), ("sheet_b/1", &blue, "fill")]);
+    w.apply(&first, &[]);
+    write_game(&w.root, b"the game's NEW sheet A");
+    w.with(|p| maps::rewrite(&w.place, p, &CancellationToken::new()));
+    assert!(w.sheet(A).is_none());
+    assert_eq!(w.check().state, maps::CheckState::InLine, "nothing to do while the sheet is not known");
+    w.catalog.sheets[0].crc32 = format!("{:08x}", Vpk::open(&w.place.archive).unwrap().entries[A].crc);
+    let found = w.check();
+    assert_eq!(found.state, maps::CheckState::OutOfLine, "{found:?}");
+    assert_eq!(found.reasons, [Reason::SheetsReady { sheets: vec![A.to_owned()] }]);
+    w.with(|p| maps::rewrite(&w.place, p, &CancellationToken::new()));
+    assert!(w.sheet(A).is_some());
+    assert_eq!(w.check().state, maps::CheckState::InLine);
+    // A picture that is no longer stored cannot be painted by a new write: nothing is asked for.
+    write_game(&w.root, b"another sheet A");
+    w.with(|p| maps::rewrite(&w.place, p, &CancellationToken::new()));
+    let red_file = w.place.state.join(maps::STORE);
+    for entry in fs::read_dir(red_file).unwrap().map(|e| e.unwrap().path()) {
+        if fs::read(&entry).unwrap() == b"red" {
+            fs::remove_file(entry).unwrap();
+        }
+    }
+    w.catalog.sheets[0].crc32 = format!("{:08x}", Vpk::open(&w.place.archive).unwrap().entries[A].crc);
+    assert_eq!(w.check().state, maps::CheckState::InLine);
 }
 
 #[test]

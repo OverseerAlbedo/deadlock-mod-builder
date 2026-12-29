@@ -87,12 +87,13 @@ describe('Prepare model frame',()=>{
     render(<Harness/>);await check();
     expect(screen.getByText('Checked')).toBeVisible();
     expect(screen.getByText(/\d+ bones · \d+ mesh(es)? · [\d,]+ vertices · 0 need a target/)).toBeVisible();
-    // The app's order; Moving parts before the matches (kept moving parts leave the matching list).
+    // The order the user sets things in, then the two places the app finds by itself.
     const tabs=within(screen.getByRole('tablist',{name:'Preparation review sections'})).getAllByRole('tab').map(tab=>tab.textContent);
-    const labels=['Body roles','Moving parts','Joint matches','Gun','Fit & review'];
+    const labels=['Gun','Moving parts','Fit & review','Body roles','Joint matches'];
     expect(tabs).toHaveLength(labels.length);
     labels.forEach((label,index)=>expect(tabs[index]!.startsWith(`${label} `)).toBe(true));
-    expect(tabs[0]).toBe('Body roles ✓');expect(tabs[2]).toBe('Joint matches ✓');expect(tabs[4]).toBe('Fit & review ✓');
+    // A place that is in order shows what is in place and the tick.
+    expect(tabs[3]).toMatch(/^Body roles \d+ of 17 found✓$/);expect(tabs[4]).toMatch(/^Joint matches [\d,]+ matched✓$/);expect(tabs[2]).toMatch(/^Fit & review .+✓$/);
   });
   it('marks the Shape keys tab when a shape key choice is needed, and Simple mode opens it',async()=>{
     native.preparationInspect.mockResolvedValue({...analysis,analysis:{...analysis.analysis,morphs:[{name:'body/Smile',mesh:'body',shape:'Smile'}]}});
@@ -111,5 +112,26 @@ describe('Prepare model frame',()=>{
     expect(cards.map(card=>(card as HTMLInputElement).value)).toEqual(['pelvis','joints','hips','scaled','scaled_joints']);
     expect(cards[3].closest('label')).toHaveTextContent(/resizes.*try it only when the other choices do not suit your character/);
     expect(screen.queryByText('Last conversion')).toBeNull();
+    // The three less used ways sit in a closed fold of the same group.
+    const fold=screen.getByText('Less used').closest('details')!;
+    expect(fold).not.toHaveAttribute('open');
+    expect(within(fold).getAllByRole('radio').map(card=>(card as HTMLInputElement).value)).toEqual(['hips','scaled','scaled_joints']);
+  });
+  it('opens the Less used fold of a group whose saved choice is in it, and its box names that choice',async()=>{
+    render(<Harness start={{...initial,preparation_options:{fit_mode:'preserve_proportions',arm_skinning:'source'}}}/>);await check();
+    fireEvent.click(screen.getByRole('tab',{name:/Fit & review/}));
+    expect(screen.getByRole('tab',{name:/^Arms & hands/})).toHaveTextContent('Your weights');
+    fireEvent.click(screen.getByRole('tab',{name:/^Arms & hands/}));
+    const fold=screen.getByText('Less used').closest('details')!;
+    expect(fold).toHaveAttribute('open');
+    expect(within(fold).getByRole('radio',{name:/Keep mapped source weights/})).toBeChecked();
+  });
+  it('opens Expert like Simple: on the place that needs a choice, else Fit & review',async()=>{
+    for(const expert of [false,true]){
+      const {unmount}=render(<Harness expert={expert}/>);await check();
+      expect(screen.getByRole('tab',{name:/Fit & review/})).toHaveAttribute('aria-selected','true');
+      expect(screen.queryByRole('tab',{name:/Body roles/,selected:true})).toBeNull();
+      unmount();
+    }
   });
 });

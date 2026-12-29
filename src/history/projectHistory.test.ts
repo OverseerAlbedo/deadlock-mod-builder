@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 import type { Project } from '../models';
-import { changeKey, HISTORY_LIMIT, MERGE_MS, ProjectHistory } from './projectHistory';
+import { changeKey, HISTORY_LIMIT, MERGE_MS, ProjectHistory, sameContent } from './projectHistory';
 
 const base = reference.cases[0].expected as unknown as Project;
 const tuned = (project: Project, kind: string, value: number): Project => ({
@@ -94,5 +94,13 @@ describe('the project history', () => {
     history.fence();
     expect(history.canUndo).toBe(false);
     expect(history.canRedo).toBe(false);
+  });
+});
+
+describe('The same content', () => {
+  it('does not depend on the order of the keys, and tells a changed, a missing and a moved value', () => {
+    const value = { a: 1, b: { c: [1, { d: null }], e: 'x' } };
+    for (const same of [{ b: { e: 'x', c: [1, { d: null }] }, a: 1 }, { ...value, none: undefined }]) expect(sameContent(value, same)).toBe(true);
+    for (const other of [{ a: 1 }, { ...value, a: 2 }, { ...value, f: false }, { a: 1, b: { c: [{ d: null }, 1], e: 'x' } }, { a: 1, b: { c: [1, { d: null }, 2], e: 'x' } }, { a: 1, b: { c: [1, {}], e: 'x' } }]) expect(sameContent(value, other)).toBe(false);
   });
 });

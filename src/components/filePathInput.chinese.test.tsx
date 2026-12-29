@@ -40,7 +40,7 @@ afterEach(async () => {
 });
 
 describe('The shared file field in Chinese', () => {
-  it('shows its Chinese label and names a refused file’s failure by its English name', async () => {
+  it('shows its Chinese label and names a refused file’s failure by it, kept in English', async () => {
     mocks.validateAssetPath.mockRejectedValue({kind:'invalid', message:'The file is not a supported gun file.'});
     await act(() => setLanguage('zh-CN'));
     render(<App/>);
@@ -53,8 +53,11 @@ describe('The shared file field in Chinese', () => {
     // The failure line shows the backend's words as they came.
     expect(await screen.findByRole('alert')).toHaveTextContent('The file is not a supported gun file.');
     expect(mocks.validateAssetPath).toHaveBeenCalledWith('C:\\Models\\notes.txt', 'weapon');
-    // The notification (what the app keeps and logs) is named by the English failure title.
-    expect(await notices().findByRole('button',{name:/Could not select gun from another file \(optional\)/})).toBeInTheDocument();
+    // The notification is named in the interface language; what the app keeps is the English failure title.
+    expect(await notices().findByRole('button',{name:/无法选择“另一文件中的枪械（可选）”/})).toBeInTheDocument();
+    await act(() => setLanguage('en'));
+    expect(notices().getByRole('button',{name:/Could not select gun from another file \(optional\)/})).toBeInTheDocument();
+    await act(() => setLanguage('zh-CN'));
     expect(screen.getByLabelText('另一文件中的枪械（可选）')).toHaveValue('');
   });
 });

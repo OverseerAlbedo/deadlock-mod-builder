@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { errorHelp, errorText, errorTranslations, withoutTranslations } from '../api';
 import { setLanguage } from '../i18n';
 import { ErrorNotice } from './Primitives';
-import { eventItems, shownBackendMessage, shownHelp, shownTitle, type AppEvent, type ErrorRecord } from './Notifications';
+import { TAKEN_CAMERA_UNREAD } from '../motion/takenTypes';
+import helpChinese from '../../src-tauri/src/troubleshooting.zh-CN.json';
+import { eventItems, shownBackendMessage, shownHelp, shownTitle, topTitle, type AppEvent, type ErrorRecord } from './Notifications';
 
 // An error of the backend carries its title and help in Chinese beside the English
 // (troubleshooting.rs `translations`). The Chinese interface draws them; English draws the
@@ -46,6 +48,25 @@ describe('error help in the interface language', () => {
     expect(go).toBeTruthy();
     fireEvent.click(screen.getByRole('button', {name:'复制支持信息'}));
     expect(writeText).toHaveBeenCalledWith([error.message, english.cause, errorText(plain)].join('\n\n'));
+  });
+  it('says why a build stopped at a pose that is turned towards a camera it could not read, in one language', async () => {
+    const sentences = helpChinese as Record<string, string>, say = (line: string) => { expect(sentences[line], line).toBeTruthy(); return sentences[line]; };
+    const cause = "One of the game's files is missing, or another program has it open. Both happen while Steam updates the game.";
+    const steps = ['Wait until Steam has finished updating the game.', 'If it still happens, let Steam verify the game files.'];
+    // The backend sends the sentence, its help and the help's Chinese; the sentence's Chinese is the page's own.
+    const stopped = {kind:'validation', message:TAKEN_CAMERA_UNREAD, details:'', help:{cause, steps, action:{label:'Open Motion', page:'motion'}},
+      translations:{'zh-CN':{help:{cause:say(cause), steps:steps.map(say), action:{label:say('Open Motion'), page:'motion'}}}}};
+    const kept: ErrorRecord = {title:stopped.message, details:'', help:errorHelp(stopped), translations:errorTranslations(stopped)};
+    const draw = () => render(<ErrorNotice {...kept} shownTitle={topTitle(kept, 'Build failed')} shownHelp={shownHelp(kept.help, kept.translations)} go={vi.fn()}/>);
+    const inEnglish = draw();
+    expect(inEnglish.container).toHaveTextContent(TAKEN_CAMERA_UNREAD);
+    expect(inEnglish.container).toHaveTextContent(cause);
+    inEnglish.unmount();
+    await act(() => setLanguage('zh-CN'));
+    const inChinese = draw();
+    // In front of it the step that stopped, as at the top of the page.
+    expect(inChinese.container).toHaveTextContent(/构建失败.*无法读取英雄选择界面的镜头/);
+    expect(inChinese.container.textContent!.replace(/Steam/g, '')).not.toMatch(/[A-Za-z]/);
   });
   it('falls back to the English piece by piece', async () => {
     await act(() => setLanguage('zh-CN'));

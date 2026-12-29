@@ -21,15 +21,18 @@ const MAX_TEXTURE: usize = 32 * 1024 * 1024;
 /// texture of 8192 × 8192 that the build takes is also shown. Keep the two equal.
 const MAX_TEXTURE_PIXELS: u64 = 64 * 1024 * 1024;
 const MAX_JSON: usize = 32 * 1024 * 1024;
-const EXPORTER: &str = include_str!("preview_export.py");
-const SOURCE_HELPERS: &str =
-    include_str!("../../deadlock-preparation/resources/blender/source_helpers.py");
-/// MMD models through the MMD Tools add-on, the same import as preparation.
-const MMD_SOURCE: &str =
-    include_str!("../../deadlock-preparation/resources/blender/mmd_source.py");
-/// Textures a staged FBX holds under shorter names, the same import as preparation.
-const STAGED_IMAGES: &str =
-    include_str!("../../deadlock-preparation/resources/blender/staged_images.py");
+/// The exporter and every module of ours that it and its helpers import, each
+/// written beside it: Blender finds no other. The third is what the message says
+/// when a script changed during the run.
+const SCRIPTS: [(&str, &str, &str); 5] = [
+    ("preview_export.py", include_str!("preview_export.py"), "Blender preview exporter script changed"),
+    ("source_helpers.py", include_str!("../../deadlock-preparation/resources/blender/source_helpers.py"), "Blender source helper script changed"),
+    ("refusals.py", include_str!("../../deadlock-preparation/resources/blender/refusals.py"), "Blender source helper script changed"),
+    // MMD models through the MMD Tools add-on, the same import as preparation.
+    ("mmd_source.py", include_str!("../../deadlock-preparation/resources/blender/mmd_source.py"), "Blender MMD import script changed"),
+    // Textures a staged FBX holds under shorter names, the same import as preparation.
+    ("staged_images.py", include_str!("../../deadlock-preparation/resources/blender/staged_images.py"), "Blender source helper script changed"),
+];
 /// The copy of an image a staged model names by `relative` when staging put
 /// it directly beside the model under a shorter name, because its path in the
 /// workspace would have been too long for Blender (deadlock-preparation
@@ -2099,13 +2102,10 @@ pub fn load_source_packet(
     let output = destination.path().join("scene.glb");
     let receipt = destination.path().join("result.json");
     let job = destination.path().join("job.json");
-    let script = destination.path().join("preview_export.py");
-    fs::write(&script, EXPORTER).map_err(err)?;
-    let helpers_script = destination.path().join("source_helpers.py");
-    fs::write(&helpers_script, SOURCE_HELPERS).map_err(err)?;
-    let mmd_script = destination.path().join("mmd_source.py");
-    fs::write(&mmd_script, MMD_SOURCE).map_err(err)?;
-    fs::write(destination.path().join("staged_images.py"), STAGED_IMAGES).map_err(err)?;
+    for (name, text, _) in SCRIPTS {
+        fs::write(destination.path().join(name), text).map_err(err)?;
+    }
+    let script = destination.path().join(SCRIPTS[0].0);
     fs::write(
         &job,
         serde_json::to_vec(&json!({"source":source,"output":output,"receipt":receipt}))?,
@@ -2163,14 +2163,10 @@ pub fn load_source_packet(
         {
             return Err(fail("Source changed during Blender preview export"));
         }
-        if bounded_file(&script, MAX_JSON, cancel)?.1 != EXPORTER.as_bytes() {
-            return Err(fail("Blender preview exporter script changed"));
-        }
-        if bounded_file(&helpers_script, MAX_JSON, cancel)?.1 != SOURCE_HELPERS.as_bytes() {
-            return Err(fail("Blender source helper script changed"));
-        }
-        if bounded_file(&mmd_script, MAX_JSON, cancel)?.1 != MMD_SOURCE.as_bytes() {
-            return Err(fail("Blender MMD import script changed"));
+        for (name, text, changed) in SCRIPTS {
+            if bounded_file(&destination.path().join(name), MAX_JSON, cancel)?.1 != text.as_bytes() {
+                return Err(fail(changed));
+            }
         }
         let dependencies = result
             .get("dependencies")

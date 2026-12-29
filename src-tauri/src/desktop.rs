@@ -82,8 +82,9 @@ async fn detect_settings(
     background(move || app.detect_settings(settings, extra_roots)).await
 }
 #[tauri::command]
-fn get_setup_status(state: AppState<'_>, settings: Settings) -> SetupStatus {
-    state.setup_status(&settings)
+async fn get_setup_status(state: AppState<'_>, settings: Settings) -> Result<SetupStatus> {
+    let app = state.inner().clone();
+    background(move || Ok(app.setup_status(&settings))).await
 }
 /// What this copy of the app was built with; the UI hides choices that are not compiled in.
 #[derive(serde::Serialize)]
@@ -180,10 +181,10 @@ async fn prebuild_warnings(state: AppState<'_>, installs: Option<bool>) -> Resul
 fn operation_durations(state: AppState<'_>) -> std::collections::BTreeMap<String, f64> {
     state.operation_durations()
 }
-/// Live per-field path checks for the Settings page (files only, no tools run).
+/// Live per-field path checks for the Settings page (files only; Blender is asked once per file, `blender_check`).
 #[tauri::command]
 async fn check_setting_fields(settings: Settings) -> Result<Vec<deadlock_tools::setup_checks::FieldCheck>> {
-    background(move || Ok(deadlock_tools::setup_checks::field_checks(&settings))).await
+    background(move || Ok(crate::blender_check::field_checks(&settings, false))).await
 }
 /// Apply every suggested path fix (Fix all on the Settings page).
 #[tauri::command]
@@ -248,7 +249,7 @@ async fn preview_source(state: AppState<'_>, path: PathBuf) -> Result<tauri::ipc
     background(move || app.preview_source(&path).map(tauri::ipc::Response::new)).await
 }
 #[tauri::command]
-async fn get_heroes(state: AppState<'_>, all_models: bool) -> Result<Vec<crate::app::HeroModel>> {
+async fn get_heroes(state: AppState<'_>, all_models: bool) -> Result<deadlock_components::unread::Listed<crate::app::HeroModel>> {
     let app = state.inner().clone();
     background(move || app.heroes(all_models)).await
 }
@@ -270,6 +271,11 @@ async fn included_physics(state: AppState<'_>, hero_path: String) -> Result<Incl
 #[tauri::command]
 async fn validate_asset_path(path: PathBuf, kind: crate::intake::AssetKind) -> Result<String> {
     background(move || crate::intake::validate_asset_path(&path, kind)).await
+}
+/// For each path, whether nothing is there now (`intake::files_gone`; no lease).
+#[tauri::command]
+async fn files_gone(paths: Vec<PathBuf>) -> Result<Vec<bool>> {
+    background(move || Ok(crate::intake::files_gone(&paths))).await
 }
 #[tauri::command]
 fn cancel_operation(state: AppState<'_>) {
@@ -394,6 +400,8 @@ pub fn run() {
             };
             let application = Arc::new(Application::with_resources(config.clone(), resources)?);
             application.begin_session();
+            // The marker takes the line of a failed allocation (`main.rs`).
+            let _ = crate::out_of_memory::watch(&application.session_marker());
             let handle = host.handle().clone();
             application.set_log_sink(Arc::new(move |entry| {
                 let _ = handle.emit("build-log", entry);
@@ -498,6 +506,7 @@ pub fn run() {
             copy_project_for_hero,
             included_physics,
             validate_asset_path,
+            files_gone,
             cancel_operation,
             get_timing_report,
             read_timing_report,
@@ -519,6 +528,7 @@ pub fn run() {
             crate::preparation::commands::preparation_save_mapping_preset,
             crate::preparation::commands::preparation_review,
             crate::preparation::commands::preparation_earlier_leg_way,
+            crate::preparation::commands::preparation_handoff_check,
             crate::preparation::commands::preparation_weapon_preview,
             crate::preparation::commands::preparation_convert,
             crate::preparation::commands::preparation_accept,
@@ -539,11 +549,13 @@ pub fn run() {
             crate::setup::commands::setup_use_toolset,
             crate::catalogs::commands::discover_components,
             crate::catalogs::commands::discover_extras,
+            crate::catalogs::commands::extras_readable,
             crate::catalogs::commands::discover_variants,
             crate::catalogs::commands::discover_weapon_models,
             crate::catalogs::commands::preview_image,
             crate::catalogs::commands::file_stamps,
             crate::catalogs::commands::preview_extra,
+            crate::catalogs::commands::app_volume_sample,
             crate::name_trace::commands::name_picture_source,
             crate::catalogs::commands::hero_scene,
             crate::catalogs::commands::replacement_color_scene,
@@ -562,6 +574,7 @@ pub fn run() {
             crate::objects::commands::prepare_reload_door,
             crate::objects::commands::ability_object_fit,
             crate::objects::commands::ability_object_motion,
+            crate::row_states::commands::row_states,
             crate::clips::commands::motion_catalog,
             crate::clips::commands::clip_fit,
             crate::clips::commands::clip_preview,
@@ -615,10 +628,12 @@ pub fn run() {
             crate::map_pictures::commands::map_sheet_thumbnails,
             crate::map_pictures::commands::map_source_size,
             crate::reset_questions::commands::log_reset_question,
+            crate::page_errors::commands::log_page_error,
             crate::vpk_slots::commands::get_vpk_slots,
             crate::vpk_slots::commands::choose_free_vpk_slot,
             crate::storage::commands::storage_report,
             crate::storage::commands::storage_clear,
+            crate::storage::commands::project_linked_by,
             crate::storage::commands::storage_find_projects
         ])
         .build(tauri::generate_context!())

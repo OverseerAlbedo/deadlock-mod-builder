@@ -1,13 +1,13 @@
 # Settings
 
 **Settings** is in the sidebar under **Tools**. It shows one section at a time;
-pick the section in the list on the left.
+pick the section in the row of six boxes at the top.
 
-Each entry says how its choices are saved:
+Each box says how its choices are saved:
 
-- **General** and **Appearance** are saved at once.
-- **Folders and tools**, **Storage** and **Advanced** wait for **Save settings**
-  (top right).
+- **General** and **Appearance**: **Saved at once**.
+- **Folders and tools**, **Storage** and **Advanced**: **Needs Save settings**.
+  The button **Save settings** is in the bar at the bottom.
 
 ![Settings, Appearance, with the theme chooser](../images/handbook-settings-themes.png)
 *Settings, Appearance: the default theme Original chosen, the filter on All.*
@@ -21,6 +21,10 @@ Each entry says how its choices are saved:
   headings and in a few notes (where else an effect is used, for example),
   names the app makes itself (clip, sound and object names) and a few notes from checks and
   steps stay in English. File, bone and material names are never translated.
+- **App volume**: how loud the app itself plays sounds, such as one you listen
+  to in [Extras → Sounds](sounds.md). **Play a voice line** plays one of the
+  game's voice lines to judge it by. Your mod's sounds and the game keep their
+  own loudness.
 - **Open new-user setup**: opens the setup guide again.
 - **Show New-user setup in the sidebar (Getting started)**: hide it once you
   know the six steps.
@@ -56,12 +60,19 @@ A theme sets the app's colors. The choice works at once and is kept.
 To pick one:
 
 1. Open **Settings → Appearance**.
-2. Use **Show** (**All**, **Dark**, **Light**, **Yours**) or **Search themes**.
+2. Use the boxes **All**, **Dark**, **Light** and **Yours**, or **Search
+   themes**.
 3. Click a theme card.
 
 **+ Customize…** makes your own theme from any theme: change each color
 (surfaces, borders, text, buttons, the accent) and watch the preview. Your
 themes are under **Yours**, with **Edit** and **Delete**.
+
+## Appearance: explanations
+
+**Explanations** is the same choice as the box at the top of the pages:
+**Full** shows the explaining text, **Short** folds it behind a **?**. See
+[Explanations: Full or Short](the-app-window.md#explanations-full-or-short).
 
 ## Appearance: effect and gradient
 
@@ -69,8 +80,8 @@ The twenty new themes draw a faint pattern (lines, dots or grain) and their
 color gradient behind the pages. The built-in themes and your own themes have
 none. Under the theme cards:
 
-- **Effect**: the theme's pattern. **Strength** is **Quiet** (the start),
-  **Medium** or **Clear**.
+- **Effect**: the theme's pattern. The boxes beside it set how strong it is:
+  **Quiet** (the start), **Medium** or **Clear**.
 - **Let the effect move slowly**: a slow drift. It stops while a build runs
   and while the window is hidden. When Windows asks for less motion
   (**Animation effects** off in Windows), the effect stands still.
@@ -108,11 +119,13 @@ clears what the app can make again.
    button. **Remove…** removes all stored data of one project; its saved project
    file stays, and installed mods are not touched.
 5. To remove several projects at once, tick them (the box at the top of the
-   list ticks every project that can be removed) and click **Remove selected…**.
-   One question lists them with their size together; each is removed as
-   **Remove…** removes one. The project that is open and one with a build lock
-   cannot be ticked. If you cancel, what was removed before stays removed, and a
-   line in **Storage** says how many projects went.
+   list ticks every project that can be removed) and click **Remove
+   selected…**. One question lists them with their size together; each is
+   removed as **Remove…** removes one. The project that is open and one with a
+   build lock cannot be ticked. A project whose files another saved project
+   uses is not removed either; the message names the reason. If you cancel,
+   what was removed before stays removed, and a line in **Storage** says how
+   many projects went.
 
 Choices kept with Save settings:
 

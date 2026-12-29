@@ -4,6 +4,8 @@ import { m, t, useT } from "../i18n";
 import { ExtraIcon } from "./Icons";
 import { duration } from "./models";
 import { previewError } from "./media";
+import { appOutput } from "../appVolume";
+import { peaksOf } from "./soundEdit";
 
 /** The player's accessible names per `label` (the label stays English: callers and tests key on it). */
 const NAMES: Record<string, { seek: string; play: string; pause: string }> = {
@@ -88,18 +90,7 @@ export function AudioPlayer({
         .then((decoded) => {
           if (disposed) return;
           setBuffer(decoded);
-          const bins = 84,
-            values = new Array<number>(bins).fill(0);
-          for (let c = 0; c < decoded.numberOfChannels; c++) {
-            const samples = decoded.getChannelData(c);
-            for (let i = 0; i < bins; i++) {
-              const from = Math.floor((i * samples.length) / bins),
-                to = Math.floor(((i + 1) * samples.length) / bins);
-              for (let n = from; n < to; n++)
-                values[i] = Math.max(values[i], Math.abs(samples[n]));
-            }
-          }
-          setPeaks(values);
+          setPeaks(peaksOf(decoded, 84));
         })
         .catch((e) => {
           if (!disposed) setError(previewError(e));
@@ -154,7 +145,8 @@ export function AudioPlayer({
       node.buffer = buffer;
       level.gain.value = volumeRef.current / 100;
       limiter.curve = new Float32Array([-1, 1]);
-      node.connect(level).connect(limiter).connect(ctx.destination);
+      // The row's own Volume (for the build) and the limiter first; the app volume only at the output.
+      node.connect(level).connect(limiter).connect(appOutput(ctx));
       source.current = node;
       gain.current = level;
       clip.current = limiter;

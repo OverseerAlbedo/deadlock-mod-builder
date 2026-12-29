@@ -12,14 +12,15 @@ it.
 
 ## The groups
 
-The row of chips at the top opens one group at a time. Each chip shows the
-current choice.
+The row of small boxes at the top opens one group at a time. Each box shows the
+current choice. A group's choices are cards with a small drawing of what they
+do; the ones you rarely need are under **Less used**.
 
-| Chip | Heading | What it decides | Help with the choice |
+| Box | Heading | What it decides | Help with the choice |
 | --- | --- | --- | --- |
-| **Proportions** | **Model fitting** | Your model's own body shape, or the hero's, and whose arm lengths. | [Model fitting](choose-model-fitting.md), [Own arms](choose-own-arms.md) |
+| **Proportions** | **Model fitting** | Your model's own body shape, or the hero's, whose arm lengths, and the Character size. | [Model fitting](choose-model-fitting.md), [Own arms](choose-own-arms.md) |
 | **Feet** | **Feet on the floor** | How the soles reach the floor. | [Feet on the floor](choose-feet-on-the-floor.md) |
-| **Legs** | **Leg joints** | Where the hips, knees and ankles go, and Smoother hips (recommended; the chip shows whether it is on). | [Leg joints](choose-leg-joints.md) |
+| **Legs** | **Leg joints** | Where the hips, knees and ankles go, and Smoother hips (recommended; the box shows whether it is on). | [Leg joints](choose-leg-joints.md) |
 | **Arms & hands** | **Arm skinning** | Arm weights, arm alignment and fingers. | See below |
 | **Face in the game** | **Face in the game** (Beta) | Whether the mouth and eyes follow the hero's. | See below |
 
@@ -29,9 +30,9 @@ of your model is kept is chosen on its own tab:
 
 ## Arms & hands
 
-- **Smooth twist weights (reference style)** or **Keep mapped source
-  weights**: how arm movement spreads over the hero's twist bones. Take the
-  first.
+- **Smooth twist weights (reference style)** or, under **Less used**, **Keep
+  mapped source weights**: how arm movement spreads over the hero's twist
+  bones. Take the first.
 - **Bend fingers like the hero (recommended)**: the hero's grip closes your
   model's fingers around the gun.
 - **Maximum skin influences**: leave it at 4.
@@ -50,8 +51,8 @@ lengths and finger joints, and one line says so.
 ## Face in the game (Beta)
 
 This group says what can move on your model's face during a match. It carries
-the label **Beta**: it is new in this version and may not look right on every
-model. Everything in it is off until you tick it.
+the label **Beta**: it may not look right on every model. Everything in it is
+off until you tick it.
 
 - **Mouth**: tick **Mouth follows …'s jaw** (with your hero's name). Your
   model's jaw bone then moves with the hero's jaw. The mouth opens only if your
@@ -114,7 +115,7 @@ otherwise leave it still:
   closes it less. Choosing it needs a new conversion.
 - After **Prepare model**, if your character's eyes sit more than 5 inches from
   his, the **Eyes** and **Blink** rows show **Not used** with the distance,
-  unticked and greyed. **Prepare model** then converts the model once more with
+  unticked and grayed. **Prepare model** then converts the model once more with
   the eyes and lids following the head, so a far fit takes one more pass, and
   the build leaves out the eyes the app moves and the blink; the mouth still
   moves. The two rows stay so until the next **Prepare model**, whatever else
@@ -133,16 +134,21 @@ about 3 MB. For every other hero the rows stay as described above.
 
 ## Last conversion
 
-After preparing, the card **Last conversion** says what the fit measured: how
-far the knees are from the hero's, how long the thighs and shins became, and,
-with own arms, how wide the shoulders are.
+After preparing, **Last conversion** at the left of the bar at the bottom says
+what the fit measured. With **Legs** open it is how far the knees are from the
+hero's and how long the thighs and shins became; with **Proportions** or
+**Arms & hands** open and own arms, how wide the shoulders are.
 
 ## The buttons
+
+They are in the bar at the bottom. While the prepared model is in use and
+nothing changed, they are on the card **What Prepare model confirms**.
 
 - **Check for problems**: looks for problems without converting. Each problem
   has **Open section**. Some problems have a one-click fix, such as **Refresh
   the matches** or **Use the detected groups**.
-- **Prepare model again**: prepares with the current choices.
+- **Prepare model** (on the card **Prepare model again**): prepares with the
+  current choices.
 
 **Check for problems** can also suggest a better choice without stopping you,
 for example a Leg joints choice when your model's pelvis bone sits away from

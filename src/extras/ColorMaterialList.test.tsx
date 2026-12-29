@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ColorMaterialList, rowLine, stateLine, visibleGroups, yourColor } from "./ColorMaterialList";
 import { ALSO_USED_BY_MODELS } from "../components/ReachBadge";
 import type { ColorMaterial } from "./colorAdapter";
@@ -87,5 +87,22 @@ describe("Colors material list", () => {
       expect([...row.querySelectorAll("small")].map((s) => s.textContent).join(" ")).not.toMatch(/Also used/);
     }
     expect(within(list).getByRole("option", { name: /a_coat/ }).querySelector(".color-row-line small")).toHaveTextContent("Saturation");
+  });
+});
+
+describe("ColorMaterialList's pointing note", () => {
+  const NOTE = "Point at a material to see it light up on the character. Pointing at a part of the character marks its material here.";
+  const list = () => render(<ColorMaterialList materials={many} mode="hero" selected="" select={vi.fn()} filter="all" setFilter={vi.fn()} query="" setQuery={vi.fn()} thumbnails={{}} seen={vi.fn()} point={vi.fn()} />);
+  afterEach(() => localStorage.removeItem("dmb.explanations"));
+  it("shows in Full and folds behind a ? in Short", () => {
+    localStorage.setItem("dmb.explanations", "full");
+    const { unmount } = list();
+    expect(screen.getByText(NOTE)).toBeVisible();
+    unmount();
+    localStorage.setItem("dmb.explanations", "short");
+    list();
+    expect(screen.queryByText(NOTE)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Explanation" }));
+    expect(screen.getByRole("note")).toHaveTextContent(NOTE);
   });
 });

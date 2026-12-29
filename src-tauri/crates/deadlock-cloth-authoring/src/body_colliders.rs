@@ -194,9 +194,12 @@ pub fn leg_colliders_with(d: &Dmx, clear: &Clearance, twins: &std::collections::
     let meshes = surface::mesh_data(d)?;
     let mut out = vec![];
     let arms = arm_capsules(skeleton, twins);
+    // The neck on the hero's own bones too (`hero_bones::HeroBones`).
+    let hero = deadlock_preparation::hero_bones::HeroBones::new(skeleton);
+    let neck = (hero.name(NECK.0).unwrap_or(NECK.0), hero.name(NECK.1).unwrap_or(NECK.1), NECK.2);
     let named = |list: &[(&str, &str, f64)]| list.iter().map(|&(b, t, s)| (b.to_string(), t.to_string(), s, false)).collect::<Vec<_>>();
     let arms = arms.into_iter().map(|(b, t, s)| (b, t, s, true));
-    for (bone, tip, start, arm) in named(&LEGS).into_iter().chain(named(&[NECK])).chain(arms) {
+    for (bone, tip, start, arm) in named(&LEGS).into_iter().chain(named(&[neck])).chain(arms) {
         let (bone, tip) = (bone.as_str(), tip.as_str());
         let (Some(&index), Some(&tip_index)) = (lookup.get(bone), lookup.get(tip)) else { continue };
         let joint = |i: usize| -> V { std::array::from_fn(|row| state.world[i][row][3]) };
@@ -280,7 +283,7 @@ fn head_collider(
 ) -> Result<Option<ColliderProposal>> {
     let skeleton = &surface::binds(d)?.skeleton;
     let lookup = skeleton.indices();
-    let Some(&head) = lookup.get("head") else { return Ok(None) };
+    let Some(head) = deadlock_preparation::hero_bones::HeroBones::new(skeleton).bone("head") else { return Ok(None) };
     let joint = |i: usize| -> V { std::array::from_fn(|row| state.world[i][row][3]) };
     let up = match lookup.get("pelvis") {
         Some(&pelvis) if norm(sub(joint(head), joint(pelvis))) > 1e-3 => {
@@ -339,7 +342,7 @@ fn head_collider(
             }
         }
     }
-    Ok(best.map(|(radius, ends)| proposal(state, head, "head", "head", ends, radius)))
+    Ok(best.map(|(radius, ends)| proposal(state, head, &skeleton.names[head], &skeleton.names[head], ends, radius)))
 }
 
 /// A capsule on `bone` between two model-space points, stored in the bone's
@@ -395,8 +398,8 @@ fn hip_colliders(
     let joint = |i: usize| -> V { std::array::from_fn(|row| state.world[i][row][3]) };
     let (hip_l, hip_r) = (joint(left), joint(right));
     let thigh = (norm(sub(joint(knee_l), hip_l)) + norm(sub(joint(knee_r), hip_r))) / 2.;
-    let up = match lookup.get("head") {
-        Some(&head) if norm(sub(joint(head), joint(pelvis))) > 1e-3 => {
+    let up = match deadlock_preparation::hero_bones::HeroBones::new(skeleton).bone("head") {
+        Some(head) if norm(sub(joint(head), joint(pelvis))) > 1e-3 => {
             let v = sub(joint(head), joint(pelvis));
             v.map(|x| x / norm(v))
         }
@@ -521,19 +524,24 @@ fn torso_colliders(
     cancel: &CancellationToken,
 ) -> Result<Vec<ColliderProposal>> {
     let skeleton = &surface::binds(d)?.skeleton;
-    let lookup = skeleton.indices();
-    let (Some(&pelvis), Some(&left), Some(&right)) = (lookup.get("pelvis"), lookup.get("leg_upper_L"), lookup.get("leg_upper_R")) else {
+    // The hero's bones as the arms are found (`hero_bones::HeroBones`): the
+    // plain name, else the body role, else the one bone behind one word, so a
+    // hero whose upper body is named behind a word (Baba) gets the capsules
+    // along her own spine. The pelvis is the body role's, where Prepare model
+    // puts the model's hips.
+    let hero = deadlock_preparation::hero_bones::HeroBones::new(skeleton);
+    let (Some(pelvis), Some(left), Some(right)) = (hero.bone("pelvis"), hero.bone("leg_upper_L"), hero.bone("leg_upper_R")) else {
         return Ok(vec![]);
     };
     let joint = |i: usize| -> V { std::array::from_fn(|row| state.world[i][row][3]) };
-    let up = match lookup.get("head") {
-        Some(&head) if norm(sub(joint(head), joint(pelvis))) > 1e-3 => {
+    let up = match hero.bone("head") {
+        Some(head) if norm(sub(joint(head), joint(pelvis))) > 1e-3 => {
             let v = sub(joint(head), joint(pelvis));
             v.map(|x| x / norm(v))
         }
         _ => [0., 0., 1.],
     };
-    let spine: Vec<usize> = skeleton.names.iter().enumerate().filter(|(_, n)| n.starts_with("spine_")).map(|(i, _)| i).collect();
+    let spine: Vec<usize> = hero.spine();
     let height = |i: usize| dot(sub(joint(i), joint(pelvis)), up);
     let Some(&top) = spine.iter().max_by(|&&a, &&b| height(a).total_cmp(&height(b))) else { return Ok(vec![]) };
     let lateral = sub(joint(left), joint(right));

@@ -42,6 +42,20 @@ fn find_on_path(name: &str) -> Option<PathBuf> {
             .find(|p| p.is_file())
     })
 }
+/// The installed game, where no archive is chosen yet: the first whose archive looks like one. Where none does, only
+/// the folder is taken (if none is chosen), whose check says what is wrong with its archive.
+fn take_game(result: &mut Settings, games: &[PathBuf]) {
+    if !result.pak.is_empty() {
+        return;
+    }
+    let pak = |game: &PathBuf| game.join(crate::setup_checks::DEADLOCK_PAK);
+    if let Some(game) = games.iter().find(|game| crate::setup_checks::offers_archive(&pak(game))) {
+        result.deadlock = game.to_string_lossy().into_owned();
+        result.pak = pak(game).to_string_lossy().into_owned();
+    } else if let Some(game) = games.iter().find(|game| result.deadlock.is_empty() && pak(game).is_file()) {
+        result.deadlock = game.to_string_lossy().into_owned();
+    }
+}
 pub fn detect(
     settings: &Settings,
     extra_roots: &[PathBuf],
@@ -81,6 +95,7 @@ pub fn detect(
         }
     }
     steam.extend(roots.iter().cloned());
+    let mut games = vec![];
     let install = Regex::new(r#""installdir"\s*"([^"\\/]+)""#).expect("constant regex");
     for location in &steam {
         cancel.check()?;
@@ -103,14 +118,10 @@ pub fn detect(
             } else {
                 "Deadlock".into()
             };
-            let game = library.join("steamapps/common").join(name);
-            let pak = game.join("game/citadel/pak01_dir.vpk");
-            if pak.is_file() && result.pak.is_empty() {
-                result.deadlock = game.to_string_lossy().into_owned();
-                result.pak = pak.to_string_lossy().into_owned();
-            }
+            games.push(library.join("steamapps/common").join(name));
         }
     }
+    take_game(&mut result, &games);
     if !result.pak.is_empty() && result.deadlock.is_empty() {
         let pak = Path::new(&result.pak);
         if let Some(parent) = pak.parent() {
@@ -381,6 +392,38 @@ pub fn model_status(settings: &Settings) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Of the games in Steam's libraries, the first whose archive looks like one. Where none does, the folder is
+    /// found, whose check says what is wrong with it, and no archive is chosen.
+    #[test]
+    fn a_game_whose_archive_is_another_kind_of_file_is_found_without_the_archive() {
+        let t = tempfile::tempdir().unwrap();
+        let game = |name: &str, bytes: &[u8]| {
+            let root = t.path().join(name);
+            fs::create_dir_all(root.join("game/citadel")).unwrap();
+            fs::write(root.join("game/citadel/pak01_dir.vpk"), bytes).unwrap();
+            root
+        };
+        let good = [0x55aa_1234_u32, 1, 1].iter().flat_map(|v| v.to_le_bytes()).chain([0]).collect::<Vec<u8>>();
+        let (bad, right, gone) = (game("bad", b"this is no archive, only a text"), game("right", &good), t.path().join("gone"));
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        let taken = |before: &Settings, games: &[&PathBuf]| {
+            let mut found = before.clone();
+            take_game(&mut found, &games.iter().map(|g| g.to_path_buf()).collect::<Vec<_>>());
+            (found.deadlock, found.pak)
+        };
+        let empty = Settings::default();
+        let theirs = (text(&right), text(&right.join("game/citadel/pak01_dir.vpk")));
+        assert_eq!(taken(&empty, &[&gone, &right, &bad]), theirs);
+        assert_eq!(taken(&empty, &[&gone, &bad, &right]), theirs);
+        assert_eq!(taken(&empty, &[&gone, &bad]), (text(&bad), String::new()));
+        assert_eq!(taken(&empty, &[&gone]), (String::new(), String::new()));
+        // A folder that is chosen stays, and so does an archive.
+        let chosen = Settings { deadlock: "D:/chosen".into(), ..Settings::default() };
+        assert_eq!(taken(&chosen, &[&bad]), ("D:/chosen".into(), String::new()));
+        let chosen = Settings { pak: "D:/chosen/pak01_dir.vpk".into(), ..Settings::default() };
+        assert_eq!(taken(&chosen, &[&right]), (String::new(), "D:/chosen/pak01_dir.vpk".into()));
+    }
 
     #[test]
     #[cfg(windows)]

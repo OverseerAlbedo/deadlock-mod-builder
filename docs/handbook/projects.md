@@ -15,14 +15,16 @@ The four buttons are in the top bar:
 - **Save as…** saves it under a new name or in another folder. To another
   file it saves a copy that is a project of its own: the copy does not share
   the prepared model of the project it was saved from, so prepare the model
-  again for the copy. Its ability objects, reload door and clips made from
+  again for the copy. Its gun, ability objects, reload door and clips made from
   your animation keep their choices but not what was prepared for them:
   prepare those again too. The project you saved it from and its files stay
   as they were.
 
-A dot ● next to the project's name means there are unsaved changes. When you
-close the window with unsaved changes, the app asks **Close without saving**
-or **Keep editing**.
+A dot ● next to the project's name means there are unsaved changes; it goes
+when Undo brings you back to what is saved. When a model file or a turn you
+chose on **Prepare model** is not checked yet, saving does not keep it: a line
+**Project saved** under Notifications says so. When you close the window with
+unsaved changes, the app asks **Close without saving** or **Keep editing**.
 
 Keys: **Ctrl+S** saves, **Ctrl+Shift+S** saves as, **Ctrl+O** opens and
 **Ctrl+N** starts a new project.
@@ -37,13 +39,23 @@ again. The keys are **Ctrl+Z** (Undo) and **Ctrl+Y** or **Ctrl+Shift+Z**
 
 - A slider drag is one step. Up to 100 steps are kept.
 - Undo stops at the last preparation, Analyze or build, and when you open or
-  start a project.
+  start a project or choose another hero. A check of the model that a change on
+  **Prepare model** starts does not stop it.
 - Settings are not part of a project, so they are not undone.
 
 ## The project's name
 
 The **Project name** field is on **Character & model**. Start with a letter or
 a number, in any language; use up to 41 characters, without `\ / : * ? " < > |`.
+
+## Choose another hero
+
+You can also change the hero of the open project on **Character & model**. The
+choices about your model stay: body roles, moving parts, fit, the gun file,
+materials and the Physics & preview settings. What belongs to the hero is made
+or chosen again: the joint matches, the mesh mapping, the gun's fit and the
+movement of the face. To keep the project for the first hero, make a copy
+instead (see below).
 
 ## Customization presets
 

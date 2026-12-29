@@ -14,12 +14,17 @@ import { nameList } from "../build/words";
 import { changeCustomization } from "../components/customization";
 import { ReachBadge } from "../components/ReachBadge";
 import { ReachNotice } from "../components/ReachNotice";
+import { Explain } from "../studio/Explanations";
 import { kindBadge } from "../components/reach";
 import { useAcceptedNotices } from "../components/reachNotices";
 import { megabytes } from "../build/installedModsText";
 import { APPLY_MAPS_WORDS, MapsLine, MapTexturesNotice, mapsOutOfLine, mapWrite, refreshMapTexturesFile, useMapTexturesFile } from "../build/mapTexturesCheck";
 import { findPicture, placesShort, placesText, pictureLabel, useMapPictureList } from "../build/MapTexturesRow";
+import { isRefusal } from "../build/writeFailure";
+import { ListFailure, NotReadAnew } from "./ListFailure";
+import { FILE_GONE, fileIsThere, GONE_REPLACE, isFileGone } from "./goneFiles";
 import { statusSentence } from "./ItemsApply";
+import { showMapReason } from "./viewOnlyReasons";
 import "./items.css";
 import "./mapTextures.css";
 
@@ -58,6 +63,8 @@ type Group = "all" | "hideout" | "match_map";
 const listed = (picture: MapPicture) => !picture.notes.includes("unverified");
 /** The project's map rows. */
 const rowsOf = (project: Project): MapTextureRow[] => project.customization.map_textures ?? [];
+/** A row Apply would use whose picture file is not on the disk (the page asks): nothing of the project is applied then. */
+export const mapFileGone = (project: Project, row: MapTextureRow) => Boolean(project.customization.enabled) && row.enabled !== false && isFileGone(row.source);
 const fold = (value: string) => value.toLowerCase();
 
 // The thumbnails, kept per sheet for the session (one decode per sheet in the backend).
@@ -89,29 +96,68 @@ const pictureUrl = (data: Uint8Array | ArrayBuffer) => {
 // The user's pictures as they will be painted (the fit applied), kept per picture, file and fit: the chosen
 // entry's panel puts its preview here, the list asks for the rest, one at a time.
 const yoursKept = new Map<string, string>();
+/** The size and time of each kept picture's file when it was read (`api.fileStamps`), and how often a file was read again. */
+const yoursStamps = new Map<string, string>();
+const yoursAgain = new Map<string, number>();
+const yoursReading = new Set<string>();
 const yoursAsked = new Set<string>();
 const yoursListeners = new Set<() => void>();
 let yoursQueue: Promise<unknown> = Promise.resolve();
 const yoursKey = (id: string, source: string, fit: MapFit) => `${id}\n${source}\n${fit}`;
-function keepYours(key: string, url: string) { yoursKept.set(key, url); for (const listener of yoursListeners) listener(); }
+function keepYours(key: string, url: string, stamp: string | null) { yoursKept.set(key, url); if (stamp) yoursStamps.set(key, stamp); else yoursStamps.delete(key); for (const listener of yoursListeners) listener(); }
 /** Tests: forget the kept pictures. */
-export function forgetMapYours() { yoursKept.clear(); yoursAsked.clear(); }
+export function forgetMapYours() { yoursKept.clear(); yoursAsked.clear(); yoursStamps.clear(); yoursAgain.clear(); yoursReading.clear(); }
+async function stampsOf(sources: string[]): Promise<(string | null)[]> {
+  try { const found = await api.fileStamps(sources); return sources.map((_, i) => (found[i] ? `${found[i].len}:${found[i].modified_ms}` : null)); } catch { return sources.map(() => null); }
+}
+/** The kept pictures of `rows` whose file was saved again since it was read, read anew: the old one is drawn until the new
+ * one is there, and stays when it cannot be read now (asked for again next time). True when one is new. */
+async function readYoursAgain(rows: MapTextureRow[]): Promise<boolean> {
+  const wanted = rows.flatMap(row => {
+    if (!row.source) return [];
+    const fit = row.fit ?? "fill", key = yoursKey(row.picture, row.source, fit);
+    return yoursKept.has(key) && !yoursReading.has(key) ? [{ id: row.picture, source: row.source, fit, key }] : [];
+  });
+  if (!wanted.length) return false;
+  for (const { key } of wanted) yoursReading.add(key);
+  let changed = false;
+  try {
+    const stamps = await stampsOf(wanted.map(row => row.source));
+    for (const [i, { id, source, fit, key }] of wanted.entries()) {
+      if (!stamps[i] || yoursStamps.get(key) === stamps[i]) continue;
+      try {
+        // As large as the chosen entry's panel draws it.
+        const png = await api.mapPicturePreview(id, source, fit, 256), url = png && png.byteLength ? pictureUrl(png) : "";
+        if (!url) continue;
+        yoursAgain.set(source, (yoursAgain.get(source) ?? 0) + 1);
+        keepYours(key, url, stamps[i]);
+        changed = true;
+      } catch { /* the old one stays */ }
+    }
+  } finally { for (const { key } of wanted) yoursReading.delete(key); }
+  return changed;
+}
 /** A changed entry's own picture in the list (the fit applied), from the panel's preview or asked once. */
 function YoursThumb({ id, source, fit }: { id: string; source: string; fit: MapFit }) {
   const key = yoursKey(id, source, fit);
   const [, setSeen] = useState(0);
+  // Not there now: asked for when it is back.
+  const gone = isFileGone(source);
   useEffect(() => {
     const listener = () => setSeen(n => n + 1);
     yoursListeners.add(listener);
-    if (!yoursKept.has(key) && !yoursAsked.has(key)) {
+    if (!gone && !yoursKept.has(key) && !yoursAsked.has(key)) {
       yoursAsked.add(key);
-      yoursQueue = yoursQueue.then(() => api.mapPicturePreview(id, source, fit, 64)).then(png => {
+      yoursQueue = yoursQueue.then(async () => {
+        const [stamp] = await stampsOf([source]);
+        const png = await api.mapPicturePreview(id, source, fit, 64);
         const url = png && png.byteLength ? pictureUrl(png) : "";
-        if (url) keepYours(key, url);
-      }).catch(() => undefined);
+        if (url) keepYours(key, url, stamp);
+        else yoursAsked.delete(key);
+      }).catch(() => { yoursAsked.delete(key); });
     }
     return () => { yoursListeners.delete(listener); };
-  }, [key, id, source, fit]);
+  }, [key, id, source, fit, gone]);
   const url = yoursKept.get(key);
   return <span className="map-thumb yours">{url && <img src={url} alt=""/>}</span>;
 }
@@ -149,7 +195,7 @@ function useThumbnails(list: MapPictureList | null): Map<string, string> {
         try {
           const packed = await Promise.resolve().then(() => api.mapSheetThumbnails(sheet.texture, 64));
           for (const [id, png] of packed ? packedThumbnails(packed) : []) { const url = pictureUrl(png); if (url) thumbs.set(id, url); }
-        } catch { /* that sheet keeps its blank squares */ }
+        } catch { asked.delete(sheet.texture); /* its squares stay blank until the tab opens again */ }
         if (alive) setFilled(n => n + 1);
       }
     })();
@@ -159,12 +205,12 @@ function useThumbnails(list: MapPictureList | null): Map<string, string> {
 }
 
 /** The project's map rows against what is applied on this PC: asked at once for a new project and when its
- * rows change, again when an operation ends (the question reads only). `refresh` resolves once it is in. */
+ * rows change or a file of theirs goes or is back, again when an operation ends (the question reads only). `refresh` resolves once it is in. */
 function useMapsProjectState(project: Project, disabled: boolean) {
   const [state, setState] = useState<MapProjectState | null>(null);
   const projectRef = useRef(project);
   projectRef.current = project;
-  const rows = JSON.stringify([project.id, rowsOf(project)]);
+  const rows = JSON.stringify([project.id, rowsOf(project), rowsOf(project).filter(row => mapFileGone(project, row)).length]);
   const count = useRef(0);
   const refresh = useCallback((): Promise<void> => {
     const mine = ++count.current;
@@ -212,19 +258,28 @@ function fitWords(fit: MapFit, frameRatio: number, pictureRatio: number | null):
 
 interface Entry { sheet: MapSheet; picture: MapPicture }
 
-export function MapTextures({ project, update, disabled, expert, waiting = "" }: {
+export function MapTextures({ project, update, disabled, expert, waiting = "", openSetup }: {
   project: Project; update: (project: Project) => void; disabled: boolean; expert: boolean;
   /** Why the buttons wait while `disabled` (the words the page uses for that wait). */
-  waiting?: string;
+  waiting?: string; openSetup?: () => void;
 }) {
   useT();
   const zh = useLanguage() === "zh-CN";
-  const list = useMapPictureList();
+  const { list, error, loading, again } = useMapPictureList();
   const thumbnails = useThumbnails(list);
-  const { check, working } = useMapTexturesFile();
+  const { check, working, line: written } = useMapTexturesFile();
   // The file's check (its sheets count in the size after applying); read only, asked once when not in yet.
   useEffect(() => { if (!check) void refreshMapTexturesFile(); }, [check]);
   const { state, refresh } = useMapsProjectState(project, disabled);
+  // The tab opens, or the window is back: a picture may have been painted in another program meanwhile, and is not the applied one then.
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  useEffect(() => {
+    const back = () => void readYoursAgain(rowsOf(projectRef.current)).then(changed => { if (changed) void refreshRef.current(); });
+    back();
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<Group>("all");
   const [changedOnly, setChangedOnly] = useState(false);
@@ -280,6 +335,7 @@ export function MapTextures({ project, update, disabled, expert, waiting = "" }:
   async function replace(entry: Entry) {
     const path = await openFor("map-picture", { title: t("Choose your picture for {picture}", { picture: pictureLabel(entry.picture, zh) }), multiple: false, filters: [{ name: t("PNG or JPEG picture"), extensions: ["png", "jpg", "jpeg"] }] }).catch(() => null);
     if (typeof path !== "string") return;
+    fileIsThere(path);
     const current = rowsOf(projectRef.current);
     const row = current.find(r => r.picture === entry.picture.id);
     setRows(row ? current.map(r => r === row ? { ...r, source: path } : r) : [...current, { picture: entry.picture.id, source: path }]);
@@ -304,13 +360,14 @@ export function MapTextures({ project, update, disabled, expert, waiting = "" }:
   const pending = state?.not_applied ?? 0;
   const status = busy ? t("Applying…") : state === null ? "" : pending > 0
     ? tp(pending, { one: "{count} change not applied yet · the map textures file after applying: about {size}", other: "{count} changes not applied yet · the map textures file after applying: about {size}" }, { size: megabytes(total) })
-    // Never "applied" over a taken-back line, or while the file is missing, changed or out of date (its notice says so).
-    : taken.length > 0 || mapsOutOfLine(check) ? "" : rows.length > 0 ? t("Every map texture change of this project is applied.") : t("This project changes no map picture.");
+    // Never "applied" over a taken-back line, or while the file is missing, changed or out of date (its notice says so), could not be checked,
+    // or was not written just now.
+    : taken.length > 0 || mapsOutOfLine(check) || check?.state === "unknown" || isRefusal(written) ? "" : rows.length > 0 ? t("Every map texture change of this project is applied.") : t("This project changes no map picture.");
   const labelOf = (id: string) => { const found = findPicture(list, id); return found ? pictureLabel(found.picture, zh) : id; };
   const bar = <div className="items-apply-bar" role="group" aria-label={t(APPLY_MAPS_WORDS)}>
     <div className="items-apply-row">
       <button type="button" className="primary" disabled={disabled || busy || rows.length === 0} onClick={() => void apply()}>{busy ? t("Applying…") : t(APPLY_MAPS_WORDS)}</button>
-      <p><strong role="status">{statusSentence(status, zh)}</strong>{zh || !status ? "" : " "}{t("Writes the app’s map textures file again from the map texture changes of all your projects. No hero mod is built again.")}</p>
+      <p><strong role="status">{statusSentence(status, zh)}</strong>{zh || !status ? "" : " "}<Explain>{t("Writes the app’s map textures file again from the map texture changes of all your projects. No hero mod is built again.")}</Explain></p>
       {disabled && !busy && waiting && <small className="items-apply-wait" role="status">{waiting}</small>}
     </div>
     {taken.length > 0 && <div className="items-apply-row">
@@ -339,7 +396,8 @@ export function MapTextures({ project, update, disabled, expert, waiting = "" }:
         <span className="map-row-text">
           <b>{row && <i className="map-changed-dot" aria-hidden="true"/>}{pictureLabel(entry.picture, zh)}</b>
           <small>{placesShort(entry.picture, zh, 3)}</small>
-          {locked && <small className="map-locked">{list?.states[entry.sheet.texture]?.state === "locked" ? (list.states[entry.sheet.texture] as { reason: string }).reason : ""}</small>}
+          {row && mapFileGone(project, row) && <small className="map-locked">{t(FILE_GONE)}</small>}
+          {locked && <small className="map-locked">{list?.states[entry.sheet.texture]?.state === "locked" ? showMapReason((list.states[entry.sheet.texture] as { reason: string }).reason) : ""}</small>}
         </span>
       </button>
       {companions.map(note => <small key={note} className="map-entry-note">{note}</small>)}
@@ -352,6 +410,9 @@ export function MapTextures({ project, update, disabled, expert, waiting = "" }:
       </span>
     </li>;
   };
+  // Under the notice nothing can be used: a list that failed is then said above it.
+  const opened = acceptedReach.includes("every-match") || held;
+  const failure = (alone = false) => <ListFailure title={t("The list of map pictures could not be read")} error={error} loading={loading} again={again} openSetup={openSetup} alone={alone}/>;
   const layout = <div className="map-layout">
     <section className="map-library" aria-label={t("Map pictures")}>
       <div className="map-filter">
@@ -362,7 +423,7 @@ export function MapTextures({ project, update, disabled, expert, waiting = "" }:
           <button type="button" className="map-chip" aria-pressed={changedOnly} onClick={() => setChangedOnly(v => !v)}>{t("Changed only")}</button>
         </div>
       </div>
-      {!list ? <p className="muted">{t("Reading the list of map pictures…")}</p> : <>
+      {!list ? error !== null ? opened && failure() : <p className="muted">{t("Reading the list of map pictures…")}</p> : <>
         {groups.map(([value, label]) => {
           const inGroup = shown.filter(entry => entry.sheet.group === value);
           if (!inGroup.length) return null;
@@ -372,23 +433,24 @@ export function MapTextures({ project, update, disabled, expert, waiting = "" }:
           </div>;
         })}
         {shown.length === 0 && <p className="muted">{t("No map picture matches.")}</p>}
+        {error !== null && <NotReadAnew error={error} loading={loading} again={again} openSetup={openSetup}/>}
         {unlisted > 0 && <details className="map-more"><summary>{t("More kinds exist: not in this version")}</summary>
           <p>{tp(unlisted, { one: "{count} more picture: where the game shows it is not checked yet.", other: "{count} more pictures: where the game shows them is not checked yet." })}</p></details>}
       </>}
     </section>
     <aside className="map-inspector" aria-label={t("Map picture")}>
-      {choice ? <ChosenEntry key={choice.picture.id} entry={choice} row={rowOf(choice.picture.id)} zh={zh} expert={expert} disabled={disabled}
+      {choice ? <ChosenEntry key={choice.picture.id} entry={choice} row={rowOf(choice.picture.id)} missing={rows.some(row => row.picture === choice.picture.id && mapFileGone(project, row))} zh={zh} expert={expert} disabled={disabled}
         thumbnail={thumbnails.get(choice.picture.id) ?? ""} sheetChanged={addsNothing(choice)}
         size={sizeOf(choice.sheet.texture)} written={(check?.sheets ?? []).find(sheet => sheet.texture === choice.sheet.texture) ?? null}
         replace={() => void replace(choice)} useOwn={() => useGameOwn(choice.picture.id)} fit={fit => chooseFit(choice.picture.id, fit)}/>
         : <p className="muted map-pick">{t("Pick a picture to see where it hangs and to replace it.")}</p>}
     </aside>
   </div>;
-  const opened = acceptedReach.includes("every-match") || held;
-  return <div id="extras-panel" role="tabpanel" aria-labelledby="extras-tab-maps" className="items-file-panel map-panel">
+  return <div id="extras-panel" role="tabpanel" aria-labelledby="extras-tab-maps" className="items-file-panel map-panel maps-studio">
     {opened && bar}
     {opened && <MapTexturesNotice busy={disabled} line={false}/>}
     {opened && large}
+    {!opened && error !== null && !list && failure(true)}
     <ReachNotice kind="every-match" title={MAPS_NOTICE.title} sentences={MAPS_NOTICE.sentences} accept={MAPS_NOTICE.accept} held={held ? MAPS_NOTICE.held : null}
       files={expert ? `${check?.file ? t("the app’s map textures file {file}", { file: check.file }) : t("the app’s map textures file")} · ${MAP_FILES}` : undefined}>
       {layout}
@@ -397,8 +459,8 @@ export function MapTextures({ project, update, disabled, expert, waiting = "" }:
 }
 
 /** The chosen entry's panel. */
-function ChosenEntry({ entry, row, zh, expert, disabled, thumbnail, sheetChanged, size, written, replace, useOwn, fit }: {
-  entry: Entry; row: MapTextureRow | null; zh: boolean; expert: boolean; disabled: boolean; thumbnail: string; sheetChanged: boolean; size: number;
+function ChosenEntry({ entry, row, missing, zh, expert, disabled, thumbnail, sheetChanged, size, written, replace, useOwn, fit }: {
+  entry: Entry; row: MapTextureRow | null; /** Its file is not there now. */ missing: boolean; zh: boolean; expert: boolean; disabled: boolean; thumbnail: string; sheetChanged: boolean; size: number;
   written: { compressed: boolean } | null; replace: () => void; useOwn: () => void; fit: (fit: MapFit) => void;
 }) {
   useT();
@@ -407,10 +469,22 @@ function ChosenEntry({ entry, row, zh, expert, disabled, thumbnail, sheetChanged
   const chosen: MapFit = row?.fit ?? "fill";
   // The radio group's own name: one shared name would let another mounted copy of this panel uncheck it.
   const group = `map-fit-${useId()}`;
-  const source = row?.source ?? null;
+  const source = row?.source ?? null, gone = isFileGone(source);
   const [game, setGame] = useState(thumbnail);
   const [yours, setYours] = useState("");
   const [own, setOwn] = useState<[number, number] | null>(null);
+  // The file was saved again and read anew: its picture and its size take the old ones' place.
+  const again = source ? yoursAgain.get(source) ?? 0 : 0;
+  const [, setSeen] = useState(0);
+  useEffect(() => {
+    const listener = () => setSeen(n => n + 1);
+    yoursListeners.add(listener);
+    return () => { yoursListeners.delete(listener); };
+  }, []);
+  useEffect(() => {
+    const url = source && again ? yoursKept.get(yoursKey(picture.id, source, chosen)) : undefined;
+    if (url) setYours(url);
+  }, [again]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let alive = true;
     void Promise.resolve().then(() => api.mapPicturePreview(picture.id, null, "fill", 256)).then(png => { const url = png && png.byteLength ? pictureUrl(png) : ""; if (alive && url) setGame(url); }).catch(() => undefined);
@@ -419,23 +493,26 @@ function ChosenEntry({ entry, row, zh, expert, disabled, thumbnail, sheetChanged
   useEffect(() => {
     let alive = true;
     setYours("");
-    if (!source) return;
-    void Promise.resolve().then(() => api.mapPicturePreview(picture.id, source, chosen, 256)).then(png => {
+    if (!source || gone) return;
+    void stampsOf([source]).then(async ([stamp]) => {
+      const png = await api.mapPicturePreview(picture.id, source, chosen, 256);
       const url = png && png.byteLength ? pictureUrl(png) : "";
       if (alive) setYours(url);
       // The list's row shows the same picture.
-      if (url) keepYours(yoursKey(picture.id, source, chosen), url);
+      if (url) keepYours(yoursKey(picture.id, source, chosen), url, stamp);
     }).catch(() => undefined);
     return () => { alive = false; };
-  }, [picture.id, source, chosen]);
+  }, [picture.id, source, chosen, gone]);
+  const ownOf = useRef<string | null>(null);
   // The size of the user's own picture (read by the backend; the shape line needs it).
   useEffect(() => {
     let alive = true;
-    setOwn(null);
-    if (!source) return;
+    if (ownOf.current !== source) setOwn(null);
+    ownOf.current = source;
+    if (!source || gone) return;
     void Promise.resolve().then(() => api.mapSourceSize(source)).then(size => { if (alive && size) setOwn([size[0], size[1]]); }).catch(() => undefined);
     return () => { alive = false; };
-  }, [source]);
+  }, [source, again, gone]);
   const others = sheet.pictures.length - 1;
   const where = placesText(picture.places, zh);
   const hangs = picture.places.reduce((n, p) => n + p.count, 0);
@@ -445,6 +522,7 @@ function ChosenEntry({ entry, row, zh, expert, disabled, thumbnail, sheetChanged
   return <div className="map-chosen">
     <h2>{pictureLabel(picture, zh)}</h2>
     <div className="map-chosen-head"><span className="extras-eyebrow">{t("Map picture")}</span>{MATCH && <ReachBadge kind={MATCH}/>}</div>
+    {missing && <p className="map-box" role="status">{t(GONE_REPLACE)}</p>}
     {others > 0 && <p className="map-box">{tp(others, { one: "Part of a sheet of {pictures} pictures: the app paints yours into its place; the other stays the game’s.", other: "Part of a sheet of {pictures} pictures: the app paints yours into its place; the other {count} stay the game’s." }, { pictures: sheet.pictures.length })}</p>}
     {hangs > 0 && <div className="map-box">
       <p>{tp(hangs, { one: "Hangs in one place: {places}.", other: "Hangs in {count} places: {places}. One change shows in all {count}." }, { places: where })}</p>

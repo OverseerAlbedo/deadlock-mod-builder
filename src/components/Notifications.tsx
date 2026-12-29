@@ -1,13 +1,16 @@
 // i18n-area: shell
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type { AskedRow } from '../askedRow';
 import type { BuildResult } from '../build/models';
 import type { ErrorHelp, ErrorTranslation, ErrorTranslations, FieldCheck, Settings } from '../models';
-import { api, basename } from '../api';
+import { api, basename, errorTranslations } from '../api';
 import { ToolLink } from '../setup/ToolDownloads';
 import { getLanguage, m, t, tc, tpc, useT, type Values } from '../i18n';
 import { T } from '../i18n/T';
 import { countList } from '../build/words';
+import { shownWrite } from '../build/writeLines';
 import { shownErrorTitle } from './errorTitles';
+import { shownFieldTitle, shownIntakeReason } from './fieldTitles';
 
 /** English text the app wrote, with the values put into it, kept as it is and translated
  * where it is drawn (`shownMessage`). */
@@ -50,6 +53,8 @@ export function writeIgnored(kinds: StateNotification[]) {
 export const MAX_EVENTS = 20;
 /** What a failed operation showed: the message, the technical details and the help. */
 export interface ErrorRecord { title: string; details: string; help: ErrorHelp | null;
+  /** The saved row it is of, where the title does not name it. */ row?: AskedRow;
+  /** What stopped it in the backend's words, where there is no help to say it. */ reason?: string;
   /** The app's own words for the title or the details (when the backend gave none): drawn
    * translated. `title` and `details` keep the English (Copy for support). */
   own?: { title?: Message; details?: Message };
@@ -66,6 +71,10 @@ function translation(translations: ErrorTranslations | undefined): ErrorTranslat
 export function shownTitle(record: ErrorRecord): string { return record.own?.title ? shownMessage(record.own.title) : shownBackendMessage(record.title, record.translations); }
 /** A backend error's message as it is drawn: in the interface language when the backend sent it. */
 export function shownBackendMessage(message: string, translations: ErrorTranslations | undefined): string { return translation(translations)?.message ?? shownErrorTitle(message); }
+/** Why a read failed, for a sentence of a page: the backend's message in the interface language where it sent one. */
+export function shownReason(error: unknown): string {
+  return shownBackendMessage(error && typeof error === 'object' && 'message' in error ? String(error.message) : String(error), errorTranslations(error));
+}
 /** The help as it is drawn: in the interface language when the backend sent it (`help` keeps the English). */
 export function shownHelp(help: ErrorHelp | null, translations: ErrorTranslations | undefined): ErrorHelp | null {
   return help && (translation(translations)?.help ?? help);
@@ -90,10 +99,14 @@ export interface AppEvent {
    * drawn translated. */ lines?: (string | Message)[];
   /** Technical lines as they came (a loader's or the backend's own words), shown only behind Details. */ details?: string[];
   paths?: { label: string; path: string }[];
+  /** What follows the lines and is drawn in the interface language by itself. */ more?: ReactNode;
   /** A page to go to from the row. */ open?: { label: string; page: string };
+  /** A second page to go to. */ also?: { label: string; page: string };
   /** Failures keep their own copy of the message, the details and the help. */ error?: ErrorRecord;
   /** A failure of one of the main steps: its title (English), named at the top too (`topTitle`). */ step?: string;
 }
+/** An event's title in the interface language, also one that holds the name of a field. */
+const shownEventTitle = (event: AppEvent) => { const shown = t(event.title, event.titleValues); return shown === event.title ? shownFieldTitle(shown) : shown; };
 /** An event before it has an id and a time. */
 export type NewEvent = Omit<AppEvent, 'id' | 'at'>;
 /** A new event goes first. A success or warning replaces the earlier one of the same
@@ -148,23 +161,25 @@ export function builtMessage(result: BuildResult): Message {
 
 /** The rows for this session's events. A failure shows only a short message in the
  * column; Show full details opens the whole error on the page. */
-export function eventItems(events: AppEvent[], { go, dismiss, showDetails }: { go: (page: string) => void; dismiss: (id: string) => void; showDetails: (event: AppEvent) => void }): NotificationItem[] {
+export function eventItems(events: AppEvent[], { go, dismiss, showDetails }: { /** `title`: the failure's message, which can name a row of the page. */go: (page: string, title?: string, row?: AskedRow) => void; dismiss: (id: string) => void; showDetails: (event: AppEvent) => void }): NotificationItem[] {
   return events.map((event): NotificationItem => {
-    const common = { id: event.id, kind: event.kind, title: t(event.title, event.titleValues), time: shortTime(event.at), dismiss: () => dismiss(event.id) };
+    const common = { id: event.id, kind: event.kind, title: shownEventTitle(event), time: shortTime(event.at), dismiss: () => dismiss(event.id) };
     const { error } = event;
     if (error) return { ...common, body: <>
       <p className="notice-message notice-clamp" title={shownTitle(error)}>{shownTitle(error)}</p>
+      {error.reason && <p className="notice-clamp" title={shownIntakeReason(error.reason)}>{shownIntakeReason(error.reason)}</p>}
       <div className="notice-actions">
-        {error.help?.action && <button className="primary" onClick={() => go(error.help!.action!.page)}>{shownHelp(error.help, error.translations)?.action?.label ?? error.help.action.label}</button>}
+        {error.help?.action && <button className="primary" onClick={() => go(error.help!.action!.page, error.title, error.row)}>{shownHelp(error.help, error.translations)?.action?.label ?? error.help.action.label}</button>}
         <button onClick={() => showDetails(event)}>{t('Show full details')}</button>
       </div>
     </> };
     return { ...common, body: <>
       {event.project && <p><strong>{event.project}</strong></p>}
-      {event.lines?.map(line => <p key={typeof line === 'string' ? line : englishMessage(line)}>{shownMessage(line)}</p>)}
+      {event.lines?.map(line => <p key={typeof line === 'string' ? line : englishMessage(line)}>{typeof line === 'string' ? shownWrite(line) : shownMessage(line)}</p>)}
+      {event.more}
       {event.details?.length ? <details className="notice-details"><summary>{t('Details')}</summary>{event.details.map(line => <p key={line} className="notice-path"><code>{line}</code></p>)}</details> : null}
       {event.paths?.map(({ label, path }) => <p key={label} className="notice-path"><T text="{label}: <code>{path}</code>" values={{ label: t(label), path }}/></p>)}
-      {event.open && <div className="notice-actions"><button onClick={() => go(event.open!.page)}>{t(event.open.label)}</button></div>}
+      {event.open && <div className="notice-actions"><button onClick={() => go(event.open!.page)}>{t(event.open.label)}</button>{event.also && <button onClick={() => go(event.also!.page)}>{t(event.also.label)}</button>}</div>}
     </> };
   });
 }

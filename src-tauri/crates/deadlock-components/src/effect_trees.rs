@@ -1024,12 +1024,15 @@ pub fn tree_files(archive: &Vpk, rows: &[CatalogRow], cancel: &CancellationToken
 #[derive(Debug, Clone)]
 pub struct HeroEffects {
     pub trees: EffectTrees,
+    /// How many of the game's files could not be read for them (`unread`): the next call reads them again.
+    pub unread: usize,
     index: BTreeMap<String, usize>,
 }
 
 impl HeroEffects {
     /// The trees of `rows` (the hero's Effects catalog from `resources::discover`).
     pub fn build(archive: &Vpk, model: &str, rows: &[CatalogRow], game: &GameIndex, cancel: &CancellationToken) -> Result<Self> {
+        let since = crate::unread::Since::now(Some(archive));
         let mut warnings = vec![];
         let tokens = heroes::tokens(model)?;
         let hero_words = sound_tags::token_words(&tokens);
@@ -1536,7 +1539,9 @@ impl HeroEffects {
         groups.sort_by(|a, b| (a.order, &a.name).cmp(&(b.order, &b.name)));
         let index = trees.iter().enumerate().map(|(i, t)| (casefold(&t.target), i)).collect();
         let part_groups = part_groups(model, &trees.iter().map(|t| casefold(&t.target)).collect());
+        let unread = game.unread + since.count(Some(archive)) + engine.as_ref().map_or(0, Vpk::unread);
         Ok(Self {
+            unread,
             trees: EffectTrees {
                 schema: EFFECT_TREES_SCHEMA,
                 policy: effect_edit::EFFECT_EDIT_POLICY,
@@ -2345,7 +2350,7 @@ mod tests {
             })
             .collect();
         raws.insert("models/abilities/ghost_totem.vmdl_c".into(), model_naming(&[&p("ghost_totem_glow"), "particles/upgrades/shared_buff.vpcf"]));
-        let game = GameIndex { key: String::new(), definitions: Some(definitions), names: Names::default(), children: ChildIndex::default(), load_ms: 0. };
+        let game = GameIndex { key: String::new(), definitions: Some(definitions), names: Names::default(), children: ChildIndex::default(), load_ms: 0., unread: 0 };
         let effects = build_from(&raws, "models/heroes_wip/geist/geist.vmdl", &rows, &game).unwrap();
         let t = &effects.trees;
         let at = |name: &str| {
@@ -2442,7 +2447,7 @@ mod tests {
                 sound: None,
             })
             .collect();
-        let game = GameIndex { key: String::new(), definitions: Some(definitions), names: Names::default(), children: ChildIndex::default(), load_ms: 0. };
+        let game = GameIndex { key: String::new(), definitions: Some(definitions), names: Names::default(), children: ChildIndex::default(), load_ms: 0., unread: 0 };
         let effects = build_from(&raws, "models/heroes_wip/geist/geist.vmdl", &rows, &game).unwrap();
         let t = &effects.trees;
         let groups: Vec<(&str, u32, usize, bool)> = t.groups.iter().map(|g| (g.key.as_str(), g.order, g.trees, g.note.is_some())).collect();
@@ -2476,7 +2481,7 @@ mod tests {
         ]);
         let raws = BTreeMap::from([(TOP.to_owned(), resource(&system(&[200, 40, 40, 255], &[], Some(model))))]);
         let row = CatalogRow { path: TOP.into(), target: TOP.into(), label: String::new(), association: Association { association: "hero_directory".into(), shared: false }, supported: true, reason: String::new(), original_sha256: None, metadata: None, wav_supported: false, sound: None };
-        let game = GameIndex { key: String::new(), definitions: None, names: Names::default(), children: ChildIndex::from_edges([]), load_ms: 0. };
+        let game = GameIndex { key: String::new(), definitions: None, names: Names::default(), children: ChildIndex::from_edges([]), load_ms: 0., unread: 0 };
         let effects = build_from(&raws, "models/heroes_wip/geist/geist.vmdl", &[row], &game).unwrap();
         let settings = colors::PartSettings { size: Some(3.), opacity: Some(0.7), ..Default::default() };
         let edit = TreeEdit { size: 1.5, opacity: 1.3, parts: BTreeMap::from([(TOP.to_owned(), settings)]), ..Default::default() };
@@ -2515,7 +2520,7 @@ mod tests {
         let kid = system(&[200, 40, 40, 255], &[], Some(obj(vec![("_class", s("C_OP_RenderStandardLight")), ("m_flIntensity", obj(vec![("m_nType", s("PF_TYPE_PARTICLE_AGE"))]))])));
         let raws = BTreeMap::from([(TOP.to_owned(), resource(&top)), (KID.to_owned(), resource(&kid))]);
         let row = |p: &str| CatalogRow { path: p.into(), target: p.into(), label: String::new(), association: Association { association: "hero_directory".into(), shared: false }, supported: true, reason: String::new(), original_sha256: None, metadata: None, wav_supported: false, sound: None };
-        let game = GameIndex { key: String::new(), definitions: None, names: Names::default(), children: ChildIndex::from_edges([]), load_ms: 0. };
+        let game = GameIndex { key: String::new(), definitions: None, names: Names::default(), children: ChildIndex::from_edges([]), load_ms: 0., unread: 0 };
         let effects = build_from(&raws, "models/heroes_wip/geist/geist.vmdl", &[row(TOP), row(KID)], &game).unwrap();
         let tree = effects.trees.trees.iter().find(|t| t.target == TOP).unwrap();
         let (top_part, kid_part) = (&tree.parts[0], tree.parts.iter().find(|p| p.path == KID).unwrap());
@@ -2579,7 +2584,7 @@ mod tests {
                 sound: None,
             })
             .collect();
-        let game = GameIndex { key: String::new(), definitions: None, names: Names::default(), children: ChildIndex::from_edges([("particles/abilities/other/other.vpcf_c".to_owned(), "particles/abilities/ghost/ghost_bomb_core.vpcf_c".to_owned())]), load_ms: 0. };
+        let game = GameIndex { key: String::new(), definitions: None, names: Names::default(), children: ChildIndex::from_edges([("particles/abilities/other/other.vpcf_c".to_owned(), "particles/abilities/ghost/ghost_bomb_core.vpcf_c".to_owned())]), load_ms: 0., unread: 0 };
         let effects = build_from(&raws, "models/heroes_wip/geist/geist.vmdl", &rows, &game).unwrap();
         let t = &effects.trees;
         let targets: Vec<&str> = t.trees.iter().map(|t| t.target.as_str()).collect();

@@ -1,0 +1,91 @@
+/* The row of place boxes (src/studio/StudioPlaces.tsx). Theme tokens only. The box holds the size
+   queries (container studio-places), so the row looks the same on every page whatever is around it.
+   The tab list is display: contents, so its boxes are items of the one grid; the group labels take
+   row 1 and span their group (--studio-span), the boxes row 2; `order` keeps each group together
+   when the groups stack in a narrow row. The selectors start at .studio-places-box so a page's own
+   button rules (.studio-workspace button, .prep-workspace button…) never reach a box. */
+.studio-places-box { container: studio-places / inline-size; min-width: 0; margin: 0 0 14px; }
+.studio-places { display: grid; grid-template-columns: repeat(var(--studio-places), minmax(0, 1fr)); gap: 7px 10px; }
+.studio-places-tabs { display: contents; }
+.studio-places-label { display: flex; align-items: center; gap: 10px; min-width: 0; grid-row: 1; grid-column: span var(--studio-span); font-size: 10.5px; font-weight: 600; letter-spacing: 1.3px; text-transform: uppercase; color: var(--secondary); white-space: nowrap; }
+.studio-places-label::after { content: ''; flex: 1; height: 1px; background: var(--border-subtle); }
+.studio-places-label.later, .studio-places-box .studio-places .first { margin-left: 14px; }
+.studio-places-box .studio-places button.studio-place { grid-row: 2; position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; justify-content: stretch; gap: 3px 9px; min-width: 0; min-height: 0; padding: 11px 14px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-secondary); color: var(--text); font-size: 13px; font-weight: 500; text-align: left; white-space: normal; }
+.studio-places-box .studio-places button.studio-place:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); }
+.studio-places-box .studio-places button.studio-place[aria-selected=true] { border-color: var(--accent-soft-border); background: var(--accent-soft); box-shadow: inset 0 -3px 0 var(--accent); }
+.studio-places-box .studio-places button.studio-place:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* A numbered group: the box's step (data-step) in a small square; not read out. */
+.studio-places-box .studio-place.numbered::before { content: attr(data-step) / ''; grid-row: 1; grid-column: 1; display: inline-grid; place-items: center; width: 19px; height: 19px; border: 1px solid var(--border); border-radius: 6px; color: var(--secondary); font-size: 11px; font-weight: 700; }
+.studio-places-box .studio-place.numbered[aria-selected=true]::before { border-color: var(--accent); color: var(--accent-strong); }
+.studio-place-title { grid-row: 1; grid-column: 1 / 3; min-width: 0; font-size: 14.5px; font-weight: 600; overflow-wrap: anywhere; }
+.studio-place.numbered .studio-place-title { grid-column: 2; }
+.studio-place-value { grid-row: 2; grid-column: 1 / 3; min-width: 0; color: var(--secondary); font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Normal boxes: the value wraps to two lines, then ends in an ellipsis (its whole text is in the tooltip). */
+.studio-places.large .studio-place-value { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow: hidden; overflow-wrap: break-word; }
+.studio-place[aria-selected=true] .studio-place-title, .studio-place[aria-selected=true] .studio-place-value { color: var(--accent-strong); }
+.studio-place-mark { grid-row: 1; grid-column: 3; display: inline-grid; place-items: center; width: 20px; height: 20px; border: 1.5px solid currentColor; border-radius: 50%; font-size: 11px; font-weight: 800; line-height: 1; color: var(--secondary); }
+.studio-place.ok .studio-place-mark { color: var(--ok-text, var(--ok)); }
+.studio-place.changed .studio-place-mark { color: var(--accent-strong); }
+.studio-place.attention .studio-place-mark { color: var(--warn-text); }
+.studio-place.attention .studio-place-value { color: var(--warn-text); }
+.studio-place.changed .studio-place-value { color: var(--accent-strong); }
+.studio-place.quiet .studio-place-mark { border-color: transparent; }
+/* A box with a control of its own (a switch): the tab fills the box, the control sits where the mark would. */
+.studio-place-boxed { grid-row: 2; position: relative; display: grid; min-width: 0; }
+.studio-places-box .studio-place-boxed > button.studio-place { grid-row: auto; padding-right: 64px; }
+.studio-place-control { position: absolute; top: 9px; right: 12px; display: inline-flex; align-items: center; }
+/* A quiet group: sections a normal user rarely opens; smaller and dimmer. */
+.studio-places-label.quiet { font-size: 10px; opacity: .85; }
+.studio-places-box .studio-places button.studio-place.in-quiet { padding: 8px 11px 9px; border-color: var(--border-subtle); background: transparent; }
+.studio-places-box .studio-place.in-quiet .studio-place-title { font-size: 13px; color: var(--secondary); }
+.studio-places-box .studio-place.in-quiet .studio-place-value { font-size: 11.5px; }
+.studio-places-box .studio-place.in-quiet[aria-selected=true] .studio-place-title { color: var(--accent-strong); }
+/* One box in place of a group (a summary: a line and a boxed action). */
+.studio-place-summary { grid-row: 2; grid-column: span var(--studio-span); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-secondary); }
+/* A row with less room: the boxes a little tighter, so the names keep to one line. */
+@container studio-places (max-width: 1400px) {
+  .studio-places-box .studio-places.large button.studio-place { gap: 3px 7px; padding: 10px 11px 11px; }
+  .studio-places.large .studio-place-title { font-size: 13.5px; grid-column: 1 / 4; }
+  .studio-places.large .studio-place.numbered .studio-place-title { grid-column: 2 / 4; }
+  .studio-places-box .studio-places.large .studio-place.numbered::before { width: 17px; height: 17px; font-size: 10.5px; }
+  .studio-places.large .studio-place-mark { width: 18px; height: 18px; font-size: 10px; grid-row: 2; }
+}
+/* A narrow row: each group on rows of its own (its label across, its boxes wrap). */
+@container studio-places (max-width: 980px) {
+  .studio-places.large { grid-template-columns: repeat(var(--studio-places-narrow), minmax(0, 1fr)); }
+  .studio-places.large .studio-places-label { grid-column: 1 / -1; grid-row: auto; }
+  .studio-places.large .studio-places-label.later { margin-top: 4px; }
+  .studio-places-box .studio-places.large button.studio-place, .studio-places.large .studio-place-boxed, .studio-places.large .studio-place-summary { grid-row: auto; }
+  .studio-places-box .studio-places.large .studio-place-boxed > button.studio-place { grid-row: auto; }
+  .studio-places-label.later, .studio-places-box .studio-places .first { margin-left: 0; }
+  .studio-places.large .studio-place-summary { grid-column: 1 / -1; }
+}
+@container studio-places (max-width: 560px) { .studio-places.large { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* size="small": the second level inside a panel (title over value, no number, no mark; a dot for
+   attention), as many boxes a row as fit. */
+.studio-places-box.small { margin: 0 0 8px; }
+.studio-places.small { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
+.studio-places-box .studio-places.small button.studio-place { grid-row: auto; position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 1px; max-width: 100%; min-width: 0; min-height: 0; padding: 7px 11px 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; text-align: left; white-space: normal; box-shadow: none; }
+.studio-places-box .studio-places.small button.studio-place:hover:not(:disabled):not([aria-selected=true]) { border-color: var(--border); background: var(--hover); }
+.studio-places-box .studio-places.small button.studio-place[aria-selected=true] { border-color: var(--accent-soft-border); background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+.studio-places.small .studio-place-title { font-size: 12.8px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.studio-places.small .studio-place-value { max-width: 100%; min-width: 0; font-size: 11.5px; font-weight: 500; color: var(--secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: break-word; }
+.studio-places.small .studio-place.quiet .studio-place-title { color: var(--secondary); }
+.studio-places.small .studio-place.attention .studio-place-value { color: var(--warn-text); }
+.studio-places.small .studio-place.changed .studio-place-value { color: var(--secondary); }
+.studio-places.small .studio-place[aria-selected=true] .studio-place-title, .studio-places.small .studio-place[aria-selected=true] .studio-place-value { color: var(--accent-strong); }
+.studio-place-dot { position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn-text); }
+
+/* A box's third line (StudioPlace detail): smaller, quiet. */
+.studio-place-detail { grid-row: 3; grid-column: 1 / -1; min-width: 0; color: var(--secondary); font-size: 11.5px; font-weight: 400; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-places.small .studio-place-detail { font-size: 10.5px; }
+/* wrapWords: a title breaks only between words, never inside one. */
+.studio-places-box.words .studio-place-title { overflow-wrap: normal; word-break: normal; hyphens: manual; }
+/* narrow.minWidth: in a narrow row, boxes at least that wide, as many a row as fit. */
+@container studio-places (max-width: 980px) {
+  .studio-places-box.fit .studio-places.large { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--studio-places-min)), 1fr)); }
+}
+@container studio-places (max-width: 560px) {
+  .studio-places-box.fit .studio-places.large { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--studio-places-min)), 1fr)); }
+}

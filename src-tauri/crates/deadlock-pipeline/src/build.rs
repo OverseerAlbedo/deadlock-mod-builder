@@ -106,10 +106,13 @@ impl BuildService<'_> {
         if crate::bundle::active(p) {
             return self.build_bundle_owned(p, overwrite_output, overwrite_install);
         }
-        deadlock_preparation::service::check_handoff(p).map_err(|error| match error {
-            deadlock_preparation::Error::Core(error) => error,
-            other => invalid(other.to_string()),
-        })?;
+        // A build without the replacement model does not use the prepared one.
+        if p.customization.model_enabled() {
+            deadlock_preparation::service::check_handoff(p).map_err(|error| match error {
+                deadlock_preparation::Error::Core(error) => error,
+                other => invalid(other.to_string()),
+            })?;
+        }
         if p.build_vpk && !p.compile_model && p.customization.model_enabled() {
             return Err(invalid("Package a VPK after validation is on but Compile replacement model is off, so the mod would hold an old compiled model. Switch on Compile replacement model under Build & install → Customize build → Output settings, then build again."));
         }
@@ -129,13 +132,14 @@ impl BuildService<'_> {
         let mut support = Hashes::new();
         let mut required = BTreeSet::new();
         let (content, game, compiled) = if p.customization.model_enabled() {
-            let mut inspection = self.model.inspect(p)?;
+            let mut inspection = self.model.inspect_for_build(p)?;
             if p.compile_model && !inspection.vertex_preflight.errors.is_empty() {
                 return Err(invalid(format!(
                     "Model compilation stopped by vertex preflight:\n{}",
                     inspection.vertex_preflight.errors.join("\n")
                 )));
             }
+            crate::inspect::check_props_mapped(&inspection)?;
             if inspection.needs_review {
                 return Err(invalid(format!("Review mesh mappings, materials, LODs and unskinned meshes before building. Inspection: {}",root.join("inspection.json").display())));
             }
@@ -300,6 +304,10 @@ impl BuildService<'_> {
             clock.skip_step("Build optional components", None, "No components selected")?;
             None
         };
+        let mut warnings = report.as_ref().map(|r| r.warnings.clone()).unwrap_or_default();
+        if let Some(extra) = &extras {
+            name_unturned(&extra.animations.unturned, &mut warnings, self.model.log);
+        }
         if let Some(extra) = &extras {
             required.extend(extra.files.keys().cloned());
         }
@@ -346,10 +354,7 @@ impl BuildService<'_> {
             generated_contract: report.as_ref().and_then(|r|r.generated_contract.clone()),
             source_binding: report.as_ref().and_then(|r| r.source_binding()),
             customization: extras,
-            warnings: report
-                .as_ref()
-                .map(|r| r.warnings.clone())
-                .unwrap_or_default(),
+            warnings,
         };
         let manifest_path = root.join("build-manifest.json");
         clock.measure("Save verified build manifest", None, |_| {
@@ -428,11 +433,12 @@ impl BuildService<'_> {
             },
         };
         let mut report = if p.customization.model_enabled() {
-            Some(current.model.inspect(p)?)
+            Some(current.model.inspect(p).map_err(deadlock_components::unread::installed)?)
         } else {
             None
         };
         if let Some(report) = &mut report {
+            crate::inspect::check_props_mapped(report)?;
             report.generated_contract=manifest.generated_contract.clone();
             if manifest.original_model_sha256 != report.original.compiled_sha256 {
                 return Err(invalid(format!("The game's hero model changed since this mod was built (Deadlock was updated). {BUILD_AGAIN}")));
@@ -453,6 +459,7 @@ impl BuildService<'_> {
             log: self.model.log,
         }
         .install(p, source, overwrite)
+        .map_err(deadlock_components::unread::installed)
     }
 }
 pub(crate) struct BuildGate<'a, 'b> {
@@ -584,8 +591,32 @@ fn is_component_path(path: &str, model_enabled: bool, hero_model: &str, colors_f
         // The hero's name picture and its twin (the same in both modes).
         || deadlock_project::name_pictures::is_name_picture(path)
 }
+/// The clips a build wrote without their turn (`notes`): added to the manifest's `warnings`, where
+/// the project check of a replacement model (`inspect_for_build`) has named them already, and to the log.
+fn name_unturned(notes: &[String], warnings: &mut Vec<String>, log: &dyn Fn(&str)) {
+    for note in notes {
+        log(note);
+        if !warnings.contains(note) {
+            warnings.push(note.clone());
+        }
+    }
+}
 #[cfg(test)]
 mod component_path_tests {
+    /// A clip built without its turn is named in the build's log and once in its manifest, whether
+    /// or not the project check has named it.
+    #[test]
+    fn a_clip_built_without_its_turn_is_in_the_log_and_once_in_the_manifest() {
+        use deadlock_components::hero_clips::{UNTURNED, UNTURNED_POSE};
+        let notes = [format!("ui_hero_select {UNTURNED}"), format!("ui_hero_pose {UNTURNED_POSE}")];
+        for checked in [vec![], vec![notes[0].clone()], notes.to_vec()] {
+            let mut warnings: Vec<String> = ["another note".to_owned()].into_iter().chain(checked).collect();
+            let log = std::sync::Mutex::new(vec![]);
+            super::name_unturned(&notes, &mut warnings, &|line| log.lock().unwrap().push(line.to_owned()));
+            assert_eq!(*log.lock().unwrap(), notes);
+            assert_eq!(warnings, ["another note".to_owned(), notes[0].clone(), notes[1].clone()]);
+        }
+    }
     #[test]
     fn ability_objects_count_as_extras_next_to_a_model_build_and_the_model_does_not() {
         let hero = "models/heroes_staging/haze/haze.vmdl_c";

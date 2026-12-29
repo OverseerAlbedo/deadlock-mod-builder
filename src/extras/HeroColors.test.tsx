@@ -1,14 +1,15 @@
 import { useState } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../models";
 import type { ComponentCatalog, HeroMaterialEntry } from "../components/AssetCatalog";
 import { ExtrasWorkspace } from "./ExtrasPage";
 import { heroColorItems } from "./HeroColors";
+import { heroAssetsLoaded } from "./assetRound";
 import { clearExtraMediaCache } from "./media";
 import { changeCustomization } from "../components/customization";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
-const native = vi.hoisted(() => ({ validateAssetPath: vi.fn(), previewExtra: vi.fn(), previewImage: vi.fn(), preview: vi.fn() }));
+const native = vi.hoisted(() => ({ validateAssetPath: vi.fn(), previewExtra: vi.fn(), previewImage: vi.fn(), preview: vi.fn(), fileStamps: vi.fn() }));
 vi.mock("../api", async (original) => ({ ...(await original<typeof import("../api")>()), api: native }));
 
 const body = "models/heroes_staging/haze/materials/hazev2.vmat_c";
@@ -49,6 +50,7 @@ beforeEach(() => {
   localStorage.clear();
   native.previewExtra.mockResolvedValue(packet());
   native.previewImage.mockResolvedValue(new ArrayBuffer(8));
+  native.fileStamps.mockImplementation(async (paths: string[]) => paths.map(() => null));
   native.preview.mockRejectedValue(new Error("The prepared model could not be read."));
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:test"), revokeObjectURL: vi.fn() }));
 });
@@ -189,6 +191,65 @@ describe("Hero colors", () => {
 });
 
 describe("Colors with a replacement model", () => {
+  it("reads its pictures once for the session, and again only a changed file or after the assets were loaded again", async () => {
+    const skinFile = "C:/textures/skin.png", clothFile = "C:/textures/cloth.png", stamps: Record<string, number> = { [skinFile]: 1, [clothFile]: 1 };
+    native.fileStamps.mockImplementation(async (paths: string[]) => paths.map((path) => ({ len: 10, modified_ms: stamps[path] })));
+    let made = 0;
+    vi.mocked(URL.createObjectURL).mockImplementation(() => `blob:kept-${++made}`);
+    const model = { ...replacement, id: "pictures-kept", materials: { ...replacement.materials, [skin]: { mode: "generate", textures: { color: skinFile } } } } as unknown as Project;
+    const reads = () => native.previewImage.mock.calls.map(([path]) => path as string).sort();
+    const pictures = () => [...list().querySelectorAll("img")].map((image) => image.getAttribute("src")).sort();
+    const opening = async () => { const view = render(<Harness project={model} />); openColors(); choose(/cloth/); choose(/skin/); await waitFor(() => expect(pictures()).toHaveLength(2)); return view; };
+    let view = await opening();
+    expect(reads()).toEqual([clothFile, skinFile]);
+    const first = pictures();
+    // The tab opened again, then the page.
+    fireEvent.click(screen.getByRole("tab", { name: /^Sounds/ })); openColors(); choose(/cloth/); choose(/skin/);
+    await waitFor(() => expect(pictures()).toEqual(first));
+    view.unmount(); view = await opening();
+    expect(pictures()).toEqual(first);
+    expect(reads()).toEqual([clothFile, skinFile]);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    // One file painted again, as another preparation may do.
+    view.unmount(); stamps[clothFile] = 2; view = await opening();
+    await waitFor(() => expect(reads()).toEqual([clothFile, clothFile, skinFile]));
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1));
+    // The assets loaded again with the page open: read anew, the old pictures stay until then.
+    native.previewImage.mockClear();
+    act(() => heroAssetsLoaded(null, "C:/game/pak01_dir.vpk", true));
+    expect(pictures()).toHaveLength(2);
+    await waitFor(() => expect(reads()).toEqual([clothFile, skinFile]));
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledTimes(3));
+    view.unmount();
+  });
+  it("reads a picture that was painted again when the window comes back, and no other", async () => {
+    const skinFile = "C:/textures/skin.png", clothFile = "C:/textures/cloth.png", stamps: Record<string, number> = { [skinFile]: 1, [clothFile]: 1 };
+    native.fileStamps.mockImplementation(async (paths: string[]) => paths.map((path) => ({ len: 10, modified_ms: stamps[path] })));
+    let made = 0;
+    vi.mocked(URL.createObjectURL).mockImplementation(() => `blob:back-${++made}`);
+    const model = { ...replacement, id: "window-back", materials: { ...replacement.materials, [skin]: { mode: "generate", textures: { color: skinFile } } } } as unknown as Project;
+    const pictures = () => [...list().querySelectorAll("img")].map((image) => image.getAttribute("src"));
+    const back = async () => { await act(async () => { window.dispatchEvent(new Event("focus")); }); };
+    render(<Harness project={model} />); openColors(); choose(/cloth/); choose(/skin/);
+    await waitFor(() => expect(pictures()).toHaveLength(2));
+    const first = pictures(); native.previewImage.mockClear(); vi.mocked(URL.revokeObjectURL).mockClear();
+    await back(); expect(native.previewImage).not.toHaveBeenCalled(); expect(pictures()).toEqual(first);
+    // The file is held by the other program: the picture stays, and is read the next time.
+    stamps[clothFile] = 2; native.previewImage.mockRejectedValueOnce(new Error("in use")); await back(); expect(pictures()).toEqual(first);
+    await back(); expect(native.previewImage.mock.calls.map(([path]) => path)).toEqual([clothFile, clothFile]);
+    const now = pictures(); expect(now).toHaveLength(2); expect(now.filter((url) => first.includes(url))).toHaveLength(1);
+    expect(vi.mocked(URL.revokeObjectURL).mock.calls.map(([url]) => url)).toEqual(first.filter((url) => !now.includes(url)));
+    await back(); expect(native.previewImage).toHaveBeenCalledTimes(2);
+  });
+  it("reads a picture whose size and time are not known at every opening", async () => {
+    const model = { ...replacement, id: "no-stamps" } as unknown as Project;
+    for (const reads of [1, 2]) {
+      const view = render(<Harness project={model} />);
+      openColors(); choose(/cloth/);
+      await waitFor(() => expect(native.previewImage).toHaveBeenCalledTimes(reads));
+      view.unmount();
+    }
+  });
   it("edits the replacement's Surface changes rows and keeps their other values", async () => {
     render(<Harness project={replacement} />);
     openColors();

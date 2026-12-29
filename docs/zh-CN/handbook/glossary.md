@@ -130,6 +130,8 @@ Deadlock Mod Builder 使用的词语，用简单的话解释，按汉语拼音�
 
 **适配**（Fit）：你的模型如何变形和摆放，以匹配英雄。见[准备模型：适配与检查](fit-and-review.md)。
 
+**说明**（Explanations）：页面顶部的方框，用来选择显示多少说明文字，**完整**或**简短**。见[应用窗口](the-app-window.md#explanations-full-or-short)。
+
 **缩短小腿**（Shorten the shins）：双脚贴地的一种方式。见[该选哪一项：双脚贴地](choose-feet-on-the-floor.md)。
 
 **所有对局**（Every match，标记）：地图本身的图片。每场对局和藏身处用的都是同一张地图，所以这项更改会在那里显示，无论用哪位英雄，只要是在这台电脑上玩都能看到。见[不止影响这位英雄的更改](build-and-install.md#changes-that-reach-beyond-the-hero)。

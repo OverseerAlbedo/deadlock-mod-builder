@@ -1,9 +1,13 @@
+import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../models";
+import { ARCHIVE, archiveUnread, expectBeside, FAILURES } from "../components/archiveUnread";
+import { SettingsDoor } from "../components/OpenSettings";
 import { EffectPlayer, FPS_KEY, nothingToDraw, playerNotes, resetSessionView, savedFps, type PlayerBridge } from "./EffectPlayer";
 import { BOMB, effectTrees } from "./effectFixtures";
-import { FRAME_PREFIX, parseFrame, type PlayerAnswer, type PlayerEvent, type PlayerFrame, type PlayerLoaded } from "./effectPlayerTypes";
+import { FRAME_PREFIX, PLAYER_FILE_LINES, parseFrame, type PlayerAnswer, type PlayerEvent, type PlayerFrame, type PlayerLoaded } from "./effectPlayerTypes";
+import { missingInRust } from "../i18n/backendTextRust";
 import { EFFECTS_GAME_CHANGED, EFFECTS_NOT_LOADED, type EffectEdit } from "./effectTypes";
 import { MIRROR_KEY, setLanguage } from "../i18n";
 
@@ -150,6 +154,27 @@ describe("EffectPlayer", () => {
     expect(await screen.findByText(/It was started again/)).toBeInTheDocument();
     m.emit({ type: "failed", message: "The effect player stopped again." });
     expect(await screen.findByRole("alert")).toHaveTextContent("stopped again");
+  });
+
+  it("what happened stands in the picture, above the controls under it, until a control is used or another effect plays", async () => {
+    const m = mockBridge(), other = effectTrees.trees.find((t) => t.target !== BOMB)!;
+    const page = (shown: typeof tree) => <EffectPlayer project={project} tree={shown} edit={{}} bridge={m.bridge} />;
+    const { rerender } = render(page(tree));
+    await screen.findByRole("img", { name: /Moving preview/ });
+    const said = () => screen.queryByText(PLAYER_FILE_LINES[0]);
+    m.emit({ type: "restarted", message: PLAYER_FILE_LINES[0] });
+    expect(said()!.closest(".effects-player-stage")).not.toBeNull();
+    expect(said()).toHaveAttribute("role", "status");
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    await waitFor(() => expect(said()).toBeNull());
+    m.emit({ type: "restarted", message: PLAYER_FILE_LINES[0] });
+    m.bridge.play.mockResolvedValue(answer({ notice: "Your own file for a.vpcf could not be read." }));
+    rerender(page(other));
+    expect((await screen.findByText(/^Your own file for/)).closest(".effects-player-stage")).not.toBeNull();
+    expect(said()).toBeNull();
+    m.bridge.play.mockResolvedValue(answer());
+    rerender(page(tree));
+    await waitFor(() => expect(screen.queryByText(/^Your own file for/)).toBeNull());
   });
 
   it("a refused command shows one line and keeps the picture", async () => {
@@ -366,6 +391,23 @@ describe("the backend's line and the page's sentence, in either language", () =>
     localStorage.removeItem(MIRROR_KEY);
   });
 
+  it("a game update while the preview is open: the lines the backend sends, translated", async () => {
+    expect(missingInRust(PLAYER_FILE_LINES, ["src-tauri/src/effect_player.rs"])).toEqual([]);
+    const [again, changing] = PLAYER_FILE_LINES;
+    const m = mockBridge();
+    render(<EffectPlayer project={project} tree={tree} edit={{}} bridge={m.bridge} />);
+    await screen.findByRole("img", { name: /Moving preview/ });
+    m.emit({ type: "restarted", message: again });
+    const line = await screen.findByText(again);
+    await act(() => setLanguage("zh-CN"));
+    expect(line).toHaveTextContent("预览打开期间游戏文件发生了变化，因此预览已重新启动。");
+    m.emit({ type: "failed", message: changing });
+    const alert = await screen.findByRole("alert");
+    expect(alert.querySelector("span")!.textContent).toBe("游戏文件正在变化，预览暂时无法读取。请在游戏更新完成后重试。下方的颜色条仍会显示你的编辑。");
+    await act(() => setLanguage("en"));
+    expect(alert.querySelector("span")!.textContent).toBe(`${changing} The color strips below still show your edit.`);
+  });
+
   it("a refused play without a final stop reads as two sentences", async () => {
     const m = mockBridge();
     m.bridge.play.mockRejectedValue({ message: EFFECTS_GAME_CHANGED });
@@ -427,4 +469,54 @@ describe("the backend's line and the page's sentence, in either language", () =>
     await setLanguage("zh-CN");
     expect(playerNotes(loaded, false)[0]).toContain("one model、two model");
   });
+});
+
+describe("The player's stage", () => {
+  // The canvas inside has its own size (320 x 180 until the first frame): the stage must not shrink to it.
+  it("takes its frame's width, at most what keeps its 16:9 height under the limit, centred", () => {
+    const css = readFileSync("src/extras/effects.css", "utf8");
+    const rule = css.match(/\.effects-player-stage \{[^}]*\}/)![0];
+    expect(rule).toContain("width: min(100%, calc((62vh - var(--studio-foot-h, 0px)) * 16 / 9))");
+    expect(rule).toContain("aspect-ratio: 16 / 9");
+    expect(rule).toContain("margin-inline: auto");
+    expect(rule).not.toMatch(/max-height/);
+    expect(css).toMatch(/\.effects-player-stage canvas \{[^}]*width: 100%; height: 100%/);
+  });
+});
+
+describe("The notes under the player's control row", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("count with their whole height for the view, and end above the page's foot bar in a box that scrolls", async () => {
+    const m = mockBridge();
+    const isNotes = (e: Element) => e.classList.contains("effects-player-notes");
+    // 700 px of player: 230 of view, 420 of rows, and a notes box of 50 that holds 250.
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return isNotes(this) ? 50 : this.classList.contains("effects-player-stage") ? 230 : this.classList.contains("effects-player") ? 700 : 0; });
+    vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) { return isNotes(this) ? 250 : 0; });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(1000);
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { return { top: isNotes(this) ? 880 : this.tagName === "MAIN" ? 0 : 180, height: 0 } as DOMRect; });
+    render(<main style={{ "--studio-foot-h": "66px" } as React.CSSProperties}><EffectPlayer project={project} tree={tree} edit={{}} bridge={m.bridge} /></main>);
+    await screen.findByRole("img", { name: /Moving preview of/ });
+    const player = document.querySelector<HTMLElement>(".effects-player")!, notes = document.querySelector<HTMLElement>(".effects-player-notes")!;
+    expect(player.style.getPropertyValue("--player-notes")).toBe("250px");
+    // 1000 - 66 bar - 14 its margin - 180 top - (420 rows + 250 notes)
+    expect(player.style.getPropertyValue("--room-to-bar")).toBe("70px");
+    // 1000 - 66 bar - 880 top - 6
+    expect(notes.style.getPropertyValue("--room-to-bar")).toBe("48px");
+    expect(notes.dataset.room).toBe("");
+    const css = readFileSync("src/extras/extrasStudio.css", "utf8");
+    expect(css).toContain(".effects-player-notes[data-room] { max-height: calc(var(--room-to-bar) + max(0px, (30px - var(--room-to-bar)) * 9999)); overflow-y: auto; }");
+  });
+});
+
+it.each(FAILURES)("a play that was refused offers Settings beside Try again where the help %s", async (_, page, there) => {
+  const m = mockBridge(), open = vi.fn();
+  m.bridge.play.mockRejectedValueOnce(archiveUnread(page));
+  render(<SettingsDoor value={open}><EffectPlayer project={project} tree={tree} edit={{}} bridge={m.bridge} /></SettingsDoor>);
+  const line = await screen.findByRole("alert"), button = expectBeside(line.parentElement!, there);
+  expect(line).toHaveTextContent(ARCHIVE);
+  if (button) { fireEvent.click(button); expect(open).toHaveBeenCalledTimes(1); }
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull());
 });

@@ -1,5 +1,5 @@
 {
-  "about": "Name stems of moving-part group roots (secondary_bones.rs group_stem and secondary-bones.ts groupStem): the root without trailing ASCII digits and separators, or the whole root when nothing else is left.",
+  "about": "Name stems of moving-part group roots (secondary_bones.rs group_stem and secondary-bones.ts groupStem): the root without trailing ASCII digits and separators, or the whole root when nothing else is left; a number before a side mark goes too and the mark stays.",
   "cases": [
     ["sleeve_L_012", "sleeve_L"],
     ["Sleeve.L.001", "Sleeve.L"],
@@ -14,6 +14,21 @@
     ["ribbon_01_end", "ribbon_01_end"],
     ["001", "001"],
     ["_12", "_12"],
-    ["x１", "x１"]
+    ["x１", "x１"],
+    ["Sleeve10_0.R", "Sleeve.R"],
+    ["Sleeve10_0.L", "Sleeve.L"],
+    ["袖3_12.R", "袖.R"],
+    ["skirt_0_1_L", "skirt_L"],
+    ["hair01L", "hairL"],
+    ["Ribbon 2 left", "Ribbon left"],
+    ["ribbon-03-Right", "ribbon-Right"],
+    ["strap 4 [R]", "strap [R]"],
+    ["strap 4 (l)", "strap (l)"],
+    ["髪2右", "髪右"],
+    ["sleeve_01_R_02", "sleeve_R"],
+    ["ear2_Lower", "ear2_Lower"],
+    ["panel_3_mid", "panel_3_mid"],
+    ["01.R", "01.R"],
+    ["01.R.002", "01.R"]
   ]
 }

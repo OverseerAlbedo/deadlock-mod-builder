@@ -187,6 +187,8 @@ export interface MadeHeldPose {
   feet_inches: number;
   /** The turn about the vertical axis the clip holds (degrees, positive to the left); absent without one. */
   turned_degrees?: number;
+  /** How far the hero leans on the hero selection screen, taken out of the pose with the turn (degrees); absent for a hero who stands upright there. */
+  stood_degrees?: number;
   /** Why a turn that was asked for did not run (absent otherwise). */
   turn_skipped?: string;
   /** The height went by the feet instead of the head (absent otherwise). */
@@ -206,7 +208,7 @@ export const NEEDS_PREPARED = "Prepare the model first: a clip is made from an a
 export const NO_FIT = "This character was prepared before clips could be made from an animation. Prepare the model again on Prepare model, then make the clip";
 export const READY_MADE_MODEL = "This project uses a ready-made DMX model. A clip is made from an animation of a rigged character that the app prepared: prepare your rigged character file on Prepare model, then make the clip";
 export const UNRIGGED_MODEL = "This model was prepared without a skeleton of its own (Unrigged humanoid), so there is no animation of it to make a clip from. A clip is made from an animation of a rigged character that the app prepared: prepare a rigged character file on Prepare model, then make the clip";
-export const NOT_MADE = "This clip is not made from its animation yet, or the animation file, the animation or the prepared model changed since. Make the clip again on the Motion page";
+export const NOT_MADE = "This clip is not made from its animation yet, or the animation file, the animation or the prepared model changed since. Make the clip again where it is listed: on the Motion page, or on the Select screen page for an animation of a menu screen";
 export const SOURCE_MISSING = "Your animation file was not found";
 export const ONLY_ANIMATION_FILES = "A clip is made from an animation in a Blender, FBX or glTF file (.blend, .fbx, .glb or .gltf)";
 export const GLTF_TOO_LONG = "This glTF file's path is too long for Blender to open";

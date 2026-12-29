@@ -5,7 +5,7 @@ in the hero's hand. The same choices are on
 [Step 3: Appearance & weapons](appearance-and-weapons.md) → **Gun**.
 
 ![Prepare model on the Gun tab with the Gun fit view](../images/handbook-prepare-gun.png)
-*The Gun tab: the gun in the hand over the hero's own, the adjust buttons and the three choices.*
+*The Gun tab: the gun in the hand over the hero's own, the colored arrows to drag it, the buttons under the view and the three choices.*
 
 ## What should your character hold?
 
@@ -24,7 +24,14 @@ hands** swaps them.
 ## Fit the gun
 
 The **Gun fit** view shows your gun over the hero's own. Look at it from a few
-sides. If something is off, use the buttons:
+sides: **Angled**, **Front**, **Side** and **Top**.
+
+If the gun sits a little off, drag one of the three colored arrows on it:
+forward, up or right. The gun follows in steps of 0.25 inches and a read-out
+shows the change. One drag is one Undo step, and Esc during a drag puts the gun
+back.
+
+The buttons under the view do the same and more, each with its current value:
 
 - **Flip direction**: the gun points backwards. Use this first.
 - **Turn ⟲ 90°** and **Turn ⟳ 90°**: a quarter turn.
@@ -53,7 +60,9 @@ Usually you leave these alone:
   size next to your character.
 - **Gun skinning**: how the gun is fixed to the hand.
 - **Join each gun's parts into one mesh**: faster builds; leave it on.
-- Exact numbers for the turn, the size and the position.
+
+**Exact numbers** has fields for the same adjustments, grouped as **Move**,
+**Turn** and **Size and direction**.
 
 ## Heroes without a gun in their model
 

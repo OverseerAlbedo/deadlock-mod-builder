@@ -1,4 +1,6 @@
 {
+  "The added garment’s file is not where it was: it was moved, renamed or deleted. Put it back, or choose it again under Additional garment.": "添加的服装的文件不在原来的位置：它被移动、重命名或删除了。请把它放回原处，或在“附加服装”中重新选择。",
+  "Open the added garment": "打开添加的服装",
   "Create a cloth test workspace": "创建布料测试工作区",
   "Automatic setup uses the selected open cloth mesh and its existing skin weights. It creates an isolated render mask, simulation proxy, motion maps, and proposed leg capsules for review. These files require native ModelDoc and in-game testing before any new solver can be used in a build.": "自动设置会使用所选的开放布料网格及其现有的蒙皮权重。它会创建独立的渲染遮罩、模拟代理、运动贴图以及建议的腿部胶囊体，供你检查。在构建中使用任何新的求解器之前，这些文件都需要在原生 ModelDoc 和游戏中测试。",
   "Selected mesh:": "所选网格：",
@@ -467,5 +469,13 @@
   },
   "Not simulated": "不模拟",
   "Every part is simulated.": "每个部件都参与模拟。",
-  "Nothing recorded for this version of the project yet: Analyze checks the moving parts (Analyze and continue on step 4, Mesh mapping).": "此版本的项目还没有记录：分析会检查活动部件（第 4 步“网格映射”中的“分析并继续”）。"
+  "Nothing recorded for this version of the project yet: Analyze checks the moving parts (Analyze and continue on step 4, Mesh mapping).": "此版本的项目还没有记录：分析会检查活动部件（第 4 步“网格映射”中的“分析并继续”）。",
+  "Step {step} of {total}": "第 {step} 步，共 {total} 步",
+  "You set": "由你设置",
+  "For Replacement cloth setup": "用于替换布料配置",
+  "In your model": "你的模型中有",
+  "Not in your model: values kept for any model that has them": "你的模型中没有：数值会为有这类部件的模型保留",
+  "More": "更多",
+  "About this mode": "关于此模式",
+  "Reference": "参考"
 }

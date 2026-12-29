@@ -5,10 +5,12 @@
 // operation. The app never rewrites the file by itself.
 import { useSyncExternalStore } from 'react';
 import { api } from '../api';
+import { shownReason } from '../components/Notifications';
 import type { TagsCheck, TagsNamedMod, TagsOlderMod, TagsReason } from '../models';
 import { t, tp, useT } from '../i18n';
 import { shownHero } from '../i18n/gameNames';
 import { nameList, sentences } from './words';
+import { showTagsDoubt, shownWrite } from './writeLines';
 import { askResetTwice } from './resetQuestions';
 import './installedMods.css';
 
@@ -16,7 +18,7 @@ import './installedMods.css';
  * is a reset's, shown even while the file is out of line (a reset whose write stopped says why, as an install does).
  * `lineState`: the file's state the check right after the line's write found; a later check that finds
  * another state (the file written again by an install, or gone) drops the line, which then no longer holds. */
-interface Store { check: TagsCheck | null; line: string | null; working: boolean; error: string | null; writes: number; kept: boolean; lineState?: string | null }
+interface Store { check: TagsCheck | null; line: string | null; working: boolean; error: unknown; writes: number; kept: boolean; lineState?: string | null }
 let store: Store = { check: null, line: null, working: false, error: null, writes: 0, kept: false };
 const listeners = new Set<() => void>();
 function set(next: Partial<Store>) { store = { ...store, ...next }; for (const listener of listeners) listener(); }
@@ -28,10 +30,9 @@ export function resetHeroTags() { store = { check: null, line: null, working: fa
 /** The line of the last Rebuild or reset under the notice; a line that says the tags are not applied is no success. */
 function LastLine({ store: { check, line, error, kept } }: { store: Store }) {
   const failed = Boolean(line?.startsWith('Hero tags are not applied'));
-  return <>{line && (kept || !outOfLine(check)) && <p role="status" className={`${failed ? 'hint' : 'ok-text'} tags-line`}>{line}</p>}{error && <p role="alert" className="error-text tags-line">{error}</p>}</>;
+  return <>{line && (kept || !outOfLine(check)) && <p role="status" className={`${failed ? 'hint' : 'ok-text'} tags-line`}>{shownWrite(line)}</p>}{error != null && <p role="alert" className="error-text tags-line">{shownReason(error)}</p>}</>;
 }
 
-const describe = (error: unknown) => error && typeof error === 'object' && 'message' in error ? String((error as { message: unknown }).message) : String(error);
 let asked = 0;
 /** Check again (only the latest answer counts). A check that fails leaves no claim. */
 export async function refreshHeroTags(): Promise<void> {
@@ -53,7 +54,7 @@ export async function rebuildHeroTags(): Promise<void> {
   try {
     const line = await api.rebuildHeroTags();
     set({ line: line ?? t('The hero tags file is up to date.') });
-  } catch (cause) { set({ error: describe(cause) }); }
+  } catch (cause) { set({ error: cause }); }
   finally { set({ working: false }); }
   await refreshHeroTags();
   holdLine();
@@ -101,7 +102,7 @@ export async function resetAllHeroTags(): Promise<void> {
   try {
     const done = await api.resetHeroTags();
     set({ line: done.line ?? t('The tag words and colors of your mods are the game’s again on this PC.') });
-  } catch (cause) { set({ error: describe(cause) }); }
+  } catch (cause) { set({ error: cause }); }
   finally { set({ working: false, writes: store.writes + 1 }); }
   await refreshHeroTags();
   holdLine();
@@ -166,7 +167,7 @@ export function HeroTagsNotice({ busy = false }: { busy?: boolean }) {
   // No file of the app, so no row and no Details: the taken-back mods are said here, in one line.
   if (check?.state === 'none' && check.taken_back?.length) return <>{result}<p className="hint tags-line" role="status">{takenBackText(check.taken_back)}</p></>;
   if (!check || check.state === 'none' || check.state === 'in_line') return result;
-  if (check.state === 'unknown') return <>{result}<p className="hint tags-line" role="status">{t('The hero tags file could not be checked: {reason}', { reason: check.doubt ?? '' })}</p></>;
+  if (check.state === 'unknown') return <>{result}<p className="hint tags-line" role="status">{t('The hero tags file could not be checked: {reason}', { reason: showTagsDoubt(check.doubt ?? '') })}</p></>;
   const off = check.state === 'switched_off';
   return <>
     <div className={`tags-notice${off ? ' off' : ''}`} role="status">
@@ -192,7 +193,7 @@ export function HeroTagsNotificationBody({ busy = false, go }: { busy?: boolean;
   return <>
     {check.reasons.map(reason => <p key={reason.kind}>{reasonText(reason)}</p>)}
     <p>{neverByItself()}</p>
-    {error && <p className="notice-found">{error}</p>}
+    {error != null && <p className="notice-found">{shownReason(error)}</p>}
     <div className="notice-actions">
       <button type="button" className="primary" disabled={busy || working} onClick={() => void rebuildHeroTags()}>{working ? t('Rebuilding…') : REBUILD()}</button>
       <button type="button" onClick={() => go('build')}>{t('Open Installed mods')}</button>
@@ -238,8 +239,8 @@ export function OneFileBody({ busy = false, go }: { busy?: boolean; go: (page: s
     <p>{tp(older.length, { one: '{mods} is from an earlier version and carries its own copy.', other: '{count} mods from an earlier version carry their own copy: {mods}.' }, { mods: nameList(older.map(olderNamed)) })}</p>
     <p>{where}</p>
     <p>{t('Nothing in the addons folder changes until you click, or until your next install.')}</p>
-    {line && <p className="notice-found">{line}</p>}
-    {error && <p className="notice-found">{error}</p>}
+    {line && <p className="notice-found">{shownWrite(line)}</p>}
+    {error != null && <p className="notice-found">{shownReason(error)}</p>}
     <div className="notice-actions">
       {room && !front && <button type="button" className="primary" disabled={busy || working} onClick={() => void rebuildHeroTags()}>{working ? t('Rebuilding…') : REBUILD()}</button>}
       <button type="button" onClick={() => go('build')}>{t('Open Installed mods')}</button>

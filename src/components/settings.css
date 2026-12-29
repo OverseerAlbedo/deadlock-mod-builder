@@ -39,6 +39,12 @@
 .settings-row-label { color: var(--text); font-weight: 600; font-size: 13.5px; }
 .settings-row .hint { margin: 2px 0 0; }
 .settings-card-general .settings-preferences { padding-top: 12px; }
+/* App volume: the slider, its value and the test button on the right of the row. */
+.settings-row > .app-volume-controls { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; }
+.app-volume-controls input[type="range"] { width: 180px; }
+.app-volume-controls output { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+.app-volume-row label.settings-row-label { display: block; }
+@media (max-width: 760px) { .app-volume-row { flex-wrap: wrap; } }
 .settings-card-general > .row { margin-top: 12px; }
 
 /* The on/off switch: a checkbox drawn as a track and a knob. */

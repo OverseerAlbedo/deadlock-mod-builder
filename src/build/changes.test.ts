@@ -9,6 +9,11 @@ import { progressFraction, timeLeft } from '../App';
 
 const base = reference.cases[0].expected as unknown as Project;
 describe('What changed since the last build', () => {
+  it('names a changed Character size', () => {
+    const now = { ...base, preparation_options: { ...base.preparation_options, fit_character_size: 110 } as Project['preparation_options'] };
+    expect(changesSince(base, now)).toEqual(['Character size']);
+    expect(changesSince(now, base)).toEqual(['Character size']);
+  });
   it('reads an unticked Smoother hips box (stored off) as the same choice as none stored, and a tick as a change', () => {
     const now = structuredClone(base);
     const hips = (value: boolean) => ({ fit_hip_helpers: value, fit_hip_blend: value, fit_hip_push: value });
@@ -161,6 +166,12 @@ describe('What changed since the last build, in Chinese', () => {
     } finally { await setLanguage('en'); }
   });
 
+  it('names a turned model file, and not where the turn is the same', () => {
+    const turned = (source_rotation?: number[]) => ({ ...base, preparation_options: { ...base.preparation_options, ...source_rotation && { source_rotation } } }) as unknown as Project;
+    expect(changesSince(turned(), turned([0, 0, 90]))).toEqual(['Model orientation']);
+    expect(changesSince(turned([0, 0, 90]), turned([0, 0, 90]))).toEqual([]);
+    expect(t('Model orientation')).toBe('Model orientation');
+  });
   it('names every other project path and choice in the interface language, and leaves out the report a copy carries', async () => {
     const now = { ...structuredClone(base), model_input_mode: 'unrigged_humanoid', imported_source: 'a', original_compiled: 'b', source_overlay: 'c', material_mapping: 'd', material_remap: 'e', skeleton_reference: 'f', copied_report: 'g' } as Project;
     const labels = changesSince(base, now);

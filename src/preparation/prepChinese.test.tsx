@@ -66,7 +66,7 @@ describe('Prepare model in Chinese',()=>{
     expect(await screen.findByText('正在使用你准备好的模型')).toBeVisible();
   });
   it('changes a body role by its Chinese name and saves the bone name as it is',async()=>{
-    render(<Harness/>);await checkInChinese();
+    render(<Harness/>);await checkInChinese();fireEvent.click(screen.getByRole('tab',{name:/身体部位/}));
     const region=within(screen.getByRole('group',{name:'显示身体区域'}));
     fireEvent.click(region.getByRole('button',{name:'腿与脚'}));
     expect(region.getByRole('button',{name:'腿与脚'})).toHaveAttribute('aria-pressed','true');
@@ -100,7 +100,7 @@ describe('Prepare model in Chinese',()=>{
     render(<Harness/>);
     fireEvent.click(screen.getByRole('button',{name:'Load and check only'}));
     await screen.findByRole('tablist',{name:'Preparation review sections'});
-    expect(screen.getByRole('tab',{name:/Body roles/})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab',{name:/Body roles/}));
     await act(()=>setLanguage('zh-CN'));
     expect(screen.getByRole('tablist',{name:'准备检查分区'})).toBeInTheDocument();
     expect(screen.getByRole('tab',{name:/身体部位/})).toHaveAttribute('aria-selected','true');

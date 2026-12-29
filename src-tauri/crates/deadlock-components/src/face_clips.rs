@@ -232,6 +232,17 @@ pub fn check_made_for(project: &deadlock_project::Project, rows: &[deadlock_proj
     deadlock_preparation::service::check_shape_amounts(project, &blinks, moves.and_then(|m| m.jaw_degrees)).map_err(fail)
 }
 
+/// `check_made_for` with the animation rows a build of `project` takes. A build adds no face
+/// movement and no rows while the extras are off, so nothing is compared then. It reads the
+/// project and its preparation receipt only.
+pub fn check_project(project: &deadlock_project::Project) -> Result<()> {
+    if !project.customization.active() {
+        return Ok(());
+    }
+    let rows: Vec<_> = project.customization.animations.iter().flatten().filter(|row| row.enabled.unwrap_or(true)).cloned().collect();
+    check_made_for(project, &rows)
+}
+
 /// Whether the face clips of a receipt match the current choice (`moves`).
 pub fn same_choice(current: Option<&Moves>, entries: &[AnimationEntry]) -> bool {
     let kept: Vec<&FaceEntry> = entries.iter().filter_map(|e| e.face.as_ref()).collect();

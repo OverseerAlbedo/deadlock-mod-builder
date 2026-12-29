@@ -1,15 +1,15 @@
 # Select screen: Name picture
 
-On the hero select screen, the hero's name is a picture, not text. The card
+On the hero select screen, the hero's name is a picture, not text. The box
 **Name picture** (part 3 of the [Select screen](select-screen.md) page) puts
 your own picture there.
 
-![The Name picture card with a picture chosen and Fit selected](../images/handbook-name-picture.png)
+![The Name picture part with a picture chosen and Fit selected](../images/handbook-name-picture.png)
 *Name picture: Fit chosen, the Size slider and the Place picker, and the name area drawn to scale above the tag boxes.*
 
 ## Use your own picture
 
-1. Open **Select screen** and find the card **Name picture**.
+1. Open **Select screen** and click the box **Name picture**.
 2. Drop an SVG or PNG on **Drop your SVG or PNG here**, or click **Choose
    file**.
 3. Compare **Original** and **Your replacement**.
@@ -40,8 +40,8 @@ Under **How the picture sits in the name area**, choose one of four ways:
 
 With **Fit** and **As drawn** you can also set:
 
-- **Size**: from 30 %. Up to 100 % the picture grows inside the game's name
-  area. Past 100 % the name area grows with the picture, in the picture's
+- **Size**: from 30%. Up to 100% the picture grows inside the game's name
+  area. Past 100% the name area grows with the picture, in the picture's
   shape, up to the largest area the game's box holds; the hint under the
   slider says that size. Beside the hero badge the game may squeeze the
   name a little narrower.
@@ -50,9 +50,8 @@ With **Fit** and **As drawn** you can also set:
 
 ## The name area: larger or moved
 
-The card **Name area** under the picture shows the hero's name area to scale,
-with your picture as the build writes it and the tag boxes and ability circles
-under it. Make the area larger or move it in three ways that set the same
+**Name area** shows the hero's name area to scale, with your picture as the
+build writes it and the tag boxes and ability circles under it. Make the area larger or move it in three ways that set the same
 values:
 
 1. A ready-made area: **Game's area**, **Taller**, **Larger** or **Lower, to
@@ -86,7 +85,10 @@ data in it. Turn text into shapes, apply the transforms and save as plain SVG.
   plain shapes, so the name is drawn as large as the area allows.
 - **Include in build** pauses the picture; **Remove replacement** takes it out.
 - Build and install the mod again after a change.
-- When the card shows **Cannot be replaced yet**, this copy of the app does
+- **File not found** means your file was moved, renamed or deleted: choose it
+  again. **Changed by a game update** means the game's own name picture is a new
+  one: compare the two, then click **Keep my replacement** or choose another.
+- When the page shows **Cannot be replaced yet**, this copy of the app does
   not write name pictures; the game's own picture is shown so you know where
   the name comes from.
 

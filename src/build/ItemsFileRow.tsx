@@ -41,7 +41,8 @@ export function countsText(counts: ItemsCounts): string {
 }
 
 // The game's items, asked as soon as the items file's row shows (no operation lease; the app keeps them
-// per game archive), so Details names each item at once. A failed read is asked again when Details opens.
+// per game archive), so Details names each item at once; and again each time the row or Details opens, as items read while
+// the game's files could not be read lack names without a word about it. The last answer is shown until then.
 interface CatalogState { catalog: ItemCatalog | null; failed: boolean }
 let catalogState: CatalogState = { catalog: null, failed: false };
 let catalogLoading = false;
@@ -50,11 +51,11 @@ function setCatalog(next: CatalogState) { catalogState = next; for (const listen
 const subscribeCatalog = (listener: () => void) => { catalogListeners.add(listener); return () => { catalogListeners.delete(listener); }; };
 const useItemsCatalog = () => useSyncExternalStore(subscribeCatalog, () => catalogState);
 function loadItemsCatalog() {
-  if (catalogState.catalog || catalogLoading) return;
+  if (catalogLoading) return;
   catalogLoading = true;
   if (catalogState.failed) setCatalog({ catalog: null, failed: false });
   void Promise.resolve().then(() => api.itemCatalog(false))
-    .then(value => setCatalog({ catalog: value ?? null, failed: !value }), () => setCatalog({ catalog: null, failed: true }))
+    .then(value => setCatalog({ catalog: value ?? null, failed: !value }), () => { if (!catalogState.catalog) setCatalog({ catalog: null, failed: true }); })
     .finally(() => { catalogLoading = false; });
 }
 /** Tests: forget the kept catalog. */
@@ -158,10 +159,10 @@ export function ItemsDetails({ file, check, expert, detailsRef, reveal, close, d
   const t = useT();
   useGameNames();
   const { catalog: items, failed } = useItemsCatalog();
-  // Asked when Details opens if it is not in; a failed read is asked once more while Details is open.
+  // Asked each time Details opens; a failed read is asked once more while Details is open.
   const tries = useRef(0);
   useEffect(() => {
-    if (items || tries.current >= 2 || (tries.current > 0 && !failed)) return;
+    if (tries.current >= 2 || (tries.current > 0 && (items || !failed))) return;
     tries.current += 1;
     loadItemsCatalog();
   }, [items, failed]);

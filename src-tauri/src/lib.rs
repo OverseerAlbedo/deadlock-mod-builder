@@ -4,6 +4,7 @@
 pub const APPLICATION_NAME: &str = "Deadlock Mod Builder";
 pub mod app;
 pub mod autosave;
+pub mod blender_check;
 pub mod catalogs;
 pub mod clips;
 pub mod cloth_authoring;
@@ -21,13 +22,18 @@ pub mod name_trace;
 pub mod objects;
 pub mod own_store;
 pub mod preparation;
+pub mod row_states;
 pub mod setup;
 pub mod shared_tags;
 pub mod storage;
 pub mod hero_fit;
-// The only module allowed unsafe code: it talks to Win32 directly.
+// One of the two modules allowed unsafe code: it talks to Win32 directly.
 #[allow(unsafe_code)]
 pub mod helper_window;
+// The other one: the app's allocator (`main.rs`), which passes every call on to the system's.
+#[allow(unsafe_code)]
+pub mod out_of_memory;
+pub mod page_errors;
 pub mod physics_presets;
 pub mod privacy;
 pub mod reset_questions;

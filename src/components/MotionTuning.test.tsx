@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({physicsPresets: vi.fn(), savePhysicsPreset: vi.
 vi.mock('../api', () => ({api: mocks, basename: (s: string) => s}));
 vi.mock('@tauri-apps/plugin-dialog', () => ({open: vi.fn()}));
 import { MotionFineTune, MotionStatus, MotionTools, MovingParts, type MotionProps } from './SecondaryMotion';
+import { sameContent } from '../history/projectHistory';
 import { parsePercent, PhysicsPresets, TuningSliders, withTuning } from './MotionTuning';
 /** The Automatic motion controls together: on the page they sit in the top bar and three tabs. */
 function SecondaryMotion(props: MotionProps) { return <><MotionTools {...props}/><MotionFineTune {...props}/><MovingParts {...props}/><MotionStatus {...props}/></>; }
@@ -114,6 +115,23 @@ describe('Fine-tune movement', () => {
     expect(screen.getByLabelText('Breast motion')).not.toBeChecked();
     await waitFor(() => expect(mocks.physicsPresets).toHaveBeenCalled());
   });
+  it('after an Analyze shows the model\'s own types first and the arrow keys follow that order', async () => {
+    mocks.physicsPresets.mockResolvedValue([]);
+    const report = {...inspected, secondary_motion: {preset: 'automatic', source_sha256: 's', proxy_sha256: 'p', proxy_positions: 18, groups: [], parts: [
+      {root: 'bangs', kind: 'hair', reason: 'Named hair', roll_locked: true, review_recommended: false},
+      {root: 'tail_root', kind: 'tail', reason: 'Long round strand', roll_locked: true, review_recommended: false}]}} as unknown as typeof inspected;
+    render(<SecondaryMotion project={motion(['bangs', 'tail_root'])} update={vi.fn()} disabled={false} report={report} fresh/>);
+    const list = screen.getByRole('tablist', {name: 'Part types to fine-tune'});
+    expect(list).toHaveTextContent('In your model');
+    expect(chip('Hair').style.order < chip('Tails').style.order).toBe(true);
+    expect(Number(chip('Tails').style.order)).toBeLessThan(Number(chip('Streamers').style.order));
+    fireEvent.keyDown(list, {key: 'ArrowRight'});
+    expect(chip('Tails')).toHaveFocus();
+    fireEvent.keyDown(list, {key: 'ArrowRight'});
+    expect(chip('Streamers')).toHaveFocus();
+    fireEvent.keyDown(list, {key: 'Home'});
+    expect(chip('Hair')).toHaveFocus();
+  });
   it('lists every part type, unmarked, before the model is analyzed', () => {
     mocks.physicsPresets.mockResolvedValue([]);
     render(<SecondaryMotion project={motion(['胸上2.L', 'hair_a'], {}, {physics_kinds: {'胸上2.L': 'breast'}, breast_motion: true})} update={vi.fn()} disabled={false} report={null} fresh={false}/>);
@@ -196,6 +214,14 @@ describe('Fine-tune movement', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Reset all…'}));
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', {name: 'Reset all'}));
     expect(update).toHaveBeenLastCalledWith({tuning: {}});
+  });
+  it('a slider moved and moved back by key leaves no empty fine-tuning behind', () => {
+    const update = vi.fn(), first = render(<TuningSliders kind="tail" cfg={{}} update={update} disabled={false}/>);
+    fireEvent.keyDown(screen.getByLabelText('Tails stiffness'), {key: 'ArrowRight'});
+    const moved = update.mock.lastCall![0]; expect(moved.tuning.tail.stiffness).toBeGreaterThan(0); first.unmount();
+    render(<TuningSliders kind="tail" cfg={moved} update={update} disabled={false}/>);
+    fireEvent.keyDown(screen.getByLabelText('Tails stiffness'), {key: 'ArrowLeft'});
+    expect(update.mock.lastCall![0]).toEqual({tuning: undefined}); expect(sameContent({...update.mock.lastCall![0]}, {})).toBe(true);
   });
   it('says when every slider is at automatic', () => {
     mocks.physicsPresets.mockResolvedValue([]);

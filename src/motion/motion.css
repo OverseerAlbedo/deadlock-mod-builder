@@ -42,12 +42,14 @@
 .clip-list > .clip-group:first-of-type .clip-rows, .clip-list .clip-group .clip-rows { max-height: max(260px, calc(100vh - 500px)); overflow-y: auto; padding-right: 2px; }
 .studio-workspace button.clip-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 0; padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); color: var(--text); text-align: left; font-weight: 400; white-space: normal; }
 .studio-workspace button.clip-row:hover:not(:disabled) { background: var(--hover); border-color: var(--border); }
-.studio-workspace button.clip-row.selected { background: var(--accent-soft); border-color: var(--accent-soft-border); }
+.studio-workspace button.clip-row.selected, .studio-workspace button.clip-row.selected:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent-soft-border); }
+/* The list scrolls in its own box, which cuts what is drawn outside a row: the focus ring lies inside it. */
+.studio-workspace button.clip-row:focus-visible { outline-offset: -2px; }
 .clip-row-text { display: grid; gap: 2px; min-width: 0; }
 .clip-row-text strong { font-size: 13px; overflow-wrap: anywhere; }
 .clip-row-text .mono { color: var(--secondary); font-size: 11.5px; overflow-wrap: anywhere; }
 .clip-row-badge { flex: none; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 600; white-space: nowrap; }
-.clip-row-badge.does_not_fit { border-color: rgba(var(--warn-rgb), .5); background: rgba(var(--warn-rgb), .1); color: var(--warn-text); }
+.clip-row-badge.does_not_fit, .clip-row-badge.gone, .clip-row-badge.refused, .clip-row-badge.not_made { border-color: rgba(var(--warn-rgb), .5); background: rgba(var(--warn-rgb), .1); color: var(--warn-text); }
 .clip-row-badge.off { border-color: var(--border); background: transparent; color: var(--secondary); }
 .clip-folded > summary { cursor: pointer; color: var(--secondary); font-size: 12.5px; padding: 4px 0; }
 .clip-folded .clip-rows { margin-top: 6px; }
@@ -57,7 +59,7 @@
 .clip-player .studio-view-bar { min-height: 46px; }
 .clip-view-title { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; font-size: 13.5px; }
 .clip-view-title strong { overflow-wrap: anywhere; }
-.clip-canvas { --clip-height: clamp(320px, calc(100vh - 360px), 680px); height: var(--clip-height); background: var(--surface); }
+.clip-canvas { --clip-height: clamp(320px, calc(100vh - 360px - var(--note-h, 0px) - var(--studio-foot-h, 0px)), 680px); height: var(--clip-height); background: var(--surface); }
 .clip-canvas canvas { display: block; }
 .clip-frame { position: relative; width: 100%; height: 100%; }
 /* Game view: the picture has the shape of a 16:9 screen, as large as fits the card; the game's fade and the place of the hero grid lie over it. */
@@ -119,6 +121,9 @@
 .studio-workspace .clip-tabs > button:hover:not(:disabled), .clip-tabs > button:hover:not(:disabled) { background: transparent; color: var(--text); border-bottom-color: var(--border); }
 .studio-workspace .clip-tabs > button[aria-pressed=true], .clip-tabs > button[aria-pressed=true], .studio-workspace .clip-tabs > button[aria-pressed=true]:hover:not(:disabled) { color: var(--text); border-bottom-color: var(--accent); }
 .clip-tabs + * { margin-top: 6px; }
+/* Short: the "?" of the open way ends the tabs' line. The last tab keeps its room, so it never wraps away alone. */
+.clip-tabs:has(> .clip-explain-short) > button:last-of-type { margin-right: 28px; }
+.clip-tabs > .clip-explain-short { display: inline-flex; align-items: center; margin-left: -38px; }
 /* A part of the card with its heading, and the card's last line. */
 .clip-sect { display: grid; gap: 6px; min-width: 0; margin: 10px -18px 0; padding: 14px 18px 0; border-top: 1px solid var(--border-subtle); }
 .clip-card .clip-sect > h4 { margin: 0 0 2px; }
@@ -126,7 +131,7 @@
 .clip-foot-saved { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 0; overflow-wrap: anywhere; }
 .clip-foot-grow { flex: 1 1 auto; }
 .studio-workspace .clip-foot button { min-height: 28px; padding: 3px 10px; font-size: 12.5px; font-weight: 600; }
-.studio-workspace .clip-foot button.clip-build-link { margin-left: auto; margin-right: -10px; color: var(--accent-strong); white-space: nowrap; }
+.studio-workspace .clip-foot button.clip-build-link { margin-left: auto; white-space: nowrap; }
 /* A folded line: its name, then what it holds in a few words. */
 .clip-fold > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; width: auto; min-height: 0; list-style: none; font-size: 12.5px; color: var(--secondary); }
 .clip-fold > summary::-webkit-details-marker { display: none; }
@@ -152,7 +157,7 @@
 .motion-other-rows { margin-top: 14px; }
 .motion-other-rows > .hint { margin: 6px 0 0; }
 .clip-overlay-note { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); margin: 0; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-secondary); color: var(--secondary); font-size: 12px; z-index: 2; }
-.clip-overlay { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; background: var(--surface); z-index: 2; text-align: center; }
+.clip-overlay { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 10px; padding: 24px; background: var(--surface); z-index: 2; text-align: center; }
 
 /* List rows: one line for the name and one for the clip name and its length; a long name is cut. */
 .clip-row-text { flex: 1 1 auto; }
@@ -224,7 +229,7 @@
 .made-makes li.note .made-text { color: var(--secondary); }
 .made-text { overflow-wrap: anywhere; }
 .made-side { color: var(--secondary); font-size: 12px; white-space: nowrap; }
-@container (max-width: 760px) {
+@container clip-card (max-width: 420px) {
   .made-kv { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .made-key { padding-top: 4px; }
   .made-makes li { grid-template-columns: 18px minmax(0, 1fr); }
@@ -305,6 +310,9 @@
 .taken-glyph-line { fill: none; stroke: currentColor; stroke-width: 1.2; }
 .taken-glyph-end { fill: var(--text); }
 /* What you get: what always holds as ticked chips, the notes, the bone counts behind a fold. */
+/* The lines of a report and, while the next one is read, its working line in the same place. */
+.report-room { display: grid; min-width: 0; }
+.report-room > *, .report-room > .hint { grid-area: 1 / 1; min-width: 0; margin: 0; }
 .taken-gets { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .taken-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; border: 1px solid var(--ok-border); border-radius: 999px; background: var(--ok-faint); color: var(--text); font-size: 12px; }
 .taken-chip > span { font-weight: 700; color: var(--ok-text); }
@@ -333,3 +341,163 @@
 .taken-count { margin: 0 2px; font-size: 11.5px; }
 /* where the menu-screen clips went (the Select screen page) */
 .motion-elsewhere { margin: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; color: var(--secondary); }
+/* ---- The studio look of the clip card (both pages that show it: Motion and Select screen) ----
+   A CHOICE is a card with a round mark (the ways, Arms and hands, Turn, Height); an ACTION is a boxed
+   button (studio-action-box; Remove in the problem colour); a VALUE is a flat chip; an EXPLANATION is
+   quieter and folds (ClipExplain.tsx); notes and warnings always show. The card's own width decides
+   one column or two (a narrow column on Select screen keeps one). */
+.clip-card { container: clip-card / inline-size; }
+.clip-card .studio-step { margin: 0; }
+.clip-card .studio-step .studio-step-title { font-size: 13.5px; }
+.clip-card .studio-note-line { margin: 0; font-size: 12.5px; }
+.clip-card .studio-note-line + .studio-note-line { margin-top: 2px; }
+.clip-cols { display: grid; gap: 10px 22px; min-width: 0; }
+.clip-col { display: grid; align-content: start; gap: 10px; min-width: 0; }
+@container clip-card (min-width: 680px) {
+  .clip-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .clip-cols > .clip-col + .clip-col { padding-left: 20px; border-left: 1px solid var(--border-subtle); }
+  .clip-cols > .clip-col + .clip-col > .clip-sect:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+}
+/* A part of a column: its step line on top, a line between parts. */
+.clip-cols .clip-sect { margin: 0; padding: 12px 0 0; }
+.made-step, .taken-step { display: grid; gap: 8px; min-width: 0; }
+.made-step + .made-step { padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.made-step-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.made-step-line > .studio-step { flex: 1 1 auto; }
+/* The "?" follows the step's title; a value or a switch keeps the line's right end. */
+.made-step-line > .studio-step:not(:has(.studio-step-value)) { flex: 0 1 auto; }
+.made-step-line > .studio-step:not(:has(.studio-step-value)) ~ .motion-switch { margin-left: auto; }
+/* A state's text keeps the room of its "?" after the last word, and the "?" steps back into it. */
+.made-state-line > .hint { display: inline; margin: 0; padding-right: 30px; }
+.made-state-line > .studio-explain { margin-left: -22px; }
+.made-step-line > .studio-explain { flex: none; }
+.made-explain-part { display: block; }
+.made-panel { gap: 10px; }
+.made-panel > .made-intro, .taken-panel > .made-intro { margin: 0; }
+.made-folds { display: grid; gap: 6px; }
+.clip-card .made-panel .studio-options { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+
+/* An explanation: quieter and smaller than the text around it. */
+.clip-card .clip-explain-line, .clip-card .made-intro, .clip-card .taken-lab, .clip-card .hint.taken-dim, .clip-card div.hint { color: var(--secondary); font-size: 12px; line-height: 1.5; }
+.clip-card .taken-lab { margin: -4px 0 0; font-weight: 400; }
+/* A long explanation in Full: its first line, the rest under it on a click (the caret says it opens). */
+.clip-long-explain { min-width: 0; }
+.clip-long-explain > summary { display: flex; align-items: baseline; gap: 7px; min-width: 0; list-style: none; cursor: pointer; color: var(--secondary); }
+.clip-long-explain > summary::-webkit-details-marker { display: none; }
+.clip-long-explain > summary::before { content: "\25B6"; flex: none; font-size: 8px; color: var(--muted); transform: translateY(-1px); transition: transform 120ms ease; }
+.clip-long-explain[open] > summary::before { transform: rotate(90deg); }
+.clip-long-explain > summary:hover { color: var(--text); }
+.clip-long-explain > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.clip-long-explain-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clip-long-explain[open] .clip-long-explain-text { white-space: normal; overflow-wrap: anywhere; }
+
+/* ACTIONS: boxed. Remove is drawn in the problem colour; the way on to Build & install sits at the line's end. */
+.studio-workspace .clip-card button.studio-action-box, .clip-card button.studio-action-box { min-height: 30px; padding: 3px 11px; font-size: 12.5px; }
+.studio-workspace .clip-card button.studio-action-box.clip-danger, .clip-card button.studio-action-box.clip-danger { border-color: rgba(var(--problem-rgb), .45); color: var(--problem-text); }
+.studio-workspace .clip-card button.studio-action-box.clip-danger:hover:not(:disabled), .clip-card button.studio-action-box.clip-danger:hover:not(:disabled) { border-color: rgba(var(--problem-rgb), .7); background: rgba(var(--problem-rgb), .1); color: var(--problem-text); }
+.studio-workspace .clip-foot button.clip-build-link { margin-right: 0; color: var(--text); }
+.clip-foot { gap: 6px 10px; }
+.clip-foot-saved { gap: 6px 8px; }
+/* The saved state at the foot reads as a value. */
+.clip-foot-state { display: inline-flex; align-items: center; min-height: 24px; padding: 2px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-secondary); color: var(--text); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+
+/* CHOICES of two (Arms and hands, Turn, Height of your pose): cards with a round mark, never buttons. */
+.clip-choice-pair { flex: 1 1 240px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; min-width: 0; }
+.studio-workspace .clip-card .clip-choice-pair > button, .clip-card .clip-choice-pair > button { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: 9px; min-height: 36px; padding: 7px 11px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 500; text-align: left; white-space: normal; box-shadow: none; }
+.clip-card .clip-choice-pair > button::before { content: ""; box-sizing: border-box; width: 16px; height: 16px; border: 1.5px solid var(--border); border-radius: 50%; }
+.studio-workspace .clip-card .clip-choice-pair > button:hover:not(:disabled), .clip-card .clip-choice-pair > button:hover:not(:disabled) { border-color: var(--border); background: var(--surface); color: var(--text); }
+.studio-workspace .clip-card .clip-choice-pair > button[aria-pressed=true], .clip-card .clip-choice-pair > button[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.clip-card .clip-choice-pair > button[aria-pressed=true]::before { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 4px, transparent 4.6px); }
+.clip-card .clip-choice-pair > button:disabled { opacity: .6; }
+.taken-inline { margin-top: 0; }
+.taken-inline-key { width: auto; min-width: 96px; }
+/* The ways of How it plays: the same card look, the chosen one marked like a chosen option. */
+.taken-way.on { border-color: var(--accent); }
+.studio-workspace .taken-way > button:hover:not(:disabled), .taken-way > button:hover:not(:disabled) { background: transparent; }
+.taken-way:not(.on):hover { border-color: var(--border); }
+.taken-way-group { margin: 4px 0 0; font-size: 11px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
+
+/* VALUES: chips (the About fold, the chosen option of a folded choice). */
+.clip-fold-values { display: inline-flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.clip-fold > summary { cursor: pointer; }
+.clip-fold > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.made-choice-fold { min-width: 0; border: 1px solid var(--border-subtle); border-radius: 9px; }
+.made-choice-fold > summary { align-items: center; justify-content: flex-start; min-height: 36px; padding: 5px 10px; color: var(--text); font-size: 12.5px; font-weight: 600; }
+.made-choice-fold > summary > .studio-value { margin-left: auto; font-weight: 600; }
+.made-choice-fold[open] > summary { border-bottom: 1px solid var(--border-subtle); }
+.made-choice-fold > .studio-options { padding: 8px; }
+/* What the app makes: its lines quieter, without a rule under each. */
+.made-makes li { padding: 3px 2px; border-bottom: 0; font-size: 12.5px; }
+.made-makes li.kept .made-text, .made-makes li.yours .made-text { font-weight: 600; }
+
+/* ---- The clip player's play controls as a dock (both pages) ---- */
+.clip-player .clip-controls { padding: 9px 11px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); }
+.clip-player .clip-controls > .clip-readout { order: 3; margin-left: auto; }
+.clip-player .clip-controls > .clip-loop { order: 4; }
+.clip-player .clip-controls > .clip-timebar { order: 5; flex: 1 1 100%; min-width: 0; }
+.clip-player .clip-player-explain { color: var(--secondary); font-size: 12px; line-height: 1.5; }
+.clip-view-title .studio-explain { align-self: center; }
+
+/* ---- The Motion page in the studio design (MotionPage's root `.motion-studio`; Select screen keeps its own frame) ---- */
+.motion-studio .motion-head-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* The menu button is as high as the two boxed buttons beside it. */
+.studio-workspace .motion-studio .motion-head-tools button.studio-barmenu-button { min-height: 32px; padding-block: 4px; }
+/* Beside the title the three tools would stack here: they stand on one line under it instead. */
+@media (max-width: 1150px) {
+  .motion-studio header.page-title.studio-head.side-together.side-together { flex-wrap: wrap; }
+  .motion-studio header.page-title.studio-head.side-together .studio-head-side.studio-head-side { flex: 1 1 100%; }
+}
+.motion-studio .studio-head-main > p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.motion-studio .motion-head-below { margin: -6px 0 14px; }
+/* The viewer on the left, the list in the middle (its rows scroll in their own box; wider on a wide window), the card on the right. */
+.motion-studio .motion-grid { grid-template-columns: minmax(0, 1.1fr) minmax(250px, max(300px, 16vw)) minmax(380px, 1fr); grid-template-areas: "view list card"; }
+.motion-studio .clip-list .clip-rows { max-height: max(260px, calc(100dvh - 720px)); }
+/* The player fills its frame's width: square while the window is tall enough, lower (never under 220 px) where
+   the first screen must still show its controls, above a bar that sticks at the foot (--studio-foot-h). */
+.motion-studio .clip-player .clip-canvas { width: 100%; height: auto; aspect-ratio: 1 / 1; min-height: 220px; max-height: max(220px, calc(100dvh - 520px - var(--note-h, 0px) - var(--studio-foot-h, 0px))); }
+/* A line over the view takes its height from the view, not from the controls' place on the first screen. */
+.clip-player:has(> .studio-view-note) { --note-h: 30px; }
+@container (max-width: 1240px) {
+  .motion-studio .motion-grid { grid-template-columns: minmax(0, 1fr) minmax(240px, 300px); grid-template-areas: "view list" "card card"; }
+}
+@container (max-width: 760px) {
+  .motion-studio .motion-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "view" "card" "list"; }
+}
+.motion-studio > .studio-action-bar { margin-top: 14px; }
+
+/* The replaced-clip card (Select screen's and Motion's): a way is a choice
+   card with its radio on the left and its explanation quieter under the title, no drawing; the right column's pair
+   stacks as two choice cards; the folds are boxed rows with value chips; the foot keeps its saved state as a quiet
+   chip on the left, and Remove beside the link on the right. */
+.studio-workspace .clip-card .taken-way > button, .clip-card .taken-way > button { grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: 2px 10px; min-height: 0; padding: 8px 12px; border-radius: 9px; }
+.clip-card .taken-way .taken-glyph { display: none; }
+.clip-card .taken-way-dot { grid-column: 1; grid-row: 1; margin-top: 1px; }
+.clip-card .taken-way-text { grid-column: 2; grid-row: 1; }
+.clip-card .taken-way { border-radius: 9px; background: transparent; }
+.clip-card .taken-way.on { background: var(--accent-soft); }
+.clip-card .taken-way-title { font-size: 13.3px; color: var(--secondary); }
+.clip-card .taken-way.on .taken-way-title { color: var(--accent-strong); }
+.clip-card .taken-way-line { font-size: 12.2px; color: var(--muted); }
+.clip-card .taken-way.on .taken-way-line { color: var(--secondary); }
+.clip-card .taken-way-extra { margin: 0 12px 0 38px; border-top: 0; padding-top: 2px; }
+.clip-card .clip-col + .clip-col .clip-choice-pair { grid-template-columns: minmax(0, 1fr); }
+.clip-card .taken-bones > .clip-fold, .clip-card .clip-about-fold { padding: 7px 12px; border: 1px solid var(--border-subtle); border-radius: 8px; }
+.clip-card .taken-bones > .clip-fold > summary small { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 6px; background: var(--surface-secondary); color: var(--text); font-size: 12.3px; font-weight: 600; }
+.clip-card .clip-foot-saved { display: contents; }
+.clip-card .clip-foot-state { order: 0; border-color: transparent; background: var(--accent-soft); color: var(--accent-strong); }
+.clip-card .clip-foot-grow { order: 1; }
+.clip-card .clip-foot button.clip-danger { order: 2; }
+.studio-workspace .clip-card .clip-foot button.clip-build-link, .clip-card .clip-foot button.clip-build-link { order: 3; margin-left: 0; }
+.studio-workspace .clip-card button.studio-action-box.clip-danger, .clip-card button.studio-action-box.clip-danger { background: rgba(var(--problem-rgb), .08); }
+/* The menu screens' note as a strip across the page: an info mark, the sentence, its button. */
+.motion-studio > .motion-elsewhere, .motion-page > .motion-elsewhere { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 14px; padding: 9px 16px; border-color: var(--border-subtle); background: var(--surface); font-size: 13px; }
+/* What the app makes: its step and its count on one line, the lines under it once opened. */
+.made-makes-fold > summary { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.made-makes-fold > summary .studio-step { margin: 0; }
+
+.made-makes-fold[open] > .made-makes { margin-top: 8px; }
+.clip-list-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.taken-inline-key:has(> .studio-explain) { display: inline-flex; align-items: center; gap: 6px; }
+/* While the page's foot bar sticks (src/extras/roomToBar.ts, ClipList's `aroundRows`): the list's box ends above the bar and
+   its rows scroll inside it. The rows are held to the room, never the list: a list cut short drew its rows over the notes under them. */
+.clip-list.clip-list[data-room] > .clip-group > .clip-rows { max-height: max(220px, calc(var(--room-to-bar) / var(--clip-groups, 1))); }

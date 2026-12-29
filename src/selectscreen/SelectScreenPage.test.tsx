@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project, ResourceReplacement } from '../models';
+import { ARCHIVE, archiveUnread, expectBeside, FAILURES } from '../components/archiveUnread';
+import { SettingsDoor } from '../components/OpenSettings';
 import type { AnimationEntry, CatalogEntry, ComponentCatalog } from '../components/AssetCatalog';
 import type { PreviewScene } from '../preview/packet';
 import { HistoryContext, type HistoryControls } from '../history/useProjectHistory';
@@ -19,16 +21,20 @@ import { TAG_TOO_LONG, type HeroTagsState } from '../extras/heroTags';
 import { SelectScreenPage } from './SelectScreenPage';
 import { clothStaysBehind, replacementMoves } from '../motion/menuCloth';
 import { clearExtraMediaCache } from '../extras/media';
+import { forgetGoneFiles } from '../extras/goneFiles';
 import { forgetHeroTagStates, resetQuestion } from './HeroTagsEditor';
 import { setLanguage, t } from '../i18n';
+import { askRow } from '../askedRow';
+import { NOT_MADE } from '../motion/makeTypes';
+import { markPicture } from '../extras/pictureChecks';
 import { resetHeroTags } from '../build/heroTagsCheck';
 import { acceptNotice, forgetReachNotices, NOTICES_ACCEPTED } from '../components/reachNotices';
 import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 
 const native = vi.hoisted(() => ({
-  motionCatalog: vi.fn(), clipFit: vi.fn(), clipPreview: vi.fn(), validateAssetPath: vi.fn(), previewExtra: vi.fn(), heroTagsState: vi.fn(),
-  madeClipCheck: vi.fn(), takenClipCheck: vi.fn(), takenClipHeroes: vi.fn(), takenClipSources: vi.fn(), takenClipReport: vi.fn(), takenClipPreview: vi.fn(),
-  checkHeroTags: vi.fn(), rebuildHeroTags: vi.fn(),
+  motionCatalog: vi.fn(), clipFit: vi.fn(), clipPreview: vi.fn(), validateAssetPath: vi.fn(), previewExtra: vi.fn(), heroTagsState: vi.fn(), extrasReadable: vi.fn(),
+  madeClipCheck: vi.fn(), madeClipReport: vi.fn(), madeClipPreview: vi.fn(), takenClipCheck: vi.fn(), takenClipHeroes: vi.fn(), takenClipSources: vi.fn(), takenClipReport: vi.fn(), takenClipPreview: vi.fn(),
+  checkHeroTags: vi.fn(), rebuildHeroTags: vi.fn(), filesGone: vi.fn(), fileStamps: vi.fn(), rowStates: vi.fn(),
 }));
 vi.mock('../api', async original => ({ ...await original<typeof import('../api')>(), api: native }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
@@ -80,7 +86,7 @@ const scene = { metadata: { bounds: { min: [0, 0, 0], max: [1, 1, 2] }, meshes: 
 
 let history = new ProjectHistory();
 let writes = 0;
-function Page({ initial, expert = true, catalog = assets, preview = scene, motion = false }: { initial: Project; expert?: boolean; catalog?: ComponentCatalog | null; preview?: PreviewScene | null; motion?: boolean }) {
+function Page({ initial, expert = true, catalog = assets, preview = scene, motion = false, next }: { initial: Project; expert?: boolean; catalog?: ComponentCatalog | null; preview?: PreviewScene | null; motion?: boolean; next?: () => void }) {
   const [project, setProject] = useState(initial);
   const ref = useRef(project);
   const controls: HistoryControls = { canUndo: false, canRedo: false, undo: () => undefined, redo: () => undefined, gesture: on => history.gesture(on), fence: () => history.fence() };
@@ -88,7 +94,7 @@ function Page({ initial, expert = true, catalog = assets, preview = scene, motio
   const undo = () => { const step = history.nextUndo(); if (!step) return; history.undone(); ref.current = step.before; setProject(step.before); };
   return <HistoryContext.Provider value={controls}>
     {motion ? <MotionPage project={project} update={update} disabled={false} fail={vi.fn()} preview={preview} load={vi.fn()} openSelectScreen={vi.fn()}/>
-      : <SelectScreenPage project={project} update={update} disabled={false} fail={vi.fn()} preview={preview} load={vi.fn()} catalog={catalog} discover={vi.fn()} expert={expert}/>}
+      : <SelectScreenPage next={next} project={project} update={update} disabled={false} fail={vi.fn()} preview={preview} load={vi.fn()} catalog={catalog} discover={vi.fn()} expert={expert}/>}
     <button type="button" onClick={undo}>Test undo</button>
     <output data-testid="saved">{JSON.stringify(project)}</output>
   </HistoryContext.Provider>;
@@ -96,14 +102,18 @@ function Page({ initial, expert = true, catalog = assets, preview = scene, motio
 const saved = () => JSON.parse(screen.getByTestId('saved').textContent!) as Project;
 const menuList = () => screen.getByRole('region', { name: 'Menu animations' });
 const lit = () => document.querySelector('.ss-map')!.getAttribute('data-lit');
-async function open(ui: ReactElement) {
+/** A numbered box of the page (a tab: its title, then its value). */
+const box = (title: string) => screen.getByRole('tab', { name: new RegExp(`^${title}`) });
+/** Opens the page; `part` opens that box's panel too (the others stay mounted, hidden). */
+async function open(ui: ReactElement, part?: string) {
   const view = render(ui);
   await waitFor(() => expect(menuList().querySelector('.ss-row')).not.toBeNull());
+  if (part) fireEvent.click(box(part));
   return view;
 }
 
 beforeEach(() => {
-  vi.clearAllMocks(); forgetClipPackets(); forgetMadeState(); forgetTakenState(); forgetHeroTagStates(); resetHeroTags(); native.checkHeroTags.mockReset(); probe.mounts = 0; probe.unmounts = 0; history = new ProjectHistory(); writes = 0;
+  vi.clearAllMocks(); native.rowStates.mockRejectedValue({ message: 'Choose a workspace' }); forgetGoneFiles(); forgetClipPackets(); forgetMadeState(); forgetTakenState(); forgetHeroTagStates(); resetHeroTags(); native.checkHeroTags.mockReset(); probe.mounts = 0; probe.unmounts = 0; history = new ProjectHistory(); writes = 0;
   native.motionCatalog.mockImplementation(async () => ({ hero_path: HERO, animations: ENTRIES }));
   native.clipFit.mockResolvedValue({ kind: 'compiled', fits: true, checks: [] });
   native.clipPreview.mockImplementation(async (_p: Project, path: string) => packet(path.split('/').pop()!.replace('.vnmclip_c', '')));
@@ -116,10 +126,189 @@ beforeEach(() => {
   native.takenClipPreview.mockImplementation(async () => packet('ui_hero_select', 'taken'));
 });
 
+describe('A picture or clip of the page whose own file is not on the disk', () => {
+  const GONE = 'File not found', GAME = 'Changed by a game update';
+  const picture = (target: string, source: string, extra = {}): ResourceReplacement => ({ enabled: true, source, target, allow_shared: false, original_sha256: 'aa', ...extra });
+  let gone: string[] = [];
+  beforeEach(() => { gone = []; native.filesGone.mockImplementation(async (paths: string[]) => paths.map(path => gone.includes(path))); });
+  const back = async () => { fireEvent.focus(window); await act(async () => {}); };
+  const region = (name: string) => screen.getByRole('region', { name });
+
+  it('chooses the menu animation or the ability picture a failure names', async () => {
+    await open(<Page initial={withCustomization({ icons: [picture(ABILITY(1), 'C:/art/one.png'), picture(ABILITY(3), 'C:/art/three.png')], animations: [{ enabled: true, source: 'C:/art/own.vnmclip_c', target: target('ui_hero_select'), allow_shared: false }, { enabled: true, source: 'C:/art/own.vnmclip_c', target: target('ui_shop'), allow_shared: false }] })}/>, 'Ability pictures');
+    act(() => askRow(`Animation ${target('ui_shop')}: This game asset changed.`));
+    await waitFor(() => expect(document.querySelector('.ss-row.selected')).toHaveTextContent('shop'));
+    act(() => askRow(`Ability picture ${ABILITY(3)}: This game asset changed.`));
+    await waitFor(() => expect(document.querySelector('.ss-ab.selected')).toHaveTextContent('Third Eye'));
+  });
+  it('says so on the box, the tile and the editor of the pictures, and still counts it', async () => {
+    gone = ['C:/art/card.png', 'C:/art/two.png'];
+    native.previewExtra.mockImplementation((request: { source?: string }) => request.source ? Promise.reject({ message: 'Unsupported replacement file' }) : Promise.reject({ message: 'busy' }));
+    await open(<Page initial={withCustomization({ icons: [picture(ROSTER, 'C:/art/card.png'), picture(ABILITY(1), 'C:/art/one.png'), picture(ABILITY(2), 'C:/art/two.png')] })}/>, 'Roster picture');
+    await waitFor(() => expect(box('Roster picture')).toHaveTextContent(GONE));
+    expect(native.filesGone.mock.calls[0]).toEqual([['C:/art/card.png', 'C:/art/one.png', 'C:/art/two.png']]);
+    expect(box('Roster picture')).toHaveClass('attention');
+    expect(region('Roster picture')).toHaveTextContent('Put it back, or click Change file and choose it where it is now.');
+    expect(region('Roster picture')).not.toHaveTextContent('Unsupported replacement file');
+    expect(region('Roster picture').querySelector('.extra-pill')).toHaveTextContent(GONE);
+    expect(region('Roster picture').querySelector('.extra-pill')).toHaveClass('attention');
+    fireEvent.click(box('Ability pictures'));
+    // A box that counts keeps its count, here and in the bar at the foot; the word is the whole box's tooltip.
+    expect(box('Ability pictures')).toHaveClass('attention');
+    expect(box('Ability pictures')).toHaveTextContent('2 of 4 replaced');
+    expect(box('Ability pictures')).not.toHaveTextContent(GONE);
+    expect(box('Ability pictures')).toHaveAttribute('title', GONE);
+    expect(box('Roster picture')).toHaveAttribute('title', GONE);
+    expect(document.querySelector('.studio-action-bar')).toHaveClass('attention');
+    expect(document.querySelector('.studio-action-text')).toHaveTextContent(`Roster picture ${GONE} · Ability pictures 2 of 4 replaced`);
+    expect(document.querySelector('.studio-action-text p')).toHaveTextContent(`Look at what is marked in Roster picture (${GONE}), Ability pictures (${GONE}).`);
+    const part = region('Ability pictures');
+    expect(part).toHaveTextContent('2 of 4 replaced');
+    const tiles = [...part.querySelectorAll('.ss-ab-state')];
+    expect(tiles.map(tile => tile.textContent)).toEqual(['Replaced', GONE, 'the game’s picture', 'the game’s picture']);
+    expect(tiles[1]).toHaveClass('attention');
+    fireEvent.click(tiles[1].closest('button')!);
+    await act(async () => {});
+    expect(part).toHaveTextContent('Put it back, or click Change file and choose it where it is now.');
+    gone = [];
+    await back();
+    expect(box('Roster picture')).toHaveTextContent('Replaced');
+    expect(box('Ability pictures')).toHaveTextContent('2 of 4 replaced');
+    expect(box('Ability pictures')).toHaveClass('changed');
+    expect(document.querySelector('.studio-action-bar')).toHaveClass('changed');
+    expect(box('Ability pictures')).not.toHaveAttribute('title');
+    expect(part).not.toHaveTextContent(GONE);
+    expect(writes).toBe(0);
+  });
+
+  it('keeps Paused, and says a game update only once the file is back', async () => {
+    gone = ['C:/art/card.png', 'C:/art/one.png'];
+    await open(<Page initial={withCustomization({ icons: [picture(ROSTER, 'C:/art/card.png', { enabled: false }), picture(ABILITY(1), 'C:/art/one.png', { original_sha256: 'bb' })] })}/>, 'Ability pictures');
+    await waitFor(() => expect(box('Ability pictures')).toHaveAttribute('title', GONE));
+    expect(box('Roster picture')).toHaveTextContent('Paused');
+    expect(box('Roster picture')).not.toHaveClass('attention');
+    expect(screen.queryByRole('button', { name: 'Keep my replacement' })).toBeNull();
+    gone = [];
+    await back();
+    expect(box('Ability pictures')).toHaveClass('attention');
+    expect(box('Ability pictures')).toHaveTextContent('1 of 4 replaced');
+    expect(box('Ability pictures')).toHaveAttribute('title', GAME);
+    expect(screen.getByRole('button', { name: 'Keep my replacement' })).toBeInTheDocument();
+  });
+
+  it('marks the box of a menu animation that has to be made again when the page opens, before its card has an answer', async () => {
+    native.madeClipReport.mockImplementation(() => new Promise(() => undefined));
+    native.rowStates.mockImplementation(async () => ({ objects: [], clips: [{ index: 0, target: target('ui_hero_pose'), source: 'C:/art/moves.blend', state: 'again' }] }));
+    await open(<Page initial={withCustomization({ animations: [{ enabled: true, source: 'C:/art/moves.blend', target: target('ui_hero_pose'), allow_shared: false, made: { action: 'Wave', mode: 'as_it_looks', bones: 'all' } }] })}/>, 'Roster picture');
+    await waitFor(() => expect(box('Menu animations')).toHaveAttribute('title', 'Make again'));
+    expect(box('Menu animations')).toHaveClass('attention');
+  });
+
+  it('marks a refused menu animation with its reason, and names it on the box before one that has to be made again', async () => {
+    native.madeClipReport.mockImplementation(() => new Promise(() => undefined));
+    const row = (name: string, action: string) => ({ enabled: true, source: 'C:/art/moves.blend', target: target(name), allow_shared: false, made: { action, mode: 'as_it_looks', bones: 'all' } });
+    native.rowStates.mockImplementation(async () => ({ objects: [], clips: [{ index: 0, target: 'told', source: 'C:/art/moves.blend', state: 'again' }, { index: 1, target: 'told', source: 'C:/art/moves.blend', state: 'refused', reason: 'No.' }] }));
+    await open(<Page initial={withCustomization({ animations: [row('ui_hero_pose', 'Wave'), row('ui_hero_select', 'Bow')] })}/>);
+    await waitFor(() => expect(box('Menu animations')).toHaveAttribute('title', 'Needs attention'));
+    const badge = menuList().querySelector('.clip-row-badge.refused')!;
+    expect(badge).toHaveTextContent('Needs attention');
+    expect(badge.closest('button')).toHaveAttribute('title', 'No.');
+    expect(menuList().querySelector('.clip-row-badge.not_made')).toHaveTextContent('Make again');
+    expect(document.querySelector('.studio-action-text p')).toHaveTextContent(/^“.+”: No\. 1 more clip is marked\.$/);
+  });
+
+  it('marks a refused menu animation alone where another is made from the same animation, also after a click on that one', async () => {
+    const row = (name: string) => ({ enabled: true, source: 'C:/art/moves.blend', target: target(name), allow_shared: false, made: { action: 'Wave', mode: 'as_it_looks', bones: 'all' } });
+    native.madeClipReport.mockImplementation(() => new Promise(() => undefined));
+    native.rowStates.mockImplementation(async () => ({ objects: [], clips: [{ index: 0, target: 'told', source: 'C:/art/moves.blend', state: 'fine' }, { index: 1, target: 'told', source: 'C:/art/moves.blend', state: 'refused', reason: 'No.' }] }));
+    await open(<Page initial={withCustomization({ animations: [row('ui_hero_pose'), row('ui_hero_select')] })}/>);
+    const rows = () => [...menuList().querySelectorAll('.clip-row-badge')].map(badge => badge.textContent).filter(text => text === 'Needs attention' || text === 'Replaced').sort();
+    await waitFor(() => expect(rows()).toEqual(['Needs attention', 'Replaced']));
+    fireEvent.click([...menuList().querySelectorAll('.clip-row-badge')].find(badge => badge.textContent === 'Replaced')!.closest('button')!);
+    await back();
+    expect(rows()).toEqual(['Needs attention', 'Replaced']);
+    expect(document.querySelector('.studio-action-text p')).toHaveTextContent(/^“.+”: No\.$/);
+  });
+
+  it('marks a menu animation made from an animation file that changed since, in its row and its box, once the window is back', async () => {
+    let time = 1;
+    const made = { action: 'Wave', mode: 'as_it_looks', switches: { new_fixed_values: true, refit_ranges: true, still_to_moving: true }, clip_frames: 11, clip_seconds: 0.33, action_seconds: 0.33, plays_from: 0, plays_to: 0.33, stretch: 1, follow: [], carried: [], between: [], kept_count: 0, kept_kinds: {}, kept_examples: {}, not_in_clip: [], still_made_moving: [], still_new_fixed_value: [], still_held: [], still_kept_game_value: [], ranges_refitted: [], ranges_clamped: [], words_per_frame: [75, 78], loop_gap_degrees: 0, loop_gap_inches: 0, loop_blend_seconds: null, drift_removed_inches: 0, feet_lowest_inches: 0, feet_highest_inches: 0 };
+    native.madeClipCheck.mockImplementation(async (_p: Project, t: string) => ({ target: t, refusal: null, fit_error: null }));
+    native.fileStamps.mockImplementation(async (paths: string[]) => paths.map(() => ({ len: 10, modified_ms: time })));
+    native.madeClipReport.mockImplementation(async () => { if (time > 1) throw { message: NOT_MADE }; return made; });
+    native.madeClipPreview.mockRejectedValue({ message: 'busy' });
+    await open(<Page initial={withCustomization({ animations: [{ enabled: true, source: 'C:/art/moves.blend', target: target('ui_hero_pose'), allow_shared: false, made: { action: 'Wave', mode: 'as_it_looks', bones: 'all' } as never }] })}/>);
+    await act(async () => {});
+    expect(box('Menu animations')).toHaveClass('changed');
+    time = 2;
+    await back();
+    await waitFor(() => expect(menuList().querySelector('.clip-row-badge.not_made')).toHaveTextContent('Make again'));
+    expect(box('Menu animations')).toHaveClass('attention');
+    expect(box('Menu animations')).toHaveAttribute('title', 'Make again');
+    expect(box('Menu animations')).toHaveTextContent('1 of 3 changed');
+    expect(document.querySelector('.studio-action-bar')).toHaveClass('attention');
+    native.madeClipReport.mockReset(); native.fileStamps.mockReset();
+  });
+  it('says so of a menu animation’s clip file in its row, its box and its card, and keeps the count', async () => {
+    gone = ['C:/clips/pose.vnmclip_c'];
+    native.clipFit.mockRejectedValue({ message: 'Unsupported replacement file' });
+    await open(<Page initial={withCustomization({ animations: [{ enabled: true, source: 'C:/clips/pose.vnmclip_c', target: target('ui_hero_pose'), allow_shared: false }] })}/>);
+    await waitFor(() => expect(menuList().querySelector('.clip-row-badge')).toHaveTextContent(GONE));
+    expect(menuList().querySelector('.clip-row-badge')).toHaveClass('gone');
+    expect(menuList()).toHaveTextContent('1 of 3 changed');
+    expect(box('Menu animations')).toHaveClass('attention');
+    expect(box('Menu animations')).toHaveTextContent('1 of 3 changed');
+    expect(box('Menu animations')).toHaveAttribute('title', GONE);
+    expect(document.querySelector('.studio-action-text')).toHaveTextContent('Menu animations 1 of 3 changed');
+    const card = region('Clip Menu screen: hero pose');
+    expect(card).toHaveTextContent('Put it back, or click Replace… and choose it where it is now.');
+    expect(card).not.toHaveTextContent('Unsupported');
+    expect(within(card).getByRole('button', { name: 'Replace…' })).toBeEnabled();
+    gone = [];
+    await back();
+    expect(menuList().querySelector('.clip-row-badge')).toHaveTextContent('Replaced');
+    expect(box('Menu animations')).toHaveTextContent('1 of 3 changed');
+  });
+
+  it('marks a picture that is none, on its box, its tile and the bar, and still counts it', async () => {
+    await open(<Page initial={withCustomization({ icons: [picture(ROSTER, 'C:/art/card.png'), picture(ABILITY(1), 'C:/art/one.png')] })}/>, 'Ability pictures');
+    act(() => { markPicture('C:/art/card.png', false); markPicture('C:/art/one.png', false); });
+    expect(box('Roster picture')).toHaveClass('attention');
+    expect(box('Roster picture')).toHaveTextContent('Not a picture');
+    expect(box('Ability pictures')).toHaveClass('attention');
+    expect(box('Ability pictures')).toHaveTextContent('1 of 4 replaced');
+    expect(box('Ability pictures')).toHaveAttribute('title', 'Not a picture');
+    expect(region('Ability pictures').querySelector('.ss-ab-state')).toHaveClass('attention');
+    expect(document.querySelector('.studio-action-bar')).toHaveClass('attention');
+    expect(document.querySelector('.studio-action-text')).toHaveTextContent('Roster picture Not a picture · Ability pictures 1 of 4 replaced');
+    act(() => { markPicture('C:/art/card.png', true); markPicture('C:/art/one.png', true); });
+    expect(document.querySelector('.studio-action-bar')).toHaveClass('changed');
+  });
+
+  it('marks the box and the bar for a menu animation that does not fit', async () => {
+    native.clipFit.mockResolvedValue({ kind: 'compiled', fits: false, reason: 'Animation replacement changes protected clip metadata.', checks: [] });
+    await open(<Page initial={withCustomization({ animations: [{ enabled: true, source: 'C:/clips/pose.vnmclip_c', target: target('ui_hero_pose'), allow_shared: false }] })}/>);
+    await waitFor(() => expect(menuList().querySelector('.clip-row-badge')).toHaveTextContent('Does not fit'));
+    expect(box('Menu animations')).toHaveClass('attention');
+    expect(box('Menu animations')).toHaveTextContent('1 of 3 changed');
+    expect(box('Menu animations')).toHaveAttribute('title', 'Does not fit');
+    expect(document.querySelector('.studio-action-bar')).toHaveClass('attention');
+  });
+
+  it('keeps the four ability tiles at one height: the word is no longer than one they had, in both languages', async () => {
+    try {
+      for (const language of ['en', 'zh-CN'] as const) {
+        await act(() => setLanguage(language));
+        expect(t(GONE).length).toBeLessThan(t(GAME).length);
+      }
+    } finally { await act(() => setLanguage('en')); }
+  });
+});
+
 describe('Select screen page', () => {
   it('opens without writing, lists only the hero’s menu clips and shows in Simple mode', async () => {
     await open(<Page initial={withCustomization()} expert={false}/>);
-    expect(screen.getByRole('heading', { level: 1, name: 'Select screen' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: /^Select screen/ })).toBeInTheDocument();
     const rows = within(menuList()).getAllByRole('button').map(b => b.textContent);
     expect(rows).toEqual([expect.stringContaining('hero select'), expect.stringContaining('hero pose'), expect.stringContaining('shop')]);
     expect(within(menuList()).queryByRole('button', { name: /Run, forward/ })).not.toBeInTheDocument();
@@ -127,7 +316,7 @@ describe('Select screen page', () => {
     expect(within(menuList()).queryByRole('button', { name: /reveal/ })).not.toBeInTheDocument();
     await waitFor(() => expect(native.heroTagsState).toHaveBeenCalledWith(HERO));
     fireEvent.click(within(menuList()).getByRole('button', { name: /hero pose/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Hero tags · the three words/ }));
+    fireEvent.click(box('Hero tags'));
     expect(writes).toBe(0);
     for (const call of [native.takenClipCheck, native.takenClipHeroes, native.takenClipReport]) expect(call).not.toHaveBeenCalled();
   });
@@ -160,20 +349,33 @@ describe('Select screen page', () => {
     expect(menuList()).toHaveTextContent('1 of 4 changed');
   });
 
+  it('ends with Open Build & install in the bar at the foot, which goes to Build & install', async () => {
+    const next = vi.fn();
+    const view = await open(<Page initial={withCustomization()} next={next}/>);
+    const bar = document.querySelector<HTMLElement>('.studio-action-bar')!;
+    expect(bar).toHaveTextContent('As the game has it');
+    fireEvent.click(within(bar).getByRole('button', { name: 'Open Build & install' }));
+    expect(next).toHaveBeenCalledTimes(1);
+    view.unmount();
+    // Without the way on (no next step), the bar has no button.
+    await open(<Page initial={withCustomization()}/>);
+    expect(within(document.querySelector<HTMLElement>('.studio-action-bar')!).queryByRole('button')).not.toBeInTheDocument();
+  });
   it('lights the selected part’s box in the drawing: from the legend, the drawing and the sections', async () => {
     const scrolled: string[] = [];
     Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this.getAttribute('data-section') ?? this.tagName); };
     await open(<Page initial={withCustomization()}/>);
     expect(lit()).toBe('pose');
-    fireEvent.click(screen.getByRole('button', { name: /Roster picture · the card/ }));
+    fireEvent.click(box('Roster picture'));
     expect(lit()).toBe('roster');
-    expect(screen.getByRole('button', { name: /Roster picture · the card/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(box('Roster picture')).toHaveAttribute('aria-selected', 'true');
     expect(scrolled).toEqual(['roster']);
     fireEvent.click(document.querySelector('.ss-map-part[data-part="name"]')!);
     expect(lit()).toBe('name');
     fireEvent.focus(screen.getByLabelText('Tag 1'));
     expect(lit()).toBe('tags');
-    fireEvent.pointerDown(within(menuList()).getByRole('button', { name: /shop/ }));
+    // The menu animations' list, used while another panel is open (the panels stay mounted).
+    fireEvent.pointerDown([...document.querySelectorAll('[data-section="pose"] .ss-row')].find(row => /shop/.test(row.textContent ?? ''))!);
     expect(lit()).toBe('pose');
   });
 
@@ -183,8 +385,9 @@ describe('Select screen page', () => {
     const byNumber = [...drawn].sort((a, b) => Number(a.mark) - Number(b.mark));
     expect(byNumber.map(p => p.mark)).toEqual(['1', '2', '3', '4', '5']);
     expect(byNumber.map(p => p.id)).toEqual(['pose', 'roster', 'name', 'tags', 'abilities']);
-    const legend = [...document.querySelectorAll('.ss-legend .ss-legend-row')];
-    expect(legend.map(row => row.querySelector('.ss-mark')!.textContent)).toEqual(['1', '2', '3', '4', '5']);
+    const boxes = screen.getAllByRole('tab');
+    expect(boxes.map(tab => tab.getAttribute('data-step'))).toEqual(['1', '2', '3', '4', '5']);
+    expect(boxes.map(tab => tab.getAttribute('aria-controls'))).toEqual(byNumber.map(p => `ss-panel-${p.id}`));
     const sections = [...document.querySelectorAll<HTMLElement>('[data-section]')];
     expect(sections.map(s => s.getAttribute('data-section'))).toEqual(byNumber.map(p => p.id));
     for (const section of sections) {
@@ -198,8 +401,9 @@ describe('Select screen page', () => {
     await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveTextContent('ui_hero_select'));
     fireEvent.click(within(menuList()).getByRole('button', { name: /shop/ }));
     await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveTextContent('ui_shop'));
-    fireEvent.click(screen.getByRole('button', { name: /Name picture · the lettering/ }));
-    fireEvent.click(screen.getByRole('button', { name: /Hero tags · the three words/ }));
+    fireEvent.click(box('Name picture'));
+    fireEvent.click(box('Hero tags'));
+    fireEvent.click(box('Menu animations'));
     fireEvent.click(within(menuList()).getByRole('button', { name: /hero select/ }));
     await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveTextContent('ui_hero_select'));
     expect(probe.mounts).toBe(1);
@@ -260,15 +464,15 @@ describe('Select screen page', () => {
     fireEvent.click(within(card()).getByRole('option', { name: 'Menu screen: hero select' }));
     expect(writes).toBe(1);
     expect(saved().customization.animations).toEqual([expect.objectContaining({ target: target('ui_hero_select'), taken: expect.objectContaining({ hero: OTHER }) })]);
-    await waitFor(() => expect(screen.getByRole('button', { name: /Menu animations · the hero/ })).toHaveTextContent('1 of 3 changed'));
+    await waitFor(() => expect(box('Menu animations')).toHaveTextContent('1 of 3 changed'));
     expect(screen.getByText('1 change')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Test undo' }));
     expect(saved().customization.animations).toEqual([]);
   });
 
   it('counts changed tag and icon colors as changes of the hero tags', async () => {
-    await open(<Page initial={withCustomization({ hero_colors: { tag_background: '#2a7f3f', ability_icons: '#3a5fcd' } })}/>);
-    const tags = screen.getByRole('button', { name: /Hero tags · the three words/ });
+    await open(<Page initial={withCustomization({ hero_colors: { tag_background: '#2a7f3f', ability_icons: '#3a5fcd' } })}/>, 'Hero tags');
+    const tags = box('Hero tags');
     expect(tags).toHaveTextContent('2 changed');
     expect(tags).not.toHaveTextContent('the game’s text');
     expect(screen.getByText('2 changes')).toBeInTheDocument();
@@ -278,33 +482,34 @@ describe('Select screen page', () => {
 
   it('edits the roster picture with Extras’ editor and shows the name picture as the game’s', async () => {
     const row: ResourceReplacement = { enabled: true, source: 'C:\\pictures\\roster.png', target: ROSTER, allow_shared: false, fit: 'contain' };
-    await open(<Page initial={withCustomization({ icons: [row] })}/>);
+    await open(<Page initial={withCustomization({ icons: [row] })}/>, 'Roster picture');
     const picture = screen.getByRole('region', { name: 'Roster picture' });
     expect(within(picture).getByRole('heading', { name: 'sample vertical' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Roster picture · the card/ })).toHaveTextContent('Replaced');
+    expect(box('Roster picture')).toHaveTextContent('Replaced');
     fireEvent.click(within(picture).getByRole('button', { name: /Fill & crop/ }));
     expect(saved().customization.icons).toEqual([{ ...row, fit: 'cover' }]);
     expect(writes).toBe(1);
+    fireEvent.click(box('Name picture'));
     const name = screen.getByRole('region', { name: 'Name picture' });
     expect(name).toHaveTextContent('Cannot be replaced yet');
     await waitFor(() => expect(native.previewExtra).toHaveBeenCalledWith(expect.objectContaining({ target: 'panorama/images/heroes/hero_names/sample.vsvg_c', kind: 'icons' })));
   });
 
   it('shows the ability pictures as part 5 and opens the chosen one in the picture editor without writing', async () => {
-    await open(<Page initial={withCustomization()}/>);
+    await open(<Page initial={withCustomization()}/>, 'Ability pictures');
     const part = screen.getByRole('region', { name: 'Ability pictures' });
     expect(part.querySelector('h3 .ss-mark')).toHaveTextContent('5');
     const abilities = within(within(part).getByRole('list', { name: 'Abilities' })).getAllByRole('button');
     expect(abilities.map(b => b.textContent)).toEqual(ABILITY_NAMES.map(name => expect.stringContaining(name)));
     expect(part).not.toHaveTextContent('Third Eye buff');
     expect(part).toHaveTextContent('0 of 4 replaced');
-    expect(screen.getByRole('button', { name: /Ability pictures · / })).toHaveTextContent('the game’s pictures');
+    expect(box('Ability pictures')).toHaveTextContent('the game’s pictures');
     fireEvent.pointerDown(abilities[1]);
     fireEvent.click(abilities[1]);
     expect(abilities[1]).toHaveAttribute('aria-pressed', 'true');
     expect(lit()).toBe('abilities');
     expect(within(part).getByRole('heading', { name: 'Second Wind' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Roster picture · the card/ }));
+    fireEvent.click(box('Roster picture'));
     fireEvent.click(document.querySelector('.ss-map-part[data-part="abilities"]')!);
     expect(lit()).toBe('abilities');
     expect(writes).toBe(0);
@@ -312,19 +517,19 @@ describe('Select screen page', () => {
 
   it('writes an ordinary icons row for the chosen ability’s picture', async () => {
     native.validateAssetPath.mockImplementation(async (path: string) => path);
-    await open(<Page initial={withCustomization()}/>);
+    await open(<Page initial={withCustomization()}/>, 'Ability pictures');
     const part = screen.getByRole('region', { name: 'Ability pictures' });
     fireEvent.click(within(part).getByRole('button', { name: /Third Eye/ }));
     act(() => { part.querySelector('.extra-dropzone')!.dispatchEvent(new CustomEvent('dmb-file-drop', { detail: ['C:\\pictures\\third.png'] })); });
     await waitFor(() => expect(saved().customization.icons).toEqual([expect.objectContaining({ enabled: true, target: ABILITY(3), source: 'C:\\pictures\\third.png' })]));
     expect(writes).toBe(1);
     await waitFor(() => expect(part).toHaveTextContent('1 of 4 replaced'));
-    expect(screen.getByRole('button', { name: /Ability pictures · / })).toHaveTextContent('1 of 4 replaced');
+    expect(box('Ability pictures')).toHaveTextContent('1 of 4 replaced');
   });
 
   it('shows an ability picture replaced in Extras → Icons as replaced and leaves its row as it is', async () => {
     const row: ResourceReplacement = { enabled: true, source: 'C:\\pictures\\second.png', target: ABILITY(2), allow_shared: false, fit: 'contain' };
-    await open(<Page initial={withCustomization({ icons: [row] })}/>);
+    await open(<Page initial={withCustomization({ icons: [row] })}/>, 'Ability pictures');
     const part = screen.getByRole('region', { name: 'Ability pictures' });
     const second = within(part).getByRole('button', { name: /Second Wind/ });
     expect(second).toHaveTextContent('Replaced');
@@ -337,7 +542,7 @@ describe('Select screen page', () => {
 
   it('shows only the ability pictures the hero’s data labels', async () => {
     const fewer = { ...assets, icons: ICONS.filter(entry => entry.target !== ABILITY(2) && entry.target !== ABILITY(4)) };
-    await open(<Page initial={withCustomization()} catalog={fewer}/>);
+    await open(<Page initial={withCustomization()} catalog={fewer}/>, 'Ability pictures');
     const part = screen.getByRole('region', { name: 'Ability pictures' });
     const abilities = within(within(part).getByRole('list', { name: 'Abilities' })).getAllByRole('button');
     expect(abilities.map(b => b.textContent)).toEqual([expect.stringContaining('First Strike'), expect.stringContaining('Third Eye')]);
@@ -349,7 +554,7 @@ describe('The notice before hero tags', () => {
   beforeEach(() => { localStorage.removeItem(NOTICES_ACCEPTED); forgetReachNotices(); });
 
   it('greys the card under the notice until it is accepted once on this PC', async () => {
-    const view = await open(<Page initial={withCustomization()}/>);
+    const view = await open(<Page initial={withCustomization()}/>, 'Hero tags');
     const notice = await screen.findByRole('region', { name: 'Changes here go into a file of the app’s own' });
     expect(notice).toHaveTextContent('A mod file you give to someone else does not carry them.');
     expect(notice).toHaveTextContent('citadel_hero_tags.vcss_c');
@@ -364,13 +569,13 @@ describe('The notice before hero tags', () => {
     expect(writes).toBe(0);
     // Not asked again on a later visit.
     view.unmount();
-    await open(<Page initial={withCustomization()}/>);
+    await open(<Page initial={withCustomization()}/>, 'Hero tags');
     expect(await screen.findByRole('textbox', { name: 'Tag 1' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Turn on hero tags' })).not.toBeInTheDocument();
   });
 
   it('names the app’s own file in the interface language, the game files as they are', async () => {
-    await open(<Page initial={withCustomization()}/>);
+    await open(<Page initial={withCustomization()}/>, 'Hero tags');
     await act(() => setLanguage('zh-CN'));
     try {
       const notice = await screen.findByRole('region', { name: '这里的更改写入本应用自己的文件' });
@@ -383,14 +588,14 @@ describe('The notice before hero tags', () => {
   });
 
   it('names no game files in Simple mode', async () => {
-    await open(<Page initial={withCustomization()} expert={false}/>);
+    await open(<Page initial={withCustomization()} expert={false}/>, 'Hero tags');
     const notice = await screen.findByRole('region', { name: 'Changes here go into a file of the app’s own' });
     expect(notice).not.toHaveTextContent('citadel_hero_tags.vcss_c');
   });
 
   it('counts a project that already has tag words as accepted: nothing greyed, nothing lost', async () => {
     const tags = [{ slot: 1, enabled: true, text: 'Silent Blade' }];
-    await open(<Page initial={withCustomization({ hero_tags: tags })}/>);
+    await open(<Page initial={withCustomization({ hero_tags: tags })}/>, 'Hero tags');
     expect(await screen.findByText(/already has tag words or colors, so it counts as accepted/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Turn on hero tags' })).not.toBeInTheDocument();
     const tag1 = screen.getByLabelText('Tag 1');
@@ -409,7 +614,7 @@ describe('Hero tags editor', () => {
   beforeEach(() => { acceptNotice('all-mods'); });
 
   it('shows the game’s text as placeholders, counts to 24 and writes nothing before Save', async () => {
-    await open(<Page initial={withCustomization()}/>);
+    await open(<Page initial={withCustomization()}/>, 'Hero tags');
     const tag1 = await screen.findByLabelText('Tag 1');
     await waitFor(() => expect(tag1).toHaveAttribute('placeholder', 'Sniper'));
     expect(tag1.parentElement).toHaveTextContent('game’s');
@@ -429,7 +634,7 @@ describe('Hero tags editor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(writes).toBe(1);
     expect(saved().customization.hero_tags).toEqual([{ slot: 1, enabled: true, text: 'Silent Blade' }, { slot: 2, enabled: true, text: 'Quiet' }]);
-    expect(screen.getByRole('button', { name: /Hero tags · the three words/ })).toHaveTextContent('2 changed');
+    expect(box('Hero tags')).toHaveTextContent('2 changed');
     // Use the game's text on a saved tag, then Save: the row goes (one more step); Cancel drops a draft.
     fireEvent.click(screen.getAllByRole('button', { name: 'Use the game’s text' })[0]);
     fireEvent.change(screen.getByLabelText('Tag 3'), { target: { value: 'Draft' } });
@@ -445,12 +650,12 @@ describe('Hero tags editor', () => {
   });
 
   it('Reset to default… asks once, then puts every tag word and color back to the game’s in one step', async () => {
-    const view = await open(<Page initial={withCustomization()}/>);
+    const view = await open(<Page initial={withCustomization()}/>, 'Hero tags');
     expect(await screen.findByRole('button', { name: 'Reset to default…' })).toBeDisabled();
     view.unmount();
     const tags = [{ slot: 1, enabled: true, text: 'Silent Blade' }, { slot: 2, enabled: true, text: 'Quiet' }, { slot: 3, enabled: false, text: 'Cold' }];
     const colors = { tag_background: '#2a7f3f', ability_icons: '#3a5fcd' };
-    await open(<Page initial={withCustomization({ hero_tags: tags, hero_colors: colors })}/>);
+    await open(<Page initial={withCustomization({ hero_tags: tags, hero_colors: colors })}/>, 'Hero tags');
     const reset = await screen.findByRole('button', { name: 'Reset to default…' });
     expect(reset).toBeEnabled();
     expect(screen.getByText('After a reset, the next install of this mod makes the game show its own words and colors again.')).toBeInTheDocument();
@@ -465,6 +670,8 @@ describe('Hero tags editor', () => {
     expect(yes.parentElement).toHaveClass('ss-confirm-buttons');
     expect(question.textContent!.indexOf('go back to the game’s.')).toBeLessThan(question.textContent!.indexOf('Reset'));
     const styles = readFileSync(join(process.cwd(), 'src', 'selectscreen', 'selectScreen.css'), 'utf8');
+    // The ability tiles of a row are as tall as the tallest: their list items stretch, and each tile fills its own.
+    expect(styles).toMatch(/\.ss-ab-list > li\s*\{[^}]*display:\s*grid/);
     expect(styles).toMatch(/\.ss-confirm-buttons\s*\{[^}]*display:\s*inline-flex[^}]*white-space:\s*nowrap/);
     fireEvent.click(within(question).getByRole('button', { name: 'Keep' }));
     expect(writes).toBe(0);
@@ -494,7 +701,7 @@ describe('Hero tags editor', () => {
 
   it('says why the tags cannot be set and offers nothing to type', async () => {
     native.heroTagsState.mockResolvedValue({ ...TAGS, settable: false, reason: 'The game’s data does not give this hero three tags.', keys: [], tags: [] });
-    await open(<Page initial={withCustomization()}/>);
+    await open(<Page initial={withCustomization()}/>, 'Hero tags');
     expect(await screen.findByText('The game’s data does not give this hero three tags.')).toBeInTheDocument();
     expect(screen.getByLabelText('Tag 1')).toBeDisabled();
   });
@@ -503,7 +710,7 @@ describe('Hero tags editor', () => {
     native.checkHeroTags.mockResolvedValueOnce({ state: 'out_of_line', reasons: [{ kind: 'game_updated' }], file: 'pak02_dir.vpk', holds: [], hidden: [], doubt: null })
       .mockResolvedValue({ state: 'in_line', reasons: [], file: 'pak02_dir.vpk', holds: [], hidden: [], doubt: null });
     native.rebuildHeroTags.mockResolvedValue("Hero tags: the app's shared package pak02_dir.vpk now holds the tag words of the installed mods.");
-    await open(<Page initial={withCustomization()}/>);
+    await open(<Page initial={withCustomization()}/>, 'Hero tags');
     expect(await screen.findByText('The hero tags file is out of date: the game was updated.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Rebuild the tags file' }));
     expect(await screen.findByText(/now holds the tag words of the installed mods/)).toBeInTheDocument();
@@ -517,7 +724,7 @@ describe('Hero tags editor', () => {
 
   it('says in one line when the shared hero tags file is switched off, without a button', async () => {
     native.checkHeroTags.mockResolvedValue({ state: 'switched_off', reasons: [], file: 'pak02_dir_off.vpk', holds: [], hidden: [], doubt: null });
-    await open(<Page initial={withCustomization()}/>);
+    await open(<Page initial={withCustomization()}/>, 'Hero tags');
     expect(await screen.findByText(/The hero tags file is switched off in your mod manager/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Rebuild the tags file' })).not.toBeInTheDocument();
   });
@@ -530,15 +737,14 @@ describe('Around the page', () => {
     await waitFor(() => expect(list().querySelector('.clip-row')).not.toBeNull());
     fireEvent.click(within(list()).getByRole('button', { name: /Emotes and other/ }));
     expect(within(list()).queryByRole('button', { name: /Menu screen/ })).not.toBeInTheDocument();
-    expect(within(list()).getByRole('note')).toHaveTextContent('The 3 animations of the hero’s menu screens');
-    expect(within(list()).getByRole('button', { name: 'Open Select screen' })).toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent('The 3 animations of the hero’s menu screens');
+    expect(screen.getByRole('button', { name: 'Open Select screen' })).toBeInTheDocument();
   });
 
   it('Motion counts only the menu clips the Select screen lists, and names no main menu', async () => {
     native.motionCatalog.mockImplementation(async () => ({ hero_path: HERO, animations: [...ENTRIES, clip('ui_main_menu', { name: 'Menu screen: main menu', menu_screen: 'held' })] }));
     render(<Page initial={withCustomization()} motion/>);
-    const list = () => screen.getByRole('region', { name: 'Animations' });
-    await waitFor(() => expect(within(list()).getByRole('note')).toHaveTextContent('The 3 animations of the hero’s menu screens (the hero selection screen and the shop) are on the Select screen page.'));
+    await waitFor(() => expect(screen.getByRole('note')).toHaveTextContent('The 3 animations of the hero’s menu screens (the hero selection screen and the shop) are on the Select screen page.'));
   });
 
   it('Motion’s Switch all off and Remove all leave the menu clips’ rows to the Select screen page', async () => {
@@ -549,7 +755,7 @@ describe('Around the page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Switch all replacements off' }));
     expect(saved().customization.animations).toEqual([menu, { ...run, enabled: false }]);
     fireEvent.click(screen.getByRole('button', { name: 'Remove all replacements…' }));
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('Remove all 1 saved clip replacement?');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Remove your saved clip replacement?');
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Remove all' }));
     expect(saved().customization.animations).toEqual([menu]);
   });
@@ -566,7 +772,7 @@ describe('Around the page', () => {
     expect(within(library).getByRole('button', { name: /Third Eye buff/ })).toBeInTheDocument();
     expect(within(library).getByRole('button', { name: 'Changed (0)' })).toBeInTheDocument();
     const tab = screen.getByRole('tab', { name: /Icons/ });
-    expect(tab).toHaveTextContent('Icons3');
+    expect(tab).toHaveTextContent('Icons 3 found');
     expect(tab.querySelector('i')).toBeNull();
     expect(screen.getByRole('note')).toHaveTextContent('Sample’s roster picture (sample vertical) is on the Select screen page');
     expect(screen.getByRole('note')).toHaveTextContent('The ability pictures are there too.');
@@ -617,13 +823,13 @@ describe('Select screen previews after the game’s files changed', () => {
   };
   const ROW: ResourceReplacement = { enabled: true, source: 'C:\\pictures\\roster.png', target: ROSTER, allow_shared: false, fit: 'contain' };
   /** The page as the app holds it: loading the assets greys the page until it finishes. */
-  function Reloading({ discover }: { discover: () => Promise<void> }) {
+  function Reloading({ discover, unread = 0 }: { discover: () => Promise<void>; unread?: number }) {
     const [project, setProject] = useState(withCustomization({ icons: [ROW] }));
-    const [loading, setLoading] = useState(false);
+    const [loading, setLoading] = useState(false), [lists] = useState(() => unread ? { ...assets, unread } : assets);
     const controls: HistoryControls = { canUndo: false, canRedo: false, undo: () => undefined, redo: () => undefined, gesture: on => history.gesture(on), fence: () => history.fence() };
     const load = async () => { setLoading(true); try { await discover(); } finally { setLoading(false); } };
     return <HistoryContext.Provider value={controls}>
-      <SelectScreenPage project={project} update={setProject} disabled={loading} fail={vi.fn()} preview={scene} load={vi.fn()} catalog={assets} discover={load} discovering={loading}/>
+      <SelectScreenPage project={project} update={setProject} disabled={loading} fail={vi.fn()} preview={scene} load={vi.fn()} catalog={lists} discover={load} discovering={loading}/>
     </HistoryContext.Provider>;
   }
   const rosterCalls = () => native.previewExtra.mock.calls.filter(([request]) => request.target === ROSTER && !request.source).length;
@@ -636,7 +842,7 @@ describe('Select screen previews after the game’s files changed', () => {
     let fresh = false, finish = () => undefined as void;
     const discover = vi.fn(() => new Promise<void>(resolve => { finish = () => { fresh = true; resolve(); }; }));
     native.previewExtra.mockImplementation(async () => { if (!fresh) throw STALE; return picturePacket(); });
-    await open(<Reloading discover={discover}/>);
+    await open(<Reloading discover={discover}/>, 'Roster picture');
     const picture = screen.getByRole('region', { name: 'Roster picture' });
     await waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
     // Every box failed at once (roster, replacement, name, ability pictures): one load for all, and the boxes wait for it.
@@ -653,7 +859,7 @@ describe('Select screen previews after the game’s files changed', () => {
   it('does not load the assets a second time when they are still stale, and offers Reload assets in the box', async () => {
     const discover = vi.fn(async () => undefined);
     native.previewExtra.mockRejectedValue({ ...STALE, message: 'This game asset changed. Reload character assets.' });
-    await open(<Reloading discover={discover}/>);
+    await open(<Reloading discover={discover}/>, 'Roster picture');
     const picture = screen.getByRole('region', { name: 'Roster picture' });
     await waitFor(() => expect(within(picture).getAllByText('The game’s files changed since this hero’s assets were loaded, usually by a game update.')).toHaveLength(2));
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
@@ -664,10 +870,26 @@ describe('Select screen previews after the game’s files changed', () => {
     await waitFor(() => expect(discover).toHaveBeenCalledTimes(2));
   });
 
+  it('loads the pictures again once when they were listed while the game’s files could not be read, and only when they can be now', async () => {
+    const discover = vi.fn(async () => undefined);
+    native.previewExtra.mockImplementation(async () => picturePacket());
+    native.extrasReadable.mockResolvedValue(false);
+    await open(<Reloading discover={discover} unread={3}/>, 'Roster picture');
+    await waitFor(() => expect(native.extrasReadable).toHaveBeenCalled());
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(discover).not.toHaveBeenCalled();
+    cleanup();
+    native.extrasReadable.mockResolvedValue(true);
+    await open(<Reloading discover={discover} unread={3}/>, 'Roster picture');
+    await waitFor(() => expect(discover).toHaveBeenCalledTimes(1));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(discover).toHaveBeenCalledTimes(1);
+  });
+
   it('loads nothing again for an unrelated preview error', async () => {
     const discover = vi.fn(async () => undefined);
     native.previewExtra.mockRejectedValue({ message: 'This asset is too large to preview', details: ROSTER });
-    await open(<Reloading discover={discover}/>);
+    await open(<Reloading discover={discover}/>, 'Roster picture');
     const picture = screen.getByRole('region', { name: 'Roster picture' });
     await waitFor(() => expect(within(picture).getAllByText('Preview unavailable').length).toBeGreaterThan(0));
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
@@ -799,4 +1021,12 @@ describe('The hero’s cloth under a moving menu animation', () => {
     expect(clothStaysBehind(extrasOnly(), held, { ...item(moving), entry: clip('run_n', { frames: 25 }) })).toBe(false);
     expect(clothStaysBehind(withCustomization({ animations: [moving] }), held, item(moving))).toBe(false);
   });
+});
+
+it.each(FAILURES)('the list that failed offers Settings beside Try again where the help %s', async (_, page, there) => {
+  native.motionCatalog.mockRejectedValue(archiveUnread(page));
+  const go = vi.fn();
+  render(<SettingsDoor value={go}><Page initial={withCustomization({})}/></SettingsDoor>);
+  const line = await within(menuList()).findByText(new RegExp(ARCHIVE)), button = expectBeside(line.parentElement!, there);
+  if (button) { fireEvent.click(button); expect(go).toHaveBeenCalledTimes(1); }
 });

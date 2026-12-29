@@ -233,9 +233,9 @@ pub const SOURCE_ADDITIVE: &str = "That clip of the other hero cannot be used. T
 /// The other hero's clip samples bones in the model's space.
 pub const SOURCE_MODEL_SPACE: &str = "That clip of the other hero cannot be used. The game samples some of its bones in the model's space, which the app does not read: choose another of that hero's clips.";
 /// Followed by ": " and the hero's model path.
-pub const NO_SOURCE_HERO: &str = "The hero this clip is taken from is not in the game any more. Choose another hero for the clip on the Motion page";
+pub const NO_SOURCE_HERO: &str = "The hero this clip is taken from is not in the game any more. Choose another hero for the clip where it is listed: on the Motion page, or on the Select screen page for an animation of a menu screen";
 /// Followed by ": " and the clip's path.
-pub const NO_SOURCE_CLIP: &str = "The other hero's clip this clip is taken from is not in the game any more. Choose another of that hero's clips on the Motion page";
+pub const NO_SOURCE_CLIP: &str = "The other hero's clip this clip is taken from is not in the game any more. Choose another of that hero's clips where this clip is listed: on the Motion page, or on the Select screen page for an animation of a menu screen";
 /// Followed by " (" the bones ")." (which hero lacks which bones, or which bone hangs differently).
 pub const BODY_NOT_CARRIED: &str = "These two heroes do not share the body a clip is carried on";
 /// The same for a hero's own animations: its skeleton lacks the body a clip is carried on.
@@ -249,7 +249,7 @@ pub const GAME_CHANGED: &str = "The other hero's clip or a hero's skeleton chang
 /// The install check, when a taken row differs from the build.
 pub const CHANGED_SINCE_BUILD: &str = "A clip taken from another hero changed since this build. Rebuild before installing.";
 // The ways to play a taken animation on a menu screen (`TakenClip::way`).
-pub const WAYS_OFF: &str = "This version of the app cannot yet play a taken animation in a loop, once, or held at one moment. Remove that choice from the clip on the Motion page.";
+pub const WAYS_OFF: &str = "This version of the app cannot yet play a taken animation in a loop, once, or held at one moment. Remove that choice from the clip where it is listed: on the Motion page, or on the Select screen page for an animation of a menu screen.";
 pub const WAY_NOT_MENU: &str = "A taken animation can be played in a loop, once, or held at one moment only where the game shows the hero on the hero selection screen or in the shop during a match. This clip plays elsewhere, where the game moves on when an animation ends or nothing of it is seen, so it keeps the game's length.";
 pub const WAY_LOOP_HELD: &str = "On the hero selection screen the game plays this animation once and keeps its last pose, so a taken animation cannot loop there. Choose to play it once.";
 /// With `TakenSwitches::hover_loop` on: a loop is refused only at the pick.
@@ -301,7 +301,8 @@ pub fn way_refusal_at(places: &[motion::MenuPlace], way: TakenWay, hover_loop: b
         _ => WAY_HOLD_NOT_OFFERED,
     })
 }
-pub const TURN_OFF: &str = "This version of the app cannot yet turn a taken animation towards the camera. Choose As the animation is made for this clip on the Motion page.";
+pub const TURN_OFF: &str = "This version of the app cannot yet turn a taken animation towards the camera. Choose As the animation is made for this clip where it is listed: on the Motion page, or on the Select screen page for an animation of a menu screen.";
+pub const CAMERA_UNREAD: &str = "The camera of the hero selection screen could not be read, so the taken animation cannot be turned towards it";
 pub const TURN_NOT_HOVERED: &str = "A taken animation is turned towards the camera only while the hero is hovered on the hero selection screen. This clip plays elsewhere, so choose As the animation is made for it.";
 
 /// What the Motion page may offer for this hero's clip (`menu_offer`).
@@ -317,6 +318,10 @@ pub struct MenuOffer {
     /// on, the clip plays while the hero is hovered, and the camera is known.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub turn: bool,
+    /// The map of the hero selection screen places the hero leaning, so the
+    /// turn also stands the pose upright (only with `turn`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub leans: bool,
 }
 /// The ways and the turn the switches `opened` allow for this hero's clip
 /// `target`, read as the build reads them; nothing while the ways are off.
@@ -325,14 +330,18 @@ pub fn menu_offer(archive: &Vpk, target_model: &str, target: &str, opened: Taken
         return Ok(MenuOffer::default());
     }
     let frames = Clip::decode(&crate::read(archive, &compiled(target)?)?).map_err(fail)?.frames.len();
-    let mut offer = MenuOffer::default();
+    let (mut offer, lists) = (MenuOffer::default(), Lists::default());
     for way in [TakenWay::Loop, TakenWay::Once, TakenWay::Hold] {
-        if let Ok(places) = way_places(archive, target_model, target, way, frames, opened, cancel)? {
+        if let Ok(places) = way_places(archive, target_model, target, way, frames, opened, &lists, cancel)? {
             offer.places = places;
             offer.ways.push(way);
         }
     }
-    offer.turn = opened.held_toward_camera && offer.places.contains(&motion::MenuPlace::Hover) && offer.ways.iter().any(|w| matches!(w, TakenWay::Once | TakenWay::Hold)) && motion::selection_camera_of(archive, target_model).is_some();
+    if opened.held_toward_camera && offer.places.contains(&motion::MenuPlace::Hover) && offer.ways.iter().any(|w| matches!(w, TakenWay::Once | TakenWay::Hold)) {
+        let stand = motion::selection_stand_of(archive, target_model);
+        offer.turn = stand.is_some();
+        offer.leans = stand.is_some_and(|s| s.1.is_some());
+    }
     Ok(offer)
 }
 pub const WAY_ONE_FRAME: &str = "This menu pose is a single frame in the game, so a taken animation cannot play on it once or in a loop yet. Hold one moment instead.";
@@ -694,22 +703,47 @@ pub const TAKING: Switches = Switches { held_menu_pose: false, ..SWITCHES };
 pub fn author_row(archive: &Vpk, target_model: &str, target: &str, taken: &TakenClip, cancel: &CancellationToken) -> Result<Taken> {
     author_with(archive, target_model, target, taken, TAKING, cancel)
 }
+/// `author_row` for several rows: `lists` keeps the lists of the heroes' clips between them.
+pub fn author_listed(archive: &Vpk, target_model: &str, target: &str, taken: &TakenClip, lists: &Lists, cancel: &CancellationToken) -> Result<Taken> {
+    author_from(archive, target_model, target, taken, TAKING, taken_switches(), lists, cancel)
+}
+
+/// The lists of heroes' clips (`motion::catalog`) of one archive, each read once: reading them
+/// takes most of the time of a taken clip.
+#[derive(Default)]
+pub struct Lists(std::cell::RefCell<std::collections::BTreeMap<String, std::rc::Rc<Vec<motion::CatalogClip>>>>);
+impl Lists {
+    pub fn of(&self, archive: &Vpk, model: &str, cancel: &CancellationToken) -> Result<std::rc::Rc<Vec<motion::CatalogClip>>> {
+        let key = casefold(&compiled(model)?);
+        if let Some(kept) = self.0.borrow().get(&key) {
+            return Ok(kept.clone());
+        }
+        let listed = std::rc::Rc::new(motion::catalog(archive, model, cancel, |_| {})?);
+        self.0.borrow_mut().insert(key, listed.clone());
+        Ok(listed)
+    }
+    /// `menu_places` from these lists.
+    pub fn menu_places(&self, archive: &Vpk, target_model: &str, target: &str, cancel: &CancellationToken) -> Result<Vec<motion::MenuPlace>> {
+        let wanted = casefold(&compiled(target)?);
+        Ok(self.of(archive, target_model, cancel)?.iter().find(|c| casefold(&c.row.target) == wanted && c.details.menu_screen.is_some()).map(|c| c.details.menu_places.clone()).unwrap_or_default())
+    }
+}
 
 /// Checks the source hero and its clip: in the roster, in the game, one of
 /// that hero's clips (as the Motion page lists them), a full pose. The source
 /// hero may be this hero itself (`target_model`): both clips then name the
 /// same skeleton, so the carry has no correction and a size of 1.
 /// Returns the clip's bytes and decode.
-fn source_clip(archive: &Vpk, taken: &TakenClip, cancel: &CancellationToken) -> Result<(Vec<u8>, Clip)> {
+fn source_clip(archive: &Vpk, taken: &TakenClip, lists: &Lists, cancel: &CancellationToken) -> Result<(Vec<u8>, Clip)> {
     let hero = roster_hero(&taken.hero)?;
     let model = compiled(&taken.hero)?;
     if hero.is_none() || !archive.entries.contains_key(&casefold(&model)) {
         return Err(fail(format!("{NO_SOURCE_HERO}: {}", taken.hero)));
     }
     OTHER_HERO_READS.fetch_add(1, Ordering::SeqCst);
-    let listed = motion::discover(archive, &taken.hero, cancel, |_| {})?;
+    let listed = lists.of(archive, &taken.hero, cancel)?;
     let wanted = casefold(&compiled(&taken.clip)?);
-    let row = listed.iter().find(|r| casefold(&r.target) == wanted).ok_or_else(|| fail(format!("{NO_SOURCE_CLIP}: {}", taken.clip)))?;
+    let row = listed.iter().map(|c| &c.row).find(|r| casefold(&r.target) == wanted).ok_or_else(|| fail(format!("{NO_SOURCE_CLIP}: {}", taken.clip)))?;
     let raw = read_other(archive, &row.target)?;
     let clip = Clip::decode(&raw).map_err(|e| fail(format!("{SOURCE_UNREADABLE}: {e}")))?;
     if clip.additive {
@@ -761,11 +795,11 @@ fn placement_of(target: &str, taken: &TakenClip, opened: TakenSwitches, places: 
 /// animation ends) and that plays on a place (`way_refusal_at`). `frames`:
 /// the game clip's frame count (a single frame plays once or loops only with
 /// `TakenSwitches::ways_on_one_frame`).
-fn way_places(archive: &Vpk, target_model: &str, target: &str, way: TakenWay, frames: usize, opened: TakenSwitches, cancel: &CancellationToken) -> Result<std::result::Result<Vec<motion::MenuPlace>, &'static str>> {
+fn way_places(archive: &Vpk, target_model: &str, target: &str, way: TakenWay, frames: usize, opened: TakenSwitches, lists: &Lists, cancel: &CancellationToken) -> Result<std::result::Result<Vec<motion::MenuPlace>, &'static str>> {
     if !opened.menu_ways {
         return Ok(Err(WAYS_OFF));
     }
-    let places = menu_places(archive, target_model, target, cancel)?;
+    let places = lists.menu_places(archive, target_model, target, cancel)?;
     if let Some(reason) = way_refusal_at(&places, way, opened.hover_loop) {
         return Ok(Err(reason));
     }
@@ -778,9 +812,7 @@ fn way_places(archive: &Vpk, target_model: &str, target: &str, way: TakenWay, fr
 /// states (`motion::ClipDetails::menu_places`), none for a clip off the menu
 /// screens. Shared with clips made from an animation (`made_clips`).
 pub fn menu_places(archive: &Vpk, target_model: &str, target: &str, cancel: &CancellationToken) -> Result<Vec<motion::MenuPlace>> {
-    let wanted = casefold(&compiled(target)?);
-    let listed = motion::catalog(archive, target_model, cancel, |_| {})?;
-    Ok(listed.iter().find(|c| casefold(&c.row.target) == wanted && c.details.menu_screen.is_some()).map(|c| c.details.menu_places.clone()).unwrap_or_default())
+    Lists::default().menu_places(archive, target_model, target, cancel)
 }
 
 /// The frame count and length a `once` or `loop` row is written with: the
@@ -883,6 +915,20 @@ pub fn target_refusal(archive: &Vpk, target: &str) -> Result<Option<&'static str
     refused(archive, &original, placement(target, taken_switches()).one_frame)
 }
 
+/// What the project check and the build say of a clip saved with "Towards the camera" for a hero
+/// for whose selection screen the build finds no camera (`service::ComponentService::check_extras`), after the clip's name.
+pub const UNTURNED: &str = "is saved with Towards the camera, but the app finds no camera for this hero's selection screen in the game's files: it is built as the animation is made.";
+/// The same where the camera is known and the held pose does not show which way its chest faces
+/// (`clip_author::HELD_SHOULDERS_NOT_LEVEL`).
+pub const UNTURNED_POSE: &str = "is saved with Towards the camera, but the shoulders of its pose do not show which way it faces: it is built as the animation is made.";
+/// The note for a written clip (`report`) that was asked to turn towards the camera and was not
+/// turned: `UNTURNED` or `UNTURNED_POSE`.
+pub fn unturned(clip: &str, report: &MadeReport) -> Option<String> {
+    let reason = report.held_pose.as_ref()?.turn_skipped.as_deref()?;
+    let file = clip.rsplit('/').next().unwrap_or(clip);
+    let name = file.split_once('.').map_or(file, |(name, _)| name);
+    Some(format!("{name} {}", if reason == clip_author::HELD_NO_CAMERA { UNTURNED } else { UNTURNED_POSE }))
+}
 /// `author_row` with other switches (tests and comparisons only).
 pub fn author_with(archive: &Vpk, target_model: &str, target: &str, taken: &TakenClip, switches: Switches, cancel: &CancellationToken) -> Result<Taken> {
     author_opened(archive, target_model, target, taken, switches, taken_switches(), cancel)
@@ -890,12 +936,66 @@ pub fn author_with(archive: &Vpk, target_model: &str, target: &str, taken: &Take
 
 /// `author_with` with other taken-clip switches (tests and comparisons only).
 pub fn author_opened(archive: &Vpk, target_model: &str, target: &str, taken: &TakenClip, switches: Switches, opened: TakenSwitches, cancel: &CancellationToken) -> Result<Taken> {
+    author_from(archive, target_model, target, taken, switches, opened, &Lists::default(), cancel)
+}
+#[allow(clippy::too_many_arguments)]
+fn author_from(archive: &Vpk, target_model: &str, target: &str, taken: &TakenClip, switches: Switches, opened: TakenSwitches, lists: &Lists, cancel: &CancellationToken) -> Result<Taken> {
+    let ready = ready(archive, target_model, target, taken, opened, lists, cancel)?;
+    cancel.check()?;
+    let Ready { place, original, template, src, source_sha256, source_skeleton, target_skeleton, a, b, made, packet } = ready;
+    let copied = packet.is_none();
+    let (bytes, report, size, driven, own) = match packet {
+        None => {
+            let (bytes, report) = clip_making::author_copied(&template, &b.skeleton, &src, &made.action, &made, switches, place).map_err(fail)?;
+            let driven = BODY.iter().filter(|n| b.at(n).is_some()).map(|n| n.to_string()).collect();
+            (bytes, report, 1., driven, vec![])
+        }
+        Some((packet, size)) => {
+            let (bytes, report) = clip_making::author_placed(&template, &b.skeleton, &packet, &made, switches, place).map_err(fail)?;
+            let driven = packet.bones.iter().map(|r| r.hero.clone()).collect();
+            let own = if taken.arms == TakenArms::Own { ARMS.iter().filter(|n| b.at(n).is_some() && a.at(n).is_some()).map(|n| n.to_string()).collect() } else { vec![] };
+            (bytes, report, size, driven, own)
+        }
+    };
+    motion::validate_clip(&template, &bytes, cancel)?;
+    let entry = TakenEntry {
+        taken: taken.clone(),
+        switches,
+        policy: policy_of(target, taken, copied).into(),
+        source_clip_sha256: source_sha256,
+        source_skeleton,
+        source_skeleton_sha256: a.skeleton_sha256.clone(),
+        target_skeleton,
+        target_skeleton_sha256: b.skeleton_sha256.clone(),
+    };
+    Ok(Taken { bytes, original, template, report, entry, size, driven, own })
+}
+
+/// Everything a taken clip is written from.
+struct Ready {
+    place: clip_making::Placement,
+    original: Vec<u8>,
+    template: Vec<u8>,
+    src: Clip,
+    source_sha256: String,
+    source_skeleton: String,
+    target_skeleton: String,
+    a: Body,
+    b: Body,
+    made: MadeClip,
+    /// The packet and the size (`export`); none where both sides have the same skeleton file and
+    /// every bone is as the animation has it.
+    packet: Option<(Export, f64)>,
+}
+
+/// Reads what the clip `target` is written from, or says why it cannot be.
+fn ready(archive: &Vpk, target_model: &str, target: &str, taken: &TakenClip, opened: TakenSwitches, lists: &Lists, cancel: &CancellationToken) -> Result<Ready> {
     taken.validate().map_err(fail)?;
     let places = match taken.way {
         Some(way) => {
             let raw = crate::read(archive, &compiled(target)?)?;
             let frames = Clip::decode(&raw).map_err(fail)?.frames.len();
-            way_places(archive, target_model, target, way, frames, opened, cancel)?.map_err(fail)?
+            way_places(archive, target_model, target, way, frames, opened, lists, cancel)?.map_err(fail)?
         }
         None => vec![],
     };
@@ -907,10 +1007,20 @@ pub fn author_opened(archive: &Vpk, target_model: &str, target: &str, taken: &Ta
         if !place.held_pose {
             return Err(fail(TURN_NOT_HOVERED));
         }
-        place.facing = clip_author::Facing::Toward(motion::selection_camera_of(archive, target_model));
+        let since = crate::unread::Since::now(Some(archive));
+        let stand = motion::selection_stand_of(archive, target_model);
+        // Not turned only where the game has no camera for the hero, never because its map could not be read.
+        if stand.is_none() && since.count(Some(archive)) > 0 {
+            return Err(fail(CAMERA_UNREAD));
+        }
+        place.facing = match stand {
+            // A hero the map leans over: the pose stands upright there.
+            Some((camera, Some(lean))) => clip_author::Facing::TowardUpright(camera, lean),
+            _ => clip_author::Facing::Toward(stand.map(|s| s.0)),
+        };
     }
     let original = target_clip(archive, target, place)?;
-    let (source_raw, src) = source_clip(archive, taken, cancel)?;
+    let (source_raw, src) = source_clip(archive, taken, lists, cancel)?;
     cancel.check()?;
     if let Some(at) = taken.held_at() {
         if at > src.duration + 1e-6 {
@@ -936,35 +1046,16 @@ pub fn author_opened(archive: &Vpk, target_model: &str, target: &str, taken: &Ta
     let made = made_for(taken, &label);
     // The same skeleton file on both sides: every bone as the animation has it.
     let copied = opened.same_skeleton && taken.arms == TakenArms::Source && casefold(&source_skeleton) == casefold(&target_skeleton) && a.skeleton_sha256 == b.skeleton_sha256;
-    let (bytes, report, size, driven, own) = if copied {
-        cancel.check()?;
-        let (bytes, report) = clip_making::author_copied(&template, &b.skeleton, &src, &made.action, &made, switches, place).map_err(fail)?;
-        let driven = BODY.iter().filter(|n| b.at(n).is_some()).map(|n| n.to_string()).collect();
-        (bytes, report, 1., driven, vec![])
+    let packet = if copied {
+        None
     } else {
         if let Some(why) = body_mismatch(&a, &b, (&names.0, &names.1)) {
             let own = casefold(&compiled(&taken.hero)?) == casefold(&compiled(target_model)?);
             return Err(fail(format!("{} ({why}).", if own { OWN_BODY_NOT_CARRIED } else { BODY_NOT_CARRIED })));
         }
-        let (packet, size) = export(&a, &b, &src, taken.arms, &label).map_err(|e| fail(format!("{SOURCE_UNREADABLE}: {e}")))?;
-        cancel.check()?;
-        let (bytes, report) = clip_making::author_placed(&template, &b.skeleton, &packet, &made, switches, place).map_err(fail)?;
-        let driven = packet.bones.iter().map(|r| r.hero.clone()).collect();
-        let own = if taken.arms == TakenArms::Own { ARMS.iter().filter(|n| b.at(n).is_some() && a.at(n).is_some()).map(|n| n.to_string()).collect() } else { vec![] };
-        (bytes, report, size, driven, own)
+        Some(export(&a, &b, &src, taken.arms, &label).map_err(|e| fail(format!("{SOURCE_UNREADABLE}: {e}")))?)
     };
-    motion::validate_clip(&template, &bytes, cancel)?;
-    let entry = TakenEntry {
-        taken: taken.clone(),
-        switches,
-        policy: policy_of(target, taken, copied).into(),
-        source_clip_sha256: sha(&source_raw),
-        source_skeleton,
-        source_skeleton_sha256: a.skeleton_sha256.clone(),
-        target_skeleton,
-        target_skeleton_sha256: b.skeleton_sha256.clone(),
-    };
-    Ok(Taken { bytes, original, template, report, entry, size, driven, own })
+    Ok(Ready { place, original, template, source_sha256: sha(&source_raw), src, source_skeleton, target_skeleton, a, b, made, packet })
 }
 
 /// Whether the rows' taken clips are the ones a receipt's entries were built
@@ -1055,7 +1146,7 @@ pub fn source_heroes(archive: &Vpk, target_model: &str, cancel: &CancellationTok
             Some(format!("{NO_SOURCE_HERO}: {}", hero.path))
         } else {
             match (&target, &model_body(archive, &hero.path)) {
-                (Err(e), _) | (_, Err(e)) => Some(format!("{SOURCE_UNREADABLE}: {e}")),
+                (Err(e), _) | (_, Err(e)) => Some(crate::unread::note_of(&format!("{SOURCE_UNREADABLE}: {{}}"), e)),
                 (Ok(t), Ok(s)) => body_mismatch(&s, t, (&hero.name, &target_name)).map(|why| format!("{BODY_NOT_CARRIED} ({why}).")),
             }
         };

@@ -248,6 +248,12 @@ fn install_revalidates_current_game_preserves_existing_and_backs_up_authorized_o
         .iter()
         .any(|step| step.name == "Clean installation snapshot"
             && step.status == deadlock_core::TimingStatus::Succeeded));
+    // The archive of the installed game is no archive any more: named, and the mod in place stays.
+    write(&original, b"this is no archive, only a text");
+    let installed = fs::read(&target).unwrap();
+    let error = service.install(&project, &candidate, true).unwrap_err().to_string();
+    assert!(error.contains("Could not read the game's own archive in the Deadlock installation\n") && error.contains("Not a supported VPK v1/v2 archive."), "{error}");
+    assert_eq!(fs::read(&target).unwrap(), installed);
 }
 
 #[test]

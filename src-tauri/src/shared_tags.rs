@@ -247,6 +247,18 @@ fn in_force(values: SharedValues, marks: &Marks) -> BTreeMap<String, ValuesEntry
         other => other.to_string(),
     }
 }
+/// A line of an install that says the game's archive could not be read, without the reader's own words behind it
+/// (the log keeps them).
+pub(crate) fn archive_line(line: Option<String>) -> Option<String> {
+    line.map(|line| if deadlock_components::unread::archive_named(&line).is_some() { line.lines().next().unwrap_or_default().to_owned() } else { line })
+}
+/// The same line where the user applied the changes by hand: the error that it is, with its help.
+pub(crate) fn archive_error(line: Option<String>) -> deadlock_core::Result<Option<String>> {
+    match line.as_deref().and_then(|line| deadlock_components::unread::archive_named(line).map(|at| line[at..].to_owned())) {
+        Some(reason) => Err(CoreError::Integrity(reason)),
+        None => Ok(line),
+    }
+}
 /// After an install: brings the app's shared package in line with the loaded
 /// mods of `settings.deadlock` (the base is always the game's own text beside
 /// `game/citadel/pak01_dir.vpk`). Mods of the app without values that carry
@@ -925,7 +937,8 @@ mod tests {
         let colors = deadlock_project::hero_colors::HeroColors { ability_icons: Some("#00ff00".into()), ..Default::default() };
         let values = [HeroValues { model: SAMPLE.into(), keys: Default::default(), rows: vec![], classes: vec!["hero_sample".into()], colors: Some(colors), name_area: None }];
         record(&state.join(VALUES_FILE), &InstallValues { project: &project("Sample mod"), identity: &identity, heroes: &values }).unwrap();
-        // The only test of this binary that sets the colour switch (the others carry no colours).
+        // The only test of this binary that sets the colour switch (one that reads the colours waits for it).
+        let _switch = crate::hero_tags::COLOR_SWITCH.lock().unwrap_or_else(|e| e.into_inner());
         let result = std::panic::catch_unwind(|| {
             // Switched off, the colours are not applied: no package.
             deadlock_components::hero_styles::open_for_test(Some(deadlock_components::hero_styles::Switches { colors: false }));

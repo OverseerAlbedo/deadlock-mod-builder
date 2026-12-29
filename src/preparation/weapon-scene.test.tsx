@@ -1,16 +1,18 @@
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SceneObjects } from './SceneObjects';
 import { WeaponPanel, weaponDefaults } from './WeaponPanel';
 import { PreparationPage } from './PreparationPage';
 import { WeaponsSection } from './WeaponsSection';
+import { SeparateGun } from './SeparateGun';
 import type { PreparationAnalysis, PreparationOptions, SceneChoices, SceneReceipt, WeaponCandidate } from './models';
 import type { Project } from '../models';
 import sourceFixture from '../../src-tauri/crates/deadlock-preparation/tests/fixtures/reference.json';
 import projectFixture from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 
-const native=vi.hoisted(()=>({preparationInspect:vi.fn(),preparationResume:vi.fn(),preparationSuggest:vi.fn(),preparationReview:vi.fn(),preparationConvert:vi.fn(),preparationAccept:vi.fn(),preparationSaveMappingPreset:vi.fn(),preparationWeaponPreview:vi.fn(),validateAssetPath:vi.fn(),discoverWeaponModels:vi.fn(),newProject:vi.fn(),selectHero:vi.fn(),saveProject:vi.fn(),openProject:vi.fn()}));
+const native=vi.hoisted(()=>({preparationInspect:vi.fn(),preparationResume:vi.fn(),preparationSuggest:vi.fn(),preparationReview:vi.fn(),preparationConvert:vi.fn(),preparationAccept:vi.fn(),preparationSaveMappingPreset:vi.fn(),preparationWeaponPreview:vi.fn(),preparationHandoffCheck:vi.fn(),validateAssetPath:vi.fn(),discoverWeaponModels:vi.fn(),newProject:vi.fn(),selectHero:vi.fn(),saveProject:vi.fn(),projectLinkedBy:vi.fn(async()=>[]),openProject:vi.fn()}));
 vi.mock('../api',async original=>({...await original<typeof import('../api')>(),api:native}));
 vi.mock('./WeaponViewport',()=>({default:()=><div>gun viewport</div>}));
 
@@ -42,6 +44,19 @@ describe('Scene objects',()=>{
     expect(JSON.parse(screen.getByTestId('choices').textContent!)).toEqual({exclude:['Body'],include:['Floor'],character:'NPC_Rig'});
     fireEvent.click(screen.getByRole('button',{name:'Inspect again with these choices'}));
     expect(reinspect).toHaveBeenCalled();
+  });
+  it('leaves the choices as they were once an object set aside is ticked again, before and after a check',()=>{
+    // `checked`: the row as the check of an exclusion gives it.
+    const kept={name:'Hair',type:'MESH',status:'included',reason:'character geometry'},checked={...kept,status:'excluded',reason:'excluded by you'},gun={...checked,reason:'from the gun file gun.blend; excluded by you'};
+    for(const before of [{},{include:['Hair']}] as SceneChoices[])for(const row of [kept,checked,gun]){
+      let choices=before;const show=(objects:SceneReceipt['objects'])=>render(<SceneObjects receipt={{...receipt,objects}} choices={choices} change={next=>{choices=next;}} busy={false} reinspect={()=>undefined}/>);
+      const box=()=>screen.getByLabelText('Keep Hair');
+      let view=show([kept]);expect(box()).toBeChecked();fireEvent.click(box());view.unmount();expect(choices.exclude).toEqual(['Hair']);
+      view=show([row]);expect(box()).not.toBeChecked();expect(screen.getByText(/1 choice of yours/)).toBeInTheDocument();fireEvent.click(box());view.unmount();
+      expect(choices).toEqual({exclude:[],include:before.include??[]});
+      // Ticked until the next check, and it can be set aside again.
+      view=show([row]);expect(box()).toBeChecked();fireEvent.click(box());view.unmount();expect(choices.exclude).toEqual(['Hair']);
+    }
   });
 });
 
@@ -80,6 +95,21 @@ describe('Weapon tab',()=>{
     expect(screen.getByText(/keeps their own gun; your gun is left out of the character/)).toBeVisible();
     expect(screen.queryByRole('button',{name:'Bigger'})).not.toBeInTheDocument();
   });
+  it('keeps the lines under the view and the fit notes the same in number when the gun is adjusted',async()=>{
+    const analysis=withGun(heroGun),noted={...fitOf(1,223),notes:['The muzzle ends 223 mm from the original muzzle. Shots and muzzle flashes still come from the original position.']};
+    native.preparationWeaponPreview.mockResolvedValueOnce({fitted:[[0,0,0]],reference:[[0,0,0]],fit:noted}).mockReturnValue(new Promise(()=>undefined));
+    render(<Harness analysis={analysis} start={{weapon:weaponDefaults(analysis,undefined)}}/>);await screen.findByText('gun viewport');
+    const foot=()=>document.querySelector('.gun-view-foot')!,lines=()=>foot().querySelectorAll('p').length,before=lines(),kept='Adjustments are kept for the next conversion.';
+    // Not said, its room kept.
+    expect(foot()).not.toHaveTextContent(kept);expect(foot().querySelector('.gun-kept')).toHaveAttribute('data-room',kept);
+    fireEvent.click(screen.getByRole('button',{name:'Forward ▶'}));
+    expect(foot().querySelector('.gun-kept')).toHaveTextContent(kept);expect(lines()).toBe(before);
+    // A space stands between it and the sentence before it.
+    expect(foot().textContent).toContain(`one step at a time. ${kept}`);
+    // The notes stay while the new fit is worked out.
+    expect(screen.getByText(/^The muzzle ends 223 mm/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button',{name:'◀ Back'}));expect(foot()).not.toHaveTextContent(kept);expect(lines()).toBe(before);
+  });
   it('gives a dual-wield hero a gun in each hand, with copy, keep and swap',async()=>{
     const left:WeaponCandidate={...pistol,id:'gun_file_L',objects:['gun_file_L'],gun_file:true,side:'left',attach_kind:'placed'};
     const right:WeaponCandidate={...pistol,id:'gun_file_R',objects:['gun_file_R'],gun_file:true,side:'right',attach_kind:'placed'};
@@ -108,6 +138,15 @@ describe('Weapon tab',()=>{
     expect(current().weapon?.left).toMatchObject({keep:true});
     expect(screen.getByText(/the left hand keeps .* own gun/)).toBeVisible();
     expect(screen.queryByRole('button',{name:'Left-hand gun'})).not.toBeInTheDocument();
+  });
+  it.each([['the turn that the record of the prepared model tells',{},[0,0,90],undefined,[0,0,90],[0,0,90]],['the project\'s own turn, also zeros',{source_rotation:[0,0,0]},[0,0,90],undefined,[0,0,0],[0,0,0]],['no turn where the record tells zeros',{},[0,0,0],undefined,[0,0,0],undefined],
+    ['no turn where the record tells none',{},undefined,undefined,[0,0,0],undefined],['no turn for a gun file',{source_rotation:[0,0,45],weapon_source:'D:\\guns\\pistol.blend'},[0,0,90],'D:\\guns\\pistol.blend',[0,0,0],undefined]] as [string,object,number[]|undefined,string|undefined,number[],number[]|undefined][])('reads the character file for the gun in %s',async(_,options,told,gunFile,read,stored)=>{
+    const analysis=withGun({...heroGun,meshes:[],primary:[],source:'skeleton',notes:['This hero model has no gun mesh of its own.']}),child={...project,id:'child',original_model:'models/weapons/test/test_gun.vmdl',model_input_mode:'weapon'} as unknown as Project;
+    native.discoverWeaponModels.mockResolvedValue([{path:'models/weapons/test/test_gun.vmdl_c',target:'models/weapons/test/test_gun.vmdl',label:'x',hero:'Test',supported:true,requires_model_project:true}]);native.newProject.mockResolvedValue({project:child,path:null});native.selectHero.mockResolvedValue(child);
+    native.preparationHandoffCheck.mockResolvedValue({state:'passes',...(told?{asked_turn:told}:{})});native.preparationInspect.mockRejectedValue(new Error('stop here'));
+    render(<SeparateGun analysis={analysis} change={vi.fn()} project={{...project,preparation_report:'C:\\w\\report.json',preparation_options:options} as unknown as Project} options={options as PreparationOptions} busy={false} operate={async(_,task)=>{await task().catch(()=>undefined);}} projectPath="C:\\mods\\Mine.dmb.json" updateProject={vi.fn()}/>);
+    const use=await screen.findByRole('button',{name:/Use my gun instead of/});await vi.waitFor(()=>expect(use).toBeEnabled());fireEvent.click(use);await vi.waitFor(()=>expect(native.preparationInspect).toHaveBeenCalledOnce());
+    const [sent,file,turn]=native.preparationInspect.mock.lastCall as [Project,string,number[]];expect(turn).toEqual(read);expect(file).toBe(gunFile??project.preparation_source);expect(sent.preparation_options.source_rotation).toEqual(stored);
   });
   it('makes a separate gun model from your gun with one click and links it into the mod',async()=>{
     const analysis=withGun({...heroGun,meshes:[],primary:[],source:'skeleton',notes:['This hero model has no gun mesh of its own.']});
@@ -263,5 +302,62 @@ describe('Appearance & weapons gun card',()=>{
     expect(screen.queryByText('Your gun file changed.')).not.toBeInTheDocument();
     rerender(<WeaponsSection project={{...prepared,preparation_options:{...prepared.preparation_options,weapon_source:'C:\\Guns\\Other.blend'}} as unknown as Project} {...props}/>);
     expect(screen.getByText('Your gun file changed.')).toBeVisible();
+  });
+  it('leads to Prepare model where the project names another model file than the one checked, and shows any other error',async()=>{
+    const analysis=withGun(heroGun),shown=vi.fn(),openPreparation=vi.fn();native.preparationResume.mockResolvedValue({analysis});native.preparationReview.mockResolvedValue([]);
+    const prepared={...project,preparation_source:'C:\\Models\\other.blend',preparation_report:'C:\\prep\\other-model\\report.json',preparation_options:{weapon:analysis.weapon_suggestion}} as unknown as Project;
+    function Step(){const [value,update]=useState(prepared);return <><button onClick={()=>update({...value,preparation_options:{weapon:{...analysis.weapon_suggestion,scale:1.5}}} as unknown as Project)}>turn</button><button onClick={()=>update({...value,preparation_source:'C:\\Models\\third.blend'})}>third</button><WeaponsSection project={value} update={update} busy={false} operate={async(_,run)=>{await run().catch(shown);}} openPreparation={openPreparation}/></>;}
+    render(<Step/>);await screen.findByText(/gun is part of .*model/);fireEvent.click(screen.getByRole('button',{name:'turn'}));
+    const apply=async()=>{fireEvent.click(await screen.findByRole('button',{name:'Apply gun changes'}));await act(async()=>{});};
+    native.preparationConvert.mockRejectedValue({kind:'validation',message:'Blender stopped.'});await apply();expect(shown).toHaveBeenCalledOnce();expect(screen.queryByText('Your project names another model file now.')).toBeNull();
+    const says=/MODEL_FILE_NOT_CHECKED: &str = "([^"]+)"/.exec(readFileSync('src-tauri/crates/deadlock-preparation/src/provenance.rs','utf8'))![1];
+    native.preparationConvert.mockRejectedValue({kind:'validation',message:says,details:says});await apply();
+    expect(shown).toHaveBeenCalledOnce();expect(screen.getByText('Your project names another model file now.')).toBeVisible();
+    expect(screen.getByText('Prepare model checks that file and prepares it. Your gun was part of the file before: only a gun in the new file is used.')).toBeVisible();expect(screen.queryByText(/with your gun/)).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Prepare again with this model file'}));expect(openPreparation).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button',{name:'third'}));expect(await screen.findByRole('button',{name:'Apply gun changes'})).toBeVisible();
+  });
+  it.each([['another file','D:\\Models\\other.blend','The model file or its preparation mode changed since this model was prepared.',true],['a copy of the same file','D:\\Models\\copy.blend','',false]])('says at once that the project names %s, without trying a conversion',async(_,named,message,other)=>{
+    const analysis={...withGun(heroGun),source_files:[{relative:'',sha256:'c'.repeat(64)}]};native.preparationResume.mockResolvedValue({analysis});
+    const check=vi.fn(async()=>message?{state:'refused',error:{kind:'validation',message,details:message}}:{state:'passes'});Object.assign(native,{preparationHandoffCheck:check});
+    const from={...project,preparation_source:named,preparation_report:`C:\\prep\\at-once-${other}\\report.json`,preparation_options:{weapon:analysis.weapon_suggestion}} as unknown as Project;
+    function Step(){const [value,update]=useState(from);return <><button onClick={()=>update({...value,preparation_options:{weapon:{...analysis.weapon_suggestion,scale:1.5}}} as unknown as Project)}>turn</button><WeaponsSection project={value} update={update} busy={false} operate={async(_,run)=>{await run();}} openPreparation={vi.fn()}/></>;}
+    render(<Step/>);await screen.findByText(/gun is part of .*model/);await act(async()=>{});
+    // On opening, before the gun is touched, and after a change of it.
+    expect(Boolean(screen.queryByText('Your project names another model file now.'))).toBe(other);expect(screen.queryByRole('button',{name:'Apply gun changes'})).toBeNull();fireEvent.click(screen.getByRole('button',{name:'turn'}));
+    expect(Boolean(screen.queryByText('Your project names another model file now.'))).toBe(other);expect(Boolean(screen.queryByRole('button',{name:'Apply gun changes'}))).toBe(!other);
+    expect(check).toHaveBeenCalledOnce();expect(native.preparationReview).not.toHaveBeenCalled();expect(native.preparationConvert).not.toHaveBeenCalled();Reflect.deleteProperty(native,'preparationHandoffCheck');
+  });
+  it.each([['a change saved and not applied',{scale:1.5},'The gun\'s placement changed since this model was prepared.',true],['the gun of the prepared model',{},'',false],['choices that read otherwise and prepare the same',{fit:'match'},'',false],['a change that starts where it was',{scale:1,offset:[0,0,0]},'',false]] as const)('on opening, %s is compared with the gun the model was made with',async(name,values,message,waits)=>{
+    const analysis=withGun(heroGun),made=analysis.weapon_suggestion;native.preparationResume.mockResolvedValue({analysis,made_with:{options:{weapon:made},mode:'rigged_humanoid',source:base.source_original,rotation:[0,0,0]}});
+    Object.assign(native,{preparationHandoffCheck:vi.fn(async()=>message?{state:'refused',error:{kind:'validation',message,details:message}}:{state:'passes'})});
+    const from={...project,preparation_report:`C:\\prep\\saved-${name}\\report.json`,preparation_options:{weapon:{...made,...values}}} as unknown as Project;
+    const open=async()=>{const view=render(<WeaponsSection project={from} update={vi.fn()} busy={false} operate={async(_,run)=>{await run();}} openPreparation={vi.fn()}/>);await screen.findByText(/gun is part of .*model/);await act(async()=>{});expect(Boolean(screen.queryByRole('button',{name:'Apply gun changes'}))).toBe(waits);view.unmount();};
+    // Again from what the section kept of the first time.
+    await open();await open();expect(native.preparationResume).toHaveBeenCalledOnce();Reflect.deleteProperty(native,'preparationHandoffCheck');
+  });
+  it.each([[true,'a gun that follows one bone by itself'],[false,'any other gun']])('Rigid gun skinning asks the saved-model check: %s for %s',async(same)=>{
+    const analysis=withGun(heroGun),made=analysis.weapon_suggestion;native.preparationResume.mockResolvedValue({analysis,made_with:{options:{weapon:made},mode:'rigged_humanoid',source:base.source_original,rotation:[0,0,0]}});
+    const message='The gun choices changed since this model was prepared.',ask=vi.fn(async(value:Project)=>same||(value.preparation_options.weapon as {skin?:string}).skin!=='rigid'?{state:'passes'}:{state:'refused',error:{kind:'validation',message,details:message}});Object.assign(native,{preparationHandoffCheck:ask});
+    const from={...project,preparation_report:`C:\\prep\\skin-${same}\\report.json`,preparation_options:{weapon:made}} as unknown as Project;let put:(value:object)=>void=()=>undefined;
+    function Step(){const [value,set]=useState(from);put=weapon=>set({...from,preparation_options:{weapon:{...made,...weapon}}} as unknown as Project);return <WeaponsSection project={value} update={vi.fn()} busy={false} operate={async(_,run)=>{await run();}} openPreparation={vi.fn()}/>;}
+    render(<Step/>);await screen.findByText(/gun is part of .*model/);const offered=async()=>{for(let i=0;i<4;i++)await act(async()=>{});return Boolean(screen.queryByRole('button',{name:'Apply gun changes'}));};
+    expect(await offered()).toBe(false);act(()=>put({skin:'rigid',bone:''}));expect(await offered()).toBe(!same);expect(ask).toHaveBeenCalledTimes(1);
+    // Back, and the automatic skinning written out: the prepared model as before. A chosen bone is another choice in either case.
+    act(()=>put({skin:'auto',bone:''}));expect(await offered()).toBe(false);act(()=>put({skin:'rigid',bone:'hand_R'}));expect(await offered()).toBe(true);expect(ask).toHaveBeenCalledTimes(1);Reflect.deleteProperty(native,'preparationHandoffCheck');
+  });
+  it('leads to Prepare model too where the review stops at choices of the other model file, and shows the review of its own file',async()=>{
+    const analysis=withGun(heroGun),shown=vi.fn(),openPreparation=vi.fn();native.preparationResume.mockResolvedValue({analysis});
+    native.preparationReview.mockResolvedValue([{message:'Some saved moving parts are no longer found in your model.'}]);
+    for(const [source,other] of [['C:\\Models\\other.blend',true],[base.source_original,false]] as const){
+      shown.mockClear();openPreparation.mockClear();
+      const from={...project,preparation_source:source,preparation_report:`C:\\prep\\review-${other}\\report.json`,preparation_options:{weapon:analysis.weapon_suggestion}} as unknown as Project;
+      function Step(){const [value,update]=useState(from);return <><button onClick={()=>update({...value,preparation_options:{weapon:{...analysis.weapon_suggestion,scale:1.5}}} as unknown as Project)}>turn</button><WeaponsSection project={value} update={update} busy={false} operate={async(_,run)=>{await run().catch(shown);}} openPreparation={openPreparation}/></>;}
+      const view=render(<Step/>);await screen.findByText(/gun is part of .*model/);fireEvent.click(screen.getByRole('button',{name:'turn'}));fireEvent.click(await screen.findByRole('button',{name:'Apply gun changes'}));await act(async()=>{});
+      expect(native.preparationConvert).not.toHaveBeenCalled();expect(shown).toHaveBeenCalledTimes(other?0:1);
+      if(other){expect(screen.getByText('Your project names another model file now.')).toBeVisible();fireEvent.click(screen.getByRole('button',{name:'Prepare again with this model file'}));expect(openPreparation).toHaveBeenCalledOnce();}
+      else expect(screen.queryByText('Your project names another model file now.')).toBeNull();
+      view.unmount();
+    }
   });
 });

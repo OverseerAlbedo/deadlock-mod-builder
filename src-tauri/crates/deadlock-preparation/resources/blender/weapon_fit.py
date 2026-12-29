@@ -9,6 +9,7 @@ import re
 import numpy as np
 from scene_isolation import weapon_words, world_points, last_receipt, triangulate_ngons
 import mesh_export as mx
+from refusals import Refused
 
 POLICY = 'weapon-fit-v1'
 SAMPLE = 4096
@@ -598,7 +599,7 @@ def split(meshes, plan):
     found = [m for m in meshes if m.name in wanted]
     missing = wanted - {m.name for m in found}
     if missing:
-        raise ValueError('The selected gun objects are no longer in the source: ' + ', '.join(sorted(missing)) +
+        raise Refused('The selected gun objects are no longer in the source: ' + ', '.join(sorted(missing)) +
                          '. Inspect the source again and choose the gun in the Gun tab.')
     return [m for m in meshes if m.name not in wanted], found
 
@@ -625,7 +626,7 @@ def split_hands(bpy, meshes, plan):
     by_name = {m.name: m for m in meshes}
     missing = wanted - set(by_name)
     if missing:
-        raise ValueError('The selected gun objects are no longer in the source: ' + ', '.join(sorted(missing)) +
+        raise Refused('The selected gun objects are no longer in the source: ' + ', '.join(sorted(missing)) +
                          '. Inspect the source again and choose the gun in the Gun tab.')
     body = [m for m in meshes if m.name not in wanted]
     used = {name for hand in planned for name in hand.get('objects', [])}
@@ -707,7 +708,7 @@ def merge_parts(bpy, objects, name):
                 bpy.ops.object.join()
         mesh = target.data
         if (len(mesh.vertices), len(mesh.polygons), len(mesh.loops)) != expected:
-            raise ValueError('Joining the gun\'s parts changed their geometry. On the Gun tab of Prepare model, turn off '
+            raise Refused('Joining the gun\'s parts changed their geometry. On the Gun tab of Prepare model, turn off '
                              '"Join each gun\'s parts into one mesh" and prepare the model again.')
         target.name = name if index == 0 else name + '_' + str(index + 1)
         merged.append(target)
@@ -776,7 +777,7 @@ def apply(bpy, objects, plan, target_names, mat_paths, charms=None, deform=()):
     from mathutils import Matrix
     matrix = np.asarray(plan['matrix'], dtype=float)
     if matrix.shape != (4, 4) or not np.isfinite(matrix).all() or np.linalg.det(matrix[:3, :3]) <= 0:
-        raise ValueError('The weapon fit is invalid. Reset the weapon adjustments and inspect again.')
+        raise Refused('The weapon fit is invalid. Reset the weapon adjustments and inspect again.')
     normal_matrix = np.linalg.inv(matrix[:3, :3]).T
     exported = []
     prefix = plan.get('mesh_prefix', 'weapon_')

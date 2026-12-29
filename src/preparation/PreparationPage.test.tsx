@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { act, fireEvent,render,screen,within } from '@testing-library/react';
 import { beforeEach,describe,expect,it,vi } from 'vitest';
 import { PreparationPage } from './PreparationPage';
+import { PREPARED_NOTES } from './preparedNotes';
+import { preparedEvent } from '../components/preparedEvent';
 import type { PreparationAnalysis } from './models';
 import type { Project } from '../models';
 import sourceFixture from '../../src-tauri/crates/deadlock-preparation/tests/fixtures/reference.json';
@@ -11,7 +13,7 @@ vi.mock('../api',async original=>({...await original<typeof import('../api')>(),
 const analysis={source:'C:\\source.blend',source_original:'C:\\source.blend',source_sha256:'a'.repeat(64),target_model:'models/heroes/test.vmdl',target_sha256:'b'.repeat(64),analysis:sourceFixture.inspection,target:sourceFixture.target,target_skeleton:sourceFixture.skeleton,target_scale_audit:sourceFixture.scale_audit,suggestions:sourceFixture.cases[1].expected,rotation:[0,0,0],geometry_customization:{props:[],face:null},clothing:null} as unknown as PreparationAnalysis;
 const initial={...projectFixture.cases[0].expected,original_model:analysis.target_model,preparation_source:analysis.source_original,preparation_options:{},model_input_mode:'rigged_humanoid'} as unknown as Project;
 const output={dmx:'C:\\prepared.dmx',blend:'C:\\prepared.blend',report:'C:\\report.json',textures:'',target_model:analysis.target_model,warnings:[]};
-function Harness({start=initial,next,expert}:{start?:Project;next?:()=>void;expert?:boolean}){const[project,setProject]=useState(start);return <><PreparationPage project={project} update={setProject} busy={false} operate={async(_,task)=>task()} next={next} expert={expert}/><output data-testid="project">{JSON.stringify(project)}</output></>;}
+function Harness({start=initial,next,expert}:{start?:Project;next?:(notes?:readonly string[])=>void;expert?:boolean}){const[project,setProject]=useState(start);return <><PreparationPage project={project} update={setProject} busy={false} operate={async(_,task)=>task()} next={next} expert={expert}/><output data-testid="project">{JSON.stringify(project)}</output></>;}
 const current=()=>JSON.parse(screen.getByTestId('project').textContent!) as Project;
 const openPanel=(name:string)=>fireEvent.click(screen.getByRole('tab',{name:new RegExp(name)}));
 /** Opens a top-bar menu (Model file & orientation, Preparation mode, Scene objects, Notes). */
@@ -35,6 +37,11 @@ describe('Native preparation review boundary',()=>{
     render(<Harness/>);await check();openPanel('Joint matches');
     expect(screen.getByRole('button',{name:'Follow pelvis, keep offset for all (0)'})).toBeDisabled();
     expect(screen.getByRole('button',{name:'Follow suggested joints, keep offsets for all (0)'})).toBeDisabled();
+    // Each fix is a box with its own sentence, also with nothing to apply; the text about both stands once beside them.
+    expect(screen.getByRole('button',{name:'Follow pelvis, keep offset for all (0)'})).toHaveTextContent('Every remaining pelvis suggestion.');
+    expect(screen.getByRole('button',{name:'Follow suggested joints, keep offsets for all (0)'})).toHaveTextContent('Each bone follows its suggested joint.');
+    expect(document.querySelectorAll('.prep-quickfixes > .studio-note')).toHaveLength(1);
+    expect(document.querySelector('.prep-quickfixes > .studio-note')?.textContent).toMatch(/^Applies to remaining suggestions/);
     expect(screen.getByText('Source: Assign humanoid roles: neck')).toBeVisible();
     fireEvent.click(screen.getByRole('button',{name:'Review body roles'}));
     expect(screen.getByRole('tab',{name:/Body roles/})).toHaveAttribute('aria-selected','true');
@@ -53,6 +60,16 @@ describe('Native preparation review boundary',()=>{
     openMenu(/^Notes/);
     fireEvent.click(screen.getByRole('button',{name:'Re-detect body mapping'}));
     await vi.waitFor(()=>expect(native.preparationSuggest).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({source_roles:{},target_roles:{}})));
+  });
+  it('says No problems found over a reopened preparation without notes, and only there',async()=>{
+    const reopen=async(warnings:string[])=>{
+      native.preparationResume.mockResolvedValue({analysis,result:{...output,warnings}});
+      const view=render(<Harness start={{...initial,preparation_source:'C:\\workspace\\source.blend',preparation_report:'C:\\report.json'}}/>);
+      fireEvent.click(screen.getByRole('button',{name:'Reopen the last preparation'}));await screen.findByText('Prepared output');
+      const line=screen.queryByRole('region',{name:'Review results'})?.textContent;view.unmount();return line;
+    };
+    expect(await reopen([])).toBe('No problems found.Review results');
+    expect(await reopen(['Surface normals were recomputed.'])).toBeUndefined();
   });
   it('retains the saved choices when checking the original source again after reopening its preparation',async()=>{
     const options={mapping:analysis.suggestions.mapping,source_roles:analysis.suggestions.source!.roles,target_roles:analysis.suggestions.target.roles,influence_limit:3,shape_key_mode:'current_static',fit_mode:'preserve_proportions',preserve_physics_bones:true,physics_roots:['saved branch']};
@@ -390,6 +407,27 @@ describe('Automatic preparation',()=>{
     expect(native.preparationConvert.mock.calls[0][2]).toMatchObject({reviewed:true,complete_mapping:true});
     expect(current().dmx).toBe(output.dmx);
   });
+  it('hands the notes of a finished conversion on to the next step, both ways of preparing',async()=>{
+    const report='C:\\work\\first\\preparation-report.json',lost=PREPARED_NOTES.findIndex(note=>note.startsWith('The material choices and Physics & preview settings of the project this copy'));
+    const note=PREPARED_NOTES.slice(lost,lost+3).join(' ').replace('{file}',report);
+    native.preparationConvert.mockResolvedValue({...output,warnings:['Surface normals were recomputed.',note]});
+    const next=vi.fn();
+    render(<Harness start={{...initial,preparation_source:''}} next={next}/>);
+    act(()=>{window.dispatchEvent(new CustomEvent('dmb-model-source',{detail:{path:'C:\\models\\mine.blend',auto:true}}));});
+    await vi.waitFor(()=>expect(next).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole('button',{name:/^Prepare (model )?again$/}));
+    await vi.waitFor(()=>expect(next).toHaveBeenCalledTimes(2));
+    for(const [notes] of next.mock.calls){
+      expect(notes).toEqual(['Surface normals were recomputed.',note]);
+      expect(preparedEvent('Copy',notes).kind).toBe('warning');
+    }
+  });
+  it('continues also after a conversion without notes',async()=>{
+    const next=vi.fn();
+    render(<Harness next={next}/>);await check();
+    fireEvent.click(screen.getByRole('button',{name:'Prepare model'}));
+    await vi.waitFor(()=>expect(next).toHaveBeenCalledExactlyOnceWith([]));
+  });
   it('stops automatic preparation where a choice is needed',async()=>{
     const next=vi.fn();
     native.preparationReview.mockResolvedValue([{tab:'Mapping',message:'Map weighted source bone mixamorig:Hips.'}]);
@@ -407,6 +445,63 @@ describe('Automatic preparation',()=>{
     await vi.waitFor(()=>expect(native.preparationInspect).toHaveBeenCalledTimes(2));
     expect(native.preparationInspect.mock.calls[1][0].preparation_options.weapon_source).toContain('pair.blend');
   });
+  it('stops saying that the gun file is loading once that check has failed, and says it again for another file',async()=>{
+    // As in the app: the page is busy while the check runs, and a failure ends there.
+    const Working=()=>{const[project,setProject]=useState(initial),[busy,setBusy]=useState(false);return <PreparationPage project={project} update={setProject} busy={busy} operate={async(_,task)=>{setBusy(true);try{return await task();}catch{return undefined;}finally{setBusy(false);}}}/>;};
+    render(<Working/>);await check();
+    fireEvent.click(screen.getByRole('tab',{name:/Gun/}));
+    const choose=(path:string)=>{fireEvent.change(screen.getByLabelText('Gun from another file (optional)'),{target:{value:path}});fireEvent.blur(screen.getByLabelText('Gun from another file (optional)'));};
+    native.preparationInspect.mockRejectedValue(new Error('no gun here'));
+    choose('C:\\guns\\bad.blend');
+    expect(await screen.findByText('Loading the gun file…')).toBeVisible();
+    await vi.waitFor(()=>expect(native.preparationInspect).toHaveBeenCalledTimes(2));
+    await vi.waitFor(()=>expect(screen.queryByText('Loading the gun file…')).toBeNull());
+    // The Gun tab still offers to load it.
+    expect(screen.getByRole('button',{name:'Load the gun from this file'})).toBeEnabled();
+    choose('C:\\guns\\other.blend');
+    expect(await screen.findByText('Loading the gun file…')).toBeVisible();
+    await vi.waitFor(()=>expect(native.preparationInspect).toHaveBeenCalledTimes(3));
+  });
+  it('says that the gun file is loading for as long as that check runs, whoever starts it, and says another thing where the gun file goes',async()=>{
+    const Working=()=>{const[project,setProject]=useState(initial),[busy,setBusy]=useState(false);return <PreparationPage project={project} update={setProject} busy={busy} operate={async(_,task)=>{setBusy(true);try{return await task();}catch{return undefined;}finally{setBusy(false);}}}/>;};
+    render(<Working/>);await check();
+    fireEvent.click(screen.getByRole('tab',{name:/Gun/}));
+    const field=()=>screen.getByLabelText('Gun from another file (optional)'),choose=(path:string)=>{fireEvent.change(field(),{target:{value:path}});fireEvent.blur(field());};
+    const LOADING='Loading the gun file…',wait=()=>act(async()=>{await new Promise(done=>setTimeout(done,400));});
+    let end:(value:unknown)=>void=()=>undefined,stop:(error:unknown)=>void=()=>undefined;
+    native.preparationInspect.mockImplementation(()=>new Promise((resolve,reject)=>{end=resolve;stop=reject;}));
+    choose('C:\\guns\\bad.blend');
+    await vi.waitFor(()=>expect(native.preparationInspect).toHaveBeenCalledTimes(2));await wait();
+    expect(screen.getByText(LOADING)).toBeVisible();
+    await act(async()=>stop(new Error('no gun here')));await wait();
+    expect(screen.queryByText(LOADING)).toBeNull();
+    // The button of the Gun tab starts the same check again.
+    fireEvent.click(screen.getByRole('button',{name:'Load the gun from this file'}));
+    await vi.waitFor(()=>expect(native.preparationInspect).toHaveBeenCalledTimes(3));await wait();
+    expect(screen.getByText(LOADING)).toBeVisible();
+    const gun=(source:string)=>({...analysis,weapon_file:{selection:{source}}});
+    await act(async()=>end(gun('C:\\guns\\bad.blend')));await wait();
+    expect(screen.queryByText(LOADING)).toBeNull();
+    expect(native.preparationInspect).toHaveBeenCalledTimes(3);
+    choose('');
+    await vi.waitFor(()=>expect(native.preparationInspect).toHaveBeenCalledTimes(4));await wait();
+    expect(screen.getByText('Checking your model again without the gun file…')).toBeVisible();
+    expect(screen.queryByText(LOADING)).toBeNull();
+    await act(async()=>end(analysis));await wait();
+    expect(screen.queryByText('Checking your model again without the gun file…')).toBeNull();
+  });
+  it.each([['C:\\art\\picture.PNG','Cannot be used','Cannot be used','Your gun file is of a kind that cannot be used.'],[initial.preparation_source.toUpperCase(),'Cannot be used','This is your model file','Your gun file is your model file.'],['C:\\guns\\pair.BLEND',null,null,null]])('the Gun box says of %s: %s, the field: %s',async(weapon_source,word,mark,line)=>{
+    render(<Harness start={{...initial,preparation_options:{weapon_source}}}/>);
+    // Before the model is checked the field alone says it.
+    const field=()=>[...document.querySelectorAll<HTMLElement>('.prep-source-gun .selected-file, .prep-gun-file .selected-file')].at(-1)!;
+    if(mark)expect(field()).toHaveTextContent(mark);else expect(field().querySelector('.file-name-gone')).toBeNull();
+    await check();
+    const box=screen.getByRole('tab',{name:/^Gun/}),bar=document.querySelector('.studio-action-bar')!;
+    if(word){expect(box).toHaveTextContent(word);expect(box).toHaveClass('attention');expect(bar).toHaveTextContent('The gun file cannot be used');expect(bar).toHaveTextContent(line!);}
+    else{expect(box).not.toHaveTextContent('Cannot be used');expect(bar).not.toHaveTextContent('cannot be used');}
+    fireEvent.click(box);
+    if(mark)expect(field()).toHaveTextContent(mark);else expect(field().querySelector('.file-name-gone')).toBeNull();
+  });
   it('says when the model is already prepared and offers to continue',async()=>{
     const next=vi.fn();
     render(<Harness start={{...initial,dmx:'C:\\prepared.dmx',preparation_report:'C:\\report.json'}} next={next}/>);
@@ -420,16 +515,16 @@ describe('Automatic preparation',()=>{
 
 describe('Preparation workspace navigation',()=>{
   it('keeps choices across keyboard navigation and body-region filters without running native work',async()=>{
-    render(<Harness/>);await check();
+    render(<Harness/>);await check();fireEvent.click(screen.getByRole('tab',{name:/Body roles/}));
     const original=(screen.getByLabelText('Source pelvis') as HTMLSelectElement).value;
     fireEvent.click(screen.getByRole('button',{name:'Legs & feet'}));
     expect(screen.queryByLabelText('Source pelvis')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Source shin_L')).toBeVisible();
-    const roles=screen.getByRole('tab',{name:/Body roles/});roles.focus();fireEvent.keyDown(roles,{key:'End'});
+    const roles=screen.getByRole('tab',{name:/Body roles/});roles.focus();fireEvent.keyDown(roles,{key:'ArrowLeft'});
     expect(screen.getByRole('tab',{name:/Fit & review/})).toHaveFocus();
     openGroup('Arms & hands');
     expect(screen.getByRole('radiogroup',{name:'Arm skinning'})).toBeVisible();
-    fireEvent.keyDown(screen.getByRole('tab',{name:/Fit & review/}),{key:'Home'});
+    fireEvent.keyDown(screen.getByRole('tab',{name:/Fit & review/}),{key:'ArrowRight'});
     fireEvent.click(screen.getByRole('button',{name:'All joints'}));
     expect((screen.getByLabelText('Source pelvis') as HTMLSelectElement).value).toBe(original);
     expect(native.preparationReview).not.toHaveBeenCalled();expect(native.preparationConvert).not.toHaveBeenCalled();

@@ -9,11 +9,13 @@ import type { ResourceReplacement } from "../models";
 import { T } from "../i18n/T";
 import { t, tp, useT } from "../i18n";
 import { parseExtraMedia } from "./media";
+import { appOutput } from "../appVolume";
 import {
   EDIT_KEYS,
   VOLUME_DB_RANGE,
   editValues,
   hasEdit,
+  peaksOf,
   useSoundPreview,
   withEdit,
   withoutEdit,
@@ -21,9 +23,14 @@ import {
   type SoundEditPreview,
   type SoundEditValues,
 } from "./soundEdit";
+import { FILE_GONE, isFileGone } from "./goneFiles";
+import { statusPill } from "./models";
+import { statusText } from "./soundTags";
 import "./soundEdit.css";
 
 const stopEvent = "dmb-stop-extra-audio";
+/** The bars of a waveform. */
+const BUCKETS = 480;
 let context: AudioContext | null = null;
 
 export interface SoundEditorProps {
@@ -32,6 +39,8 @@ export interface SoundEditorProps {
   name: string;
   target: string;
   row: ResourceReplacement;
+  /** The sound's status as its row in the list has it (`replacementStatus`, English). */
+  status: string;
   disabled: boolean;
   /** Writes the row through the project's update path. */
   commit: (row: ResourceReplacement) => void;
@@ -124,11 +133,17 @@ function Bars({ peaks, className }: { peaks: number[]; className: string }) {
   );
 }
 
-/** Plays one WAV at a time; any other Extras player stops it. */
+/** Plays one WAV at a time; any other Extras player stops it. Each click is a request: only the
+ * newest may start a sound, so one still being fetched or decoded when another click (or a stop)
+ * comes never starts. `playing` names the button from its click on, so a second click on it stops
+ * the play also while it loads. */
 function usePlayer() {
   const [playing, setPlaying] = useState<"" | "game" | "yours">("");
   const node = useRef<AudioBufferSourceNode | null>(null);
+  // Every request and every stop takes the next number; a request whose number is no longer the last one is dropped.
+  const latest = useRef(0);
   const stop = () => {
+    latest.current++;
     if (node.current) {
       node.current.onended = null;
       try { node.current.stop(); } catch { /* already ended */ }
@@ -142,24 +157,41 @@ function usePlayer() {
     window.addEventListener(stopEvent, onStop);
     return () => { window.removeEventListener(stopEvent, onStop); stop(); };
   }, []);
-  async function play(which: "game" | "yours", bytes: ArrayBuffer) {
+  /** Plays the sound `load` gives (it may still have to be fetched), unless a newer request or a
+   * stop comes first. An error of a request that was overtaken is not reported. */
+  async function play(which: "game" | "yours", load: () => ArrayBuffer | Promise<ArrayBuffer>) {
+    // Stops every Extras player, this one too (its stop takes a number), then takes the newest number.
     window.dispatchEvent(new Event(stopEvent));
-    if (typeof AudioContext === "undefined" || !bytes.byteLength) return;
-    const ctx = (context ??= new AudioContext());
-    await ctx.resume();
-    const buffer = await ctx.decodeAudioData(bytes.slice(0));
+    const mine = ++latest.current;
+    const current = () => mine === latest.current;
+    setPlaying(which);
+    let buffer: AudioBuffer;
+    let ctx: AudioContext;
+    try {
+      const bytes = await load();
+      if (!current()) return;
+      if (typeof AudioContext === "undefined" || !bytes.byteLength) { setPlaying(""); return; }
+      ctx = (context ??= new AudioContext());
+      await ctx.resume();
+      if (!current()) return;
+      buffer = await ctx.decodeAudioData(bytes.slice(0));
+    } catch (error) {
+      if (!current()) return;
+      setPlaying("");
+      throw error;
+    }
+    if (!current()) return;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.connect(ctx.destination);
+    source.connect(appOutput(ctx));
     source.onended = () => { if (node.current === source) { node.current = null; setPlaying(""); } };
     node.current = source;
-    setPlaying(which);
     source.start();
   }
   return { playing, play, stop };
 }
 
-export function SoundEditor({ hero, heroName, name, target, row, disabled, commit, close, silence, silenceRefusal, variations }: SoundEditorProps) {
+export function SoundEditor({ hero, heroName, name, target, row, status, disabled, commit, close, silence, silenceRefusal, variations }: SoundEditorProps) {
   const t = useT();
   const [draft, setDraft] = useState<SoundEditValues | null>(null),
     [replacing, setReplacing] = useState(false),
@@ -167,10 +199,29 @@ export function SoundEditor({ hero, heroName, name, target, row, disabled, commi
     [playError, setPlayError] = useState("");
   const shownRow = draft ? withEdit(row, draft) : row;
   const values = editValues(shownRow);
-  const request = useMemo(() => ({ hero_path: hero, row: shownRow, buckets: 480 }), [hero, JSON.stringify(shownRow)]);
-  const { preview, error, loading } = useSoundPreview(request);
+  const request = useMemo(() => ({ hero_path: hero, row: shownRow, buckets: BUCKETS }), [hero, JSON.stringify(shownRow)]);
+  // A file that is not there now has no sound to show; asked again when it is back.
+  const gone = isFileGone(row.source);
+  const { preview: last, error: failed, loading } = useSoundPreview(gone ? null : request);
+  const preview = gone ? null : last;
+  const error = gone ? t(FILE_GONE) : failed;
   const player = usePlayer();
   const gameWave = useRef<ArrayBuffer | null>(null);
+  const gameBytes = async () => (gameWave.current ??= parseExtraMedia(await api.previewExtra({ hero_path: hero, target, kind: "audio", max_dimension: 512 })).bytes);
+  // The game's sound for comparison needs no file of the user's: without a preview its bars come from the game's own sound.
+  const [gamePeaks, setGamePeaks] = useState<number[] | null>(null);
+  const comparison = last?.game.peaks ?? (gone ? gamePeaks : null);
+  const readGame = gone && !comparison;
+  useEffect(() => {
+    if (!readGame || typeof OfflineAudioContext === "undefined") return;
+    let live = true;
+    void gameBytes()
+      .then((bytes) => new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes.slice(0)))
+      .then((decoded) => { if (live) setGamePeaks(peaksOf(decoded, BUCKETS)); })
+      .catch(() => undefined); // "▶ The game’s" says why it cannot be read.
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the editor is made anew for another sound
+  }, [readGame]);
   const edited = hasEdit(row);
   const game = preview?.game, source = preview?.source;
   const length = game?.duration ?? 0, fileLength = source?.duration ?? 0;
@@ -190,15 +241,15 @@ export function SoundEditor({ hero, heroName, name, target, row, disabled, commi
     setPlayError("");
     if (player.playing === "game") return player.stop();
     try {
-      gameWave.current ??= parseExtraMedia(await api.previewExtra({ hero_path: hero, target, kind: "audio", max_dimension: 512 })).bytes;
-      await player.play("game", gameWave.current);
+      await player.play("game", gameBytes);
     } catch (e) { setPlayError(errorText(e)); }
   }
   async function playYours() {
     setPlayError("");
     if (player.playing === "yours") return player.stop();
     if (!preview?.wave.byteLength) return;
-    try { await player.play("yours", preview.wave); } catch (e) { setPlayError(errorText(e)); }
+    const wave = preview.wave;
+    try { await player.play("yours", () => wave); } catch (e) { setPlayError(errorText(e)); }
   }
   const window_ = preview?.result?.report.window ?? null;
   // Each note keeps an English key of its own; its text is drawn in the chosen language.
@@ -221,7 +272,7 @@ export function SoundEditor({ hero, heroName, name, target, row, disabled, commi
     <div className="sound-edit" role="region" aria-label={t("Sound editor")}>
       <div className="sound-edit-bar">
         <strong>{t("Sounds")}</strong>
-        <span className="extra-pill ready">{t("Replaced")}</span>
+        <span className={`extra-pill ${statusPill(status)}`}>{statusText(status)}</span>
         <span className="sound-edit-name">{heroName} · {name}</span>
         <button type="button" className="extra-secondary sound-edit-back" onClick={close}>{t("Back to sounds")}</button>
       </div>
@@ -259,7 +310,7 @@ export function SoundEditor({ hero, heroName, name, target, row, disabled, commi
           </div>
           <h4 className="sound-edit-caption">{t("The game’s sound, for comparison")}</h4>
           <div className="sound-wave game">
-            {game && <div className="sound-wave-area"><Bars peaks={game.peaks} className="game" /></div>}
+            {comparison && <div className="sound-wave-area"><Bars peaks={comparison} className="game" /></div>}
           </div>
           {(error && preview) || playError ? <p className="extra-error" role="alert">{playError || error}</p> : null}
         </section>
@@ -295,9 +346,11 @@ export function SoundEditor({ hero, heroName, name, target, row, disabled, commi
               <T text="<strong>The game fixes this sound’s length: {length}.</strong> A replacement cannot be longer or shorter, so “trimming” means choosing which {length} of your file plays. If your file is shorter, silence fills the rest." values={{ length: seconds(length) }} />
             </div>
           )}
-          <div className="sound-edit-notice kept">
-            {t("Used by the next build. The edits are kept in the project; your file is not changed.")}
-          </div>
+          {status === "Replaced" && (
+            <div className="sound-edit-notice kept">
+              {t("Used by the next build. The edits are kept in the project; your file is not changed.")}
+            </div>
+          )}
           <h4 className="sound-edit-caption">{t("Also here")}</h4>
           <div className="sound-edit-also">
             {variations && variations.count > 1 && (

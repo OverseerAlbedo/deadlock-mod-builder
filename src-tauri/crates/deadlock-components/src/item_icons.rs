@@ -45,7 +45,7 @@ pub const ITEM_FOLDER: &str = "panorama/images/items/";
 pub const NAME_FILE: &str = "citadel_gc_mod_names/citadel_gc_mod_names_english.txt";
 /// Messages of the item icon checks (matched by the app's error help).
 pub const NOT_AN_ITEM_ICON: &str = "This picture is not one of the game's item icons now";
-pub const ITEM_ICON_CHANGED: &str = "The game's item icon changed after it was chosen. Open Extras → Items, click Reload assets and choose it again.";
+pub const ITEM_ICON_CHANGED: &str = "The game's item icon changed after your picture was chosen (a game update). Open Extras → Items, click Reload assets, then click Keep my replacement, or remove it.";
 pub const ITEM_ICONS_UNREADABLE: &str = "The game's item list could not be read";
 pub const EMPTY_ROW: &str = "Add a picture for each item icon you replace in Extras → Items, or remove its empty row.";
 
@@ -199,7 +199,7 @@ impl Names {
     pub fn beside(archive: &Path) -> Self {
         archive
             .parent()
-            .and_then(|folder| std::fs::read_to_string(folder.join("resource").join("localization").join(NAME_FILE)).ok())
+            .and_then(|folder| crate::unread::read_to_string(&folder.join("resource").join("localization").join(NAME_FILE)).ok())
             .map(|text| Self::parse(&text))
             .unwrap_or_default()
     }
@@ -364,7 +364,7 @@ pub fn catalog(archive: &Vpk, names: &Names, cancel: &CancellationToken) -> Resu
         match outcome {
             Ok(()) => item.supported = true,
             Err(deadlock_core::CoreError::Cancelled) => return Err(deadlock_core::CoreError::Cancelled),
-            Err(e) => item.reason = e.to_string(),
+            Err(e) => item.reason = crate::unread::note_of("{}", &e),
         }
     }
     Ok(ItemCatalog { items, prices: defs.prices, names_found: !names.is_empty(), warnings })

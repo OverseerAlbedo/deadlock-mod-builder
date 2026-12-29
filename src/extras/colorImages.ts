@@ -2,7 +2,8 @@
  * preview size) and the textures the 3D view draws, recolored here from those pixels.
  * - Game hero: images through `useExtraMedia` (512 px, the Extras preview queue and cache);
  *   one loader per material, shared by the list thumbnail, the 3D view and the editor.
- * - Replacement: `api.previewImage(path, 1024)`, kept per path until the project changes.
+ * - Replacement: `api.previewImage(path, 1024)`, kept for the session per path while the file stays
+ *   the same (`api.fileStamps`), until the project changes or the assets are loaded again.
  * These textures belong to the page (it disposes them); the shared preview store of the
  * Physics page is not used, so a color edit here never reloads or evicts its images.
  * While a control is dragged only the selected material is recolored, from its cached
@@ -15,6 +16,7 @@ export const SELECTION_STEP = 2;
 import { useEffect, useRef, useState } from "react";
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
 import { api } from "../api";
+import { forgetWithAssets, useAssetRound } from "./assetRound";
 import { previewError, useExtraMedia } from "./media";
 import type { ExtraMedia, ExtraPreviewRequest } from "./models";
 import { applyRecipe, isPlain, outlineSelection, recipeKey, selectionPixels, selectionSize, type PixelRecipe } from "./colorPixels";
@@ -34,37 +36,94 @@ export function HeroImageLoader({ id, request, identity, report }: { id: string;
   return null;
 }
 
-/** Replacement images: one load per path (1024 px, as the character preview reads them). */
-const files = new Map<string, Promise<string>>();
+/** Replacement images: one load per path (1024 px, as the character preview reads them). `stamp`: the
+ * file's size and time when it was read, null when unknown; then it is read again. */
+interface FileImage { url: Promise<string>; stamp: string | null }
+const files = new Map<string, FileImage>();
+let filesOf = "";
+const release = (url: Promise<string>) => void url.then((made) => URL.revokeObjectURL(made), () => undefined);
 export function clearFileImages() {
-  for (const promise of files.values()) void promise.then((url) => URL.revokeObjectURL(url), () => undefined);
+  for (const { url } of files.values()) release(url);
   files.clear();
 }
-export function fileImageUrl(path: string): Promise<string> {
-  let known = files.get(path);
-  if (!known) {
-    known = Promise.resolve().then(() => api.previewImage(path, 1024)).then((bytes) => URL.createObjectURL(new Blob([bytes], { type: "image/png" })));
-    known.catch(() => files.delete(path));
-    files.set(path, known);
+// They stay until the new ones are there: an open page still draws them.
+forgetWithAssets(() => { for (const file of files.values()) file.stamp = null; });
+async function fileStamps(paths: string[]): Promise<(string | null)[]> {
+  try {
+    const stamps = await api.fileStamps(paths);
+    return paths.map((_, i) => (stamps[i] ? `${stamps[i].len}:${stamps[i].modified_ms}` : null));
+  } catch {
+    return paths.map(() => null);
   }
-  return known;
 }
-/** The image of each of these paths (loading and failures included), for the paths wanted. */
+function fileImageUrl(path: string, stamp: string | null): Promise<string> {
+  const known = files.get(path);
+  if (known && stamp !== null && known.stamp === stamp) return known.url;
+  const url = Promise.resolve().then(() => api.previewImage(path, 1024)).then((bytes) => URL.createObjectURL(new Blob([bytes], { type: "image/png" })));
+  files.set(path, { url, stamp });
+  url.catch(() => { if (files.get(path)?.url === url) files.delete(path); }).finally(() => { if (known) release(known.url); });
+  return url;
+}
+/** The pictures of `paths` whose file was saved again since it was read (its size or time differs), read anew: each comes to `put`
+ * when it is there. One that cannot be read now stays as it is, and is asked for again next time. */
+async function readChanged(paths: string[], put: (path: string, url: string) => boolean) {
+  const stamps = await fileStamps(paths);
+  await Promise.all(paths.map(async (path, i) => {
+    const known = files.get(path), stamp = stamps[i];
+    if (!known || stamp === null || known.stamp === stamp) return;
+    try {
+      const url = URL.createObjectURL(new Blob([await api.previewImage(path, 1024)], { type: "image/png" }));
+      // Another read of this file came first, or the page is gone.
+      if (files.get(path) !== known || !put(path, url)) { URL.revokeObjectURL(url); return; }
+      files.set(path, { url: Promise.resolve(url), stamp });
+      release(known.url);
+    } catch { /* the picture shown stays */ }
+  }));
+}
+/** The image of each of these paths (loading and failures included), for the paths wanted. Each is
+ * asked for once per opening of the page, and once more when the assets were loaded again. */
 export function useFileImages(paths: string[], project: string): Record<string, ImageState> {
   const [state, setState] = useState<Record<string, ImageState>>({});
   const key = [...new Set(paths)].sort().join("\n");
-  useEffect(() => { clearFileImages(); setState({}); }, [project]);
+  const round = useAssetRound();
+  const asked = useRef({ round, paths: new Set<string>() });
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
-    let live = true;
-    for (const path of key ? key.split("\n") : []) {
-      setState((current) => (current[path] && (current[path].url || current[path].loading || current[path].error) ? current : { ...current, [path]: { ...EMPTY, loading: true } }));
-      fileImageUrl(path).then(
-        (url) => { if (live) setState((current) => (current[path]?.url === url ? current : { ...current, [path]: { url, loading: false, error: "", media: null } })); },
-        (error) => { if (live) setState((current) => ({ ...current, [path]: { url: "", loading: false, error: previewError(error), media: null } })); },
-      );
-    }
-    return () => { live = false; };
-  }, [key]);
+    if (filesOf !== project) clearFileImages();
+    filesOf = project;
+    asked.current = { round: asked.current.round, paths: new Set() };
+    setState({});
+  }, [project]);
+  useEffect(() => {
+    if (asked.current.round !== round) asked.current = { round, paths: new Set() };
+    const mine = asked.current;
+    const wanted = (key ? key.split("\n") : []).filter((path) => !mine.paths.has(path));
+    if (!wanted.length) return;
+    for (const path of wanted) mine.paths.add(path);
+    setState((current) => ({ ...current, ...Object.fromEntries(wanted.filter((path) => !current[path]?.url).map((path) => [path, { ...EMPTY, loading: true }])) }));
+    const put = (path: string, value: ImageState) => { if (mounted.current && asked.current === mine) setState((current) => ({ ...current, [path]: value })); };
+    void fileStamps(wanted).then((stamps) => {
+      if (asked.current !== mine) return;
+      wanted.forEach((path, i) => fileImageUrl(path, stamps[i]).then(
+        (url) => put(path, { url, loading: false, error: "", media: null }),
+        (error) => { mine.paths.delete(path); put(path, { url: "", loading: false, error: previewError(error), media: null }); },
+      ));
+    });
+  }, [key, project, round]);
+  // The window is back: a picture may have been painted in another program meanwhile.
+  useEffect(() => {
+    const back = () => {
+      const mine = asked.current;
+      if (mine.paths.size) void readChanged([...mine.paths], (path, url) => {
+        if (!mounted.current || asked.current !== mine) return false;
+        setState((current) => ({ ...current, [path]: { url, loading: false, error: "", media: null } }));
+        return true;
+      });
+    };
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
   return state;
 }
 
@@ -144,7 +203,7 @@ export function usePixels(urls: Record<string, string>): Record<string, Pixels> 
 
 /** How strongly the inside of an outlined selection is lit, as a share of its border. */
 export const OUTLINE_INSIDE = 0.05;
-/** What a drawn selection map was drawn for. */
+/** What a selection map on screen was made for. */
 const mapKey = (select: ColorRange, parts: MaterialParts | null, outline: boolean) => selectionKey(select) + (parts && select.part ? "|parts" : "") + (outline ? "|outline" : "");
 /** One material's textures: full size and live size, each a canvas the recipe is drawn into. */
 type Slot = "plain" | "full" | "small";
@@ -241,7 +300,7 @@ class MaterialTexture {
   selectionTexture(select: ColorRange, parts: MaterialParts | null = null, outline = false): Texture | undefined {
     return this.selection && this.selection.key === mapKey(select, parts, outline) ? this.selection.texture : undefined;
   }
-  /** The selection map as last drawn, whatever it was drawn for. */
+  /** The selection map last put on screen, whatever it was made for. */
   get drawnSelection(): Texture | undefined {
     return this.selection?.key ? this.selection.texture : undefined;
   }

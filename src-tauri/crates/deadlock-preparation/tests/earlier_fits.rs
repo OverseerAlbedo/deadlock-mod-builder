@@ -83,7 +83,7 @@ fn a_corrected_scene_takes_the_earlier_lift_and_moves_nothing_by_it() {
     assert_eq!(fitting::EARLIER_ON_JOINTS_FLOOR, "lift");
     assert!(retarget.contains(&format!("EARLIER_ON_JOINTS_FLOOR = '{}'", fitting::EARLIER_ON_JOINTS_FLOOR)), "retarget.py has another earlier way");
     // The worker takes it in a correction only, and refuses every other way off the joints.
-    assert!(worker.contains("    if on_joints and fit_floor not in ON_JOINTS_FLOORS and not (job.get('correction',False) and fit_floor==EARLIER_ON_JOINTS_FLOOR):\n        raise ValueError(LEG_FLOOR_REFUSED)\n"));
+    assert!(worker.contains("    if on_joints and fit_floor not in ON_JOINTS_FLOORS and not (job.get('correction',False) and fit_floor==EARLIER_ON_JOINTS_FLOOR):\n        raise Refused(LEG_FLOOR_REFUSED)\n"));
     // A correction has no Feet on the floor step: the choice reaches no geometry there.
     assert!(worker.contains("    if not job.get('correction',False):\n        alignment_audit['floor']=floor_fit(fit_floor,"));
     assert_eq!(worker.matches("floor_fit(").count(), 2, "worker.py calls floor_fit elsewhere");

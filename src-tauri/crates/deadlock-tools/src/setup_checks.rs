@@ -58,7 +58,7 @@ pub const CURRENT_CSDK_COMPILER: &str = "game/bin/win64/resourcecompiler.exe";
 pub const CURRENT_CSDK_OTHER_COMPILERS: [&str; 1] = ["game/bin_server/win64/resourcecompiler.exe"];
 const CSDK_CONFIG: &str = "game/citadel/gameinfo.gi";
 const CSDK_CONTENT: &str = "content/citadel";
-const DEADLOCK_PAK: &str = "game/citadel/pak01_dir.vpk";
+pub(crate) const DEADLOCK_PAK: &str = "game/citadel/pak01_dir.vpk";
 const TOOLSET_COMPILER: &str = "game/bin/win64/resourcecompiler.exe";
 const TOOLSET_GAME: &str = "game/csgo";
 /// Folder paths longer than this risk Windows' 260-character limit for the
@@ -74,8 +74,9 @@ pub const EXAMPLE_S2V: &str = r"C:\Tools\Source2Viewer\Source2Viewer-CLI.exe";
 pub const EXAMPLE_TOOLSET: &str = r"C:\DeadlockModdingTools\DMBTools-1\toolset";
 pub const EXAMPLE_DEPOTDOWNLOADER: &str = r"C:\Tools\DepotDownloader\DepotDownloader.exe";
 
+/// A path as the user knows it: without Windows' mark for long paths, with one kind of separator.
 fn text(path: &Path) -> String {
-    path.to_string_lossy().replace('/', "\\")
+    deadlock_core::safety::plain_path(path).to_string_lossy().replace('/', "\\")
 }
 fn file_named(path: &Path, name: &str) -> bool {
     path.is_file()
@@ -117,13 +118,13 @@ fn descendants(path: &Path, depth: usize) -> Vec<PathBuf> {
     }
     found
 }
-/// The folder near `path` (itself, a parent, or a folder inside it) that
-/// contains `marker`.
-fn root_with(path: &Path, marker: &str, up: usize, down: usize) -> Option<PathBuf> {
+/// The Deadlock folder near `path` (itself, a parent, or a folder inside it), to be suggested: its archive looks
+/// like one.
+fn game_root(path: &Path, up: usize, down: usize) -> Option<PathBuf> {
     ancestors(path, up)
         .into_iter()
         .chain(descendants(path, down))
-        .find(|p| p.join(marker).is_file())
+        .find(|p| offers_archive(&p.join(DEADLOCK_PAK)))
 }
 /// A file called `name` at `path`, inside it, or next to it.
 fn file_near(path: &Path, name: &str, down: usize) -> Option<PathBuf> {
@@ -159,6 +160,20 @@ fn workspace(settings: &Settings) -> FieldCheck {
     ok("workspace", if path.is_dir() { "Folder found." } else { "The folder will be created on the first build." })
 }
 
+/// Whether the file looks like an archive of the game. Only its first bytes are read: this runs at every change of a
+/// path. A file that another program holds, for example while the game is updated, says nothing about what it is.
+fn is_archive(path: &Path) -> bool {
+    match deadlock_vpk::check_head(path) {
+        Err(deadlock_vpk::Error::Io { source, .. }) => source.kind() != std::io::ErrorKind::UnexpectedEof,
+        other => other.is_ok(),
+    }
+}
+
+/// Whether a path to this file may be suggested as the game's archive.
+pub(crate) fn offers_archive(path: &Path) -> bool {
+    path.is_file() && is_archive(path)
+}
+
 fn deadlock(settings: &Settings) -> FieldCheck {
     let value = settings.deadlock.trim();
     if value.is_empty() {
@@ -166,9 +181,12 @@ fn deadlock(settings: &Settings) -> FieldCheck {
     }
     let path = Path::new(value);
     if path.join(DEADLOCK_PAK).is_file() {
+        if !is_archive(&path.join(DEADLOCK_PAK)) {
+            return check("deadlock", State::Problem, r"game\citadel\pak01_dir.vpk in this folder is not a readable game archive. Let Steam verify the game files, or choose the folder that Steam runs the game from.", None);
+        }
         return ok("deadlock", "Deadlock installation found.");
     }
-    match root_with(path, DEADLOCK_PAK, 4, 2) {
+    match game_root(path, 4, 2) {
         Some(root) => check("deadlock", State::Problem, format!("This is not the main Deadlock folder. The right folder is {}.", text(&root)), Some(root)),
         None if path.exists() => check("deadlock", State::Problem, format!(r"No game\citadel\pak01_dir.vpk in this folder. Choose the Deadlock folder from Steam, for example {EXAMPLE_DEADLOCK}."), None),
         None => check("deadlock", State::Problem, "This folder does not exist. Click Detect tools, or in Steam right-click Deadlock → Manage → Browse local files and copy that folder.", None),
@@ -177,22 +195,25 @@ fn deadlock(settings: &Settings) -> FieldCheck {
 
 fn pak(settings: &Settings) -> FieldCheck {
     let value = settings.pak.trim();
-    let from_game = || Some(Path::new(settings.deadlock.trim()).join(DEADLOCK_PAK)).filter(|p| !settings.deadlock.trim().is_empty() && p.is_file());
+    let from_game = || Some(Path::new(settings.deadlock.trim()).join(DEADLOCK_PAK)).filter(|p| !settings.deadlock.trim().is_empty() && offers_archive(p));
     if value.is_empty() {
         return check("pak", State::Problem, format!("Choose pak01_dir.vpk from the game, for example {EXAMPLE_PAK}."), from_game());
     }
     let path = Path::new(value);
     if file_named(path, "pak01_dir.vpk") {
+        if !is_archive(path) {
+            return check("pak", State::Problem, r"This file is not a readable game archive: choose pak01_dir.vpk in game\citadel, or let Steam verify the game files.", from_game());
+        }
         return ok("pak", "Game archive found.");
     }
     if path.is_dir() {
-        let found = root_with(path, DEADLOCK_PAK, 3, 1).map(|r| r.join(DEADLOCK_PAK))
-            .or_else(|| Some(path.join("pak01_dir.vpk")).filter(|p| p.is_file()));
+        let found = game_root(path, 3, 1).map(|r| r.join(DEADLOCK_PAK))
+            .or_else(|| Some(path.join("pak01_dir.vpk")).filter(|p| offers_archive(p)));
         return check("pak", State::Problem, "This is a folder. Choose the file pak01_dir.vpk itself.", found.or_else(from_game));
     }
     if path.is_file() {
         let sibling = path.with_file_name("pak01_dir.vpk");
-        return check("pak", State::Problem, "This is one of the numbered archive parts. Choose pak01_dir.vpk, the index file next to it.", Some(sibling).filter(|p| p.is_file()).or_else(from_game));
+        return check("pak", State::Problem, "This is one of the numbered archive parts. Choose pak01_dir.vpk, the index file next to it.", Some(sibling).filter(|p| offers_archive(p)).or_else(from_game));
     }
     check("pak", State::Problem, format!("The file does not exist. Choose pak01_dir.vpk, for example {EXAMPLE_PAK}."), from_game())
 }
@@ -504,7 +525,13 @@ fn blender(settings: &Settings) -> FieldCheck {
     if settings.blender.trim().is_empty() {
         return check("blender", State::Warning, "Blender is not set. It is needed to prepare Blender, FBX, glTF and MMD models; Detect tools finds an installed Blender.", None);
     }
-    optional_file("blender", &settings.blender, "blender.exe", "Blender")
+    let checked = optional_file("blender", &settings.blender, "blender.exe", "Blender");
+    // Another program: neither its name nor the version folder that Blender keeps beside its own.
+    let path = Path::new(settings.blender.trim());
+    if checked.state == State::Warning && path.is_file() && blender_version_folder(path).is_none() {
+        return FieldCheck { state: State::Problem, ..checked };
+    }
+    checked
 }
 
 /// The `major.minor` version of the Blender at `executable`, read from the
@@ -719,9 +746,145 @@ mod tests {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, b"x").unwrap();
     }
+    /// The smallest file that looks like an archive of the game.
+    fn small_archive() -> Vec<u8> {
+        [0x55aa_1234_u32, 1, 1].iter().flat_map(|v| v.to_le_bytes()).chain([0]).collect()
+    }
     fn state(checks: &[FieldCheck], field: &str) -> (State, Option<String>) {
         let c = checks.iter().find(|c| c.field == field).unwrap();
         (c.state, c.fix.clone())
+    }
+
+    /// A file of the right name that is no VPK index is marked, with the game's own offered where it is one.
+    #[test]
+    fn a_game_archive_that_is_another_kind_of_file_is_marked() {
+        let t = tempfile::tempdir().unwrap();
+        let chosen = t.path().join("elsewhere/pak01_dir.vpk");
+        fs::create_dir_all(chosen.parent().unwrap()).unwrap();
+        let game = t.path().join("Deadlock");
+        touch(&game, DEADLOCK_PAK);
+        let s = Settings { pak: text(&chosen), deadlock: text(&game), ..Default::default() };
+        let header = |version: u32, size: u32| {
+            let mut all = [0x55aa_1234_u32, version, size].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+            if version == 2 { all.extend([0; 16]); }
+            all
+        };
+        let good = [header(2, 1), vec![0]].concat();
+        for (case, bytes) in [("empty", vec![]), ("a text", b"this is no archive, only a text".to_vec()), ("another version", header(3, 0)), ("cut off in its header", header(2, 1)[..20].to_vec()), ("cut off in its list", header(2, 5000))] {
+            fs::write(&chosen, bytes).unwrap();
+            let checks = field_checks(&s);
+            let found = checks.iter().find(|c| c.field == "pak").unwrap();
+            assert_eq!((found.state, found.message.as_str()), (State::Problem, r"This file is not a readable game archive: choose pak01_dir.vpk in game\citadel, or let Steam verify the game files."), "{case}");
+            // The game's own is no archive either: it is not offered.
+            assert_eq!(found.fix, None, "{case}");
+        }
+        fs::write(game.join(DEADLOCK_PAK), &good).unwrap();
+        assert_eq!(state(&field_checks(&s), "pak"), (State::Problem, Some(text(&game.join(DEADLOCK_PAK)))));
+        for bytes in [good, [header(1, 1), vec![0]].concat()] {
+            fs::write(&chosen, bytes).unwrap();
+            assert_eq!(state(&field_checks(&s), "pak"), (State::Ok, None));
+        }
+    }
+
+    /// The archive below the Deadlock installation, which installing reads, is looked into as the chosen one is,
+    /// whether the two fields name the same file or two.
+    #[test]
+    fn an_installation_whose_archive_is_another_kind_of_file_is_marked() {
+        const UNREADABLE: &str = r"game\citadel\pak01_dir.vpk in this folder is not a readable game archive. Let Steam verify the game files, or choose the folder that Steam runs the game from.";
+        let t = tempfile::tempdir().unwrap();
+        let game = t.path().join("Deadlock");
+        touch(&game, DEADLOCK_PAK);
+        let (installed, other) = (game.join(DEADLOCK_PAK), t.path().join("elsewhere/pak01_dir.vpk"));
+        touch(t.path(), "elsewhere/pak01_dir.vpk");
+        let good = small_archive();
+        let bad = b"this is no archive, only a text".to_vec();
+        let seen = |pak: &Path| {
+            let checks = field_checks(&Settings { pak: text(pak), deadlock: text(&game), ..Default::default() });
+            let found = checks.iter().find(|c| c.field == "deadlock").unwrap();
+            assert_eq!(found.message == UNREADABLE, found.state == State::Problem, "{}", found.message);
+            // No other folder is offered for it.
+            assert_eq!(found.fix, None);
+            (state(&checks, "pak"), found.state)
+        };
+        let offered = Some(text(&installed));
+        for (chosen, theirs, pak, deadlock) in [
+            (&good, &good, (State::Ok, None), State::Ok),
+            (&good, &bad, (State::Ok, None), State::Problem),
+            (&bad, &good, (State::Problem, offered), State::Ok),
+            (&bad, &bad, (State::Problem, None), State::Problem),
+        ] {
+            fs::write(&other, chosen).unwrap();
+            fs::write(&installed, theirs).unwrap();
+            assert_eq!(seen(&other), (pak, deadlock));
+            assert_eq!(seen(&installed), ((deadlock, None), deadlock), "both fields name the same file");
+        }
+        // Empty, or cut off while it was copied.
+        for bytes in [&good[..0], &good[..8]] {
+            fs::write(&installed, bytes).unwrap();
+            assert_eq!(seen(&other).1, State::Problem);
+        }
+        // One that another program holds says nothing about what it is.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let held = fs::OpenOptions::new().read(true).share_mode(0).open(&installed).unwrap();
+            assert!(fs::read(&installed).is_err());
+            assert_eq!(seen(&other).1, State::Ok);
+            drop(held);
+        }
+    }
+
+    /// A path is suggested only for a file that looks like an archive of the game, by each way there is to one;
+    /// where none does, the sentence stays and nothing is offered, by "Fix all marked paths" neither.
+    #[test]
+    fn a_file_that_is_no_archive_is_never_suggested() {
+        let t = tempfile::tempdir().unwrap();
+        let (game, copy) = (t.path().join("Deadlock"), t.path().join("elsewhere/copy"));
+        for root in [&game.join("game/citadel"), &copy] {
+            fs::create_dir_all(root).unwrap();
+            fs::write(root.join("pak01_000.vpk"), b"part").unwrap();
+        }
+        let (theirs, beside) = (game.join(DEADLOCK_PAK), copy.join("pak01_dir.vpk"));
+        let write = |path: &Path, good: bool| fs::write(path, if good { small_archive() } else { b"this is no archive, only a text".to_vec() }).unwrap();
+        let citadel = game.join("game/citadel");
+        // What is chosen as the archive, what is chosen as the folder, the sentence, and where a path comes from.
+        let cases: [(&str, PathBuf, &Path, &str, &[&PathBuf]); 7] = [
+            ("nothing", PathBuf::new(), &game, "Choose pak01_dir.vpk from the game", &[&theirs]),
+            ("a missing file", t.path().join("gone/pak01_dir.vpk"), &game, "The file does not exist.", &[&theirs]),
+            ("a folder of the game", citadel.clone(), Path::new(""), "This is a folder.", &[&theirs]),
+            ("the game's folder", game.clone(), Path::new(""), "This is a folder.", &[&theirs]),
+            ("another folder", copy.clone(), &game, "This is a folder.", &[&beside, &theirs]),
+            ("a part of the game", citadel.join("pak01_000.vpk"), Path::new(""), "This is one of the numbered archive parts.", &[&theirs]),
+            ("a part elsewhere", copy.join("pak01_000.vpk"), &game, "This is one of the numbered archive parts.", &[&beside, &theirs]),
+        ];
+        for (theirs_good, beside_good) in [(true, true), (true, false), (false, true), (false, false)] {
+            write(&theirs, theirs_good);
+            write(&beside, beside_good);
+            for (case, pak, deadlock, sentence, from) in &cases {
+                let s = Settings { pak: text(pak), deadlock: text(deadlock), ..Default::default() };
+                let checks = field_checks(&s);
+                let found = checks.iter().find(|c| c.field == "pak").unwrap();
+                let offered = from.iter().find(|p| if **p == &theirs { theirs_good } else { beside_good }).map(|p| text(p));
+                let at = format!("{case}, the game's {theirs_good}, the other {beside_good}");
+                assert!(found.state == State::Problem && found.message.starts_with(sentence), "{at}: {}", found.message);
+                assert_eq!(found.fix, offered, "{at}");
+                assert_eq!(apply_fixes(&s).pak, offered.unwrap_or(s.pak), "{at}");
+            }
+        }
+        // The Deadlock folder around or inside the chosen one.
+        for chosen in [citadel.clone(), t.path().to_path_buf(), game.join("gone")] {
+            let seen = |good: bool| {
+                write(&theirs, good);
+                let s = Settings { deadlock: text(&chosen), ..Default::default() };
+                let found = field_checks(&s).into_iter().find(|c| c.field == "deadlock").unwrap();
+                assert_eq!(apply_fixes(&s).deadlock, found.fix.clone().unwrap_or(s.deadlock));
+                (found.state, found.message, found.fix)
+            };
+            assert_eq!(seen(true), (State::Problem, format!("This is not the main Deadlock folder. The right folder is {}.", text(&game)), Some(text(&game))));
+            let (state, message, fix) = seen(false);
+            assert_eq!((state, fix), (State::Problem, None));
+            assert!(message.starts_with(if chosen.exists() { r"No game\citadel\pak01_dir.vpk in this folder. Choose the Deadlock folder from Steam" } else { "This folder does not exist." }), "{message}");
+        }
     }
 
     #[test]
@@ -907,8 +1070,8 @@ mod tests {
         touch(&tools, "cli-windows-x64/Source2Viewer-CLI.exe");
         touch(&tools, "DepotDownloader-windows-x64/DepotDownloader.exe");
         let game = t.path().join("Deadlock");
-        touch(&game, DEADLOCK_PAK);
         touch(&game, "game/citadel/pak01_000.vpk");
+        fs::write(game.join(DEADLOCK_PAK), small_archive()).unwrap();
         let s = Settings {
             source2viewer: text(&tools.join("Source2Viewer.exe")),
             deadlock: text(&game.join("game")),

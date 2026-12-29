@@ -40,7 +40,7 @@
 //!   and move with it; parts on a fitted gun stay on the hero's gun bones. The
 //!   arm colliders of automatic motion are measured on and attached to the
 //!   twins (`deadlock_cloth_authoring::body_colliders::leg_colliders_with`).
-use crate::{invalid, Result};
+use crate::{hero_bones::by_name, invalid, Result};
 use deadlock_skeleton::{export::PreparedMesh, Skeleton};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -97,6 +97,8 @@ pub enum Fallback {
     Cloth,
     /// The hero's animations could not be read.
     Poses,
+    /// Some of the game's files with the hero's animations could not be read at that moment, for example while the game is being updated.
+    GameUnread,
     /// The own arms could not be made from the fitted model (the audit's detail says why).
     Failed,
     /// The own hands could not reach the hero's hands in its poses (`check_reach`; the detail says how far).
@@ -323,43 +325,22 @@ pub struct ArmBones {
 /// The hero's arm bones by the names the app gives them (`arm_upper_<s>`,
 /// `arm_lower_<s>`, `hand_<s>`), found as `arm_bones` finds them: the bone of
 /// that name, else the bone of its body role (`automap::hero_roles`, which also
-/// reads names behind one word), else the one bone `<word>_<name>`. Keyed by the
+/// reads names behind one word), else the one bone `<word>_<name>`
+/// (`hero_bones::HeroBones`, the lookup of the torso rules too). Keyed by the
 /// app's name; a name not found is left out. For the parts of the app that know
 /// the arms by these names (the arm colliders and arm parts of automatic motion).
 pub fn arm_names(skeleton: &Skeleton) -> BTreeMap<String, String> {
-    let mut roles: Option<BTreeMap<String, String>> = None;
+    let hero = crate::hero_bones::HeroBones::new(skeleton);
     let mut out = BTreeMap::new();
     for side in ["L", "R"] {
-        for (name, role) in [("arm_upper", "upperarm"), ("arm_lower", "forearm"), ("hand", "hand")] {
-            let (name, role) = (format!("{name}_{side}"), format!("{role}_{side}"));
-            if skeleton.names.contains(&name) {
-                out.insert(name.clone(), name);
-                continue;
-            }
-            let roles = roles.get_or_insert_with(|| {
-                let Ok((target, _)) = deadlock_skeleton::transforms::prepare_target(skeleton) else { return BTreeMap::new() };
-                let bones: Vec<crate::algorithms::Bone> = target.iter().map(crate::algorithms::Bone::from).collect();
-                crate::automap::hero_roles(&bones, &BTreeMap::new()).map(|found| found.roles).unwrap_or_default()
-            });
-            let found = roles.get(&role).filter(|bone| skeleton.names.contains(bone)).cloned().or_else(|| by_name(skeleton, &name).map(|i| skeleton.names[i].clone()));
-            if let Some(bone) = found {
-                out.insert(name, bone);
+        for name in ["arm_upper", "arm_lower", "hand"] {
+            let name = format!("{name}_{side}");
+            if let Some(bone) = hero.name(&name) {
+                out.insert(name, bone.to_string());
             }
         }
     }
     out
-}
-/// A hero bone by its usual name, or `<word>_<name>` when no bone is called
-/// `<name>` and exactly one bone carries it behind one word (the rule of the
-/// hero's body roles, `automap::hero_roles`).
-fn by_name(skeleton: &Skeleton, name: &str) -> Option<usize> {
-    if let Some(i) = skeleton.names.iter().position(|n| n == name) {
-        return Some(i);
-    }
-    let names: BTreeSet<&str> = skeleton.names.iter().map(String::as_str).collect();
-    let mut found = skeleton.names.iter().enumerate().filter(|(_, n)| crate::automap::unprefixed(n, &names).is_some_and(|(_, rest)| rest == name));
-    let (first, _) = found.next()?;
-    found.next().is_none().then_some(first)
 }
 
 /// The hero's arm bones of one side, found by the hero's body roles (`roles`:
@@ -585,6 +566,49 @@ pub fn check_reach(hands: &[Hand]) -> Result<()> {
     }
     let sides: Vec<String> = medians.iter().map(|(side, m)| format!("{side} {m:.1} in")).collect();
     Err(invalid(format!("{OUT_OF_REACH} Median distance from the hero's hand: {}.", sides.join(", "))))
+}
+/// The meshes as `apply` reads them to place the arms: the names and the bones that
+/// carry skin, without the geometry.
+pub fn skin_only(meshes: &[PreparedMesh]) -> Vec<PreparedMesh> {
+    meshes
+        .iter()
+        .map(|mesh| {
+            let bones: BTreeSet<&String> = mesh.weights.iter().flatten().filter(|(_, w)| *w > 0.).map(|(name, _)| name).collect();
+            PreparedMesh {
+                name: mesh.name.clone(),
+                positions: vec![],
+                normals: vec![],
+                uvs: vec![],
+                colors: vec![],
+                tangents: vec![],
+                weights: vec![bones.into_iter().map(|name| (name.clone(), 1.)).collect()],
+                faces: vec![],
+                extra: BTreeMap::new(),
+            }
+        })
+        .collect()
+}
+/// `fit` with every rest map as at the automatic size, from its record of the
+/// Character size (`worker.py sized_record`: above the hips a point's place is its
+/// place here / size + offset); None without that record.
+fn at_automatic_size(fit: &Value) -> Option<Value> {
+    let record = fit.get("character_size")?;
+    let size = record.get("percent")?.as_f64()? / 100.;
+    let offset: V = serde_json::from_value(record.get("offset_inches")?.clone()).ok()?;
+    let mut fit = fit.clone();
+    for map in fit.get_mut("maps")?.as_object_mut()?.values_mut() {
+        for (r, shift) in offset.iter().enumerate() {
+            for (c, cell) in map.get_mut(r)?.as_array_mut()?.iter_mut().enumerate() {
+                *cell = (cell.as_f64()? / size + if c == 3 { *shift } else { 0. }).into();
+            }
+        }
+    }
+    Some(fit)
+}
+/// Whether own arms that could not reach (`check_reach`) at the chosen Character
+/// size would be made at the automatic size. The arguments are `apply`'s, before it ran.
+pub fn reaches_at_automatic_size(mut skeleton: Skeleton, mut meshes: Vec<PreparedMesh>, fit: &Value, poses: &HeroPoses, guns: &BTreeSet<String>, anchors: &BTreeSet<String>, roles: &BTreeMap<String, String>) -> bool {
+    at_automatic_size(fit).is_some_and(|fit| apply(&mut skeleton, &mut meshes, &fit, poses, guns, anchors, roles).is_ok())
 }
 /// Why making the own arms after Blender failed: `Reach` for `check_reach`'s
 /// refusal, `Failed` for every other error.

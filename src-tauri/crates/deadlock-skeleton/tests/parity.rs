@@ -496,10 +496,12 @@ fn recovered_r11_authored_mesh_matches_python_and_r12_bind_gate_decisions() {
         "cfddc3ead3b641347ff724c5228cdb4675237a4baf7acc5f96e453bcac3d59d0"
     );
     let d = deadlock_dmx::Dmx::load(&path).unwrap();
-    assert_eq!(
-        serde_json::to_value(d.summary().unwrap()).unwrap(),
-        expected["summary"]
-    );
+    // The reference summary was written without each mesh's materials.
+    let mut summary = serde_json::to_value(d.summary().unwrap()).unwrap();
+    for mesh in summary["meshes"].as_array_mut().unwrap() {
+        mesh.as_object_mut().unwrap().remove("materials");
+    }
+    assert_eq!(summary, expected["summary"]);
     assert_eq!(
         serde_json::to_value(d.geometry_counts().unwrap()).unwrap(),
         expected["geometry"]

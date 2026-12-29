@@ -146,10 +146,14 @@ pub fn check_rows(
         if row.with_frame && !listed.rows.iter().any(|r| casefold(&r.target) == casefold(&target) && r.kind.as_ref().is_some_and(|k| k.frame.is_some())) {
             return Err(fail(format!("{}: {target}", crate::object_parts::FRAME_NOT_OFFERED)));
         }
-        let folder = deadlock_preparation::ability_object::folder(project_root, &target);
-        out.push(deadlock_preparation::ability_object::load(&folder, Path::new(&row.source), &object_root(&target), cancel).map_err(fail)?);
+        out.push(prepared(project_root, &row.source, &target, cancel).map_err(|e| crate::row_names::of_row(crate::row_names::OBJECT, &target, e))?);
     }
     Ok(out)
+}
+/// What `target`'s own file `source` was prepared into.
+fn prepared(project_root: &Path, source: &str, target: &str, cancel: &CancellationToken) -> Result<(deadlock_preparation::ability_object::Prepared, deadlock_preparation::ability_object::Packet)> {
+    let folder = deadlock_preparation::ability_object::folder(project_root, target);
+    deadlock_preparation::ability_object::load(&folder, Path::new(source), &object_root(target), cancel).map_err(|e| cancel.cancelled_or(fail(e)))
 }
 
 // ------------------------------------------------------------------ model facts
@@ -1889,15 +1893,19 @@ impl GameData {
     }
 }
 /// The game data of an archive, read once and kept until the archive changes.
+/// What was made while some of the game's files could not be read is not kept.
 pub fn game_data(archive: &Vpk, cancel: &CancellationToken) -> Result<Arc<GameData>> {
     static KEPT: Mutex<Option<Arc<GameData>>> = Mutex::new(None);
     let key = effect_catalog::archive_key(archive);
     if let Some(data) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|d| d.key == key) {
         return Ok(data.clone());
     }
+    let since = crate::unread::Since::now(Some(archive));
     let defs = Definitions::read(archive, cancel)?.ok_or_else(|| fail("The game has no hero or ability definitions (scripts/heroes.vdata_c, scripts/abilities.vdata_c)."))?;
     let data = Arc::new(GameData::new(key, defs, Names::beside(&archive.path)));
-    *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some(data.clone());
+    if since.count(Some(archive)) == 0 {
+        *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some(data.clone());
+    }
     Ok(data)
 }
 /// `GameData` reading from its archive.
@@ -1911,8 +1919,11 @@ impl Game for ArchiveGame<'_> {
         if let Some(hit) = self.data.particles.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
             return hit.clone();
         }
+        let since = crate::unread::Since::now(Some(self.archive));
         let info = self.archive.entries.contains_key(&key).then(|| crate::read(self.archive, &key).ok().map(|raw| Arc::new(particle_info(&raw)))).flatten();
-        self.data.particles.lock().unwrap_or_else(|e| e.into_inner()).insert(key, info.clone());
+        if since.count(Some(self.archive)) == 0 {
+            self.data.particles.lock().unwrap_or_else(|e| e.into_inner()).insert(key, info.clone());
+        }
         info
     }
     fn model(&self, model: &str) -> Option<std::result::Result<Arc<ModelFacts>, String>> {
@@ -1921,11 +1932,14 @@ impl Game for ArchiveGame<'_> {
             return hit.clone();
         }
         let compiled = format!("{key}_c");
+        let since = crate::unread::Since::now(Some(self.archive));
         let found = self.archive.entries.contains_key(&compiled).then(|| match crate::read(self.archive, &compiled).and_then(|raw| facts(&raw)) {
             Ok(f) => Ok(Arc::new(f)),
             Err(e) => Err(e.to_string()),
         });
-        self.data.models.lock().unwrap_or_else(|e| e.into_inner()).insert(key, found.clone());
+        if since.count(Some(self.archive)) == 0 {
+            self.data.models.lock().unwrap_or_else(|e| e.into_inner()).insert(key, found.clone());
+        }
         found
     }
     fn models_named(&self, folder: &str, prefix: &str) -> Vec<String> {
@@ -2077,12 +2091,16 @@ pub fn users(game: &dyn Game, defs: &Definitions, roster: &[heroes::Hero], cance
     }
     Ok(out)
 }
-fn kept_users(data: &GameData, game: &dyn Game, roster: &[heroes::Hero], cancel: &CancellationToken) -> Result<Arc<Users>> {
+fn kept_users(game: &ArchiveGame<'_>, roster: &[heroes::Hero], cancel: &CancellationToken) -> Result<Arc<Users>> {
+    let (data, archive) = (game.data, game.archive);
     if let Some(kept) = data.users.lock().unwrap_or_else(|e| e.into_inner()).clone() {
         return Ok(kept);
     }
+    let since = crate::unread::Since::now(Some(archive));
     let made = Arc::new(users(game, &data.defs, roster, cancel)?);
-    *data.users.lock().unwrap_or_else(|e| e.into_inner()) = Some(made.clone());
+    if since.count(Some(archive)) == 0 {
+        *data.users.lock().unwrap_or_else(|e| e.into_inner()) = Some(made.clone());
+    }
     Ok(made)
 }
 
@@ -2645,7 +2663,7 @@ pub fn catalog_with(archive: &Vpk, hero_model: &str, switches: &Switches, cancel
     let data = game_data(archive, cancel)?;
     let game = ArchiveGame { data: &data, archive };
     let roster = heroes::roster()?;
-    let users = kept_users(&data, &game, &roster, cancel)?;
+    let users = kept_users(&game, &roster, cancel)?;
     hero_catalog_with(&game, &data.defs, &data.names, &users, hero_model, &roster, switches, cancel)
 }
 /// The targets a build may replace for `hero_model`: the catalog's offered
@@ -3465,6 +3483,56 @@ mod tests {
     }
     fn plain() -> ModelFacts {
         ModelFacts { embedded_meshes: 1, materials: vec!["models/a/a.vmat".into()], ..Default::default() }
+    }
+
+    /// An object prepared from `source` in `folder`, as a preparation leaves it.
+    fn prepared_object(folder: &Path, source: &Path, root: &str) {
+        use deadlock_preparation::ability_object as preparation;
+        let cancel = CancellationToken::new();
+        let sha = |path: &Path| deadlock_core::safety::digest_with_cancel(path, &cancel).unwrap();
+        let packet = folder.join("packet.json");
+        deadlock_core::safety::write_json(&packet, &serde_json::json!({
+            "version": preparation::PACKET_VERSION, "unit_metres": 1.,
+            "meshes": [{"name": "m", "positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "normals": [[0, 0, 1], [0, 0, 1], [0, 0, 1]], "faces": [{"vertices": [0, 1, 2], "corners": [0, 1, 2], "material": format!("{root}/m.vmat")}]}],
+            "materials": {}, "warnings": [], "preview": [], "armature": []
+        })).unwrap();
+        let resolved = deadlock_preparation::source::resolve_source(source.to_str().unwrap()).unwrap();
+        deadlock_core::safety::write_json(&folder.join("prepared.json"), &preparation::Prepared {
+            version: preparation::PACKET_VERSION.into(),
+            source: resolved.to_str().unwrap().into(),
+            source_size: 0,
+            source_modified: 0,
+            source_sha256: sha(source),
+            outside_files: None,
+            scripts_sha256: String::new(),
+            root: root.into(),
+            packet_sha256: sha(&packet),
+            counts: Default::default(),
+            warnings: vec![],
+            bounds_min: [0.; 3],
+            bounds_max: [1., 1., 0.],
+            unit_metres: 1.,
+            color_images: Default::default(),
+        }).unwrap();
+    }
+    /// Reading a prepared object: stopped, it says so and not that the object
+    /// has to be prepared.
+    #[test]
+    fn a_prepared_object_stopped_while_it_is_read_is_cancelled() {
+        const TARGET: &str = "models/abilities/a.vmdl";
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("shape.fbx");
+        std::fs::write(&source, b"a file").unwrap();
+        prepared_object(&deadlock_preparation::ability_object::folder(dir.path(), TARGET), &source, &object_root(TARGET));
+        let read = |cancel: &CancellationToken| prepared(dir.path(), source.to_str().unwrap(), TARGET, cancel);
+        let cancel = CancellationToken::new();
+        assert_eq!(read(&cancel).unwrap().1.meshes.len(), 1);
+        cancel.cancel();
+        let stopped = read(&cancel).unwrap_err();
+        assert!(matches!(stopped, crate::CoreError::Cancelled), "{stopped:?}");
+        std::fs::write(&source, b"another file").unwrap();
+        let changed = read(&CancellationToken::new()).unwrap_err().to_string();
+        assert!(changed.contains(deadlock_preparation::ability_object::NOT_PREPARED), "{changed}");
     }
 
     #[test]

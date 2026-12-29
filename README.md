@@ -14,14 +14,15 @@ Deadlock Mod Builder is a Windows desktop app that turns a character model into 
 
 ## Features
 
-- **Six guided steps** from your model file to an installed mod, with a new-user guide and plain-language explanations. Simple mode shows only what a first mod needs; Expert shows everything.
+- **Six guided steps** from your model file to an installed mod, with a new-user guide and plain-language explanations. Simple mode shows only what a first mod needs; Expert shows everything. The explaining text on the pages can be set to Full or Short.
 - **Works with real-world rigs:** Mixamo, Rigify, DAZ, Character Creator, MMD and ValveBiped naming, unusual bone names, cluttered scenes, game rips and models with shape keys.
-- **Guns:** use the gun in your model or in a separate gun file, including dual-wield heroes and gun charms that swing, with a live 3D fit preview in the hero's hands.
+- **Guns:** use the gun in your model or in a separate gun file, including dual-wield heroes and gun charms that swing, and drag it into place in a live 3D fit preview in the hero's hands.
+- **Size:** your model takes the hero's proportions or keeps its own; with its own, the whole character can be made smaller or larger (80% to 125%).
 - **Materials:** textures are found in your model's materials, with a color editor, texture replacement and a review list before building.
 - **Faces:** choose an expression from your model's shape keys, one slider per key with the 3D view following at once, and let your model's own jaw and eyes move with the hero's in a match (Face in the game, a Beta).
 - **Movement:** hair, tails, ears, skirts, cloth and streamers move on their own, with Fine-tune sliders, saved presets and a Movement preview that simulates the game's cloth while the hero stands, runs, jumps and falls.
 - **Setup that checks itself:** every tool path is checked as you type with one-click fixes, Test my setup tries the compilers, and every error says what to do.
-- **Extras:** hero icons and sounds (tagged by hero, ability, weapon and voice, with an editor for the part that plays, volume and fades), recolored ability and weapon effects, your own models for ability objects, new icons and names for the shop's items, your own pictures for the hideout and for the match map's posters, ads and banners, and colors: click a color on the hero's own clothes or on your replacement model and give it a new one, also on grey, white and black parts and on one part only, with a 3D preview.
+- **Extras:** hero icons and sounds (tagged by hero, ability, weapon and voice, with an editor for the part that plays, volume and fades), recolored ability and weapon effects, your own models for ability objects, new icons and names for the shop's items, your own pictures for the hideout and for the match map's posters, ads and banners, and colors: click a color on the hero's own clothes or on your replacement model and give it a new one, also on gray, white and black parts and on one part only, with a 3D preview.
 - **Motion:** play the hero's animations on your character and replace a clip, also with one made from your own animation in Blender or with a game animation: another hero's, or one of the hero's own.
 - **Select screen:** the hero's menu poses (and how they play), the roster picture, the hero's three tags with their colors and the name picture on the game's hero select screen, and the hero's ability pictures.
 - **Projects:** Undo and Redo, file windows that remember your folders, and a copy of your project for another hero.
@@ -63,7 +64,7 @@ The app does not include Valve tools, game files or third-party character models
 3. **Appearance & weapons:** check the gun fit in the 3D preview, review the materials and textures, and accept them.
 
    ![Gun fit preview](docs/images/gun-fit.png)
-   *Appearance & weapons: the fit preview shows your gun over the hero's own, with buttons to turn, tilt and move it.*
+   *Appearance & weapons: the fit preview shows your gun over the hero's own, with arrows to drag it and buttons to turn, tilt and move it.*
 
 4. **Mesh mapping:** choose which of your meshes each part of the hero shows in game. A live preview shows your model as the game will draw it, **Apply suggested mapping** usually settles it in one click, and **Analyze and continue** moves on.
 

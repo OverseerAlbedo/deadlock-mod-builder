@@ -193,7 +193,7 @@ impl PackageService<'_> {
                 let originals = if self.settings.pak.is_empty() {
                     None
                 } else {
-                    Some(Vpk::open(&self.settings.pak).map_err(vpk_error)?)
+                    Some(deadlock_components::unread::open_game(&self.settings.pak)?)
                 };
                 validate_dependencies(&stage.0, &snapshot.files, originals.as_ref(), self.cancel)
             },
@@ -395,7 +395,7 @@ impl PackageService<'_> {
             },
         )?;
         let sha = safety::digest_with_cancel(&snapshot, self.cancel)?;
-        let originals = Vpk::open(original).map_err(vpk_error)?;
+        let originals = deadlock_components::unread::open_installed(&original)?;
         step(
             self.clock,
             "Validate current-game installation contracts",
@@ -471,14 +471,16 @@ fn require_single_file(archive: &Vpk) -> Result<()> {
     }
 }
 /// The files the game's own copy of `relative` names (casefolded, compiled
-/// names); none when the game has no such file or it does not read.
-fn own_references(original: Option<&Vpk>, relative: &str) -> BTreeSet<String> {
-    let Some(raw) = original.and_then(|vpk| vpk.entries.get(&deadlock_core::text::casefold(relative)).and_then(|entry| vpk.read(&entry.path).ok())) else { return BTreeSet::new() };
-    deadlock_vpk::resource_references(&raw)
+/// names); none when the game has no such file. One that cannot be read is refused: the
+/// names the mod may keep are not known then.
+fn own_references(original: Option<&Vpk>, relative: &str) -> Result<BTreeSet<String>> {
+    let Some((vpk, entry)) = original.and_then(|vpk| Some((vpk, vpk.entries.get(&deadlock_core::text::casefold(relative))?))) else { return Ok(BTreeSet::new()) };
+    let raw = deadlock_components::unread::whole(vpk, || vpk.read(&entry.path).map_err(vpk_error))?;
+    Ok(deadlock_vpk::resource_references(&raw)
         .unwrap_or_default()
         .into_iter()
         .map(|reference| deadlock_core::text::casefold(&if reference.ends_with("_c") { reference } else { format!("{reference}_c") }))
-        .collect()
+        .collect())
 }
 pub fn validate_dependencies(
     root: &Path,
@@ -515,7 +517,7 @@ pub fn validate_dependencies(
         // changed and keeps the game's list of files. A game graph may name a
         // clip the game does not ship: a name the game's own copy of the graph
         // has too is the game's loose end, not asked of the mod.
-        let own = if deadlock_core::text::casefold(relative).ends_with(".vnmgraph_c") { own_references(original, relative) } else { BTreeSet::new() };
+        let own = if deadlock_core::text::casefold(relative).ends_with(".vnmgraph_c") { own_references(original, relative)? } else { BTreeSet::new() };
         for reference in deadlock_vpk::resource_references(&raw).map_err(vpk_error)? {
             let path = if reference.ends_with("_c") {
                 reference
@@ -726,6 +728,32 @@ mod graph_dependency_tests {
         // Another kind of file gets no such allowance, and neither does a graph the game does not have.
         assert!(check(model, &naming(&[kept, gone])).is_err());
         assert!(check("animgraphs/hero/other.vnmgraph_c", &naming(&[kept, gone])).is_err());
+    }
+    /// The game's own copy of the graph is there and cannot be read: whether the name is the game's
+    /// own is not known, so the reason is not that the game has no such file.
+    #[test]
+    fn a_menu_graph_whose_game_copy_cannot_be_read_is_not_a_mod_that_lacks_a_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let (graph, gone) = ("animgraphs/hero/menu.vnmgraph_c", "models/x/clips/gone.vnmclip");
+        let bytes = naming(&[gone]);
+        for folder in ["game", "mod"] {
+            let place = temp.path().join(folder).join(graph);
+            fs::create_dir_all(place.parent().unwrap()).unwrap();
+            fs::write(place, &bytes).unwrap();
+        }
+        let archive = temp.path().join("pak02_dir.vpk");
+        deadlock_vpk::write_vpk(&temp.path().join("game"), &[graph.to_owned()], &archive, None, 2, &mut || Ok(())).unwrap();
+        let check = || {
+            let files: Hashes = [(graph.to_owned(), "a".to_owned())].into_iter().collect();
+            validate_dependencies(&temp.path().join("mod"), &files, Some(&Vpk::open(&archive).unwrap()), &CancellationToken::new())
+        };
+        check().unwrap();
+        let mut raw = fs::read(&archive).unwrap();
+        let at = raw.windows(bytes.len()).position(|w| w == bytes).unwrap();
+        raw[at + bytes.len() / 2] ^= 0xff;
+        fs::write(&archive, raw).unwrap();
+        let message = check().unwrap_err().to_string();
+        assert!(message.contains(deadlock_components::unread::UNREAD) && !message.contains("neither in the mod nor in the game"), "{message}");
     }
 }
 

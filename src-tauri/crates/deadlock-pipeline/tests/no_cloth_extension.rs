@@ -571,3 +571,50 @@ fn the_custom_bone_contract_names_the_model_without_the_switched_off_parts() {
     assert_eq!(contract.source_sha256, compiled);
     assert_ne!(compiled, deadlock_core::safety::digest(Path::new(&project.dmx)).unwrap(), "the prepared file itself has the hat");
 }
+
+/// Analyze of a project with a replacement model stops at an extra its build would refuse, with the
+/// build's own reason, before the model is read, and so does the build before it compiles anything.
+/// Where the model is only prepared or an installed mod is checked, no extra is built: no reason.
+#[test]
+fn analyze_refuses_an_extra_the_build_would_refuse() {
+    use deadlock_project::{customization::ResourceReplacement, taken_clip::{TakenClip, TakenWay}};
+    let mut prepared = PreparedExtension::new();
+    prepared.settings.pak = Path::new(env!("CARGO_MANIFEST_DIR")).join("../deadlock-components/tests/fixtures/components_dir.vpk").display().to_string();
+    prepared.project.original_model = "models/heroes_wip/test/test.vmdl_c".into();
+    prepared.project.customization.enabled = Some(true);
+    let mut taken = TakenClip::new("models/heroes_wip/test/test.vmdl", "models/heroes_wip/test/idle.vnmclip_c");
+    taken.way = Some(TakenWay::Once);
+    let row = ResourceReplacement { enabled: Some(true), target: Some("models/heroes_wip/test/idle.vnmclip_c".into()), taken: Some(taken), ..Default::default() };
+    let cancel = CancellationToken::new();
+    let clock = TimingRecorder::new("taken-animation");
+    let runner = Runner::new(prepared.temp.path().join("logs"), cancel.clone(), RunnerOptions::default()).unwrap();
+    let reader = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../resources/native/cloth-reader").canonicalize().unwrap();
+    let pipeline = ModelPipeline { settings: &prepared.settings, runner: &runner, cancel: &cancel, clock: &clock, log: &|_| {}, reader_root: &reader };
+    let said = |answer: deadlock_core::Result<deadlock_pipeline::inspect::InspectionReport>| answer.err().map(|e| e.to_string()).unwrap_or_default();
+    let sound = ResourceReplacement { target: Some("sounds/none.vsnd_c".into()), source: Some(prepared.project.dmx.clone()), ..Default::default() };
+    for (animations, audio, why) in [
+        (vec![row.clone()], vec![], deadlock_components::hero_clips::WAY_NOT_MENU),
+        (vec![], vec![sound], "Select a discovered audio target for the current hero"),
+    ] {
+        let mut project = prepared.project.clone();
+        project.customization.animations = Some(animations);
+        project.customization.audio = Some(audio);
+        let refused = said(pipeline.inspect_for_build(&mut project));
+        assert!(refused.contains(why), "{refused}");
+        let mut built = project.clone();
+        built.build_vpk = false;
+        built.install = false;
+        let refused = deadlock_pipeline::build::BuildService { model: ModelPipeline { settings: &prepared.settings, runner: &runner, cancel: &cancel, clock: &clock, log: &|_| {}, reader_root: &reader } }
+            .build(&mut built, false, false).map(|_| ()).unwrap_err().to_string();
+        assert!(refused.contains(why), "{refused}");
+        let other = said(pipeline.inspect(&mut project.clone()));
+        assert!(!other.contains(why), "{other}");
+        // With Compile replacement model off the build ends before the extras.
+        project.compile_model = false;
+        let other = said(pipeline.inspect_for_build(&mut project));
+        assert!(!other.contains(why), "{other}");
+    }
+    prepared.project.customization.animations = Some(vec![ResourceReplacement { enabled: Some(false), ..row }]);
+    let others = said(pipeline.inspect_for_build(&mut prepared.project));
+    assert!(!others.contains(deadlock_components::hero_clips::WAY_NOT_MENU), "{others}");
+}

@@ -34,6 +34,12 @@ describe('Texture assignment visibility',()=>{
     view.rerender(<MaterialEditor project={project} update={vi.fn()} disabled={false} fail={vi.fn()} analyze={vi.fn()}/>);
     expect(screen.queryByText('Faces inward: drawn without an outline')).toBeNull();
   });
+  it('says one material "needs review" and more "need review" in the list summary',()=>{
+    const view=render(<MaterialEditor project={initial} update={vi.fn()} disabled={false} fail={vi.fn()} analyze={vi.fn()}/>);
+    expect(screen.getByText(/· 1 needs review$/)).toBeVisible();
+    view.rerender(<MaterialEditor project={{...initial,materials:{...initial.materials,other:{mode:'generate',confirmed:false}}} as Project} update={vi.fn()} disabled={false} fail={vi.fn()} analyze={vi.fn()}/>);
+    expect(screen.getByText(/· 2 need review$/)).toBeVisible();
+  });
   it('makes Accept all the green button while something can be accepted, and keeps Analyze materials ordinary',()=>{
     const view=render(<MaterialEditor project={initial} update={vi.fn()} disabled={false} fail={vi.fn()} analyze={vi.fn()}/>);
     expect(screen.getByRole('button',{name:'Accept all'})).toHaveClass('accept-all');

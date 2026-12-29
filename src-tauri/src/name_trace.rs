@@ -8,7 +8,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// The folder (in the app's state folder) the traced pictures are kept in.
-pub const TRACED_FOLDER: &str = "name-pictures";
+pub use deadlock_project::name_pictures::TRACED_FOLDER;
 
 /// A chosen file the app does not open: a link, or not a full path on a drive.
 pub const NOT_OPENED: &str = "The chosen name picture cannot be opened: choose the PNG or SVG file itself, not a shortcut or link to it.";
@@ -112,6 +112,7 @@ mod tests {
         assert_eq!(chosen.size, Some([96, 48]));
         assert_eq!(chosen.shrunk_from, None);
         let source = PathBuf::from(&chosen.source);
+        assert_eq!(crate::intake::files_gone(std::slice::from_ref(&source)), [false], "the kept picture is there by the path the row names");
         assert_eq!(source.parent().unwrap().canonicalize().unwrap(), app.traced_name_pictures().canonicalize().unwrap());
         let name = source.file_name().unwrap().to_str().unwrap();
         assert!(name.starts_with("SampleLogo-") && name.ends_with(".svg") && name.len() == "SampleLogo-".len() + 12 + 4, "{name}");

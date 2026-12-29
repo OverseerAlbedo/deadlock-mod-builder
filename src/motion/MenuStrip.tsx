@@ -1,6 +1,7 @@
 // i18n-area: motion
 import { useState } from 'react';
 import { useT } from '../i18n';
+import { useSavedDraft } from './savedDraft';
 import { MAX_TAKEN_START, type MenuPlace } from './takenTypes';
 
 /** The strip of an animation that plays on a menu screen at its own speed (layout A): a bar for the
@@ -48,15 +49,15 @@ export function MenuStrip({ length, game, held, repeats, hero, places, scrub }: 
 
 /** The moment held, in seconds into the animation: the slider moves freely and is written once,
  * when it is let go; never past the last whole millisecond inside the animation (a moment past
- * its end is refused). */
+ * its end is refused). Off until the animation's length (`length`) is known. */
 export function MomentField({ value, length, disabled, commit }: { value: number; length: number | null; disabled: boolean; commit: (value: number) => void }) {
   const t = useT();
-  const [draft, setDraft] = useState(value);
+  const [draft, setDraft] = useSavedDraft(value, saved => saved);
   const top = length !== null ? Math.min(MAX_TAKEN_START, Math.floor(length * 1000) / 1000) : null;
   const done = () => { if (Math.abs(draft - value) >= 0.0005) commit(Number(draft.toFixed(3))); };
   return <label className="taken-start taken-moment">
     <span>{t('The moment')}</span>
-    <input type="range" aria-label={t('The moment held (seconds)')} min={0} max={top ?? Math.max(value, 1)} step={0.01} value={draft} disabled={disabled}
+    <input type="range" aria-label={t('The moment held (seconds)')} min={0} max={top ?? Math.max(value, 1)} step={0.01} value={draft} disabled={disabled || length === null}
       onChange={event => setDraft(Number(event.target.value))} onPointerUp={done} onKeyUp={done} onBlur={done}/>
     <span className="mono">{length !== null ? t('{at} s of {length} s', { at: draft.toFixed(2), length: length.toFixed(2) }) : t('{value} s', { value: draft.toFixed(2) })}</span>
   </label>;

@@ -25,12 +25,40 @@ export function headBone(scene: PreviewScene) {
   return exact ?? bones.find(bone => /head/i.test(bone.name) && !/(end|top|tip|nub|helper|twist)/i.test(bone.name)) ?? null;
 }
 
-/** The camera frame of the Face view: around the head bone, sized from the model's height. Null
- * without a head bone (the page then offers only the whole model). */
+/** Where the Face view looks from: the model's front (+X in the game's model space, Z up), a little
+ * turned to its side, slightly from above. */
+export const FACE_FROM: [number, number, number] = [1, -.25, .12];
+
+/** The top of the head: the highest vertex above the head bone within `reach` of it sideways (at most
+ * `samples` vertices read per mesh); null when no vertex lies there. */
+export function headTop(scene: PreviewScene, head: [number, number, number], reach: number, samples = 20000): number | null {
+  let top: number | null = null;
+  for (const mesh of scene.metadata.meshes) {
+    if (!mesh.vertex_count) continue;
+    const positions = floatBuffer(scene, mesh.positions);
+    const step = Math.max(1, Math.floor(mesh.vertex_count / samples));
+    for (let i = 0; i < mesh.vertex_count; i += step) {
+      const z = positions[i * 3 + 2];
+      if (z <= head[2] || Math.hypot(positions[i * 3] - head[0], positions[i * 3 + 1] - head[1]) > reach) continue;
+      if (top === null || z > top) top = z;
+    }
+  }
+  return top;
+}
+
+/** The camera frame of the Face view, looked at from the front (`from`). With the model's vertices: the
+ * head from just under the head bone (the chin) to the top of the hair, in the middle of the view and
+ * filling most of it. Without them: around the head bone, sized from the model's height. Null without a
+ * head bone (the page then offers only the whole model). */
 export function faceFrame(scene: PreviewScene): ViewFrame | null {
   const head = headBone(scene);
   if (!head) return null;
   const {min, max} = scene.metadata.bounds;
   const height = Math.max(max[2] - min[2], .01);
-  return {center: [head.position[0], head.position[1], head.position[2] + height * .06], radius: height * .2};
+  const top = headTop(scene, head.position, height * .12);
+  if (top !== null && top - head.position[2] > height * .02) {
+    const chin = head.position[2] - height * .02, band = top - chin;
+    return {center: [head.position[0], head.position[1], (chin + top) / 2], radius: band * .53, from: FACE_FROM};
+  }
+  return {center: [head.position[0], head.position[1], head.position[2] + height * .06], radius: height * .1, from: FACE_FROM};
 }

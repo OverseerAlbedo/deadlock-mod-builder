@@ -5,7 +5,9 @@
 import type { CatalogEntry, SoundInfo } from "../components/AssetCatalog";
 import type { ResourceReplacement } from "../models";
 import { m, mc, t, tc, tp } from "../i18n";
-import { assetLabel, detailNumber, isSilenced, replacementStatus, type AssetItem } from "./models";
+import { showViewOnlyReason } from "./viewOnlyReasons";
+import { FILE_GONE } from "./goneFiles";
+import { GAME_CHANGED, assetLabel, detailNumber, isSilenced, replacementStatus, type AssetItem } from "./models";
 // A sound row can also silence its sound (`silence`, no file): `silencedRow`,
 // `silenceAll`. It counts as a change everywhere a replacement does.
 
@@ -231,6 +233,8 @@ export function rowStatus(row: SoundRow, active: boolean) {
   }
   const states = replaced.map((i) => replacementStatus(i, active));
   if (states.includes("Needs attention")) return "Needs attention";
+  if (states.includes(FILE_GONE)) return FILE_GONE;
+  if (states.includes(GAME_CHANGED)) return GAME_CHANGED;
   if (states.every((s) => s === "Paused")) return "Paused";
   // Silenced sounds are changes like replacements; a mix of both is "changed".
   const silent = replaced.filter((i) => isSilenced(i.row)).length;
@@ -283,11 +287,11 @@ const SHARED_SILENCE = m("Shared with other heroes. Tick “Also silence the sha
 const NOT_REWRITABLE = m("Its game format cannot be rewritten, so it cannot be silenced.");
 const TOO_MANY = `Sounds already have ${MAX_REPLACEMENTS} replacements. Remove one before adding another.`;
 /** A reason of `replaceAll`, `silenceAll` or `silenceRefusal` as shown; a reason from the
- * game's catalog (after "View only:") stays as it comes. */
+ * game's catalog (after "View only:") stays as it comes, but for one about game files that could not be read. */
 export function reasonText(reason: string) {
   if (reason.startsWith(VIEW_ONLY)) {
     const rest = reason.slice(VIEW_ONLY.length);
-    return t("View only: {reason}", { reason: rest === CANNOT_REPLACE || rest === CANNOT_CHANGE ? t(rest) : rest });
+    return t("View only: {reason}", { reason: rest === CANNOT_REPLACE || rest === CANNOT_CHANGE ? t(rest) : showViewOnlyReason(rest) });
   }
   if (reason === TOO_MANY) return t("Sounds already have {count} replacements. Remove one before adding another.", { count: MAX_REPLACEMENTS });
   return t(reason);

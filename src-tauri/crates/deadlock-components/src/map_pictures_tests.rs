@@ -174,18 +174,20 @@ fn the_list_check_finds_each_fault() {
             width: 64,
             height: 32,
             crc32: "0123abcd".into(),
+            other_crc32: vec![],
             companions: vec![],
             pictures: vec![picture("b/1", [0, 0, 64, 32], 0, false), picture("b/2", [2, 2, 8, 8], 90, true)],
         }],
     };
     check_catalog(&good()).unwrap();
-    let faults: [(&str, fn(&mut Catalog)); 6] = [
+    let faults: [(&str, fn(&mut Catalog)); 7] = [
         ("outside", |c| c.sheets[0].pictures[0].rect = [0, 0, 65, 32]),
         ("outside", |c| c.sheets[0].pictures[1].rect = [8, 2, 8, 8]),
         ("twice", |c| c.sheets[0].pictures[1].id = "b/1".into()),
         ("label", |c| c.sheets[0].pictures[1].label_zh = " ".into()),
         ("turn", |c| c.sheets[0].pictures[1].turn = 45),
         ("CRC32", |c| c.sheets[0].crc32 = "12".into()),
+        ("CRC32", |c| c.sheets[0].other_crc32 = vec!["12".into()]),
     ];
     for (words, fault) in faults {
         let mut list = good();
@@ -441,6 +443,7 @@ fn one_sheet_list(archive: &Vpk) -> Catalog {
             width: 64,
             height: 64,
             crc32: format!("{crc:08x}"),
+            other_crc32: vec![],
             companions: vec![],
             pictures: vec![picture("sheet/1", [4, 4, 20, 20], 0, false), picture("sheet/2", [32, 32, 60, 48], 270, true)],
         }],
@@ -461,6 +464,10 @@ fn the_guard_locks_a_sheet_the_game_changed() {
     let mut other = list.clone();
     other.sheets[0].crc32 = "00000000".into();
     assert_eq!(sheet_states(true, &other, &archive).unwrap()[SHEET], locked);
+    // The sheet with the pictures of a season is known by its own CRC32.
+    other.sheets[0].other_crc32 = vec![list.sheets[0].crc32.clone()];
+    assert_eq!(sheet_states(true, &other, &archive).unwrap()[SHEET], SheetState::Ready);
+    read_sheet(&archive, &other.sheets[0], &CancellationToken::new()).unwrap();
     other = list.clone();
     other.sheets[0].texture = "materials/test/sheet_color_psd_2.vtex_c".into();
     assert_eq!(sheet_state(&archive, &other.sheets[0]), locked);
@@ -545,8 +552,10 @@ fn every_listed_sheet_matches_the_game() {
     let Some(pak) = std::env::var("DMB_PAK").ok().filter(|v| !v.is_empty()) else { return };
     let archive = Vpk::open(&pak).unwrap();
     let cancel = CancellationToken::new();
+    let other: Vec<_> = catalog().sheets.iter().filter(|s| sheet_state(&archive, s) != SheetState::Ready).map(|s| &s.texture).collect();
+    println!("{} sheets, not the game's: {other:?}", catalog().sheets.len());
+    assert!(other.is_empty(), "{other:?}");
     for sheet in &catalog().sheets {
-        assert_eq!(sheet_state(&archive, sheet), SheetState::Ready, "{}", sheet.texture);
         let (_, image) = read_sheet(&archive, sheet, &cancel).unwrap();
         for p in &sheet.pictures {
             assert_eq!(game_picture(&image, p).dimensions(), p.upright_size(), "{}", p.id);

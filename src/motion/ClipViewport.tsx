@@ -8,6 +8,7 @@ import { PreviewBoundary } from '../preview/PreviewBoundary';
 import { packetLength, sampleClip } from './clipPacket';
 import type { ClipPacket } from './motionTypes';
 import { GAME_ASPECT, GAME_FADE, GAME_SHIFT, HERO_GRID, verticalFov, type SelectView } from './selectView';
+import { clipBox, figurePoints, frameBox, unionBox, type Box } from './clipFraming';
 import { useT } from '../i18n';
 import { useViewColors, useViewStage } from '../theme/ViewBackdrop';
 
@@ -119,8 +120,9 @@ function Clock({clock}: {clock: MutableRefObject<PlayerClock>}) {
 /** The free view's field of view (up and down, degrees). */
 const FREE_FOV = 35;
 
-function Camera({scene, view}: {scene: PreviewScene; view: SelectView | null}) {
-  const {camera, gl, invalidate} = useThree();
+function Camera({box, view}: {box: Box; view: SelectView | null}) {
+  const {camera, gl, invalidate, size} = useThree();
+  const aspect = size.height > 0 ? size.width / size.height : 1;
   useEffect(() => {
     if (view) {
       // The hero selection screen's own camera, fixed: where the game's map puts it, the scene a
@@ -135,16 +137,15 @@ function Camera({scene, view}: {scene: PreviewScene; view: SelectView | null}) {
       invalidate();
       return () => { if (camera instanceof PerspectiveCamera) camera.clearViewOffset(); };
     }
-    const {min, max} = scene.metadata.bounds;
-    const center = new Vector3(...min).add(new Vector3(...max)).multiplyScalar(.5);
-    const radius = Math.max(new Vector3(...max).distanceTo(new Vector3(...min)) * .5, .01) * 1.15;
-    camera.up.set(0, 0, 1);
-    camera.position.copy(center).add(new Vector3(radius * 1.7, -radius * 2.2, radius * .4));
-    if (camera instanceof PerspectiveCamera) { camera.fov = FREE_FOV; camera.near = radius / 1000; camera.far = radius * 100; camera.updateProjectionMatrix(); }
+    // The free view frames the box this clip reaches (its highest and widest point over the frames the
+    // player has), with a margin, for the picture's shape; a new clip or a new shape frames again.
+    if (!(camera instanceof PerspectiveCamera)) return;
+    camera.fov = FREE_FOV;
+    const center = frameBox(camera, box, aspect);
     const controls = new OrbitControls(camera, gl.domElement);
     controls.target.copy(center); controls.update(); invalidate();
     return () => controls.dispose();
-  }, [scene, view, camera, gl, invalidate]);
+  }, [box, view, aspect, camera, gl, invalidate]);
   return null;
 }
 
@@ -156,6 +157,11 @@ export default function ClipViewport({scene, main, ghost, clock, gameView = null
   const t = useT(), view = useViewColors(), stage = useViewStage();
   const geometries = useGeometry(scene);
   const {min, max} = scene.metadata.bounds;
+  const box = useMemo(() => {
+    const whole: Box = {min: [...min] as Box['min'], max: [...max] as Box['max']};
+    const reach = (packet: ClipPacket) => clipBox(figurePoints(scene, packet.header.bones.map(b => b.name)), packet, whole);
+    return unionBox(reach(main), ghost ? reach(ghost) : null);
+  }, [scene, main, ghost]);
   const center = new Vector3(...min).add(new Vector3(...max)).multiplyScalar(.5);
   const span = Math.max(new Vector3(...max).distanceTo(new Vector3(...min)), .01);
   const floor = Math.min(min[2], 0);
@@ -168,7 +174,7 @@ export default function ClipViewport({scene, main, ghost, clock, gameView = null
       <hemisphereLight args={['#f4f7f9', view.ground, 1.4]}/>
       <directionalLight position={[60, -40, 120]} intensity={1.8}/>
       <directionalLight position={[-60, 50, 40]} intensity={.5}/>
-      <Camera scene={scene} view={gameView}/>
+      <Camera box={box} view={gameView}/>
       <Clock clock={clock}/>
       <Figure scene={scene} geometries={geometries} packet={main} ghost={false} clock={clock}/>
       {ghost && <Figure scene={scene} geometries={geometries} packet={ghost} ghost clock={clock}/>}

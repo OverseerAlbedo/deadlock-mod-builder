@@ -277,10 +277,10 @@ pub struct Project {
     pub allow_unskinned: bool,
     pub auto_split: bool,
     pub split_target: u32,
-    /// A copy made for another hero (`hero_copy`): the original project's preparation
-    /// report, read once by the copy's first preparation so material choices carry over
-    /// (its automatic picks are told from hand picks). Cleared by that preparation; absent
-    /// from saved files when empty.
+    /// A copy (`hero_copy`, `save_copy`) and a project given another hero (`change_hero`): the
+    /// report of the preparation its choices were made on, read once by the next first
+    /// preparation so material choices carry over (its automatic picks are told from hand
+    /// picks). Cleared by that preparation; absent from saved files when empty.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub copied_report: String,
     #[serde(skip)]
@@ -688,10 +688,34 @@ impl Project {
                 self.expected_dmx_sha256.clear();
                 if let Some(source) = own_source.filter(|source| !source.is_empty()) { self.preparation_source = source; }
             }
+            // The choices about the user's model that the first preparation for the new hero carries over,
+            // as Make a copy for another hero does (`hero_copy`): the materials, the changes on top of
+            // them, and Physics & preview. Not beside a ready-made DMX, nor for a model never prepared.
+            let report = if prepared { self.preparation_report.clone() }
+                else if self.preparation_report.is_empty() && self.dmx.is_empty() { std::mem::take(&mut self.copied_report) }
+                else { String::new() };
+            let carried = !report.is_empty();
+            self.copied_report = report;
+            let rows: Vec<Option<String>> = self.customization.appearance.iter().flat_map(|a| a.materials.iter().flatten()).map(|row| row.target.clone()).collect();
+            // A tested cloth setup is the old hero's: without it the motion mode is chosen anew.
+            let tested = self.customization.physics.as_ref().is_some_and(|p| p.enabled == Some(true));
+            let motion = self.customization.secondary_motion.as_ref().and_then(|m| m.enabled).filter(|_| !tested);
             self.customization.clear_targets();
+            if carried {
+                self.materials = std::mem::take(&mut self.materials).into_iter()
+                    .map(|(old, choice)| (hero_copy::moved_material(&old, &self.original_model, &path), choice)).collect();
+                // A row on one of the game's own materials stays without a target.
+                for (row, target) in self.customization.appearance.iter_mut().flat_map(|a| a.materials.iter_mut().flatten()).zip(rows) {
+                    if let Some(target) = target.filter(|target| hero_copy::is_prepared_material(target, &self.original_model)) {
+                        row.target = Some(hero_copy::moved_material(&target, &self.original_model, &path));
+                    }
+                }
+                if let Some(choice) = &mut self.customization.secondary_motion { choice.enabled = motion; }
+            } else {
+                self.materials.clear();
+            }
             self.meshes.clear();
             self.mesh_pieces.clear();
-            self.materials.clear();
             self.review_lods = false;
             self.allow_unskinned = false;
             self.imported_source.clear();
@@ -699,11 +723,12 @@ impl Project {
             self.preparation_report.clear();
             self.preparation_blend.clear();
             // Smoother hips is the model's choice, not the hero's: kept as stored (ticked, unticked
-            // or never chosen), as Make a copy for another hero carries it.
-            let hips: Vec<_> = ["fit_hip_helpers", "fit_hip_blend", "fit_hip_push"].into_iter()
+            // or never chosen), as Make a copy for another hero carries it. So is the turn the user
+            // gave the model file.
+            let kept: Vec<_> = ["fit_hip_helpers", "fit_hip_blend", "fit_hip_push", "source_rotation"].into_iter()
                 .filter_map(|key| self.preparation_options.values.get(key).map(|value| (key.to_owned(), value.clone()))).collect();
             self.preparation_options = PreparationOptions::default();
-            self.preparation_options.values.extend(hips);
+            self.preparation_options.values.extend(kept);
         }
         self.hero_name = name;
         self.original_model = path;

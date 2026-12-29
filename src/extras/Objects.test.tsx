@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../models";
 import type { ComponentCatalog } from "../components/AssetCatalog";
@@ -15,22 +15,28 @@ import { ASSISTANT, ASSISTANT_KIND, KEPT_COLLISION, sinclairObjects } from "./ob
 import { deadmanDannyObjects, MISSILE, MISSILE_KIND, missileAnswer, PER_STATE_LINE } from "./objectFixtures";
 import { abramsObjects, doormanObjects, DOOR, DOOR_FRAME_KIND, DOOR_KIND, GROUND_IMPACT, GROUND_IMPACT_KIND, gravesHandObjects, HAND, HAND_KIND, KEPT_DOOR_FRAME, KEPT_DOOR_PORTAL, KEPT_PIECES } from "./objectFixtures";
 import { GAME_LOOK_ALWAYS, GAME_LOOK_SOMETIMES, KEPT_GAME_ANIMATIONS, KEPT_MATERIAL_ANIMATION_JITTER, LAUNCHPAD, LAUNCHPAD_KIND, mcginnisWallObjects, WALL, WALL_FOUND_BY, WALL_KIND, WALL_PHYSICS } from "./objectFixtures";
-import { OBJECTS_NO_GAME, OBJECT_MOTION_NOT_READ, OBJECT_NOT_PREPARED, SCENERY_NOTE, type AbilityObjectRow, type ObjectFit, type ObjectMovingView } from "./objectTypes";
+import { OBJECTS_NO_GAME, OBJECT_MODEL_FILE_GONE, OBJECT_MOTION_NOT_READ, OBJECT_NOT_PREPARED, SCENERY_NOTE, type AbilityObjectRow, type ObjectFit, type ObjectMovingView } from "./objectTypes";
 import { OBJECT_MOTION_KEPT, ObjectPlayer } from "./ObjectMoving";
 import { itemCatalogFixture } from "./itemFixtures";
+import { useAskedRow } from "../askedRow";
+import { forgetGoneFiles } from "./goneFiles";
+import { MIRROR_KEY, setLanguage } from "../i18n";
+import { EFFECTS_UNREAD } from "./effectTypes";
+import { gameFileHeld, HELD_CHINESE, HELD_DETAILS } from "./gameFileHeld";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
 
-const native = vi.hoisted(() => ({ abilityObjectCatalog: vi.fn(), prepareAbilityObject: vi.fn(), abilityObjectFit: vi.fn(), abilityObjectMotion: vi.fn(), validateAssetPath: vi.fn(), previewExtra: vi.fn(), itemCatalog: vi.fn() }));
+const native = vi.hoisted(() => ({ abilityObjectCatalog: vi.fn(), prepareAbilityObject: vi.fn(), abilityObjectFit: vi.fn(), abilityObjectMotion: vi.fn(), filesGone: vi.fn(), fileStamps: vi.fn(), rowStates: vi.fn(), validateAssetPath: vi.fn(), previewExtra: vi.fn(), itemCatalog: vi.fn() }));
 vi.mock("../api", async (original) => ({ ...(await original<typeof import("../api")>()), api: native }));
 const dialog = vi.hoisted(() => ({ openFor: vi.fn() }));
 vi.mock("../dialogs", async (original) => ({ ...(await original<typeof import("../dialogs")>()), openFor: dialog.openFor }));
 // WebGL cannot run here: the view counts its mounts and shows what it was given.
-const scene = vi.hoisted(() => ({ mounts: 0, last: null as null | { mode: string; yours: boolean; collision: boolean } }));
+const scene = vi.hoisted(() => ({ mounts: 0, last: null as null | { mode: string; yours: boolean; collision: boolean }, ownLook: false }));
 vi.mock("./ObjectScene", async () => {
   const { useEffect } = await import("react");
   return {
-    default: ({ answer, mode, collision }: { answer: { yours: ArrayBuffer | null; view: { target: string } }; mode: string; collision?: boolean }) => {
+    default: ({ answer, mode, collision, ownLook }: { ownLook?: boolean; answer: { yours: ArrayBuffer | null; view: { target: string } }; mode: string; collision?: boolean }) => {
       useEffect(() => { scene.mounts++; }, []);
+      scene.ownLook = Boolean(ownLook);
       scene.last = { mode, yours: Boolean(answer.yours), collision: Boolean(collision) };
       return <div data-testid="object-scene">{answer.view.target} {mode} {answer.yours ? "yours" : "game only"}{collision ? " collision" : ""}</div>;
     },
@@ -43,9 +49,13 @@ const withRows = (rows: AbilityObjectRow[]) => ({ ...haze, customization: { enab
 const order: string[] = [];
 let operate: ReturnType<typeof vi.fn>;
 
-function Harness({ start = haze, auto = false }: { start?: Project; auto?: boolean }) {
-  const [p, set] = useState(() => structuredClone(start));
+function Harness({ start = haze, auto = false, given }: { start?: Project; auto?: boolean; /** The open project, where another one is opened on the page. */ given?: Project }) {
+  const [own, set] = useState(() => structuredClone(given ?? start));
+  const [opened, setOpened] = useState(given);
+  if (given !== opened) { setOpened(given); set(structuredClone(given!)); }
+  const p = own;
   const current = useRef(p);
+  if (given) current.current = p;
   const write = (next: Project) => { current.current = next; set(next); return true; };
   const { controls, record } = useProjectHistory({ read: () => current.current, write });
   useUndoKeys(controls);
@@ -68,10 +78,14 @@ async function open(props: { start?: Project; auto?: boolean } = {}) {
   return within(await screen.findByRole("region", { name: "Objects" }));
 }
 const fitOf = (call: unknown[]) => call[3] as ObjectFit;
+// The view is loaded lazily: its picture can be on screen before React has run its mount effect, so a count of
+// mounts waits for the first one.
+const mounted = () => waitFor(() => expect(scene.mounts).toBeGreaterThan(0));
 
 beforeEach(() => {
   vi.clearAllMocks();
   forgetObjects();
+  forgetGoneFiles();
   order.length = 0;
   scene.mounts = 0;
   operate = vi.fn(async (_label: string, op: () => Promise<unknown>) => { order.push("operate"); return op(); });
@@ -79,11 +93,75 @@ beforeEach(() => {
   native.prepareAbilityObject.mockImplementation(async (_p, target, source) => ({ target, source, root: "models/dmb_objects/x", prepared: { counts: { meshes: 1, vertices: 24, triangles: 12, materials: 1 }, warnings: [] } }));
   native.abilityObjectFit.mockImplementation(async (_p, target, source) => fitAnswer(target, [daggerPacket()], source ? wandPacket() : null));
   native.validateAssetPath.mockImplementation(async (p) => p);
+  native.rowStates.mockRejectedValue({ kind: "validation", message: "Choose a workspace" });
+  native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => false));
+  native.fileStamps.mockImplementation(async (paths: string[]) => paths.map(() => ({ len: 10, modified_ms: 1 })));
   native.itemCatalog.mockImplementation(async () => itemCatalogFixture());
   dialog.openFor.mockResolvedValue("C:\\art\\my_wand.blend");
 });
 
 describe("Extras → Objects", () => {
+  it.each([
+    ["The program chosen as Blender in Settings is not Blender", undefined, ["blender"]],
+    ["The Workspace folder is too long for Blender: a file the app puts there would have a path of 260 characters, and Blender opens only paths shorter than 260.", "settings", ["workspace"]],
+    ["The folder cannot be used", "settings", []],
+    [OBJECTS_NO_GAME, undefined, []],
+  ])("leads from the view to the setting that a failure is about (%s, help %s)", async (message, page, fields) => {
+    const take = vi.fn(() => true);
+    renderHook(() => useAskedRow("Setting", ".none", take));
+    native.abilityObjectFit.mockRejectedValue({ kind: "validation", message, ...(page && { help: { cause: "x", steps: ["y"], action: { label: "Open", page } } }) });
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Show this object" }));
+    await screen.findByText(/The view could not load/);
+    fireEvent.click(within(document.querySelector<HTMLElement>(".objects-view-actions")!).getByRole("button", { name: "Open Settings" }));
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(take.mock.calls).toEqual(fields.map((field) => [field]));
+  });
+  it.each([
+    ["The Workspace folder is too long for Blender: x", "settings", true, [["workspace"]]],
+    ["The list cannot be read", "settings", true, []],
+    [OBJECTS_NO_GAME, undefined, true, []],
+    ["The list cannot be read", "logs", false, []],
+    ["The list cannot be read", undefined, false, []],
+  ])("leads from a list that could not be read to Settings where that is what helps (%s, help %s)", async (message, page, offered, asked) => {
+    const take = vi.fn(() => true);
+    renderHook(() => useAskedRow("Setting", ".none", take));
+    native.abilityObjectCatalog.mockRejectedValue({ kind: "validation", message, ...(page && { help: { cause: "x", steps: ["y"], action: { label: "Open", page } } }) });
+    const list = await open();
+    await waitFor(() => expect(document.querySelector(".objects-load .objects-line")).toHaveTextContent(message));
+    const button = list.queryByRole("button", { name: "Open Settings" });
+    expect(Boolean(button)).toBe(offered);
+    if (button) fireEvent.click(button);
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+    expect(take.mock.calls).toEqual(asked);
+  });
+  it("offers no Settings in the view for a failure whose help leads elsewhere", async () => {
+    native.abilityObjectFit.mockRejectedValue({ kind: "validation", message: "The file has no mesh", help: { cause: "x", steps: ["y"], action: { label: "Open", page: "extras:objects" } } });
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Show this object" }));
+    await screen.findByText(/The view could not load/);
+    expect(within(document.querySelector<HTMLElement>(".objects-view-actions")!).queryByRole("button", { name: "Open Settings" })).toBeNull();
+  });
+  it("says in the interface language that the game's files could not be read, for the list and for one object, without the file", async () => {
+    native.abilityObjectCatalog.mockRejectedValueOnce(gameFileHeld()).mockResolvedValue(hazeObjects());
+    native.abilityObjectFit.mockRejectedValue(gameFileHeld());
+    operate = vi.fn(async (_label: string, run: () => Promise<unknown>) => run());
+    const region = await open();
+    expect(await region.findByText(EFFECTS_UNREAD)).toBeInTheDocument();
+    try {
+      await act(() => setLanguage("zh-CN"));
+      expect(document.body).toHaveTextContent(HELD_CHINESE);
+      expect(document.body).not.toHaveTextContent(EFFECTS_UNREAD);
+      expect(document.body).not.toHaveTextContent(HELD_DETAILS);
+      await act(() => setLanguage("en"));
+      fireEvent.click(region.getByRole("button", { name: "Load this hero's objects" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Show this object" }));
+      expect(await screen.findByText(`The view could not load: ${EFFECTS_UNREAD}`)).toBeInTheDocument();
+      await act(() => setLanguage("zh-CN"));
+      expect(document.body).toHaveTextContent(HELD_CHINESE);
+      expect(document.body).not.toHaveTextContent(HELD_DETAILS);
+    } finally { await act(() => setLanguage("en")); localStorage.removeItem(MIRROR_KEY); }
+  });
   it("asks for nothing until the tab opens, then once, and lists the objects under their ability", async () => {
     render(<Harness />);
     expect(screen.getByRole("tab", { name: /^Objects/ })).toHaveTextContent("—");
@@ -162,6 +240,70 @@ describe("Extras → Objects", () => {
     expect(panel().queryByText(/^Prepared:/)).toBeNull();
   });
 
+  it("shows what was counted for the file of this project, not for another project's file for the same object", async () => {
+    native.prepareAbilityObject.mockImplementation(async (_p, target, source) => ({ target, source, root: "x", prepared: { counts: { meshes: 3, vertices: 9, triangles: 360, materials: 1 }, warnings: [] } }));
+    const first = { ...withRows([{ target: DAGGER, enabled: true, source: "C:\\art\\first.fbx", fit: {} }]), id: "first" } as Project;
+    await open({ start: first });
+    fireEvent.click(await panel().findByRole("button", { name: "Change file…" }));
+    expect(await panel().findByText(/^Prepared: 3 meshes, 360 triangles/)).toBeInTheDocument();
+    cleanup();
+    // Another project replaces the same object with a file of its own.
+    await open({ start: { ...withRows([{ target: DAGGER, enabled: true, source: "C:\\art\\small.gltf", fit: {} }]), id: "second" } as Project });
+    await panel().findByRole("button", { name: "Change file…" });
+    expect(panel().queryByText(/^Prepared:/)).toBeNull();
+    cleanup();
+    await open({ start: { ...withRows([{ target: DAGGER, enabled: true, source: "C:\\art\\my_wand.blend", fit: {} }]), id: "first" } as Project });
+    expect(await panel().findByText(/^Prepared: 3 meshes, 360 triangles/)).toBeInTheDocument();
+  });
+
+  describe("for two projects of one hero, one after the other", () => {
+    const FIRST = "C:\\art\\first.glb", SECOND = "C:\\art\\second.glb";
+    const of = (id: string, source: string) => ({ ...withRows([{ target: DAGGER, enabled: true, source, fit: {} }]), id }) as Project;
+    const drawn = () => screen.queryByTestId("object-scene")?.closest("[aria-hidden]")?.getAttribute("aria-hidden") === "false" ? screen.getByTestId("object-scene").textContent : null;
+    /** The first project's object is drawn with its own file; the second one is opened on the open page, or later. */
+    async function toSecond(source: string, how: string) {
+      const page = (project: Project) => <Harness key={how === "later" ? project.id : "one"} given={project} />;
+      const view = render(page(of("first", FIRST)));
+      fireEvent.click(screen.getByRole("tab", { name: /^Objects/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Show this object" }));
+      await waitFor(() => expect(drawn()).toMatch(/yours$/));
+      return async () => {
+        // Counted from here: the first may still ask again until it is left.
+        native.abilityObjectFit.mockClear();
+        view.rerender(page(of("second", source)));
+        if (how === "later") fireEvent.click(screen.getByRole("tab", { name: /^Objects/ }));
+        await waitFor(() => expect(native.abilityObjectFit).toHaveBeenCalled());
+        expect(native.abilityObjectFit.mock.calls[0].slice(0, 3)).toEqual([expect.objectContaining({ id: "second" }), DAGGER, source]);
+      };
+    }
+    it.each([[SECOND, "on the open page"], [FIRST, "on the open page"], [SECOND, "later"]])("draws nothing of the first in the second (%s, opened %s)", async (source, how) => {
+      const open = await toSecond(source, how);
+      let answer = () => {};
+      native.abilityObjectFit.mockImplementation((_p, target) => new Promise((resolve) => { answer = () => resolve(fitAnswer(target, [daggerPacket()], wandPacket())); }));
+      await open();
+      expect(drawn()).toBeNull();
+      expect(screen.getByText("Reading the game's object…")).toBeInTheDocument();
+      await act(async () => { answer(); });
+      await waitFor(() => expect(drawn()).toMatch(/yours$/));
+    });
+    it("says that the second could not be drawn, and not over the picture of the first", async () => {
+      const open = await toSecond(SECOND, "later");
+      native.abilityObjectFit.mockRejectedValue({ kind: "validation", message: "Unread." });
+      await open();
+      expect(await screen.findByText(/The view could not load: Unread\./)).toBeInTheDocument();
+      expect(drawn()).toBeNull();
+    });
+    it("does not make the second's file anew because the first's lighter copy is an old one", async () => {
+      native.abilityObjectFit.mockImplementation(async (_p, target, source) => fitAnswer(target, [daggerPacket()], source ? wandPacket() : null, {}, undefined, { yours_lighter: true, yours_older: true }));
+      const open = await toSecond(SECOND, "later");
+      await waitFor(() => expect(native.prepareAbilityObject).toHaveBeenCalledTimes(1));
+      native.abilityObjectFit.mockImplementation(async (_p, target, source) => fitAnswer(target, [daggerPacket()], source ? wandPacket() : null));
+      await open();
+      await waitFor(() => expect(drawn()).toMatch(/yours$/));
+      expect(native.prepareAbilityObject.mock.calls.map((call) => call[2])).toEqual([FIRST]);
+    });
+  });
+
   it("refuses a file of another kind without writing", async () => {
     dialog.openFor.mockResolvedValue("C:\\art\\model.pmx");
     await open();
@@ -183,10 +325,536 @@ describe("Extras → Objects", () => {
     expect(await screen.findByTestId("object-scene")).toHaveTextContent("game only");
     expect(operate).toHaveBeenCalledWith("The game's object could not be shown", expect.any(Function), true, true, false);
     expect(native.abilityObjectFit.mock.calls.map((c) => c[2])).toEqual(["C:\\art\\old.fbx", null]);
+    for (const way of ["Both", "Yours", "The game's"]) {
+      fireEvent.click(screen.getByRole("button", { name: way }));
+      const note = document.querySelector(".objects-view > .studio-view-note");
+      if (way === "The game's") expect(note).toBeNull();
+      else expect(note).toHaveTextContent("Yours is not shown: its file is not prepared yet, or it changed.");
+      // True in every way to look, also where the game's object is not drawn.
+      expect(panel().getByText(/^Your file is not prepared yet/)).toHaveTextContent("Your file is not prepared yet, or it changed since it was prepared. The view can show it once it is prepared.");
+    }
     fireEvent.click(panel().getByRole("button", { name: "Prepare it again" }));
     await waitFor(() => expect(native.prepareAbilityObject).toHaveBeenCalledTimes(1));
     // The same file again: nothing to write.
     expect(order.filter((o) => o === "write")).toHaveLength(0);
+  });
+
+  it("says on the row and in its details that its file is gone, before anything is loaded, and until it is back", async () => {
+    let there = false;
+    native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => !there));
+    const list = await open({ start: withRows([{ target: DAGGER, enabled: true, source: "C:\\art\\gone.glb", fit: {} }]) });
+    expect(await list.findByRole("button", { name: "Dagger, file not found" })).toHaveTextContent("File not found");
+    expect(panel().getByText(/^Your file is not where it was: .* click Change file… and choose it where it is now\.$/)).toBeInTheDocument();
+    expect(panel().getByRole("button", { name: "Change file…" })).toBeEnabled();
+    expect(native.abilityObjectFit).not.toHaveBeenCalled();
+    expect(screen.getByRole("tab", { name: /^Objects/ })).toHaveClass("attention");
+    expect(screen.getByRole("tab", { name: /^Objects/ })).toHaveTextContent("1 changed");
+    there = true;
+    fireEvent.focus(window);
+    expect(await list.findByRole("button", { name: "Dagger, replaced" })).toBeInTheDocument();
+    expect(panel().queryByText(/^Your file is not where it was/)).toBeNull();
+    expect(screen.getByRole("tab", { name: /^Objects/ })).toHaveClass("changed");
+    expect(order).toEqual([]);
+  });
+
+  it("says in the details that the list is not loaded yet, and only then that the object is not in it", async () => {
+    let answer: (value: unknown) => void = () => {};
+    native.abilityObjectCatalog.mockImplementation(() => new Promise((done) => { answer = done; }));
+    await open({ start: withRows([{ target: "models/other/gone_thing.vmdl_c", enabled: true, source: "C:\\art\\x.glb", fit: {} }]) });
+    const line = () => document.querySelector(".objects-panel .objects-plain");
+    await waitFor(() => expect(line()).toHaveTextContent("The hero's list is not loaded yet. Your saved replacement stays until you remove it."));
+    expect(line()).not.toHaveTextContent("the game changed");
+    await act(async () => { answer(hazeObjects()); });
+    await waitFor(() => expect(line()).toHaveTextContent("This object is not in Haze's list now: the game changed. Your saved replacement stays until you remove it."));
+  });
+
+  it("says that the view draws a lighter copy of a large object, and only then", async () => {
+    let lighter = true, there = true;
+    native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => !there));
+    native.abilityObjectFit.mockImplementation(async (_p, target, source) => {
+      if (source && !there) throw { message: OBJECT_NOT_PREPARED };
+      return fitAnswer(target, [daggerPacket()], source ? wandPacket() : null, {}, undefined, source && lighter ? { yours_lighter: true } : {});
+    });
+    const note = () => panel().queryByText("The view shows a lighter copy of your object. The game gets every triangle.");
+    await open();
+    await screen.findByRole("button", { name: "Choose file…" });
+    expect(note()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Choose file…" }));
+    await waitFor(() => expect(note()).toBeInTheDocument());
+    // Not beside another thing to say about the file.
+    there = false;
+    fireEvent.focus(window);
+    expect(await panel().findByText(/^Your file is not where it was/)).toBeInTheDocument();
+    expect(note()).toBeNull();
+    there = true; lighter = false;
+    fireEvent.focus(window);
+    expect(await panel().findByText(/^Prepared: 1 mesh/)).toBeInTheDocument();
+    await waitFor(() => expect(note()).toBeNull());
+  });
+
+  describe("a lighter copy made by an earlier version of the app", () => {
+    const LINE = "The view shows a lighter copy of your object.", OLD = "An earlier version of the app made it, and parts may be missing in it.";
+    let older = true;
+    const drawn = () => {
+      older = true;
+      native.abilityObjectFit.mockImplementation(async (_p, target, source) => fitAnswer(target, [daggerPacket()], source ? wandPacket() : null, {}, undefined, source ? { yours_lighter: true, ...(older ? { yours_older: true } : {}) } : {}));
+    };
+    const WAND = "C:\\art\\my_wand.blend";
+    const start = () => ({ ...haze, customization: { ...haze.customization, enabled: true, ability_objects: [{ target: DAGGER, source: WAND, enabled: true }] } }) as Project;
+    const show = async () => fireEvent.click(await screen.findByRole("button", { name: "Show this object" }));
+    it("is made anew by itself once the object is shown, with the usual line and without a change to the project", async () => {
+      drawn();
+      let finish = () => {};
+      native.prepareAbilityObject.mockImplementation((_p, target, source) => new Promise((resolve) => { finish = () => { older = false; resolve({ target, source, root: "x", prepared: { counts: { meshes: 1, vertices: 24, triangles: 30000, materials: 1 }, warnings: [] } }); }; }));
+      await open({ start: start() });
+      const before = saved();
+      let flashed = false;
+      const watch = new MutationObserver((changes) => { flashed ||= changes.some((change) => [...change.addedNodes].some((node) => node.textContent!.includes(OLD))); });
+      watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+      await show();
+      expect(await panel().findByText("Preparing your file…")).toBeInTheDocument();
+      watch.disconnect();
+      expect(flashed).toBe(false);
+      expect(native.prepareAbilityObject.mock.calls.map((call) => call.slice(1))).toEqual([[DAGGER, WAND]]);
+      await act(async () => { finish(); });
+      expect(await panel().findByText(/^Prepared: 1 mesh, 30000 triangles/)).toBeInTheDocument();
+      expect(panel().getByText(`${LINE} The game gets every triangle.`)).toBeInTheDocument();
+      expect(panel().queryByRole("button", { name: "Prepare it again" })).toBeNull();
+      expect(native.prepareAbilityObject).toHaveBeenCalledTimes(1);
+      expect(saved()).toEqual(before);
+      expect(screen.getByRole("button", { name: "Dagger, replaced" })).toBeInTheDocument();
+    });
+    it.each([
+      ["The program chosen as Blender in Settings could not be started", undefined, true, [["blender"]]],
+      ["The Workspace folder is too long for Blender: x", "settings", true, [["workspace"]]],
+      ["The folder cannot be used", "settings", true, []],
+      ["The file has no mesh", "extras:objects", false, []],
+      ["The file has no mesh", undefined, false, []],
+    ])("leads to Settings where that is what helps (%s, help %s)", async (message, page, offered, asked) => {
+      const take = vi.fn(() => true);
+      renderHook(() => useAskedRow("Setting", ".none", take));
+      drawn();
+      native.prepareAbilityObject.mockRejectedValue({ kind: "validation", message, ...(page && { help: { cause: "x", steps: ["y"], action: { label: "Open", page } } }) });
+      await open({ start: start() });
+      await show();
+      await panel().findByText(`It could not be made anew: ${message}`);
+      const button = panel().queryByRole("button", { name: "Open Settings" });
+      expect(Boolean(button)).toBe(offered);
+      // Beside "Prepare it again", in one row.
+      if (button) expect(button.parentElement).toBe(panel().getByRole("button", { name: "Prepare it again" }).parentElement);
+      if (button) fireEvent.click(button);
+      await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+      expect(take.mock.calls).toEqual(asked);
+    });
+    it("gives no reason after a cancelled one, only the way to make it by hand", async () => {
+      drawn();
+      native.prepareAbilityObject.mockRejectedValue({ kind: "cancelled", message: "Operation cancelled" });
+      await open({ start: start() });
+      await show();
+      expect(await panel().findByRole("button", { name: "Prepare it again" })).toBeInTheDocument();
+      expect(panel().queryByText(/could not be made anew/)).toBeNull();
+    });
+    it("stays in the view where that fails, without a failed operation, and can be made anew by hand", async () => {
+      drawn();
+      native.prepareAbilityObject.mockRejectedValueOnce({ kind: "validation", message: "No Blender" });
+      const failed = vi.fn();
+      operate = vi.fn(async (_label: string, op: () => Promise<unknown>) => { try { return await op(); } catch (error) { failed(error); return undefined; } });
+      await open({ start: start() });
+      await show();
+      const again = await panel().findByRole("button", { name: "Prepare it again" });
+      expect(panel().getByText(`${LINE} ${OLD} The game gets every triangle.`)).toBeInTheDocument();
+      expect(failed).not.toHaveBeenCalled();
+      expect(panel().getByText("It could not be made anew: No Blender")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Dagger, replaced" })).toBeInTheDocument();
+      expect(screen.getByTestId("object-scene")).toHaveTextContent("yours");
+      await act(async () => {});
+      expect(native.prepareAbilityObject).toHaveBeenCalledTimes(1);
+      // Asked for by hand it says why, and the object is still prepared.
+      native.prepareAbilityObject.mockRejectedValueOnce({ kind: "validation", message: "No Blender" });
+      fireEvent.click(again);
+      await waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+      expect(await panel().findByRole("button", { name: "Prepare it again" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Dagger, replaced" })).toBeInTheDocument();
+      older = false;
+      fireEvent.click(panel().getByRole("button", { name: "Prepare it again" }));
+      await waitFor(() => expect(panel().queryByRole("button", { name: "Prepare it again" })).toBeNull());
+      expect(native.prepareAbilityObject).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  it("asks for no other file, and says nothing of an earlier preparation, while the file of a shown object is gone", async () => {
+    let there = true;
+    native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => !there));
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Choose file…" }));
+    expect(await panel().findByText(/^Prepared: 1 mesh/)).toBeInTheDocument();
+    there = false;
+    native.abilityObjectFit.mockImplementation(async (_p, target, source) => { if (source && !there) throw { message: OBJECT_NOT_PREPARED }; return fitAnswer(target, [daggerPacket()], source ? wandPacket() : null); });
+    fireEvent.focus(window);
+    expect(await panel().findByText(/^Your file is not where it was/)).toBeInTheDocument();
+    expect(panel().queryByText(/^Prepared:/)).toBeNull();
+    // A change of the fit asks for the view again: your object is not in it now.
+    fireEvent.click(panel().getByRole("button", { name: /Roll 90°/ }));
+    expect(await screen.findByText("Yours is not shown: its file was not found.")).toBeInTheDocument();
+    expect(screen.queryByText(/Choose a file to see yours/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Yours" }));
+    expect(screen.getByText("Yours is not shown: its file was not found.")).toBeInTheDocument();
+    there = true;
+    fireEvent.focus(window);
+    expect(await panel().findByText(/^Prepared: 1 mesh/)).toBeInTheDocument();
+  });
+
+  /** As the engine answers: a file that is not there has nothing prepared to draw. */
+  const engine = (is: () => boolean) => native.abilityObjectFit.mockImplementation(async (_p, target, source) => {
+    if (source && !is()) throw { kind: "validation", message: `Integrity check failed: ${OBJECT_NOT_PREPARED}` };
+    return fitAnswer(target, [daggerPacket()], source ? wandPacket() : null);
+  });
+  it("shows an object first shown while its file was gone by itself once the file is back, as if it had never been gone", async () => {
+    let there = false;
+    native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => !there));
+    engine(() => there);
+    const list = await open({ start: withRows([{ target: DAGGER, enabled: true, source: "C:\\art\\gone.glb", fit: {} }]) });
+    await list.findByRole("button", { name: "Dagger, file not found" });
+    fireEvent.click(screen.getByRole("button", { name: "Show this object" }));
+    expect(await screen.findByTestId("object-scene")).toHaveTextContent("game only");
+    expect(screen.getByText("Yours is not shown: its file was not found.")).toBeInTheDocument();
+    there = true;
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.getByTestId("object-scene")).toHaveTextContent("yours"));
+    expect(screen.getByText("Both: your object solid, the game's faint, with dashed edges.")).toBeInTheDocument();
+    expect(panel().queryByText(/^Your file is not prepared yet/)).toBeNull();
+    expect(panel().queryByRole("button", { name: "Prepare it again" })).toBeNull();
+    expect(native.prepareAbilityObject).not.toHaveBeenCalled();
+    expect(order).not.toContain("write");
+  });
+
+  it("asks again also where the view was asked for before the page knew that the file is gone", async () => {
+    // The file goes after the page asked, before the object is shown.
+    let there = false, asked = false;
+    native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => asked && !there));
+    engine(() => there);
+    await open({ start: withRows([{ target: DAGGER, enabled: true, source: "C:\\art\\gone.glb", fit: {} }]) });
+    fireEvent.click(await screen.findByRole("button", { name: "Show this object" }));
+    expect(await panel().findByRole("button", { name: "Prepare it again" })).toBeInTheDocument();
+    asked = true;
+    fireEvent.focus(window);
+    expect(await panel().findByText(/^Your file is not where it was/)).toBeInTheDocument();
+    there = true;
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.getByTestId("object-scene")).toHaveTextContent("yours"));
+    expect(panel().queryByRole("button", { name: "Prepare it again" })).toBeNull();
+  });
+
+  it("no longer draws an object of yours whose file goes while it is shown, says so, and draws it again when the file is back", async () => {
+    let there = true;
+    native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => !there));
+    engine(() => there);
+    await open({ start: withRows([{ target: DAGGER, enabled: true, source: "C:\\art\\wand.glb", fit: {} }]) });
+    fireEvent.click(await screen.findByRole("button", { name: "Show this object" }));
+    expect(await screen.findByTestId("object-scene")).toHaveTextContent("yours");
+    there = false;
+    fireEvent.focus(window);
+    // Over the view, where it is in sight, in both ways to look; the line under it says only what is drawn.
+    const note = () => document.querySelector(".objects-view > .studio-view-note");
+    await waitFor(() => expect(note()).toHaveTextContent("Yours is not shown: its file was not found."));
+    expect(note()!.nextElementSibling).toHaveClass("studio-view-stage");
+    expect(screen.getByText("The game's object, faint, with dashed edges.")).toBeInTheDocument();
+    expect(screen.getByTestId("object-scene")).toHaveTextContent("game only");
+    fireEvent.click(screen.getByRole("button", { name: "Yours" }));
+    expect(note()).toHaveTextContent("Yours is not shown: its file was not found.");
+    fireEvent.click(screen.getByRole("button", { name: "The game's" }));
+    expect(note()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Yours" }));
+    there = true;
+    fireEvent.focus(window);
+    expect(await screen.findByText("Your object alone, fitted as it will be built.")).toBeInTheDocument();
+    expect(note()).toBeNull();
+    expect(screen.getByTestId("object-scene")).toHaveTextContent("yours");
+    await act(async () => {});
+    expect(panel().queryByRole("button", { name: "Prepare it again" })).toBeNull();
+  });
+
+  it("notices a file saved again in its place on coming back, says one thing about it, and asks for nothing while it is as it was", async () => {
+    let time = 1, prepared = 1;
+    native.fileStamps.mockImplementation(async (paths: string[]) => paths.map(() => ({ len: 10, modified_ms: time })));
+    native.abilityObjectFit.mockImplementation(async (_p, target, source) => {
+      if (source && time !== prepared) throw { kind: "validation", message: `Integrity check failed: ${OBJECT_NOT_PREPARED}` };
+      return fitAnswer(target, [daggerPacket()], source ? wandPacket() : null);
+    });
+    native.prepareAbilityObject.mockImplementation(async (_p, target, source) => { prepared = time; return { target, source, root: "x", prepared: { counts: { meshes: 1, vertices: 24, triangles: 12 * time, materials: 1 }, warnings: [] } }; });
+    const back = async () => { fireEvent.focus(window); await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); }); };
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Choose file…" }));
+    expect(await panel().findByText(/^Prepared: 1 mesh, 12 triangles/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("object-scene")).toHaveTextContent("yours"));
+    const asked = native.abilityObjectFit.mock.calls.length;
+    await back(); await back();
+    expect(native.abilityObjectFit).toHaveBeenCalledTimes(asked);
+    expect(native.fileStamps.mock.calls.at(-1)).toEqual([["C:\\art\\my_wand.blend"], "prop"]);
+    time = 2;
+    await back();
+    expect(await panel().findByRole("button", { name: "Prepare it again" })).toBeInTheDocument();
+    expect(screen.getByTestId("object-scene")).toHaveTextContent("game only");
+    // The row, the head of the details and the box say it: a build stops there.
+    expect(screen.getByRole("button", { name: "Dagger, prepare again" }).querySelector(".objects-badge.attention")).toHaveTextContent("Prepare again");
+    expect(screen.getByRole("complementary", { name: "Object details" }).querySelector(".objects-panel-head .objects-badge.attention")).toHaveTextContent("Prepare again");
+    expect(screen.getByRole("tab", { name: /^Objects/ })).toHaveClass("attention");
+    expect(screen.getByRole("tab", { name: /^Objects/ })).toHaveAttribute("title", "Prepare again");
+    // One thing is said, not the numbers of the file as it was, nor that no file is chosen.
+    expect(panel().queryByText(/^Prepared:/)).toBeNull();
+    expect(screen.getByText("Yours is not shown: its file is not prepared yet, or it changed.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Yours" }));
+    expect(screen.getByText("Yours is not shown: its file is not prepared yet, or it changed.")).toBeInTheDocument();
+    expect(screen.queryByText(/Choose a file to see yours|choose one to see yours/)).toBeNull();
+    fireEvent.click(panel().getByRole("button", { name: "Prepare it again" }));
+    expect(await panel().findByText(/^Prepared: 1 mesh, 24 triangles/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("object-scene")).toHaveTextContent("yours"));
+    expect(screen.getByRole("button", { name: "Dagger, replaced" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Objects/ })).toHaveClass("changed");
+    // Saved again with the same contents: asked once, and it stays as it is.
+    time = 3; prepared = 3;
+    const before = native.abilityObjectFit.mock.calls.length;
+    await back(); await back();
+    expect(native.abilityObjectFit).toHaveBeenCalledTimes(before + 1);
+    expect(screen.getByTestId("object-scene")).toHaveTextContent("yours");
+  });
+
+  /** As the app answers for a model one of whose own files may be missing: the reason stands in the details, alone; words before it change nothing. */
+  const LOST = "D:\\models\\a folder with a long name\\textures\\wand_handle_with_a_long_name.png";
+  const sideFile = (lost: () => string, time: () => number | null, before = "") => {
+    native.filesGone.mockImplementation(async (paths: string[]) => paths.map((path) => path === lost()));
+    native.fileStamps.mockImplementation(async (paths: string[]) => paths.map(() => (time() === null ? null : { len: 10, modified_ms: time() })));
+    native.abilityObjectFit.mockImplementation(async (_p, target, source) => {
+      if (source && lost()) throw { kind: "validation", message: OBJECT_NOT_PREPARED, details: `${before}${OBJECT_MODEL_FILE_GONE}: ${lost()}` };
+      return fitAnswer(target, [daggerPacket()], source ? wandPacket() : null);
+    });
+  };
+  it.each([
+    ["a picture of a Blender file", "C:\\art\\wand.blend", 1, ""],
+    ["a file a glTF names", "C:\\art\\wand.gltf", null, "Integrity check failed: "],
+  ])("names the missing file of the object's model, offers no preparation, and returns by itself once it is back: %s", async (_name, source, timeWithout, before) => {
+    let lost = LOST;
+    sideFile(() => lost, () => (lost ? timeWithout : 1), before);
+    await open({ start: withRows([{ target: DAGGER, enabled: true, source, fit: {} }]) });
+    fireEvent.click(await screen.findByRole("button", { name: "Show this object" }));
+    const line = await screen.findByText("Yours is not shown: a file of its model is missing: wand_handle_with_a_long_name.png");
+    expect(line).toHaveAttribute("title", LOST);
+    expect(panel().getByText("A file that your object’s model uses is missing:", { exact: false })).toHaveTextContent(/click Change file…/);
+    expect(panel().getByText("wand_handle_with_a_long_name.png")).toHaveAttribute("title", LOST);
+    expect(panel().queryByRole("button", { name: "Prepare it again" })).toBeNull();
+    expect(screen.queryByText(/not prepared yet/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Dagger, file not found" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /^Objects/ })).toHaveAttribute("title", "File not found");
+    // Still missing: the view is not asked for again.
+    const asked = native.abilityObjectFit.mock.calls.length;
+    fireEvent.focus(window);
+    await act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); });
+    expect(native.abilityObjectFit).toHaveBeenCalledTimes(asked);
+    lost = "";
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.getByTestId("object-scene")).toHaveTextContent("yours"));
+    expect(screen.queryByText(/is missing/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Dagger, replaced" })).toBeInTheDocument();
+  });
+
+  it("still reports a glTF that could not be prepared for another reason", async () => {
+    const failed = vi.fn();
+    dialog.openFor.mockResolvedValue("C:\\art\\wand.gltf");
+    native.prepareAbilityObject.mockRejectedValueOnce({ kind: "validation", message: "The object's file could not be prepared", details: "" });
+    await open();
+    native.abilityObjectFit.mockImplementation(async (_p, target, source) => { if (source) throw { kind: "validation", message: OBJECT_NOT_PREPARED, details: OBJECT_NOT_PREPARED }; return fitAnswer(target, [daggerPacket()], null); });
+    operate.mockImplementationOnce(async (_l: string, op: () => Promise<unknown>) => { try { return await op(); } catch (error) { failed(error); return undefined; } });
+    fireEvent.click(await screen.findByRole("button", { name: "Choose file…" }));
+    expect(await panel().findByRole("button", { name: "Prepare it again" })).toBeInTheDocument();
+    expect(failed).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the missing file of a chosen glTF that could not be prepared, and offers no second try", async () => {
+    const failed = vi.fn();
+    let lost = LOST;
+    sideFile(() => lost, () => (lost ? null : 1));
+    dialog.openFor.mockResolvedValue("C:\\art\\wand.gltf");
+    native.prepareAbilityObject.mockRejectedValue({ kind: "validation", message: "The object's file could not be prepared", details: "" });
+    operate.mockImplementationOnce(async (_l: string, op: () => Promise<unknown>) => { try { return await op(); } catch (error) { failed(error); return undefined; } });
+    await open();
+    fireEvent.click(await screen.findByRole("button", { name: "Choose file…" }));
+    expect(await panel().findByText("wand_handle_with_a_long_name.png")).toHaveAttribute("title", LOST);
+    expect(panel().queryByRole("button", { name: "Prepare it again" })).toBeNull();
+    // The details say it: it is no failed operation as well. Any other cause is one.
+    expect(failed).not.toHaveBeenCalled();
+    lost = "";
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.queryByText(/is missing/)).toBeNull());
+  });
+
+  it("notices a file a glTF names that goes while the object is shown", async () => {
+    let lost = "";
+    sideFile(() => lost, () => (lost ? null : 1));
+    await open({ start: withRows([{ target: DAGGER, enabled: true, source: "C:\\art\\wand.gltf", fit: {} }]) });
+    fireEvent.click(await screen.findByRole("button", { name: "Show this object" }));
+    await waitFor(() => expect(screen.getByTestId("object-scene")).toHaveTextContent("yours"));
+    lost = LOST;
+    fireEvent.focus(window);
+    expect(await screen.findByText(/^Yours is not shown: a file of its model is missing/)).toBeInTheDocument();
+    expect(screen.getByTestId("object-scene")).toHaveTextContent("game only");
+  });
+
+  describe("what the app says of the saved objects before one is shown", () => {
+    const WAND = "C:\\art\\wand.gltf";
+    const start = () => withRows([{ target: DAGGER, enabled: true, source: WAND, fit: {} }]);
+    const says = (state: () => object) => native.rowStates.mockImplementation(async () => ({ objects: [{ index: 0, target: DAGGER, source: WAND, ...state() }], clips: [] }));
+    const box = () => screen.getByRole("tab", { name: /^Objects/ });
+    const settle = () => act(async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); });
+
+    it("marks the box when the page opens, then the row and the details, and takes the mark away when the window is back", async () => {
+      let state: object = { state: "again" };
+      says(() => state);
+      render(<Harness start={start()} />);
+      await waitFor(() => expect(box()).toHaveAttribute("title", "Prepare again"));
+      expect(native.rowStates).toHaveBeenCalledTimes(1);
+      fireEvent.click(box());
+      expect(await screen.findByRole("button", { name: "Dagger, prepare again" })).toBeInTheDocument();
+      expect(panel().getByRole("button", { name: "Prepare it again" })).toBeInTheDocument();
+      expect(native.abilityObjectFit).not.toHaveBeenCalled();
+      expect(native.rowStates).toHaveBeenCalledTimes(1);
+      state = { state: "fine" };
+      fireEvent.focus(window);
+      expect(await screen.findByRole("button", { name: "Dagger, replaced" })).toBeInTheDocument();
+      expect(box()).toHaveClass("changed");
+      expect(native.rowStates).toHaveBeenCalledTimes(2);
+    });
+
+    it("names a missing file of the model, and leaves the object's own missing file to the other question", async () => {
+      let state: object = { state: "missing", file: LOST };
+      says(() => state);
+      await open({ start: start() });
+      expect(await panel().findByText("wand_handle_with_a_long_name.png")).toHaveAttribute("title", LOST);
+      expect(screen.getByRole("button", { name: "Dagger, file not found" })).toBeInTheDocument();
+      // Nothing is missing any more, but a file that is only online was not read.
+      state = { state: "unread" };
+      fireEvent.focus(window);
+      expect(await screen.findByRole("button", { name: "Dagger, replaced" })).toBeInTheDocument();
+      state = { state: "missing", file: "c:/art/WAND.gltf" };
+      fireEvent.focus(window);
+      await settle();
+      expect(screen.getByRole("button", { name: "Dagger, replaced" })).toBeInTheDocument();
+    });
+
+    it("marks nothing for a row whose file was not read", async () => {
+      says(() => ({ state: "unread" }));
+      await open({ start: start() });
+      await settle();
+      expect(screen.getByRole("button", { name: "Dagger, replaced" })).toBeInTheDocument();
+      expect(box()).toHaveClass("changed");
+    });
+
+    it("says why an object is refused where preparing it again would not help, until a preparation or a newer answer says otherwise", async () => {
+      let state: object = { state: "refused", reason: "No." };
+      says(() => state);
+      render(<Harness start={start()} />);
+      await waitFor(() => expect(box()).toHaveAttribute("title", "Needs attention"));
+      expect(box()).toHaveClass("attention");
+      const bar = document.querySelector(".studio-action-bar")!;
+      expect(bar).toHaveClass("attention");
+      expect(bar).toHaveTextContent("1 active change");
+      expect(bar).toHaveTextContent("Look at what is marked in Objects (Needs attention).");
+      fireEvent.click(box());
+      expect(await screen.findByRole("button", { name: "Dagger, needs attention" })).toHaveAttribute("title", "No.");
+      const badge = screen.getByRole("complementary", { name: "Object details" }).querySelector(".objects-panel-head .objects-badge.attention");
+      expect(badge).toHaveTextContent("Needs attention");
+      expect(badge).toHaveAttribute("title", "No.");
+      expect(panel().getByText("No.")).toBeInTheDocument();
+      expect(panel().queryByRole("button", { name: "Prepare it again" })).toBeNull();
+      state = { state: "again" };
+      fireEvent.focus(window);
+      expect(await screen.findByRole("button", { name: "Dagger, prepare again" })).not.toHaveAttribute("title");
+      expect(panel().queryByText("No.")).toBeNull();
+      state = { state: "refused", reason: "No." };
+      fireEvent.focus(window);
+      await screen.findByRole("button", { name: "Dagger, needs attention" });
+      fireEvent.click(panel().getByRole("button", { name: "Change file…" }));
+      expect(await screen.findByRole("button", { name: "Dagger, replaced" })).toBeInTheDocument();
+    });
+
+    it("the box names a missing file before a refusal, and a refusal before an object to prepare again", async () => {
+      const other = "models/abilities/other_model.vmdl", third = "models/abilities/third_model.vmdl";
+      const rows = [DAGGER, other, third].map((target) => ({ target, enabled: true, source: WAND, fit: {} }));
+      let states: object[] = [{ state: "again" }, { state: "refused", reason: "No." }, { state: "missing", file: LOST }];
+      native.rowStates.mockImplementation(async () => ({ objects: rows.map((row, index) => ({ index, target: row.target, source: WAND, ...states[index] })), clips: [] }));
+      render(<Harness start={withRows(rows)} />);
+      await waitFor(() => expect(box()).toHaveAttribute("title", "File not found"));
+      states = [{ state: "again" }, { state: "refused", reason: "No." }, { state: "fine" }];
+      fireEvent.focus(window);
+      await waitFor(() => expect(box()).toHaveAttribute("title", "Needs attention"));
+    });
+
+    it("asks nothing without a saved object, and marks nothing when the question fails", async () => {
+      await open();
+      await settle();
+      expect(native.rowStates).not.toHaveBeenCalled();
+      cleanup();
+      await open({ start: start() });
+      await settle();
+      expect(native.rowStates).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: "Dagger, replaced" })).toBeInTheDocument();
+    });
+
+    it("keeps what a preparation said against an answer that was asked for before it ended, and marks nothing while it runs", async () => {
+      const answers: ((state: string) => void)[] = [];
+      native.rowStates.mockImplementation(() => new Promise((resolve) => answers.push((state) => resolve({ objects: [{ index: 0, target: DAGGER, source: WAND, state }], clips: [] }))));
+      let prepared = () => {};
+      native.prepareAbilityObject.mockImplementation((_p, target, source) => new Promise((resolve) => { prepared = () => resolve({ target, source, root: "x", prepared: { counts: { meshes: 1, vertices: 24, triangles: 12, materials: 1 }, warnings: [] } }); }));
+      await open({ start: start() });
+      await settle();
+      await act(async () => { answers[0]("again"); });
+      fireEvent.click(await panel().findByRole("button", { name: "Prepare it again" }));
+      fireEvent.focus(window);
+      await settle();
+      await act(async () => { answers[1]("fine"); });
+      expect(screen.getByRole("button", { name: "Dagger, prepare again" })).toBeInTheDocument();
+      fireEvent.focus(window);
+      await settle();
+      await act(async () => { prepared(); });
+      expect(await screen.findByRole("button", { name: "Dagger, replaced" })).toBeInTheDocument();
+      await act(async () => { answers[2]("again"); });
+      expect(screen.getByRole("button", { name: "Dagger, replaced" })).toBeInTheDocument();
+    });
+
+    it("draws yours once its missing file is back while another tab was shown", async () => {
+      let lost = LOST;
+      sideFile(() => lost, () => (lost ? null : 1));
+      says(() => (lost ? { state: "missing", file: lost } : { state: "fine" }));
+      await open({ start: start() });
+      fireEvent.click(await screen.findByRole("button", { name: "Show this object" }));
+      expect(await screen.findByText(/^Yours is not shown: a file of its model is missing/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("tab", { name: /Icons/ }));
+      lost = "";
+      fireEvent.focus(window);
+      await waitFor(() => expect(box()).toHaveClass("changed"));
+      fireEvent.click(box());
+      await waitFor(() => expect(screen.getByTestId("object-scene")).toHaveTextContent("yours"));
+    });
+  });
+
+  it("notices it also when another object is chosen in between, or another tab", async () => {
+    let time = 1;
+    native.fileStamps.mockImplementation(async (paths: string[]) => paths.map(() => ({ len: 10, modified_ms: time })));
+    native.abilityObjectFit.mockImplementation(async (_p, target, source) => {
+      if (source && time !== 1) throw { kind: "validation", message: `Integrity check failed: ${OBJECT_NOT_PREPARED}` };
+      return fitAnswer(target, [daggerPacket()], source ? wandPacket() : null);
+    });
+    const list = await open({ start: withRows([{ target: DAGGER, enabled: true, source: "C:\\art\\wand.glb", fit: {} }]) });
+    fireEvent.click(await screen.findByRole("button", { name: "Show this object" }));
+    await waitFor(() => expect(screen.getByTestId("object-scene")).toHaveTextContent("yours"));
+    fireEvent.click(list.getByRole("button", { name: "Triangle" }));
+    time = 2;
+    fireEvent.click(list.getByRole("button", { name: "Dagger, replaced" }));
+    expect(await panel().findByRole("button", { name: "Prepare it again" })).toBeInTheDocument();
+    time = 1;
+    fireEvent.click(screen.getByRole("tab", { name: /Icons/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Objects/ }));
+    await waitFor(() => expect(panel().queryByRole("button", { name: "Prepare it again" })).toBeNull());
+    expect(screen.getByTestId("object-scene")).toHaveTextContent("yours");
   });
 
   it("loads the view by itself with Load 3D previews automatically", async () => {
@@ -255,7 +923,7 @@ describe("Extras → Objects", () => {
   it("counts the rows in the page header and the tab, and pauses and resumes them with the other extras", async () => {
     await open({ start: withRows([{ target: DAGGER, enabled: true, source: "a.fbx", fit: {} }]) });
     expect(screen.getByText("1 change")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /^Objects/ }).querySelector("i")).not.toBeNull();
+    expect(screen.getByRole("tab", { name: /^Objects/ }).querySelector(".studio-place-value[title='Contains replacements']")).not.toBeNull();
     expect(screen.getByText("1 replaced")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Pause all extras" }));
     expect(rows()).toEqual([{ target: DAGGER, enabled: false, source: "a.fbx", fit: {} }]);
@@ -612,6 +1280,10 @@ describe("Extras → Objects", () => {
     const line = panel().getByText(GAME_LOOK_ALWAYS);
     expect(line).toHaveClass("objects-warn");
     expect(panel().queryByText(OWN_COLORS_SHOW)).toBeNull();
+    // The view draws your object in its own colors only where the game shows them.
+    fireEvent.click(await screen.findByRole("button", { name: "Show this object" }));
+    await screen.findByTestId("object-scene");
+    expect(scene.ownLook).toBe(false);
     cleanup();
     forgetObjects();
     // Sometimes: the colors note stays, with the line after it.
@@ -623,6 +1295,9 @@ describe("Extras → Objects", () => {
     expect(panel().getByText(OWN_COLORS_SHOW)).toBeInTheDocument();
     expect(panel().getByText(GAME_LOOK_SOMETIMES)).toHaveClass("objects-note");
     expect(panel().queryByText(GAME_LOOK_ALWAYS)).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Show this object" }));
+    await screen.findByTestId("object-scene");
+    expect(scene.ownLook).toBe(true);
   });
 
   it("says where an object found by its file name comes from, in the engine's words", async () => {
@@ -683,6 +1358,7 @@ describe("Extras → Objects", () => {
     expect(await screen.findByTestId("object-scene")).toHaveTextContent("yours collision");
     expect(screen.getByRole("button", { name: "Collision shown" })).toHaveAttribute("aria-pressed", "true");
     expect(panel().getByText(/^Your object fits the game's collision/)).toHaveClass("objects-fits");
+    await mounted();
     expect(scene.mounts).toBe(1);
   });
 
@@ -738,6 +1414,28 @@ describe("Extras → Objects", () => {
     });
   });
 
+  it("does not say that a saved object is missing from a list that is not loaded", async () => {
+    let answer!: (value: unknown) => void;
+    native.abilityObjectCatalog.mockImplementation(() => new Promise((done) => { answer = done; }));
+    const list = await open({ start: withRows([{ target: "models/abilities/gone.vmdl", enabled: true, source: "a.fbx", fit: {} }]) });
+    const view = within(screen.getByRole("region", { name: "Object view" }));
+    fireEvent.click(await list.findByRole("button", { name: "Gone, replaced" }));
+    expect(view.getByRole("status")).toHaveTextContent("Reading Haze's objects from your game…");
+    expect(view.queryByText("This object is not in the hero's list now.")).toBeNull();
+    expect(list.queryByText("Not in the hero's list now")).toBeNull();
+    await act(async () => answer(hazeObjects()));
+    expect(view.getByText("This object is not in the hero's list now.")).toBeInTheDocument();
+    expect(list.getByText("Not in the hero's list now")).toBeInTheDocument();
+  });
+
+  it("says that the list is not loaded where it could not be read", async () => {
+    native.abilityObjectCatalog.mockRejectedValue({ message: "busy" });
+    const list = await open({ start: withRows([{ target: "models/abilities/gone.vmdl", enabled: true, source: "a.fbx", fit: {} }]) });
+    fireEvent.click(await list.findByRole("button", { name: "Gone, replaced" }));
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Object view" })).getByText("The hero's list is not loaded yet.")).toBeInTheDocument());
+    expect(list.getByText("The hero's list is not loaded yet.")).toBeInTheDocument();
+  });
+
   it("keeps a saved row the list no longer has, removable", async () => {
     await open({ start: withRows([{ target: "models/abilities/gone.vmdl", enabled: true, source: "a.fbx", fit: {} }]) });
     const list = within(screen.getByRole("region", { name: "Objects" }));
@@ -754,11 +1452,18 @@ describe("an object the game animates (several bones, opened for a test)", () =>
     native.abilityObjectFit.mockImplementation(async (_p, _t, source) => canisterAnswer(source ? blockPacket() : null));
     native.abilityObjectMotion.mockImplementation(async () => motionAnswer());
   });
+  it("Short: the ? about the parts ends the title's line", async () => {
+    localStorage.setItem("dmb.explanations", "short");
+    const list = await open({ auto: true, start: start() });
+    await list.findByRole("button", { name: /Healing canister/ });
+    expect((await panel().findByRole("button", { name: "How your model moves" })).closest(".objects-title-line")).toHaveTextContent("How your model moves");
+    localStorage.setItem("dmb.explanations", "full");
+  });
   it("names the kind, offers the three ways, lists the parts with the suggestion, and writes one step per change", async () => {
     const list = await open({ auto: true, start: start() });
     expect(await list.findByRole("button", { name: /Healing canister/ })).toHaveTextContent("Animated object · 3 moving parts");
     const ways = await panel().findByRole("radiogroup", { name: "How your model moves" });
-    // The approved picture's three ways; the way the app takes for this file carries the badge.
+    // The three ways; the way the app takes for this file carries the badge.
     expect(within(ways).getAllByRole("radio").map((r) => r.querySelector("strong")?.firstChild?.textContent)).toEqual(["In one piece", "By parts", "My model has the same skeleton"]);
     await waitFor(() => expect(within(ways).getByRole("radio", { name: /By parts/ })).toHaveAttribute("aria-checked", "true"));
     expect(within(ways).getByRole("radio", { name: /By parts/ })).toHaveTextContent("suggested for this object");
@@ -793,6 +1498,7 @@ describe("an object the game animates (several bones, opened for a test)", () =>
     const ways = await panel().findByRole("radiogroup", { name: "How your model moves" });
     await screen.findByTestId("object-scene");
     const animation = await screen.findByRole("group", { name: "Animation" });
+    await mounted();
     expect(scene.mounts).toBe(1);
     fireEvent.change(panel().getByRole("combobox", { name: "collar follows" }), { target: { value: "full_top" } });
     fireEvent.click(within(ways).getByRole("radio", { name: /In one piece/ }));

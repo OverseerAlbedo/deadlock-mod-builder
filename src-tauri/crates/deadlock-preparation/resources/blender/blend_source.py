@@ -9,6 +9,7 @@ import hashlib
 import os
 from source_helpers import uses_linked_libraries
 from pathlib import Path
+from refusals import Refused
 
 
 def _too_long(path):
@@ -18,6 +19,14 @@ def _too_long(path):
         return False
     long_form = text if text.startswith('\\\\?\\') else '\\\\?\\' + text
     return os.path.isfile(long_form)
+
+
+def _shown(path):
+    """`path` without Windows' long spelling, by which blender.rs `stage_blend` opens a file on a long path."""
+    text = str(path)
+    if text.startswith('\\\\?\\UNC\\'):
+        return '\\\\' + text[8:]
+    return text[4:] if text.startswith('\\\\?\\') else text
 
 
 def snapshot_blend(bpy, source, destination):
@@ -37,7 +46,7 @@ def snapshot_blend(bpy, source, destination):
                 except (RuntimeError, ReferenceError, AttributeError):
                     pass
         if uses_linked_libraries(bpy):
-            raise ValueError('Linked Blender libraries could not be made local. In a separate source copy, use File > External Data / Make Local, then import again.')
+            raise Refused('Linked Blender libraries could not be made local. In a separate source copy, use File > External Data / Make Local, then import again.')
     packed = []
     warnings = []
     for image in bpy.data.images:
@@ -68,15 +77,15 @@ def snapshot_blend(bpy, source, destination):
                             'or choose an image in Appearance & weapons.')
             continue
         if not path.is_file():
-            warnings.append('Missing texture file '+str(path)+' for '+image.name+'. Its material keeps a flat colour; choose an image in Appearance & weapons or restore the file and import again.')
+            warnings.append('Missing texture file '+_shown(path)+' for '+image.name+'. Its material keeps a flat colour; choose an image in Appearance & weapons or restore the file and import again.')
             continue
         before = hashlib.sha256(path.read_bytes()).hexdigest()
         image.reload()
         image.pack()
         if (not image.packed_file or hashlib.sha256(bytes(image.packed_file.data)).hexdigest() != before
                 or hashlib.sha256(path.read_bytes()).hexdigest() != before):
-            raise ValueError('Blender texture changed or could not be packed exactly: '+str(path))
-        packed.append({'image': image.name, 'sha256': before, 'origin': str(path)})
+            raise Refused('Blender texture changed or could not be packed exactly: '+_shown(path))
+        packed.append({'image': image.name, 'sha256': before, 'origin': _shown(path)})
     destination.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=str(destination), copy=True)
     if not destination.is_file():

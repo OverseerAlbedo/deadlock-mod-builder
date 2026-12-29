@@ -3,7 +3,9 @@ use crate::{
     Result,
     algorithms::{self, Bone, Suggestions},
     blender::{BlenderBridge, Request},
-    digest, invalid, path_text,
+    digest, invalid,
+    own_file::Reads,
+    path_text,
     provenance::{self, ClothingSelection, GeometryRecord, PropRecord, PropSelection},
     source, write_json, secondary_bones,
 };
@@ -140,6 +142,18 @@ pub struct Analysis {
     pub source: String,
     pub source_sha256: String,
     pub source_original: String,
+    /// The user's model file (`relative` empty) and the files beside it that
+    /// went into the model, with their checksums: the same for every check of
+    /// the same files, unlike `source_sha256`, the workspace copy's, which
+    /// Blender can write in more than one form. Absent where the staging
+    /// record cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_files: Option<Vec<provenance::SourceProof>>,
+    /// For a check of the app's own copy of an earlier check: the user's model file
+    /// behind that copy. Absent where the check read the user's file itself
+    /// (`source_original`) and where the earlier check does not tell it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_model_file: Option<crate::own_file::OwnModelFile>,
     pub source_input: SourceInput,
     pub root: String,
     pub target_model: String,
@@ -168,6 +182,62 @@ pub struct Analysis {
     /// The Gun tab's gun file; conversion adds it the same way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weapon_file: Option<WeaponFileRecord>,
+    /// The choices this check read from the project (absent in a check of an
+    /// earlier version, which did not write them down).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_with: Option<CheckedWith>,
+}
+/// The project's choices a check read, as they were stored (null: never chosen).
+/// The gun file, clothing and props of a check have their own records.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CheckedWith {
+    #[serde(default)]
+    pub scene: serde_json::Value,
+    #[serde(default)]
+    pub breast_motion: serde_json::Value,
+    pub mode: ModelInputMode,
+    /// The orientation asked for; `Analysis::rotation` is the one used (a model
+    /// lying down is turned upright by itself, before the turn asked for).
+    pub rotation: [f64; 3],
+}
+/// What a saved preparation was made with, for the page that opens it again: the
+/// project may hold other choices by now. Only what its files hold.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MadeWith {
+    /// The conversion's options, as the page sent them.
+    pub options: PreparationOptions,
+    /// The preparation mode of the conversion.
+    pub mode: ModelInputMode,
+    /// The model file as the user chose it, and its orientation.
+    pub source: String,
+    pub rotation: [f64; 3],
+    /// The orientation the check was asked for, zeros for none; also for a check of an earlier version (`asked_of`).
+    #[serde(default)]
+    pub asked_turn: [f64; 3],
+    /// Absent for a check of an earlier version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_with: Option<CheckedWith>,
+    /// As in `PreparationResult::mouth_kept`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mouth_kept: bool,
+    /// The expression the conversion baked into the model (absent without one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expression: Option<deadlock_project::customization::Face>,
+}
+impl MadeWith {
+    pub fn of(analysis: &Analysis, receipt: &Receipt) -> Self {
+        Self {
+            options: receipt.options.clone(),
+            // A character is only converted in the mode its check found (`review_issues`).
+            mode: if receipt.prepared.rest_alignment.policy == crate::weapon::POLICY { ModelInputMode::Weapon } else { analysis.analysis.suggested_mode },
+            source: analysis.source_original.clone(),
+            rotation: analysis.rotation,
+            asked_turn: asked_of(Path::new(&analysis.root), analysis.checked_with.as_ref(), analysis.rotation, &analysis.analysis.warnings),
+            checked_with: analysis.checked_with.clone(),
+            mouth_kept: mouth_kept(&receipt.prepared.algorithm_audits),
+            expression: receipt.geometry_customization.face.clone(),
+        }
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PolicyAudit {
@@ -242,22 +312,43 @@ pub struct PreparationResult {
     /// bones (absent without the face following the hero or without eye points).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub face_reach: Option<FaceReach>,
+    /// Face in the game: a mouth shape key was chosen, but the lips already follow the jaw
+    /// bone, so the model kept its weights and is the same for any jaw angle. Written only when true.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mouth_kept: bool,
 }
 /// How far the model's eye points sit from the hero's eye bones after the fit (the farther
 /// side, inches; `up_inches` above them, negative below). Receipt audit `face_reach`.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct FaceReach {
     pub eyes_inches: f64,
     pub up_inches: f64,
+    /// The Character size of this conversion in percent, only when it is not the
+    /// automatic one, and how far the eyes would sit at the automatic size (absent
+    /// when that could not be measured).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub character_size: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eyes_inches_at_100: Option<f64>,
 }
 impl FaceReach {
     /// Too far for the eyes and the blink to look right (`face_track::EYES_REACH_INCHES`).
     pub fn too_far(&self) -> bool {
         self.eyes_inches > crate::face_track::EYES_REACH_INCHES
     }
+    /// The Character size that alone put the eyes too far: at the automatic size
+    /// they would sit near enough.
+    pub fn too_far_by_size(&self) -> Option<u32> {
+        let near = self.eyes_inches_at_100.is_some_and(|inches| inches <= crate::face_track::EYES_REACH_INCHES);
+        self.character_size.filter(|_| self.too_far() && near)
+    }
 }
 fn face_reach(audits: &BTreeMap<String, serde_json::Value>) -> Option<FaceReach> {
     audits.get(FACE_REACH_AUDIT).and_then(|v| serde_json::from_value(v.clone()).ok())
+}
+/// Whether the mouth's receipt says that its weights were kept (`made_mouth.py add`).
+fn mouth_kept(audits: &BTreeMap<String, serde_json::Value>) -> bool {
+    audits.get(SHAPE_AUDITS[1].0).and_then(|mouth| mouth.get("kept")).and_then(serde_json::Value::as_bool) == Some(true)
 }
 /// The receipt audit with the `FaceReach`.
 pub const FACE_REACH_AUDIT: &str = "face_reach";
@@ -295,7 +386,10 @@ pub fn eyes_left_out(analysis: &Analysis, options: &PreparationOptions) -> Resul
     anchors.retain(|name, _| !dropped.contains(name));
     off.values.insert("mapping".into(), serde_json::to_value(&mapping)?);
     off.values.insert("mapping_anchors".into(), serde_json::to_value(&anchors)?);
-    let suggested = crate::automap::suggest(&analysis.analysis.bones, &analysis.analysis.weighted_bones, &target, &off)?;
+    // Every bone freed here gets a match again, also in a project whose own suggestions were not asked to be complete.
+    let mut complete = off.clone();
+    complete.values.insert("complete_mapping".into(), true.into());
+    let suggested = crate::automap::suggest(&analysis.analysis.bones, &analysis.analysis.weighted_bones, &target, &complete)?;
     off.values.insert("mapping".into(), serde_json::to_value(&suggested.mapping)?);
     if let Some(assistance) = suggested.assistance {
         // The eyes and lids follow the head again, as before Face in the game: their own
@@ -342,6 +436,16 @@ pub struct OwnArmsFallback {
     /// What stopped them, in the app's words (only when they could not be made from the fitted model).
     #[serde(default)]
     pub detail: Option<String>,
+    /// The Character size (percent) that alone kept the hands out of reach: at the
+    /// automatic size they would reach (`own_arms::reaches_at_automatic_size`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub character_size: Option<u32>,
+}
+/// What stopped the own arms of the conversion before (`OwnArmsFallback`).
+#[derive(Default)]
+struct Stopped {
+    detail: Option<String>,
+    character_size: Option<u32>,
 }
 /// The receipt's own-arms fallback for the page.
 fn own_arms_fallback(audits: &BTreeMap<String, serde_json::Value>) -> Option<OwnArmsFallback> {
@@ -380,6 +484,36 @@ fn leg_fit(audit: &PolicyAudit) -> Option<serde_json::Value> {
 fn load<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
+/// The receipt of the project's accepted preparation; what stopped the read stays in the lines below the sentence.
+/// What the check of a model says about the garment, the gun file and the props itself, before Blender reads the model.
+pub const GARMENT_SIMULATED: &str = "New simulated cloth requires separately validated Source 2 simulation data. Choose clothing that follows the body.";
+pub const GARMENT_IS_MODEL: &str = "The garment file is the same as the model file. Turn off Include an added garment if your model already has it.";
+pub const GUN_IS_MODEL: &str = "The gun file is the character source itself. On Prepare model, clear Gun from another file (optional): the gun of your model is chosen once the model is checked.";
+/// `number`: the prop's on the page (`provenance::prop_numbers`), here and below.
+pub fn prop_without_bone(number: usize) -> String {
+    format!("Choose an existing target bone for attached prop {number}.")
+}
+pub fn prop_is_model(number: usize) -> String {
+    format!("The file of attached prop {number} is the whole character. Choose a separate rigid prop file.")
+}
+pub fn prop_not_rigid(number: usize) -> String {
+    format!("Attached prop {number} must be rigid geometry without its own skeleton or shape keys.")
+}
+/// Such a sentence as an integrity error: its first line is the message the app shows.
+fn refused(sentence: impl Into<String>) -> crate::Error {
+    deadlock_core::CoreError::Integrity(sentence.into()).into()
+}
+fn project_receipt(path: &Path) -> Result<Receipt> {
+    let raw = fs::read(path).map_err(|e| invalid(format!("{RECORD_MISSING}\n{}: {e}", path.display())))?;
+    serde_json::from_slice(&raw).map_err(|e| invalid(format!("{RECORD_DAMAGED}\n{}: {e}", path.display())))
+}
+/// The check (`analysis.json`) that the preparation with the receipt `report` was made from: `analysis_path` as the receipt names it.
+pub(crate) fn saved_check<T: serde::de::DeserializeOwned>(report: &Path, analysis_path: &str) -> Result<T> {
+    let path = report.parent().unwrap_or(Path::new(".")).join(analysis_path);
+    let missing = |e: &dyn std::fmt::Display| invalid(format!("{CHECK_MISSING}\n{}: {e}", path.display()));
+    let path = asset_paths::resolve(&path).map_err(|e| missing(&e))?;
+    serde_json::from_slice(&fs::read(&path).map_err(|e| missing(&e))?).map_err(|e| missing(&e))
+}
 fn same_hash(path: &Path, expected: &str, message: &str) -> Result<()> {
     if digest(path)? != expected {
         return Err(invalid(message));
@@ -403,6 +537,8 @@ pub struct PreparationService {
     /// The hero's arms in its own animations, read by the application, for the
     /// model's own arms (own_arms; only when that choice is on).
     pub arm_poses: Option<crate::own_arms::HeroPoses>,
+    /// Why there are none (what the result says when the own arms need them).
+    pub no_arm_poses: crate::own_arms::Fallback,
 }
 impl PreparationService {
     pub fn new(project_root: PathBuf, bridge: BlenderBridge) -> Self {
@@ -413,6 +549,7 @@ impl PreparationService {
             cancel: deadlock_core::CancellationToken::new(),
             weapon_reference: None,
             arm_poses: None,
+            no_arm_poses: crate::own_arms::Fallback::Poses,
         }
     }
     pub fn with_weapon_reference(mut self, reference: Option<crate::weapon::Reference>) -> Self {
@@ -421,6 +558,11 @@ impl PreparationService {
     }
     pub fn with_arm_poses(mut self, poses: Option<crate::own_arms::HeroPoses>) -> Self {
         self.arm_poses = poses;
+        self
+    }
+    /// The hero's arms could not be read, for this reason.
+    pub fn without_arm_poses(mut self, reason: crate::own_arms::Fallback) -> Self {
+        (self.arm_poses, self.no_arm_poses) = (None, reason);
         self
     }
     pub fn with_cancel(mut self, cancel: deadlock_core::CancellationToken) -> Self {
@@ -437,6 +579,13 @@ impl PreparationService {
             parent_id,
         });
         self
+    }
+    /// Copies a chosen file and what it uses into `folder`. A path there that is too long for Blender names the file.
+    fn stage(&self, file: &str, folder: &Path, chosen: source::Chosen) -> Result<PathBuf> {
+        source::stage_source_with_cancel(file, folder, Some(&self.bridge), &self.cancel).map_err(|error| match error {
+            crate::Error::TooLong(long) => long.refusal(&chosen.file(), &chosen.used()).into(),
+            error => error,
+        })
     }
     fn step<T>(&self, name: &str, operation: impl FnOnce() -> Result<T>) -> Result<T> {
         self.step_or_retry(name, None, operation)
@@ -490,21 +639,17 @@ impl PreparationService {
     ) -> Result<Analysis> {
         project.validate_action()?;
         let source = self.step("Validate preparation source", || {
-            source::resolve_source(input)
+            source::resolve_named(input, source::Chosen::Model)
         })?;
         let geometry = provenance::customization_selection(project)?;
         let clothing = provenance::clothing_selection(project)?;
         let garment = if let Some(c) = &clothing {
             if c.mode != "weighted" {
-                return Err(invalid(
-                    "New simulated cloth requires separately validated Source 2 simulation data. Choose clothing that follows the body.",
-                ));
+                return Err(refused(GARMENT_SIMULATED));
             }
-            let garment = source::resolve_source(&c.source)?;
+            let garment = source::resolve_named(&c.source, source::Chosen::Garment)?;
             if garment == source {
-                return Err(invalid(
-                    "The clothing file is the same as the character source. Turn off Add clothing if it is already included.",
-                ));
+                return Err(refused(GARMENT_IS_MODEL));
             }
             Some(garment)
         } else {
@@ -513,11 +658,9 @@ impl PreparationService {
         let weapon_file = provenance::weapon_file_selection(&project.preparation_options)?;
         let gun = match &weapon_file {
             Some(selection) => {
-                let gun = source::resolve_source(&selection.source)?;
+                let gun = source::resolve_named(&selection.source, source::Chosen::Gun)?;
                 if gun == source {
-                    return Err(invalid(
-                        "The gun file is the character source itself. Clear the gun file and choose the gun in the Gun tab instead.",
-                    ));
+                    return Err(refused(GUN_IS_MODEL));
                 }
                 Some(gun)
             }
@@ -530,23 +673,13 @@ impl PreparationService {
             .join("humanoid_preparation")
             .join(uuid::Uuid::new_v4().simple().to_string());
         let local = self.step("Stage character source and dependencies", || {
-            source::stage_source_with_cancel(
-                input,
-                &root.join("source"),
-                Some(&self.bridge),
-                &self.cancel,
-            )
+            self.stage(input, &root.join("source"), source::Chosen::Model)
         })?;
         let clothing = if let (Some(mut selection), Some(garment)) = (clothing, garment) {
             let local = self.step("Stage fitted garment and dependencies", || {
-                source::stage_source_with_cancel(
-                    &path_text(&garment)?,
-                    &root.join("clothing"),
-                    Some(&self.bridge),
-                    &self.cancel,
-                )
+                self.stage(&path_text(&garment)?, &root.join("clothing"), source::Chosen::Garment)
             })?;
-            selection.source_files = provenance::source_proof(&garment, &local)?;
+            selection.source_files = provenance::model_proof(&garment, &local, &self.cancel)?;
             Some(ClothingRecord {
                 selection,
                 source: path_text(&local)?,
@@ -557,14 +690,9 @@ impl PreparationService {
         };
         let mut weapon_file = if let (Some(mut selection), Some(gun)) = (weapon_file, gun) {
             let local = self.step("Stage gun file and dependencies", || {
-                source::stage_source_with_cancel(
-                    &path_text(&gun)?,
-                    &root.join("weapon-file"),
-                    Some(&self.bridge),
-                    &self.cancel,
-                )
+                self.stage(&path_text(&gun)?, &root.join("weapon-file"), source::Chosen::Gun)
             })?;
-            selection.source_files = provenance::source_proof(&gun, &local)?;
+            selection.source_files = provenance::model_proof(&gun, &local, &self.cancel)?;
             Some(WeaponFileRecord {
                 selection,
                 source: path_text(&local)?,
@@ -579,28 +707,22 @@ impl PreparationService {
             transforms::prepare_target(&skeleton).map_err(|e| invalid(e.to_string()))
         })?;
         let mut props = Vec::new();
+        let prop_numbers = provenance::prop_numbers(project);
         for (index, prop) in geometry.props.into_iter().enumerate() {
             if !target
                 .iter()
                 .any(|b| Some(b.name.as_str()) == prop.bone.as_deref())
             {
-                return Err(invalid("Choose an existing target bone for the prop."));
+                return Err(refused(prop_without_bone(prop_numbers[index])));
             }
-            let prop_source = source::resolve_source(prop.source.as_deref().unwrap_or_default())?;
+            let prop_source = source::resolve_named(prop.source.as_deref().unwrap_or_default(), source::Chosen::Prop(prop_numbers[index]))?;
             if prop_source == source {
-                return Err(invalid(
-                    "The attached prop source is the whole character. Choose a separate rigid prop file.",
-                ));
+                return Err(refused(prop_is_model(prop_numbers[index])));
             }
             let local = self.step(
                 &format!("Stage rigid prop {} and dependencies", index + 1),
                 || {
-                    source::stage_source_with_cancel(
-                        &path_text(&prop_source)?,
-                        &root.join("props").join(index.to_string()),
-                        Some(&self.bridge),
-                        &self.cancel,
-                    )
+                    self.stage(&path_text(&prop_source)?, &root.join("props").join(index.to_string()), source::Chosen::Prop(prop_numbers[index]))
                 },
             )?;
             let info: Inspection = self.step(
@@ -617,15 +739,13 @@ impl PreparationService {
                 },
             )?;
             if !info.bones.is_empty() || !info.morphs.is_empty() {
-                return Err(invalid(
-                    "An attached prop must be rigid geometry without its own skeleton or shape keys.",
-                ));
+                return Err(refused(prop_not_rigid(prop_numbers[index])));
             }
             props.push(PropRecord {
                 selection: PropSelection {
                     choice: prop,
                     mode: Some("rigid".into()),
-                    source_files: provenance::source_proof(&prop_source, &local)?,
+                    source_files: provenance::model_proof(&prop_source, &local, &self.cancel)?,
                 },
                 source: path_text(&local)?,
                 source_sha256: digest(&local)?,
@@ -643,17 +763,25 @@ impl PreparationService {
             face_lips: !weapon_model && crate::face_track::moves_hero(&project.original_model),
             ..Default::default()
         };
+        let chosen = |key: &str| project.preparation_options.values.get(key).cloned().unwrap_or_default();
+        let checked_with = Some(CheckedWith { scene: chosen("scene"), breast_motion: chosen("breast_motion"), mode: project.model_input_mode, rotation });
         let mut rotation = rotation;
         let mut info: Inspection = self.step("Inspect source geometry in Blender", || {
             self.bridge.inspect_with(&local, &root.join("analysis"), rotation, &inputs)
         })?;
         // Sources exported lying down (Y-up without axis conversion, or on
-        // their side) are turned upright automatically when the user did not
-        // choose a rotation. Recognition is repeated on the turned source.
-        if rotation == [0.; 3] && !info.bones.is_empty() {
-            let named = crate::automap::roles(&info.bones, &info.weighted_bones, &Default::default())?;
-            if let Some(turn) = crate::structure::orientation(&info.bones, &info.weighted_bones, &named.roles) {
-                rotation = turn.rotation;
+        // their side) are turned upright automatically, before a rotation the
+        // user chose that leaves them lying. Recognition is repeated on the
+        // turned source.
+        if !info.bones.is_empty() {
+            let found = if rotation == [0.; 3] {
+                let named = crate::automap::roles(&info.bones, &info.weighted_bones, &Default::default())?;
+                crate::structure::orientation(&info.bones, &info.weighted_bones, &named.roles).map(|turn| turn.rotation)
+            } else {
+                crate::structure::upright_under(&info.bones, &info.weighted_bones, rotation)?
+            };
+            if let Some(turn) = found {
+                rotation = turn;
                 info = self.step("Inspect upright source geometry in Blender", || {
                     self.bridge.inspect_with(&local, &root.join("analysis-upright"), rotation, &inputs)
                 })?;
@@ -766,6 +894,8 @@ impl PreparationService {
             source: path_text(&local)?,
             source_sha256: digest(&local)?,
             source_original: path_text(&source)?,
+            source_files: Some(provenance::model_proof(&source, &local, &self.cancel)?),
+            own_model_file: None,
             source_input: SourceInput {
                 received: input.into(),
                 resolved: path_text(&source)?,
@@ -790,8 +920,10 @@ impl PreparationService {
             breast_generation,
             sheet_generation,
             weapon_file,
+            checked_with,
         };
         let mut analysis = analysis;
+        analysis.own_model_file = crate::own_file::of_check(&analysis);
         analysis.weapon_suggestion = weapon_suggestion(project, &analysis);
         self.step("Save preparation analysis", || {
             Ok(deadlock_core::safety::write_json_compact(&root.join("analysis.json"), &analysis)?)
@@ -839,21 +971,22 @@ impl PreparationService {
         use crate::own_arms::{Fallback, Use};
         let mut arms = own_arms_use(project, analysis, &options, correction)?;
         if arms == Use::On && self.arm_poses.is_none() {
-            arms = Use::Instead(Fallback::Poses);
+            arms = Use::Instead(self.no_arm_poses);
         }
         let failed = std::cell::Cell::new(None);
-        match self.prepare_once(project, analysis, options.clone(), correction, compiled, arms, None, &failed, again) {
+        let too_sized = std::cell::Cell::new(None);
+        match self.prepare_once(project, analysis, options.clone(), correction, compiled, arms, Stopped::default(), &failed, &too_sized, again) {
             Err(error) if arms == Use::On && failed.get().is_some() => {
                 let reason = failed.get().unwrap_or(Fallback::Failed);
                 let detail = matches!(reason, Fallback::Failed | Fallback::Reach).then(|| error.to_string());
-                self.prepare_once(project, analysis, options, correction, compiled, Use::Instead(reason), detail, &failed, again)
+                self.prepare_once(project, analysis, options, correction, compiled, Use::Instead(reason), Stopped { detail, character_size: too_sized.get() }, &failed, &too_sized, again)
             }
             other => other,
         }
     }
     /// One conversion with the model's own arms made (`Use::On`) or not; `failed`
     /// is set when making them stopped it (`prepare` then converts once more
-    /// without them).
+    /// without them), and `too_sized` when only the Character size did.
     #[allow(clippy::too_many_arguments)]
     fn prepare_once(
         &self,
@@ -863,8 +996,9 @@ impl PreparationService {
         correction: bool,
         compiled: &Path,
         arms: crate::own_arms::Use,
-        fallback_detail: Option<String>,
+        stopped: Stopped,
         failed: &std::cell::Cell<Option<crate::own_arms::Fallback>>,
+        too_sized: &std::cell::Cell<Option<u32>>,
         again: bool,
     ) -> Result<PreparationResult> {
         self.step("Validate humanoid review", || {
@@ -893,6 +1027,9 @@ impl PreparationService {
                 return Err(invalid(crate::fitting::SHINS_NEEDS_RIG));
             }
         }
+        // A corrected scene already has its size, which is never given twice.
+        let character_size = if correction { 100 } else { crate::fitting::character_size_in_use(&options)? };
+        let mut corrected_leg_fit = None;
         let mut prepared_target = analysis.target.clone();
         let (root, allowed) = self.step("Verify preparation input provenance", || {
             let root = asset_paths::resolve(Path::new(&analysis.root))?;
@@ -904,6 +1041,10 @@ impl PreparationService {
             }
             if project.original_model != analysis.target_model {
                 return Err(invalid(HERO_CHANGED));
+            }
+            // A correction is compared with its own preparation below (`choices::check`).
+            if !correction && provenance::not_the_checked_file(project, analysis) {
+                return Err(invalid(provenance::MODEL_FILE_NOT_CHECKED));
             }
             same_hash(
                 compiled,
@@ -964,17 +1105,21 @@ impl PreparationService {
         // A correction keeps the expression of the preparation it corrects.
         let mut face = provenance::customization_selection(project)?.face;
         if correction {
-            let previous: Receipt = load(Path::new(&project.preparation_report))?;
+            let previous = project_receipt(Path::new(&project.preparation_report))?;
             if face != previous.geometry_customization.face {
                 return Err(invalid(provenance::PROPS_OR_EXPRESSION_CHANGED));
             }
             face = previous.geometry_customization.face.clone();
+            crate::choices::check_model_file(project, &previous, &Reads::All)?;
             check_fit_unchanged(&previous, &options)?;
+            crate::choices::check(project, &previous, &options)?;
+            check_gun_choices(project, &previous, &options)?;
+            corrected_leg_fit = previous.prepared.rest_alignment.values.get("leg_joint_fit").cloned();
             if previous.prepared.rest_alignment.policy != crate::weapon::POLICY {
                 crate::fitting::check_policy(&previous.options, &previous.prepared.rest_alignment.policy)?;
             }
             if preservation.is_some() {
-                let previous: Receipt = load(Path::new(&project.preparation_report))?;
+                let previous = project_receipt(Path::new(&project.preparation_report))?;
                 let previous_gun = weapon_plan(project, analysis, &previous.options).ok().flatten();
                 let previous_plan = secondary_bones::selection_for(&analysis.analysis.bones, &analysis.analysis.weighted_bones,
                     &analysis.target.iter().map(Bone::from).collect::<Vec<_>>(), &previous.options, previous_gun.as_ref())?;
@@ -986,7 +1131,7 @@ impl PreparationService {
                     &secondary_bones::kept_fans(&analysis.analysis.bones, &analysis.analysis.weighted_bones, &previous.options)?)?;
                 prepared_target = previous.prepared.target;
             } else {
-                let previous: Receipt = load(Path::new(&project.preparation_report))?;
+                let previous = project_receipt(Path::new(&project.preparation_report))?;
                 if previous.prepared.target.len() != analysis.target.len() {
                     return Err(invalid("The moving-part choices changed since this model was prepared. Open Prepare model and click Prepare model again before exporting a corrected scene."));
                 }
@@ -1055,6 +1200,11 @@ impl PreparationService {
                 if own_arms || sent.values.contains_key("fit_own_arms") {
                     sent.values.insert("fit_own_arms".into(), own_arms.into());
                 }
+                // The size in use; the automatic size sends none.
+                sent.values.remove(crate::fitting::CHARACTER_SIZE);
+                if character_size != 100 {
+                    sent.values.insert(crate::fitting::CHARACTER_SIZE.into(), character_size.into());
+                }
                 sent
             },
             rotation,
@@ -1082,6 +1232,7 @@ impl PreparationService {
             plain_metal: surfaces.plain_metal,
             two_sided: surfaces.two_sided,
             color_alpha: surfaces.color_alpha,
+            corrected_leg_fit,
         };
         // Only a conversion with the own arms on is converted once more.
         let retried = own_arms.then_some(failed);
@@ -1187,8 +1338,19 @@ impl PreparationService {
                 let parts = arm_parts(preservation.as_ref(), weapon_plan.as_ref());
                 let anchors = parts.iter().map(|(_, hero)| hero.clone()).collect();
                 let mut plan = if own_arms {
-                    crate::own_arms::apply(&mut exported_skeleton, &mut report.meshes, &fit, &poses, &guns, &anchors, &crate::own_arms::hero_roles(&analysis.target, &options))
-                        .inspect_err(|error| failed.set(Some(crate::own_arms::failure_reason(&error.to_string()))))?
+                    let roles = crate::own_arms::hero_roles(&analysis.target, &options);
+                    let unchanged = (character_size != 100).then(|| (exported_skeleton.clone(), crate::own_arms::skin_only(&report.meshes)));
+                    crate::own_arms::apply(&mut exported_skeleton, &mut report.meshes, &fit, &poses, &guns, &anchors, &roles)
+                        .inspect_err(|error| {
+                            let reason = crate::own_arms::failure_reason(&error.to_string());
+                            failed.set(Some(reason));
+                            // Out of reach at this Character size only?
+                            if let (crate::own_arms::Fallback::Reach, Some((skeleton, meshes))) = (reason, unchanged) {
+                                if crate::own_arms::reaches_at_automatic_size(skeleton, meshes, &fit, &poses, &guns, &anchors, &roles) {
+                                    too_sized.set(Some(character_size));
+                                }
+                            }
+                        })?
                 } else {
                     crate::own_arms::ankles_only()
                 };
@@ -1241,9 +1403,18 @@ impl PreparationService {
         if !correction && hips.any() && project.model_input_mode != ModelInputMode::Weapon {
             report.warnings.push(hip_fixes_note(hips, project.model_input_mode == ModelInputMode::RiggedHumanoid, &report.algorithm_audits, pushed));
         }
+        // A copy's first preparation whose carried report is gone says so (the hand-over then
+        // starts the copy afresh).
+        if !correction {
+            report.warnings.extend(copied_report_note(project));
+        }
         // Chosen but not made: the arms are fitted to the hero, and the receipt says why.
         if let crate::own_arms::Use::Instead(reason) = arms {
-            report.algorithm_audits.insert(crate::own_arms::FALLBACK_AUDIT.into(), serde_json::json!({"reason": reason, "detail": fallback_detail}));
+            let mut audit = serde_json::json!({"reason": reason, "detail": stopped.detail});
+            if let Some(size) = stopped.character_size {
+                audit["character_size"] = size.into();
+            }
+            report.algorithm_audits.insert(crate::own_arms::FALLBACK_AUDIT.into(), audit);
         }
         // Kept moving-part bones clear of the compiler's near-pole Euler
         // conversion (under 1°; their children and the mesh stay in place).
@@ -1285,7 +1456,7 @@ impl PreparationService {
             .map(|m| m.name.clone())
             .collect();
         if correction && !analysis.geometry_customization.props.is_empty() {
-            let previous: Receipt = load(Path::new(&project.preparation_report))?;
+            let previous = project_receipt(Path::new(&project.preparation_report))?;
             attached = previous.attached_prop_meshes;
             if attached
                 .iter()
@@ -1366,6 +1537,7 @@ impl PreparationService {
             own_arms: own_arms_summary(&receipt.prepared.algorithm_audits, &report_path),
             own_arms_fallback: own_arms_fallback(&receipt.prepared.algorithm_audits),
             face_reach: face_reach(&receipt.prepared.algorithm_audits),
+            mouth_kept: mouth_kept(&receipt.prepared.algorithm_audits),
             dmx: path_text(&dmx)?,
             blend: receipt.prepared.blend,
             report: path_text(&report_path)?,
@@ -1530,7 +1702,8 @@ fn gun_context<'a>(
     }
 }
 
-/// Body scale used by "keep the gun's size relative to the body".
+/// Body scale used by "keep the gun's size relative to the body": the automatic
+/// size times the Character size in use, as the worker sizes the body.
 fn body_scale(analysis: &Analysis, options: &PreparationOptions) -> Option<f64> {
     let roles = |key: &str| -> BTreeMap<String, String> {
         options.values.get(key).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
@@ -1543,7 +1716,8 @@ fn body_scale(analysis: &Analysis, options: &PreparationOptions) -> Option<f64> 
     };
     let source = height(&source_roles, &|n| analysis.analysis.bones.iter().find(|b| b.name == n).map(|b| b.position))?;
     let target = height(&target_roles, &|n| analysis.target.iter().find(|b| b.name == n).map(|b| b.position))?;
-    Some(target / source)
+    let size = crate::fitting::character_size_in_use(options).unwrap_or(100);
+    Some(target / source * (f64::from(size) / 100.))
 }
 
 /// The gun fit requested in options.weapon (each hand of a dual-wield hero),
@@ -1766,6 +1940,47 @@ pub fn original_source(project: &Project) -> Option<String> {
     let analysis: Analysis = load(&asset_paths::resolve(&path.parent()?.join(report.analysis_path)).ok()?).ok()?;
     Some(analysis.source_original).filter(|source| !source.is_empty())
 }
+/// Another hero for the project (`Project::change_hero`). The user's own model file, from which the model
+/// is prepared again, and the turn it was checked with where the project holds none (`asked_turn`) are
+/// read from the preparation's record before the change clears it.
+pub fn change_hero(project: &mut Project, name: String, path: String) {
+    if project.original_model == path {
+        return project.change_hero(name, path, None);
+    }
+    let own_source = original_source(project).filter(|path| Path::new(path).is_file());
+    let another = || load::<Receipt>(Path::new(&project.preparation_report))
+        .is_ok_and(|receipt| crate::choices::check_model_file(project, &receipt, &Reads::from_disk()).is_err());
+    let turn = asked_turn(project).map(|turn| (turn, another()));
+    project.change_hero(name, path, own_source.clone());
+    // Not for another model file that the project names and keeps.
+    if let Some((turn, another)) = turn && (!another || own_source.as_ref() == Some(&project.preparation_source)) {
+        project.preparation_options.values.insert("source_rotation".into(), serde_json::json!(turn));
+    }
+}
+/// The report a first preparation reads the carried choices from (`copied_report`, set by Save
+/// as…, by Make a copy for another hero and by choosing another hero), when this preparation is
+/// that one. `None` when the project carries none; `Some(Err)` when the report cannot be read.
+fn copied_receipt(project: &Project) -> Option<Result<Receipt>> {
+    (project.preparation_report.is_empty() && !project.copied_report.is_empty())
+        .then(|| load::<Receipt>(Path::new(&project.copied_report)))
+}
+/// The preparation note of a project whose carried report is gone (`copied_receipt`): without it
+/// the hand-over cannot tell the user's choices from the earlier preparation's automatic picks,
+/// so the project starts with fresh materials and Physics & preview choices. A report in the
+/// project's own folder is of the hero it had before.
+pub fn copied_report_note(project: &Project) -> Option<String> {
+    let gone = matches!(copied_receipt(project), Some(Err(_)));
+    if gone && deadlock_project::save_copy::in_project_folder(&project.copied_report, &project.id) {
+        return Some(format!(
+            "The material choices and Physics & preview settings you made before choosing another hero could not be carried over: the earlier preparation report ({}) is missing or cannot be read. This happens when this project's stored data was cleared or the project comes from another computer. Check Appearance & weapons → Materials and Physics & preview.",
+            project.copied_report
+        ));
+    }
+    gone.then(|| format!(
+        "The material choices and Physics & preview settings of the project this copy was made from could not be carried over: that project's preparation report ({}) is missing or cannot be read. This happens when that project's stored data was cleared or the copy comes from another computer. Check Appearance & weapons → Materials and Physics & preview.",
+        project.copied_report
+    ))
+}
 pub fn handoff(project: &Project, result: &PreparationResult) -> Result<Project> {
     if result.target_model != project.original_model {
         return Err(invalid("Prepared result targets another hero."));
@@ -1777,12 +1992,12 @@ pub fn handoff(project: &Project, result: &PreparationResult) -> Result<Project>
     let earlier_report = load::<Receipt>(Path::new(&project.preparation_report)).ok();
     let same_hero_preparation = earlier_report.as_ref()
         .is_some_and(|old| old.target_model == report.target_model && old.target_sha256 == report.target_sha256);
-    // A copy made for another hero (`hero_copy`), prepared for the first time: the original's
-    // report, with its materials moved to this hero's folder, tells its automatic picks from
-    // the user's, so the material choices carry over as they do when preparing again.
-    let copied_report = (project.preparation_report.is_empty() && !project.copied_report.is_empty())
-        .then(|| load::<Receipt>(Path::new(&project.copied_report)).ok())
-        .flatten()
+    // A copy made for another hero (`hero_copy`) or a project given another one (`Project::change_hero`),
+    // prepared for the first time: the report before, with its materials moved to this hero's folder, tells its automatic picks from
+    // the user's, so the material choices carry over as they do when preparing again. A report
+    // that cannot be read was named in the preparation's notes (`copied_report_note`).
+    let copied_report = copied_receipt(project)
+        .and_then(|read| read.ok())
         .map(|mut old| {
             let from = old.target_model.clone();
             old.prepared.materials = std::mem::take(&mut old.prepared.materials).into_iter()
@@ -1880,9 +2095,9 @@ pub fn handoff(project: &Project, result: &PreparationResult) -> Result<Project>
         &Path::new(&result.report)
             .parent()
             .unwrap()
-            .join(report.analysis_path),
+            .join(&report.analysis_path),
     )?;
-    let analysis: Analysis = load(&analysis_path)?;
+    let analysis: Analysis = saved_check(Path::new(&result.report), &report.analysis_path)?;
     p.preparation_source = path_text(
         &analysis_path.parent().unwrap().join("source").join(
             Path::new(&analysis.source)
@@ -2071,6 +2286,34 @@ fn check_fit_unchanged(receipt: &Receipt, current: &PreparationOptions) -> Resul
     }
     Ok(())
 }
+/// The gun is the one the conversion of `receipt` made, with the same choices and where it was
+/// fitted. A corrected scene keeps that gun, so a correction is refused too: its receipt would name
+/// choices the model does not have.
+fn check_gun_choices(project: &Project, receipt: &Receipt, current: &PreparationOptions) -> Result<()> {
+    let audit = receipt.prepared.algorithm_audits.get("weapon");
+    let weapon_model = project.model_input_mode == ModelInputMode::Weapon;
+    if crate::weapon::choices_changed(&receipt.options, current, audit, weapon_model, || hero_has_two_guns(project, receipt)) {
+        return Err(invalid(GUN_CHOICES_CHANGED));
+    }
+    if crate::weapon::placement_changed(&receipt.options, current, audit, weapon_model) {
+        return Err(invalid(GUN_PLACEMENT_CHANGED));
+    }
+    Ok(())
+}
+/// Whether the hero of the prepared model holds a gun in each hand, by its saved inspection; false
+/// when that cannot be read.
+fn hero_has_two_guns(project: &Project, receipt: &Receipt) -> bool {
+    #[derive(Deserialize)]
+    struct Saved { weapon_reference: Option<Guns> }
+    #[derive(Deserialize)]
+    struct Guns { #[serde(default)] sides: Vec<Side> }
+    #[derive(Deserialize)]
+    struct Side { side: String }
+    let folder = Path::new(&project.preparation_report).parent().unwrap_or(Path::new("."));
+    let Some(saved) = asset_paths::resolve(&folder.join(&receipt.analysis_path)).ok().and_then(|path| load::<Saved>(&path).ok()) else { return false };
+    let sides = saved.weapon_reference.map(|guns| guns.sides).unwrap_or_default();
+    ["left", "right"].iter().all(|hand| sides.iter().any(|s| s.side == *hand))
+}
 /// Whether the project uses a tested cloth setup for its hero (compiled for one
 /// replacement model, so it takes no added bones).
 fn tested_cloth(project: &Project) -> bool {
@@ -2096,7 +2339,7 @@ pub fn own_arms_use(project: &Project, analysis: &Analysis, options: &Preparatio
         return Ok(Use::Off);
     }
     if correction {
-        let previous: Receipt = load(Path::new(&project.preparation_report))?;
+        let previous = project_receipt(Path::new(&project.preparation_report))?;
         let made = previous.prepared.algorithm_audits.get(crate::own_arms::AUDIT).and_then(|a| a.get("form")).is_some_and(|f| !f.is_null());
         return if made { Err(invalid(crate::own_arms::NO_CORRECTION)) } else { Ok(Use::Off) };
     }
@@ -2249,7 +2492,7 @@ pub fn own_arms_plan(project: &Project) -> Result<Option<crate::own_arms::Plan>>
         return Ok(None);
     }
     let path = Path::new(&project.preparation_report);
-    let receipt: Receipt = load(path)?;
+    let receipt = project_receipt(path)?;
     let Some(audit) = receipt.prepared.algorithm_audits.get(crate::own_arms::AUDIT) else { return Ok(None) };
     let stale = || invalid(crate::own_arms::STALE);
     if audit.get("policy").and_then(|v| v.as_str()) != Some(crate::own_arms::POLICY) {
@@ -2268,10 +2511,22 @@ pub fn own_arms_plan(project: &Project) -> Result<Option<crate::own_arms::Plan>>
 pub const MOVING_PARTS_CHANGED: &str = "Moving parts or breast motion changed after this model was prepared, so the model in use does not have their bones yet. Open Prepare model and click Prepare model again, then click Analyze project.";
 /// The project's hero is not the one the model was checked and prepared for.
 pub const HERO_CHANGED: &str = "The hero changed since this model was checked and prepared. On Prepare model, click Load and check only (under Model file & orientation), then click Prepare model.";
+/// The Gun tab's other choices are not the ones the model was prepared with (`weapon::choices_changed`).
+pub const GUN_CHOICES_CHANGED: &str = "The gun choices changed since this model was prepared.";
+/// The Gun tab's Exact numbers are not the ones the gun was fitted with.
+pub const GUN_PLACEMENT_CHANGED: &str = "The gun's placement changed since this model was prepared.";
 /// A preparation made by an older version of the app, before its current bone rules.
 pub const OLDER_PREPARATION: &str = "This model was prepared by an older version of the app, which turned or sized its bones another way. Open Prepare model and click Prepare model again.";
 /// The prepared model file is not the one the preparation wrote.
 pub const PREPARED_CHANGED: &str = "The prepared model file changed after it was prepared (another program wrote it, or it was copied over). Open Prepare model and click Prepare model again.";
+/// The prepared model file cannot be opened.
+pub const PREPARED_MISSING: &str = "The prepared model file is missing or cannot be read (it was moved, renamed or deleted). Open Prepare model and click Prepare model again.";
+/// The receipt of the preparation cannot be opened.
+pub const RECORD_MISSING: &str = "The record of this model's preparation is missing or cannot be read (it was moved, renamed or deleted). On Prepare model, click Load and check only (under Model file & orientation), then click Prepare model.";
+/// The receipt of the preparation is not one this version of the app can read.
+pub const RECORD_DAMAGED: &str = "The record of this model's preparation is damaged, or another version of the app wrote it, so it cannot be used. On Prepare model, click Load and check only (under Model file & orientation), then click Prepare model.";
+/// The check of the model file that the preparation was made from cannot be opened.
+pub const CHECK_MISSING: &str = "The check of this model's file is missing or cannot be read (its analysis.json was moved, renamed, deleted or damaged). On Prepare model, click Load and check only (under Model file & orientation), then click Prepare model.";
 /// The amount a blink or a mouth made from a shape key is played with is not the one its
 /// weights were made for (`check_shape_amounts`).
 pub const SHAPE_AMOUNT_CHANGED: &str = "Face in the game changed since this model was prepared: the blink or the mouth made from your model's shape key was made for another angle than the one chosen now. Open Prepare model and click Prepare model again.";
@@ -2288,16 +2543,28 @@ pub fn check_shape_amounts(project: &Project, blinks: &[f64], jaw: Option<f64>) 
     }
     let Ok(raw) = fs::read(&project.preparation_report) else { return Ok(()) };
     let Ok(receipt) = serde_json::from_slice::<serde_json::Value>(&raw) else { return Ok(()) };
-    shape_amounts_match(&receipt, blinks, jaw).then_some(()).ok_or_else(|| invalid(SHAPE_AMOUNT_CHANGED))
+    shape_amounts_match(|audit| receipt.get(audit), blinks, jaw).then_some(()).ok_or_else(|| invalid(SHAPE_AMOUNT_CHANGED))
 }
-/// `check_shape_amounts` on a receipt read as JSON (its audits at the top level).
-pub fn shape_amounts_match(receipt: &serde_json::Value, blinks: &[f64], jaw: Option<f64>) -> bool {
-    let made = |(audit, field): (&str, &str)| receipt.get(audit).filter(|a| a.get("kept").and_then(serde_json::Value::as_bool) != Some(true)).and_then(|a| a.get(field)).and_then(serde_json::Value::as_f64);
+/// `check_shape_amounts` on the audits of a receipt (`audit`: one by its name).
+pub fn shape_amounts_match<'a>(audit: impl Fn(&str) -> Option<&'a serde_json::Value>, blinks: &[f64], jaw: Option<f64>) -> bool {
+    let made = |(name, field): (&str, &str)| audit(name).filter(|a| a.get("kept").and_then(serde_json::Value::as_bool) != Some(true)).and_then(|a| a.get(field)).and_then(serde_json::Value::as_f64);
     let same = |made: f64, played: f64| (made - played).abs() < 1e-6;
     made(SHAPE_AUDITS[0]).is_none_or(|made| blinks.iter().all(|&played| same(made, played)))
         && made(SHAPE_AUDITS[1]).is_none_or(|made| jaw.is_none_or(|played| same(made, played)))
 }
 pub fn check_handoff(project: &Project) -> Result<()> {
+    check_handoff_read(project, &Reads::All)
+}
+/// `check_handoff` for an answer that nobody asked for: it downloads no file that a cloud storage
+/// keeps online, and gives the ones it left out: with any, it can tell neither that the model is up
+/// to date nor that it is not. Everything else is refused as there. A file is read again only when
+/// its size or modified time is another one.
+pub fn check_handoff_from_disk(project: &Project) -> Result<crate::own_file::Unread> {
+    let reads = Reads::from_disk();
+    check_handoff_read(project, &reads)?;
+    Ok(reads.unread())
+}
+fn check_handoff_read(project: &Project, reads: &Reads) -> Result<()> {
     let selection = provenance::customization_selection(project)?;
     if project.model_input_mode == ModelInputMode::Prepared
         && selection.props.is_empty()
@@ -2312,7 +2579,8 @@ pub fn check_handoff(project: &Project) -> Result<()> {
             "Prepare this humanoid and accept its review before Analyze / Build.",
         ));
     }
-    let receipt: Receipt = load(Path::new(&project.preparation_report))?;
+    let receipt = project_receipt(Path::new(&project.preparation_report))?;
+    crate::choices::check_model_file(project, &receipt, reads)?;
     check_fit_unchanged(&receipt, &project.preparation_options)?;
     if receipt.prepared.algorithm_audits.contains_key(crate::own_arms::AUDIT) {
         own_arms_plan(project)?;
@@ -2323,9 +2591,9 @@ pub fn check_handoff(project: &Project) -> Result<()> {
     if kept_choices(&receipt.options) != kept_choices(&project.preparation_options) {
         return Err(invalid("The moving-part choices changed since this model was prepared. Open Prepare model and click Prepare model again before building."));
     }
-    provenance::check_clothing_selection(project, receipt.clothing_selection.as_ref())?;
-    provenance::check_customization_selection(project, &receipt.geometry_customization)?;
-    provenance::check_weapon_file_selection(&project.preparation_options, receipt.weapon_file_selection.as_ref())?;
+    provenance::check_clothing_read(project, receipt.clothing_selection.as_ref(), reads)?;
+    provenance::check_customization_read(project, &receipt.geometry_customization, reads)?;
+    provenance::check_weapon_file_read(&project.preparation_options, receipt.weapon_file_selection.as_ref(), reads)?;
     if ![REST_POLICY, crate::following::POLICY, crate::fitting::PROPORTIONS_POLICY, crate::weapon::POLICY]
         .contains(&receipt.prepared.rest_alignment.policy.as_str())
     {
@@ -2337,25 +2605,29 @@ pub fn check_handoff(project: &Project) -> Result<()> {
     if receipt.target_model != project.original_model {
         return Err(invalid(HERO_CHANGED));
     }
-    same_hash(
-        Path::new(&project.dmx),
-        &receipt.dmx_sha256,
-        PREPARED_CHANGED,
-    )
+    // After the changes that need the model file read again: these need only Prepare model.
+    crate::choices::check(project, &receipt, &project.preparation_options)?;
+    check_gun_choices(project, &receipt, &project.preparation_options)?;
+    let Some(found) = reads.digest(Path::new(&project.dmx)) else { return Ok(()) };
+    let found = found.map_err(|e| invalid(format!("{PREPARED_MISSING}\n{}: {e}", project.dmx)))?;
+    if found != receipt.dmx_sha256 {
+        return Err(invalid(PREPARED_CHANGED));
+    }
+    Ok(())
 }
 pub fn resume(project: &Project) -> Result<(Analysis, PreparationResult, Receipt)> {
     let path = Path::new(&project.preparation_report);
-    let report: Receipt = load(path)?;
+    let report = project_receipt(path)?;
     if report.target_model != project.original_model {
         return Err(invalid(HERO_CHANGED));
     }
+    let mut analysis: Analysis = saved_check(path, &report.analysis_path)?;
     let analysis_path = asset_paths::resolve(
         &path
             .parent()
             .unwrap_or(Path::new("."))
             .join(&report.analysis_path),
     )?;
-    let mut analysis: Analysis = load(&analysis_path)?;
     if analysis.target_model != project.original_model {
         return Err(invalid(HERO_CHANGED));
     }
@@ -2371,6 +2643,13 @@ pub fn resume(project: &Project) -> Result<(Analysis, PreparationResult, Receipt
         )
     }
     analysis.source = moved(&root.join("source"), &analysis.source)?;
+    // A check of an earlier version did not write them down; its staging record has them.
+    if analysis.source_files.is_none() {
+        analysis.source_files = provenance::source_proof(Path::new(&analysis.source_original), Path::new(&analysis.source)).ok();
+    }
+    if analysis.own_model_file.is_none() {
+        analysis.own_model_file = crate::own_file::of_check(&analysis);
+    }
     if let Some(c) = &mut analysis.clothing {
         c.source = moved(&root.join("clothing"), &c.source)?;
     }
@@ -2391,8 +2670,59 @@ pub fn resume(project: &Project) -> Result<(Analysis, PreparationResult, Receipt
         own_arms: own_arms_summary(&report.prepared.algorithm_audits, path),
         own_arms_fallback: own_arms_fallback(&report.prepared.algorithm_audits),
         face_reach: face_reach(&report.prepared.algorithm_audits),
+        mouth_kept: mouth_kept(&report.prepared.algorithm_audits),
     };
     Ok((analysis, result, report))
+}
+/// How `inspect` begins the note that it turned a model lying down upright by itself.
+const TURNED_BY_ITSELF: &str = "The source was not standing upright, so it was rotated";
+/// The orientation that the check in the folder `root` was asked for; `used` is the one it used. A check of an earlier
+/// version (without `checked_with`) has it in the job of its first look at the file. Where that is gone, it is the one used,
+/// or none where the check says that the app turned the model by itself: those versions did so only then.
+pub(crate) fn asked_of(root: &Path, checked: Option<&CheckedWith>, used: [f64; 3], notes: &[String]) -> [f64; 3] {
+    if let Some(checked) = checked {
+        return checked.rotation;
+    }
+    match first_job_turn(root) {
+        Some(turn) => turn,
+        None if notes.iter().any(|note| note.starts_with(TURNED_BY_ITSELF)) => [0.; 3],
+        None => used,
+    }
+}
+/// The orientation in the job of the first look at the model file, of the check in the folder `root`.
+fn first_job_turn(root: &Path) -> Option<[f64; 3]> {
+    #[derive(Deserialize)]
+    struct Job { rotation: [f64; 3] }
+    load::<Job>(&root.join("analysis").join("job.json")).ok().map(|job| job.rotation)
+}
+/// The orientation asked for of the check that the preparation with the receipt `report` was made from (`asked_of`), zeros
+/// for none; also where that check (`analysis.json`) is missing or damaged and the records beside it still tell. `None`
+/// where they do not.
+pub fn turn_of_check(report: &Path) -> Option<[f64; 3]> {
+    #[derive(Deserialize)]
+    struct Report { analysis_path: String }
+    #[derive(Deserialize)]
+    struct Asked { checked_with: CheckedWith }
+    #[derive(Deserialize)]
+    struct Saved { rotation: [f64; 3], #[serde(default)] checked_with: Option<CheckedWith>, analysis: Notes }
+    #[derive(Deserialize)]
+    struct Notes { #[serde(default)] warnings: Vec<String> }
+    let path = load::<Report>(report).ok()?.analysis_path;
+    let root = asset_paths::resolve(report.parent()?.join(&path).parent()?).ok()?;
+    if let Ok(saved) = saved_check::<Saved>(report, &path) {
+        return Some(asked_of(&root, saved.checked_with.as_ref(), saved.rotation, &saved.analysis.warnings));
+    }
+    // One that is damaged may still hold this part.
+    saved_check::<Asked>(report, &path).ok().map(|saved| saved.checked_with.rotation).or_else(|| first_job_turn(&root))
+}
+/// `turn_of_check` for the check behind the project's prepared model, where the project says no orientation of its own
+/// (`source_rotation`, which earlier versions did not write). `None` for no turn, and where the records do not tell.
+pub fn asked_turn(project: &Project) -> Option<[f64; 3]> {
+    if project.model_input_mode == ModelInputMode::Prepared || project.preparation_report.is_empty()
+        || project.preparation_options.values.get("source_rotation").is_some_and(|turn| !turn.is_null()) {
+        return None;
+    }
+    turn_of_check(Path::new(&project.preparation_report)).filter(|turn| *turn != [0.; 3])
 }
 pub fn required_prop_meshes(project: &Project) -> Result<Vec<String>> {
     let selection = provenance::customization_selection(project)?;
@@ -2403,7 +2733,7 @@ pub fn required_prop_meshes(project: &Project) -> Result<Vec<String>> {
         return Ok(vec![]);
     }
     check_handoff(project)?;
-    let receipt: Receipt = load(Path::new(&project.preparation_report))?;
+    let receipt = project_receipt(Path::new(&project.preparation_report))?;
     if (!selection.props.is_empty() && receipt.attached_prop_meshes.is_empty())
         || receipt.attached_prop_meshes.iter().any(String::is_empty)
     {
@@ -2414,6 +2744,69 @@ pub fn required_prop_meshes(project: &Project) -> Result<Vec<String>> {
     Ok(receipt.attached_prop_meshes)
 }
 
+#[cfg(all(test, windows))]
+mod long_copies {
+    use super::*;
+    use deadlock_core::process::{CommandSpec, ProcessResult, ToolExecutor};
+    struct Never;
+    impl ToolExecutor for Never {
+        fn run(&self, _: &CommandSpec) -> deadlock_core::Result<ProcessResult> { unreachable!() }
+    }
+    /// The message of a copy that Blender could not open: which file, and both numbers; the sentence before follows.
+    #[test]
+    fn a_copy_too_long_for_blender_names_the_chosen_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let service = PreparationService::new(temp.path().into(), BlenderBridge { executable: "blender.exe".into(), executor: std::sync::Arc::new(Never) });
+        let home = asset_paths::resolve(temp.path()).unwrap();
+        let folder = home.join("w".repeat(240 - home.display().to_string().len() - 1));
+        let name = format!("{}.fbx", "n".repeat(20));
+        fs::write(temp.path().join(&name), b"model").unwrap();
+        // A glTF whose data file gets the long path.
+        fs::create_dir_all(temp.path().join("d")).unwrap();
+        fs::write(temp.path().join("d").join("0123456789012.bin"), b"0000").unwrap();
+        fs::write(temp.path().join("a.gltf"), r#"{"asset":{"version":"2.0"},"buffers":[{"byteLength":4,"uri":"d/0123456789012.bin"}]}"#).unwrap();
+        use source::Chosen::*;
+        for (chosen, file, used) in [(Model, "the model file", "a file of the model"), (Gun, "the gun file", "a file of the gun"), (Garment, "the garment file", "a file of the added garment"), (Prop(2), "the file of attached prop 2", "a file of attached prop 2")] {
+            for (source, what, copy, units) in [(name.as_str(), file, name.as_str(), 265), ("a.gltf", used, "0123456789012.bin", 260)] {
+                let error = service.stage(temp.path().join(source).to_str().unwrap(), &folder, chosen).unwrap_err();
+                let crate::Error::Core(deadlock_core::CoreError::Integrity(said)) = error else { panic!("{error:?}") };
+                let (message, details) = said.split_once('\n').unwrap();
+                assert_eq!(message, format!("The path of {what} ({copy}) is too long for Blender: it would have {units} characters in the workspace, and Blender opens only paths shorter than 260."));
+                assert!(details.contains(copy) && details.contains(&format!("its path there would be {units} characters, and Blender can only open paths shorter than 260")), "{details}");
+            }
+        }
+    }
+    /// An MMD file is opened where it is: its own path is the one named.
+    #[test]
+    fn an_mmd_file_on_a_path_too_long_for_blender_is_named() {
+        let temp = tempfile::tempdir().unwrap();
+        let service = PreparationService::new(temp.path().into(), BlenderBridge { executable: "blender.exe".into(), executor: std::sync::Arc::new(Never) });
+        let home = asset_paths::resolve(temp.path()).unwrap();
+        let folder = home.join("m".repeat(252 - home.display().to_string().len() - 1));
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("gun.pmx");
+        fs::write(&file, b"PMX ").unwrap();
+        let error = service.stage(file.to_str().unwrap(), &home.join("w"), source::Chosen::Gun).unwrap_err();
+        let crate::Error::Core(deadlock_core::CoreError::Integrity(said)) = error else { panic!("{error:?}") };
+        let (message, details) = said.split_once('\n').unwrap();
+        assert_eq!(message, "The path of the gun file (gun.pmx) is too long for Blender: it has 260 characters, and Blender opens only paths shorter than 260.");
+        assert!(details.starts_with("The model file ") && details.contains("its path is 260 characters"), "{details}");
+        // Blender opens it where it is: the Workspace folder changes nothing.
+        assert!(details.ends_with(r"Move the model's folder to a shorter path, for example C:\Models.") && !details.contains("Workspace"), "{details}");
+    }
+    /// Blender writes a copy of a .blend under a name one character longer first.
+    #[test]
+    fn a_blend_copy_leaves_room_for_the_name_blender_writes() {
+        let temp = tempfile::tempdir().unwrap();
+        let service = PreparationService::new(temp.path().into(), BlenderBridge { executable: "blender.exe".into(), executor: std::sync::Arc::new(Never) });
+        let home = asset_paths::resolve(temp.path()).unwrap();
+        fs::write(temp.path().join("a.blend"), b"BLENDER-v").unwrap();
+        // 259 characters for the copy itself.
+        let folder = home.join("w".repeat(251 - home.display().to_string().len() - 1));
+        let error = service.stage(temp.path().join("a.blend").to_str().unwrap(), &folder, source::Chosen::Model).unwrap_err().to_string();
+        assert!(error.contains("(a.blend) is too long for Blender: it would have 260 characters"), "{error}");
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2546,6 +2939,7 @@ mod tests {
             two_sided: on,
             color_alpha: on,
             sheets: None,
+            corrected_leg_fit: None,
         };
         let off = serde_json::to_value(request(false)).unwrap();
         for key in ["plain_metal", "two_sided", "color_alpha", "knees_from_joints", "drape_fans", "thigh_twist", "hip_helpers", "hip_blend"] {

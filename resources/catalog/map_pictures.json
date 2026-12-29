@@ -1383,6 +1383,9 @@
    "width": 512,
    "height": 256,
    "crc32": "f773b8b1",
+   "other_crc32": [
+    "092f95cb"
+   ],
    "companions": [
     {
      "input": "g_tNormalRoughness",
@@ -1394,8 +1397,8 @@
    "pictures": [
     {
      "id": "hideout_cozy_helper_book/1",
-     "label_en": "Picture book \"E is for Elephant\"",
-     "label_zh": "图画书“E is for Elephant”",
+     "label_en": "Picture book \"E is for Elephant\", in winter \"F is for Festive\"",
+     "label_zh": "图画书“E is for Elephant”，冬季为“F is for Festive”",
      "rect": [
       0,
       3,

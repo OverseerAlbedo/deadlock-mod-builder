@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from './models';
 
@@ -12,12 +12,16 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({open:mocks.open,save:mocks.save,ask
 vi.mock('@tauri-apps/api/event', () => ({listen:vi.fn(async () => vi.fn())}));
 vi.mock('@tauri-apps/api/window', () => ({getCurrentWindow:() => ({onDragDropEvent:async () => vi.fn(),onCloseRequested:async () => vi.fn(),destroy:vi.fn()})}));
 // Model preparation is its own page with its own tests; here only how it reports back.
-vi.mock('./preparation/PreparationPage', () => ({PreparationPage:({operate,next}:{operate:(label:string,operation:()=>Promise<unknown>,canCancel?:boolean)=>Promise<unknown>;next?:()=>void}) => <div>
+vi.mock('./preparation/PreparationPage', () => ({PreparationPage:({operate,next}:{operate:(label:string,operation:()=>Promise<unknown>,canCancel?:boolean)=>Promise<unknown>;next?:(notes?:string[])=>void}) => <div>
+  <button onClick={() => void operate('Your model could not be prepared',async()=>{next?.(["The material choices and Physics & preview settings of the project this copy was made from could not be carried over: that project's preparation report (C:\\first\\report.json) is missing or cannot be read. This happens when that project's stored data was cleared or the copy comes from another computer. Check Appearance & weapons → Materials and Physics & preview."]);},true)}>Stub prepare copy</button>
   <button onClick={() => void operate('Your model could not be prepared',async()=>{next?.();},true)}>Stub prepare</button>
   <button onClick={() => void operate('Your model could not be prepared',async()=>{throw {kind:'tool',message:'Blender stopped',details:'Traceback: worker.py line 9'};},true)}>Stub prepare fails</button>
 </div>}));
 import { App } from './App';
 import { inspected, reviewedProject } from './build/testFixtures';
+import { setLanguage } from './i18n';
+import { EFFECTS_UNREAD } from './extras/effectTypes';
+import { gameFileHeldAtWork, HELD_CHINESE, HELD_REASON, HELD_STEPS, HELD_STEPS_CHINESE } from './extras/gameFileHeld';
 
 const settings: Settings = {steam:'',deadlock:'',pak:'',csdk:'',resourcecompiler:'',cswin:'',cswin_resourcecompiler:'',model_backend:'auto',model_game:'',model_format:'auto',optional_cs2:'',source2viewer:'',vpk_tool:'',vpk_backend:'builtin',ag2_adapter:'',workspace:'',last_project:'',blender:''};
 const built = {prepared:null,compiled:true,vpk:'C:\\Out\\pak09_dir.vpk',installed:'C:\\Deadlock\\game\\citadel\\addons\\pak09_dir.vpk',manifest:null};
@@ -82,6 +86,17 @@ describe('A failure', () => {
     fireEvent.click(within(full).getByRole('button',{name:'Open Logs'}));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('heading',{name:'Logs'})).toBeInTheDocument();
+  });
+  it('says what stopped it where the message is general and no help comes with it', async () => {
+    const reason = 'Choose an existing target bone for the prop.', general = {kind:'validation',message:'Preparation could not be completed',details:reason};
+    const column = () => document.querySelector<HTMLElement>('.notice-list')!, whole = () => { fireEvent.click(screen.getByRole('button',{name:'Show details'})); return screen.getByRole('alert'); };
+    await analyzed(); mocks.buildProject.mockRejectedValueOnce(general); await buildMod(); await screen.findByRole('alert');
+    await waitFor(()=>expect(column()).toHaveTextContent(reason)); const full = whole(); expect(within(full).getByText(reason)).toBeVisible(); expect(within(full).getByText(reason).closest('details')).toBeNull();
+    fireEvent.click(within(full).getByRole('button',{name:'Dismiss'}));
+    // With help its cause and steps say it; a message that is the whole reason is not said twice.
+    mocks.buildProject.mockRejectedValueOnce({...failure,message:'The tool stopped',details:'only technical'}); await buildMod(); await screen.findByRole('alert'); await waitFor(()=>expect(column()).toHaveTextContent('The tool stopped')); expect(column()).not.toHaveTextContent('only technical');
+    mocks.buildProject.mockRejectedValueOnce({kind:'validation',message:'The slot is in use',details:'Integrity check failed: The slot is in use'}); await buildMod(); await waitFor(()=>expect(screen.getByRole('alert')).toHaveTextContent('The slot is in use'));
+    expect(column()).not.toHaveTextContent('Integrity check failed'); expect(whole().querySelector('.error-cause')).toBeNull();
   });
   it('opens the whole error from the line, and both close', async () => {
     await analyzed();
@@ -283,6 +298,7 @@ describe('Operation results', () => {
   });
   it('the detail-level box is both in its row on Build & install and on Mesh mapping, one choice with Undo and the unsaved mark', async () => {
     const unacknowledged = {...structuredClone(reviewedProject), review_lods:false};
+    mocks.newProject.mockResolvedValueOnce({path:null,project:structuredClone(unacknowledged)});
     mocks.inspectProject.mockResolvedValueOnce({project:unacknowledged,report:{...inspected,needs_review:true}});
     mocks.buildProject.mockImplementation(async project => ({project,path:'C:\\P\\mod.dmb.json',result:built}));
     const row = () => screen.getByText(/detail-level strategy/).closest('li')!;
@@ -357,12 +373,13 @@ describe('Operation results', () => {
     fireEvent.click(screen.getByRole('button',{name:'Analyze project'}));
     await screen.findByText('Ready to build',{exact:true});
     expect(screen.queryByRole('heading',{name:'The last build found something that still needs a choice'})).toBeNull();
-    expect(screen.getByRole('button',{name:'Build mod'})).toBeEnabled();
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Build mod'})).toBeEnabled());
   });
   it('Install: installed and failed', async () => {
     await start(); nav('Build & install');
     mocks.open.mockResolvedValue('C:\\Out\\pak09_dir.vpk');
     mocks.installProject.mockResolvedValueOnce({path:'C:\\Deadlock\\game\\citadel\\addons\\pak09_dir.vpk',tags:'Hero tags: the app\'s shared package pak02_dir.vpk now holds the tag words of the installed mods.'});
+    fireEvent.click(screen.getByRole('tab',{name:/^Developer \/ compiler tools/}));
     fireEvent.click(screen.getByRole('button',{name:'Choose VPK to validate and install…'}));
     await waitFor(()=>expect(rows()).toEqual(['Success: Mod installed']));
     expect(await screen.findByText('VPK validated and installed.')).toBeInTheDocument();
@@ -373,6 +390,89 @@ describe('Operation results', () => {
     await waitFor(()=>expect(screen.getByRole('button',{name:'Choose VPK to validate and install…'})).toBeEnabled());
     fireEvent.click(screen.getByRole('button',{name:'Choose VPK to validate and install…'}));
     await waitFor(()=>expect(rows()).toEqual(['Error: Installation failed','Success: Mod installed']));
+  });
+  describe('the lines about the app’s own files after a build or an install', () => {
+    const left = (file: string) => `${EFFECTS_UNREAD}. The app's ${file} was left as it is.`;
+    const REFUSED = {
+      tags: { line: "Hero tags are not applied: The game's hero definitions could not be read, so the app's shared package was left as it is.", en: 'The hero tags are not applied yet.', zh: '英雄标签尚未应用。', where: /rebuild the tags file under Installed mods on Build & install/, extras: false },
+      items: { line: `Item changes are not applied: ${left('items file')}`, en: 'The item changes are not applied yet.', zh: '物品更改尚未应用。', where: /Apply them again on Extras → Items\./, extras: true },
+      maps: { line: `Map texture changes are not applied: ${left('map textures file')}`, en: 'The map texture changes are not applied yet.', zh: '地图纹理更改尚未应用。', where: /Apply them again on Extras → Map textures\./, extras: true },
+    };
+    const FINE = {
+      tags: "Hero tags: the app's shared package pak02_dir.vpk now holds the tag words of the installed mods.",
+      items: "Items: the app's items file pak99_dir.vpk now holds 1 item picture and 0 item names of Sample.",
+      maps: "Map textures: the app's map textures file pak98_dir.vpk now holds 1 map picture on 1 sheet of Sample.",
+    };
+    async function build(lines: Record<string, string>) {
+      await analyzed();
+      mocks.buildProject.mockResolvedValue({project:reviewedProject,path:'C:\\P\\vindicta.dmb.json',result:built,...lines});
+      await buildMod();
+      fireEvent.click(await inList().findByRole('button',{name:/Build completed/}));
+    }
+    async function install(lines: Record<string, string>) {
+      await start(); nav('Build & install'); mocks.open.mockResolvedValue('C:\\Out\\pak09_dir.vpk');
+      mocks.installProject.mockResolvedValueOnce({path:'C:\\Deadlock\\game\\citadel\\addons\\pak09_dir.vpk',...lines});
+      fireEvent.click(screen.getByRole('tab',{name:/^Developer \/ compiler tools/})); fireEvent.click(screen.getByRole('button',{name:'Choose VPK to validate and install…'}));
+      fireEvent.click(await inList().findByRole('button',{name:/Mod installed/}));
+    }
+    const kinds = Object.keys(REFUSED) as (keyof typeof REFUSED)[];
+
+    it.each(kinds.flatMap(kind => [['build', kind], ['install', kind]] as const))('a %s with refused %s is a warning that says which, why, what to do and where, in both languages', async (operation, kind) => {
+      const { line, en, zh, where, extras } = REFUSED[kind];
+      await (operation === 'build' ? build : install)({ ...FINE, [kind]: line });
+      const title = operation === 'build' ? 'Build completed' : 'Mod installed';
+      expect(rows()).toContain(`Warning: ${title}`); expect(rows()).not.toContain(`Success: ${title}`);
+      const list = document.querySelector('.sidebar-notifications')!;
+      expect(list).toHaveTextContent(`${en} Some of the game’s files could not be read, for example because the game is being updated.`);
+      expect(list.textContent).toMatch(where);
+      expect(inList().getByText(HELD_STEPS[0])).toBeInTheDocument();
+      // The other two went through, as before.
+      for (const other of kinds.filter(name => name !== kind)) expect(inList().getByText(FINE[other])).toBeInTheDocument();
+      expect(list).not.toHaveTextContent(line);
+      expect(inList().getByRole('button',{name:'Open Build & install'})).toBeInTheDocument();
+      expect(Boolean(inList().queryByRole('button',{name:'Open Extras'}))).toBe(extras);
+      await act(async () => { await setLanguage('zh-CN'); });
+      try { expect(list).toHaveTextContent(`${zh}${HELD_CHINESE}`); expect(list).toHaveTextContent(HELD_STEPS_CHINESE[0]); expect(list).not.toHaveTextContent(/not applied|could not be read|Steam has finished|Apply them|rebuild/); }
+      finally { await act(async () => { await setLanguage('en'); }); }
+    });
+
+    it.each([['items', ['items']], ['maps', ['maps']], ['items', ['items', 'maps']]] as const)('Open Extras opens the tab %s when %j were not applied', async (tab, refused) => {
+      await install({ ...FINE, ...Object.fromEntries(refused.map(kind => [kind, REFUSED[kind].line])) });
+      fireEvent.click(inList().getByRole('button',{name:'Open Extras'}));
+      await waitFor(() => expect(document.getElementById(`extras-tab-${tab}`)).toHaveAttribute('aria-selected','true'));
+    });
+
+    it('all three refused say the steps once; another reason stands as it came; Open Extras opens it', async () => {
+      await build({ tags: 'Hero tags are not applied: The addons folder is full', items: REFUSED.items.line, maps: REFUSED.maps.line });
+      expect(document.querySelector('.sidebar-notifications')).toHaveTextContent('The hero tags are not applied yet. The addons folder is full');
+      expect(inList().getAllByText(HELD_STEPS[0])).toHaveLength(1);
+      fireEvent.click(inList().getByRole('button',{name:'Open Extras'}));
+      expect(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Extras'})).toHaveAttribute('aria-current','page');
+    });
+
+    it('another reason alone comes without the steps of unread game files', async () => {
+      await install({ items: 'Item changes are not applied: The addons folder is full' });
+      expect(rows()).toContain('Warning: Mod installed');
+      expect(inList().getByText(/The addons folder is full/)).toBeInTheDocument();
+      expect(inList().queryByText(HELD_STEPS[0])).toBeNull();
+    });
+
+    it('all three fine: a success with the same lines and the same button', async () => {
+      await build(FINE);
+      expect(rows()).toContain('Success: Build completed');
+      const body = inList().getByText(FINE.tags).parentElement!;
+      expect([...body.querySelectorAll('p')].map(line => line.textContent)).toEqual(['Vindicta Balanced', 'The mod was built and installed in the game as pak09_dir.vpk.', FINE.tags, FINE.items, FINE.maps, 'Output: C:\\Out\\pak09_dir.vpk']);
+      expect([...body.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Open Build & install']);
+      expect(body.querySelector('.error-help')).toBeNull();
+    });
+
+    it('says what each file holds now in Chinese in the Chinese interface', async () => {
+      await install({ items: "Items: no item change is applied now, so the app's items file was removed.", maps: FINE.maps });
+      expect(rows()).toContain('Success: Mod installed');
+      await act(async () => { await setLanguage('zh-CN'); });
+      try { expect(screen.getByText('物品：现在没有应用任何物品更改，因此应用的物品文件已移除。')).toBeInTheDocument(); expect(screen.getByText('地图纹理：本应用的地图纹理文件 pak98_dir.vpk 现在包含 Sample 的 1 张地图图片，分布在 1 张图集上。')).toBeInTheDocument(); expect(screen.queryByText(FINE.maps)).toBeNull(); }
+      finally { await act(async () => { await setLanguage('en'); }); }
+    });
   });
   it('Validate and install this VPK: the last build reads installed at the top and in its summary', async () => {
     await analyzed();
@@ -387,6 +487,13 @@ describe('Operation results', () => {
     await waitFor(()=>expect(screen.getByRole('status',{name:'Last completed build'}).textContent).toContain('pak09_dir.vpk · installed'));
     expect(screen.queryByText('Not installed')).toBeNull();
     expect(screen.queryByRole('button',{name:'Validate and install this VPK'})).toBeNull();
+  });
+  it('Prepare model: opens the notification that says a copy\'s choices were not carried over', async () => {
+    await start(); nav('Prepare model');
+    fireEvent.click(screen.getByRole('button',{name:'Stub prepare copy'}));
+    await waitFor(()=>expect(rows()).toEqual(['Warning: Model prepared']));
+    expect(screen.getByRole('heading',{name:'Appearance & weapons'})).toBeInTheDocument();
+    expect(inList().getByText(/^The material choices and Physics & preview settings of the project this copy was made from could not be carried over: that project's preparation report \(C:\\first\\report\.json\) is missing or cannot be read\.$/)).toBeInTheDocument();
   });
   it('Prepare model: prepared and failed', async () => {
     await start(); nav('Prepare model');
@@ -403,7 +510,7 @@ describe('Operation results', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Blender stopped');
   });
   it('Test my setup: passed, and failed naming the failed step', async () => {
-    await start(); nav('Settings'); fireEvent.click(within(screen.getByRole('navigation',{name:'Settings sections'})).getByRole('button',{name:'Folders and tools'}));
+    await start(); nav('Settings'); fireEvent.click(within(screen.getByRole('tablist',{name:'Settings sections'})).getByRole('tab',{name:/^Folders and tools(\s|$)/}));
     mocks.testSetup.mockResolvedValueOnce({passed:true,steps:[{name:'Paths in Settings',passed:true,detail:'All good.'}]});
     fireEvent.click(screen.getByRole('button',{name:'Test my setup'}));
     await waitFor(()=>expect(rows()).toEqual(['Success: Setup test passed']));
@@ -437,5 +544,51 @@ describe('Operation results', () => {
     await waitFor(()=>expect(screen.getByRole('button',{name:'Build mod'})).toBeEnabled());
     expect(rows()).toHaveLength(20);
     expect(rows().every(row => row === 'Error: Build failed')).toBe(true);
+  });
+});
+
+// The answer is a stand-in here; unread_game_files.rs makes it with the real commands.
+describe('A game file that could not be read', () => {
+  afterEach(async () => { await act(() => setLanguage('en')); });
+  /** The whole error on the page and its notification: the app's sentence and the steps, no way to Extras, and the reason in the details' second line only under Technical details. */
+  async function said(step: RegExp) {
+    fireEvent.click(await screen.findByRole('button',{name:'Show details'}));
+    const places = () => [screen.getByRole('alert'), screen.getByRole('region',{name:/^(Notifications|通知)$/})];
+    const check = (message: string, steps: string[]) => { for (const place of places()) {
+      expect(place).toHaveTextContent(message);
+      expect(within(place).queryByRole('button',{name:/Extras|附加内容/})).toBeNull();
+      const drawn = place.cloneNode(true) as HTMLElement; drawn.querySelectorAll('details').forEach(part => part.remove());
+      expect(drawn).not.toHaveTextContent(HELD_REASON); expect(drawn).not.toHaveTextContent('names no name picture');
+    } for (const line of steps) expect(within(places()[0]).getByText(line)).toBeInTheDocument(); };
+    expect(screen.getByRole('alert')).toHaveTextContent(step);
+    check(EFFECTS_UNREAD, HELD_STEPS);
+    await act(() => setLanguage('zh-CN'));
+    check(HELD_CHINESE, HELD_STEPS_CHINESE);
+    for (const place of places()) { const drawn = place.cloneNode(true) as HTMLElement; drawn.querySelectorAll('details').forEach(part => part.remove()); expect(drawn).not.toHaveTextContent(EFFECTS_UNREAD); }
+    await act(() => setLanguage('en'));
+  }
+  it('Analyze: says so, and the project can be analyzed again', async () => {
+    await start(); nav('Build & install');
+    mocks.inspectProject.mockRejectedValueOnce(gameFileHeldAtWork());
+    fireEvent.click(screen.getByRole('button',{name:'Analyze project'}));
+    await said(/analysis/i);
+    expect(screen.getByRole('button',{name:'Analyze project'})).toBeEnabled();
+    expect(screen.queryByText('Ready to build',{exact:true})).toBeNull();
+  });
+  it('Build: says so, and the list of the last analysis still allows the next build', async () => {
+    await analyzed();
+    mocks.buildProject.mockRejectedValueOnce(gameFileHeldAtWork());
+    await buildMod();
+    await said(/Build failed/);
+    expect(screen.getByRole('button',{name:'Build mod'})).toBeEnabled();
+  });
+  it('Install: says so, and nothing reads installed', async () => {
+    await start(); nav('Build & install');
+    mocks.open.mockResolvedValue('C:\\Out\\pak09_dir.vpk');
+    mocks.installProject.mockRejectedValueOnce(gameFileHeldAtWork());
+    fireEvent.click(screen.getByRole('tab',{name:/^Developer \/ compiler tools/}));
+    fireEvent.click(screen.getByRole('button',{name:'Choose VPK to validate and install…'}));
+    await said(/Installation failed/);
+    expect(rows()).toEqual(['Error: Installation failed']);
   });
 });

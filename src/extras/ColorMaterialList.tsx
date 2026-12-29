@@ -5,12 +5,14 @@
  * light that material; `pointed` marks the row of the part the pointer is on in the 3D view. */
 import { useEffect, useId, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { ExtraIcon } from "./Icons";
+import { GameChangedList } from "./GameChanged";
 import { useVisible } from "./media";
 import { changeSummary, type ColorMaterial, type ColorMode, type Rgb } from "./colorAdapter";
 import { cssColor } from "./colorMath";
 import { rangeSwatches } from "./ColorRangeCard";
 import { m, t, tc, tp, useT } from "../i18n";
 import { ReachBadge } from "../components/ReachBadge";
+import { Explain, useExplanations } from "../studio/Explanations";
 import { rowBadge } from "../components/reach";
 // i18n-area: colors
 
@@ -23,7 +25,7 @@ export const WEAPON_AND_BODY = m("Used by the weapon and the body");
 export const onWeaponAndBody = (id: string, weapon?: WeaponMaterials) => Boolean(weapon?.weapon.has(id) && weapon.body.has(id));
 /** The state pills; a material other models use shows the "Also used" badge instead (`MATERIAL_BADGE`). */
 export const STATE_PILLS: Record<ColorMaterial["state"], string> = {
-  changed: m("Changed"), paused: m("Paused"), shared: "", "view-only": m("View only"), missing: m("Unavailable"), original: "",
+  changed: m("Changed"), "game-changed": m("Changed by a game update"), paused: m("Paused"), shared: "", "view-only": m("View only"), missing: m("Unavailable"), original: "",
 };
 /** The badge of a material the game's data names for other models (reach table, `hero_materials`). */
 export const MATERIAL_BADGE = rowBadge("hero_materials", "proven");
@@ -75,7 +77,7 @@ function Thumbnail({ material, url, seen }: { material: ColorMaterial; url: stri
   );
 }
 
-export function ColorMaterialList({ materials, mode, selected, select, filter: chosen, setFilter, query, setQuery, thumbnails, seen, empty, point, pointed, weapon }: {
+export function ColorMaterialList({ materials, mode, selected, select, filter: chosen, setFilter, query, setQuery, thumbnails, seen, empty, point, pointed, weapon, keep, disabled = false }: {
   materials: ColorMaterial[]; mode: ColorMode; selected: string; select: (id: string) => void;
   /** The weapon's materials; the Weapon filter shows only when one of the listed materials is one. */
   weapon?: WeaponMaterials;
@@ -87,13 +89,19 @@ export function ColorMaterialList({ materials, mode, selected, select, filter: c
   thumbnails: Record<string, string>; seen: (id: string) => void;
   /** Shown instead of the rows (loading, no catalog …). */
   empty?: ReactNode;
+  /** Keeps every color whose material a game update changed. */
+  keep?: (ids: string[]) => void;
+  disabled?: boolean;
 }) {
   const t = useT();
+  // How pointing works: in Full the line under the list; in Short its "?" ends the list's title line.
+  const short = useExplanations()[0] === "short";
   const weaponCount = weapon ? materials.filter((m) => weapon.weapon.has(m.id)).length : 0;
   const filter: ListFilter = chosen === "weapon" && !weaponCount ? "all" : chosen;
   const groups = useMemo(() => visibleGroups(materials, filter, query, weapon), [materials, filter, query, weapon]);
   const flat = groups.flatMap((group) => group.items);
   const changed = materials.filter((m) => m.values).length;
+  const gameChanged = materials.filter((m) => m.state === "game-changed").map((m) => m.id);
   const prefix = useId();
   const box = useRef<HTMLDivElement>(null);
   const optionId = (id: string) => `${prefix}-${flat.findIndex((m) => m.id === id)}`;
@@ -118,10 +126,11 @@ export function ColorMaterialList({ materials, mode, selected, select, filter: c
     select(id);
     point?.(id);
   }
+  const pointNote = point && !empty && flat.length > 0 ? <Explain><p className="color-list-note">{t("Point at a material to see it light up on the character. Pointing at a part of the character marks its material here.")}</p></Explain> : null;
   return (
     <section className="color-list" aria-label={t("Materials")}>
       <div className="color-list-head">
-        <h3>{t("Materials")}</h3>
+        {short && pointNote ? <span className="color-list-title"><h3>{t("Materials")}</h3>{pointNote}</span> : <h3>{t("Materials")}</h3>}
         <div className="color-segmented small" role="radiogroup" aria-label={t("Show materials")}>
           <button type="button" role="radio" aria-checked={filter === "all"} onClick={() => setFilter("all")}>{t("All {count}", { count: materials.length })}</button>
           <button type="button" role="radio" aria-checked={filter === "changed"} onClick={() => setFilter("changed")}>{t("Changed {count}", { count: changed })}</button>
@@ -133,6 +142,7 @@ export function ColorMaterialList({ materials, mode, selected, select, filter: c
         <input aria-label={t("Search materials")} placeholder={t("Search materials…")} value={query} onChange={(e) => setQuery(e.target.value)} />
         {query && <button aria-label={t("Clear search")} onClick={() => setQuery("")}><ExtraIcon name="close" size={14} /></button>}
       </div>
+      {keep && <GameChangedList colors count={gameChanged.length} disabled={disabled} keep={() => keep(gameChanged)} />}
       {empty ?? (flat.length === 0 ? (
         <div className="color-list-empty">
           <ExtraIcon name="search" size={24} />
@@ -191,9 +201,7 @@ export function ColorMaterialList({ materials, mode, selected, select, filter: c
           ))}
         </div>
       ))}
-      {point && !empty && flat.length > 0 && (
-        <p className="color-list-note">{t("Point at a material to see it light up on the character. Pointing at a part of the character marks its material here.")}</p>
-      )}
+      {!short && pointNote}
     </section>
   );
 }

@@ -615,3 +615,26 @@ fn the_head_of_an_entry_is_its_first_bytes_only() {
     assert_eq!(vpk.read_head("materials/small.vmat_c", 4096).unwrap(), b"small");
     assert!(vpk.read_head("materials/missing.vtex_c", 16).is_err());
 }
+
+/// `Vpk::unread` counts the listed files that could not be read, not a read that was not wanted to its end.
+#[test]
+fn failed_reads_of_listed_entries_are_counted() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = source(temp.path());
+    let path = temp.path().join("sample_dir.vpk");
+    write_vpk(&source, &["material.vmat_c".into()], &path, None, 1, &mut || Ok(())).unwrap();
+    let archive = Vpk::open(&path).unwrap().released();
+    archive.read("material.vmat_c").unwrap();
+    assert_eq!(archive.read_head("material.vmat_c", 4).unwrap(), b"orig");
+    assert!(archive.read("other.vmat_c").is_err());
+    assert!(matches!(archive.stream("material.vmat_c", true, &mut || Err(Error::Cancelled), &mut |_| Ok(())), Err(Error::Cancelled)));
+    assert_eq!(archive.unread(), 0);
+    let away = temp.path().join("away");
+    fs::rename(&path, &away).unwrap();
+    assert!(archive.read("material.vmat_c").is_err());
+    assert!(archive.read_head("material.vmat_c", 4).is_err());
+    assert_eq!(archive.unread(), 2);
+    fs::rename(&away, &path).unwrap();
+    archive.read("material.vmat_c").unwrap();
+    assert_eq!(archive.unread(), 2);
+}

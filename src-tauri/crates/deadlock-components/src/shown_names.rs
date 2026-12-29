@@ -143,7 +143,7 @@ fn is_name_text(text: &str) -> bool {
 pub fn tokens(path: &Path) -> BTreeMap<String, String> {
     let readable = deadlock_vpk::check_unlinked_path(path, false).is_ok()
         && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE_BYTES);
-    let Some(text) = readable.then(|| std::fs::read(path).ok()).flatten().and_then(|raw| String::from_utf8(raw).ok()) else {
+    let Some(text) = readable.then(|| crate::unread::read(path).ok()).flatten().and_then(|raw| String::from_utf8(raw).ok()) else {
         return BTreeMap::new();
     };
     let mut out = BTreeMap::new();

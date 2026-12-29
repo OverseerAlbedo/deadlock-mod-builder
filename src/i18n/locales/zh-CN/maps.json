@@ -58,6 +58,7 @@
   "filter|All": "全部",
   "Changed only": "仅已更改",
   "Reading the list of map pictures…": "正在读取地图图片列表…",
+  "The list of map pictures could not be read": "无法读取地图图片列表",
   "#|{count} entries": {
     "other": "{count} 个条目"
   },

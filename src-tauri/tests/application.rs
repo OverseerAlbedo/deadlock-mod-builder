@@ -131,7 +131,7 @@ fn intake_is_shared_and_does_not_accept_wrong_types() {
     fs::write(&image, b"content validated later").unwrap();
     assert_eq!(
         validate_asset_path(&image, AssetKind::Icon).unwrap(),
-        image.canonicalize().unwrap().to_str().unwrap()
+        deadlock_core::safety::plain_path(&image.canonicalize().unwrap()).to_str().unwrap()
     );
     assert!(validate_asset_path(&image, AssetKind::Physics).is_err());
     assert!(validate_asset_path(temp.path(), AssetKind::TextureDirectory).is_ok());

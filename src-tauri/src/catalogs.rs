@@ -8,7 +8,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 use deadlock_components::effect_colors::TreeEdit;
 use deadlock_components::effect_trees::{EffectPreview, EffectTrees, HeroEffects, PickRequest};
 use serde::{Deserialize, Serialize};
-use deadlock_core::{CancellationToken, text::casefold};
+use deadlock_core::{CancellationToken, TimingRecorder, text::casefold};
 
 pub(crate) struct PreviewCatalog {
     pak: String,
@@ -30,6 +30,9 @@ pub(crate) struct PreviewCatalog {
     /// The hero's name area on the select screen, read from the game's
     /// stylesheets by the first name picture preview that needs it.
     name_area: Arc<std::sync::OnceLock<deadlock_components::name_pictures::NameArea>>,
+    /// How many of the game's files could not be read when the assets were loaded
+    /// (`unread`): the next call that lists or draws from them loads them again.
+    unread: usize,
 }
 
 /// What a loaded catalog was read for: the game archive file, the hero, the
@@ -64,6 +67,28 @@ fn kept_effects<T>(old: Option<(CatalogIdentity<'_>, &Arc<Mutex<Option<T>>>)>, n
 /// Messages of the effect editor's commands (matched by `troubleshooting.rs`).
 pub const EFFECTS_NOT_LOADED: &str = "The effect list is not loaded. Open Extras → Effects again";
 pub const EFFECTS_GAME_CHANGED: &str = "The game files changed since the effects were loaded. Click Reload assets in Extras";
+/// One of the game's files could not be read for the effect list (the technical message is in the details).
+pub const EFFECTS_UNREAD: &str = deadlock_components::unread::UNREAD;
+
+/// Settings → App volume's test sound: one of Mina's hero-select lines.
+pub const APP_VOLUME_SAMPLE: &str = "sounds/vo/vampirebat/vampirebat_select_01.vsnd_c";
+const APP_VOLUME_SAMPLE_FOLDER: &str = "sounds/vo/vampirebat/";
+
+/// The archive entry to play for App volume (keys as the archive keeps them, case-folded, in
+/// order): `APP_VOLUME_SAMPLE` when it is there, else the first sound directly in Mina's voice folder.
+pub fn app_volume_sample_target<'a>(keys: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let mut first = None;
+    for key in keys {
+        if key == APP_VOLUME_SAMPLE {
+            return Some(key.to_owned());
+        }
+        let in_folder = key.strip_prefix(APP_VOLUME_SAMPLE_FOLDER).is_some_and(|name| !name.contains('/') && name.ends_with(".vsnd_c"));
+        if first.is_none() && in_folder {
+            first = Some(key);
+        }
+    }
+    first.map(str::to_owned)
+}
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ExtraPreviewRequest {
@@ -100,53 +125,83 @@ impl Application {
         self.discover_components_selected(project, true)
     }
     fn discover_components_selected(&self, project: Project, extras_only: bool) -> Result<ComponentCatalog> {
-        let (catalog, _) = self.operation("Find character assets", |clock, cancel| {
-            project
-                .validate_action()
-                .map_err(|e| AppError::validation("Select a valid character project", e))?;
-            let settings = self.settings()?;
-            let (runner, _observer) = self.create_runner(clock, cancel)?;
-            let log = |line: &str| {
-                let _ = self.append_log("info", line);
-            };
-            let service = ComponentService {
-                settings: &settings,
-                runner: &runner,
-                cancel,
-                clock,
-                log: &log,
-            };
-            let catalog = if extras_only {service.discover_extras(&project)?} else {service.discover(&project)?};
-            cancel.check()?;
-            let mut assets = BTreeMap::new();
-            for row in &catalog.icons {
-                if let Some(hash) = &row.original_sha256 {assets.insert(casefold(&row.target), ("icons".into(), hash.clone()));}
+        let (catalog, _) = self.operation("Find character assets", |clock, cancel| self.load_catalog(&project, extras_only, clock, cancel))?;
+        Ok(catalog)
+    }
+    /// Loads the assets again when some of the game's files could not be read the last time.
+    fn load_what_was_unread(&self, project: &Project, clock: &TimingRecorder, cancel: &CancellationToken) -> Result<()> {
+        let settings = self.settings()?;
+        let half = self.extras_catalog.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+            .is_some_and(|c| c.unread > 0 && c.pak == settings.pak && c.hero == project.original_model);
+        if half {
+            self.load_catalog(project, true, clock, cancel)?;
+        }
+        Ok(())
+    }
+    /// Whether lists that are not complete (`ComponentCatalog::unread` is not zero) can be read
+    /// more fully now: a whole catalog was loaded since, the game's list of files changed, or
+    /// every numbered file it names can be opened. Reads no contents and takes no lease; the
+    /// page asks when a tab is opened, and loads the assets again on `true`.
+    pub fn extras_readable(&self, project: Project) -> Result<bool> {
+        let settings = self.settings()?;
+        let half = {
+            let cache = self.extras_catalog.lock().unwrap_or_else(|e| e.into_inner());
+            cache.as_ref()
+                .filter(|c| c.unread > 0 && c.pak == settings.pak && c.hero == project.original_model)
+                .map(|c| (c.archive.clone(), c.archive_key.clone()))
+        };
+        let Some((archive, key)) = half else { return Ok(true) };
+        if !Path::new(&settings.pak).is_file() {
+            return Ok(false);
+        }
+        Ok(deadlock_components::effect_catalog::archive_key(&archive) != key || deadlock_components::unread::package_opens(&archive))
+    }
+    fn load_catalog(&self, project: &Project, extras_only: bool, clock: &TimingRecorder, cancel: &CancellationToken) -> Result<ComponentCatalog> {
+        project
+            .validate_action()
+            .map_err(|e| AppError::validation("Select a valid character project", e))?;
+        let settings = self.settings()?;
+        let (runner, _observer) = self.create_runner(clock, cancel)?;
+        let log = |line: &str| {
+            let _ = self.append_log("info", line);
+        };
+        let service = ComponentService {
+            settings: &settings,
+            runner: &runner,
+            cancel,
+            clock,
+            log: &log,
+        };
+        let catalog = if extras_only {service.discover_extras(project)?} else {service.discover(project)?};
+        cancel.check()?;
+        let mut assets = BTreeMap::new();
+        for row in &catalog.icons {
+            if let Some(hash) = &row.original_sha256 {assets.insert(casefold(&row.target), ("icons".into(), hash.clone()));}
+        }
+        for (kind, rows) in [("audio", &catalog.audio), ("effects", &catalog.effects)] {
+            for row in rows {
+                if let Some(hash) = &row.original_sha256 {assets.insert(casefold(&row.target), (kind.into(), hash.clone()));}
             }
-            for (kind, rows) in [("audio", &catalog.audio), ("effects", &catalog.effects)] {
-                for row in rows {
-                    if let Some(hash) = &row.original_sha256 {assets.insert(casefold(&row.target), (kind.into(), hash.clone()));}
-                }
-            }
-            for row in &catalog.materials {
-                assets.insert(casefold(&row.target), ("materials".into(), row.original_sha256.clone()));
-            }
-            let archive = deadlock_vpk::Vpk::open(&settings.pak)
-                .map_err(|e| AppError::validation("Could not open the character preview catalog", e))?;
-            let archive_key = deadlock_components::effect_catalog::archive_key(&archive);
-            let mut cache = self.extras_catalog.lock().unwrap_or_else(|e| e.into_inner());
-            let effects = kept_effects(
-                cache.as_ref().map(|old| (CatalogIdentity {pak:&old.pak, hero:&old.hero, archive_key:&old.archive_key, effect_rows:&old.effect_rows}, &old.effects)),
-                CatalogIdentity {pak:&settings.pak, hero:&project.original_model, archive_key:&archive_key, effect_rows:&catalog.effects},
-            );
-            *cache = Some(PreviewCatalog {
-                // Kept between calls, so released (the kept archive must not hold the game's file).
-                pak:settings.pak.clone(),hero:project.original_model.clone(),archive:Arc::new(archive.released()),assets,materials:catalog.materials.clone(),
-                archive_key,
-                effect_rows:Arc::new(catalog.effects.clone()),effects,
-                name_area:Arc::default(),
-            });
-            Ok(catalog)
-        })?;
+        }
+        for row in &catalog.materials {
+            assets.insert(casefold(&row.target), ("materials".into(), row.original_sha256.clone()));
+        }
+        let archive = deadlock_vpk::Vpk::open(&settings.pak)
+            .map_err(|e| AppError::game_archive(&settings.pak, e))?;
+        let archive_key = deadlock_components::effect_catalog::archive_key(&archive);
+        let mut cache = self.extras_catalog.lock().unwrap_or_else(|e| e.into_inner());
+        let effects = kept_effects(
+            cache.as_ref().map(|old| (CatalogIdentity {pak:&old.pak, hero:&old.hero, archive_key:&old.archive_key, effect_rows:&old.effect_rows}, &old.effects)),
+            CatalogIdentity {pak:&settings.pak, hero:&project.original_model, archive_key:&archive_key, effect_rows:&catalog.effects},
+        );
+        *cache = Some(PreviewCatalog {
+            // Kept between calls, so released (the kept archive must not hold the game's file).
+            pak:settings.pak.clone(),hero:project.original_model.clone(),archive:Arc::new(archive.released()),assets,materials:catalog.materials.clone(),
+            archive_key,
+            effect_rows:Arc::new(catalog.effects.clone()),effects,
+            name_area:Arc::default(),
+            unread:catalog.unread,
+        });
         Ok(catalog)
     }
     pub fn discover_variants(&self, project: Project) -> Result<Vec<Variant>> {
@@ -164,7 +219,7 @@ impl Application {
                     ));
                 }
                 let archive = deadlock_vpk::Vpk::open(&settings.pak)
-                    .map_err(|e| AppError::validation("Could not read current game VPK", e))?;
+                    .map_err(|e| AppError::game_archive(&settings.pak, e))?;
                 let original = deadlock_components::compiled(&project.original_model)?;
                 if !archive
                     .entries
@@ -200,7 +255,7 @@ impl Application {
                     ));
                 }
                 let archive = deadlock_vpk::Vpk::open(&settings.pak)
-                    .map_err(|e| AppError::validation("Could not read current game VPK", e))?;
+                    .map_err(|e| AppError::game_archive(&settings.pak, e))?;
                 let weapons = deadlock_components::variants::discover_weapons(&archive, &project.original_model)?;
                 cancel.check()?;
                 Ok(weapons)
@@ -261,9 +316,11 @@ impl Application {
             let cache = self.extras_catalog.lock().unwrap_or_else(|e| e.into_inner());
             let cache = cache.as_ref().filter(|c| c.pak == settings.pak && c.hero == request.hero_path)
                 .ok_or_else(|| AppError::validation("Load this character’s assets first", "The character or game archive changed."))?;
+            // Assets loaded while some of the game's files could not be read lack those.
+            let missing = if cache.unread > 0 {"Reload character assets"} else {"Choose an asset from this character’s catalog"};
             let (kind, hash) = cache.assets.get(&casefold(&target))
                 .filter(|(kind,_)| kind == &request.kind)
-                .ok_or_else(|| AppError::validation("Choose an asset from this character’s catalog", &target))?;
+                .ok_or_else(|| AppError::validation(missing, &target))?;
             let _ = kind;
             (cache.archive.clone(), hash.clone(), cache.name_area.clone())
         };
@@ -315,9 +372,14 @@ impl Application {
                         }
                         use deadlock_components::name_pictures as names;
                         let (svg, _) = names::read_svg(path)?;
-                        // The hero's name area, read once per loaded catalog (500 × 160 when it cannot be read).
-                        let area = *name_area.get_or_init(|| names::names_of(&archive, &request.hero_path, &cancel)
-                            .map(|n| names::hero_area(&archive, &n.hero)).unwrap_or_default());
+                        // The hero's name area, read once per loaded catalog (500 × 160 when it cannot be read,
+                        // and read again when a file of the game could not be).
+                        let area = name_area.get().copied().unwrap_or_else(|| {
+                            let since = deadlock_components::unread::Since::now(Some(&archive));
+                            let area = names::names_of(&archive, &request.hero_path, &cancel).map(|n| names::hero_area(&archive, &n.hero)).unwrap_or_default();
+                            if since.count(Some(&archive)) == 0 { let _ = name_area.set(area); }
+                            area
+                        });
                         // The project's own height and width, when the app applies a name area.
                         let area = area.with_own(request.name_area.as_ref().filter(|_| deadlock_components::name_area::switches().area));
                         let written = names::replaced_with(&original, &svg, request.name_layout.unwrap_or_default(), &area)?;
@@ -359,6 +421,27 @@ impl Application {
         }
     }
 
+    /// Settings → App volume's test sound: one of Mina's voice lines read from the game archive set
+    /// in Settings, decoded as a game sound is for Extras → Sounds (`preview_extra` kind `audio`).
+    /// Read-only, no lease, nothing kept; it leaves the loaded Extras catalog alone.
+    pub fn app_volume_sample(&self) -> Result<Vec<u8>> {
+        let settings = self.settings()?;
+        if settings.pak.is_empty() {
+            return Err(AppError::validation("Choose the original game VPK in Settings", "No game VPK is configured."));
+        }
+        let archive = deadlock_vpk::Vpk::open(&settings.pak)
+            .map_err(|e| AppError::game_archive(&settings.pak, e))?;
+        let target = app_volume_sample_target(archive.entries.keys().map(String::as_str))
+            .ok_or_else(|| AppError::validation("This game asset is missing", APP_VOLUME_SAMPLE))?;
+        let entry = &archive.entries[&target];
+        if entry.length as usize + entry.preload.len() > deadlock_components::MAX_RESOURCE_BYTES {
+            return Err(AppError::validation("This asset is too large to preview", &target));
+        }
+        let raw = archive.read(&target).map_err(|e| AppError::validation("Could not read current game VPK", e))?;
+        let cancel = CancellationToken::new();
+        media("audio/wav", serde_json::json!({"target": target}), deadlock_components::audio::preview_audio(&raw, &cancel)?)
+    }
+
     /// A game file of the loaded Extras catalog (`kind` as `preview_extra`
     /// takes it), checked against the fingerprint the catalog recorded. No lease.
     pub(crate) fn extras_original(&self, hero_path: &str, target: &str, kind: &str) -> Result<(String, Vec<u8>)> {
@@ -395,6 +478,7 @@ impl Application {
             project
                 .validate_action()
                 .map_err(|e| AppError::validation("Select a valid character project", e))?;
+            self.load_what_was_unread(&project, clock, cancel)?;
             let settings = self.settings()?;
             let (rows, archive) = {
                 let cache = self.extras_catalog.lock().unwrap_or_else(|e| e.into_inner());
@@ -448,21 +532,22 @@ impl Application {
     /// its particle systems (seconds; kept per game archive), then decodes the
     /// hero's trees; later calls return the kept trees at once, without the
     /// operation lease (also after the assets were loaded again for the same
-    /// hero and game archive). The first build takes the lease like `hero_scene`: it
+    /// hero and game archive), unless some of the game's files could not be read
+    /// for them: then this reads them again. The first build takes the lease like `hero_scene`: it
     /// runs for seconds, shows in the status bar and can be cancelled. A game
     /// archive that changed after the assets were loaded is refused
-    /// (`EFFECTS_GAME_CHANGED`).
+    /// (`EFFECTS_GAME_CHANGED`); one of the game's files that is held or missing, `EFFECTS_UNREAD`.
     pub fn effect_trees(&self, project: Project) -> Result<EffectTrees> {
         // Kept trees are returned without the lease (reopening the tab during a build works).
         {
-            let (archive, _, slot, loaded) = self.effects_slot(&project)?;
+            let (archive, _, slot, loaded, unread) = self.effects_slot(&project)?;
             let key = deadlock_components::effect_catalog::archive_key(&archive);
             if key != loaded {
                 return Err(AppError::validation(EFFECTS_GAME_CHANGED, "The game archive changed after the assets were loaded."));
             }
             let kept = slot.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if let Some((k, effects)) = kept {
-                if k == key {
+                if k == key && unread + effects.unread == 0 {
                     return Ok(effects.trees.clone());
                 }
             }
@@ -471,18 +556,31 @@ impl Application {
             project
                 .validate_action()
                 .map_err(|e| AppError::validation("Select a valid character project", e))?;
-            let (archive, rows, slot, loaded) = self.effects_slot(&project)?;
-            let key = deadlock_components::effect_catalog::archive_key(&archive);
-            if key != loaded {
+            let (archive, _, _, loaded, _) = self.effects_slot(&project)?;
+            if deadlock_components::effect_catalog::archive_key(&archive) != loaded {
                 return Err(AppError::validation(EFFECTS_GAME_CHANGED, "The game archive changed after the assets were loaded."));
             }
+            self.load_what_was_unread(&project, clock, cancel)?;
+            let (archive, rows, slot, key, unlisted) = self.effects_slot(&project)?;
+            let since = deadlock_components::unread::Since::now(Some(&archive));
+            let unread = |error: AppError| {
+                if error.kind == "cancelled" || error.message == EFFECTS_UNREAD || since.count(Some(&archive)) == 0 {
+                    return error;
+                }
+                AppError::validation(EFFECTS_UNREAD, [error.message, error.details].join("\n").trim())
+            };
             let game = self.step(clock, "Read the game's ability definitions and effects", || {
-                Ok(deadlock_components::effect_catalog::game_index(&archive, cancel)?)
+                deadlock_components::effect_catalog::game_index(&archive, cancel).map_err(|e| unread(e.into()))
             })?;
             let effects = self.step(clock, "Read the hero's effects", || {
-                Ok(HeroEffects::build(&archive, &project.original_model, &rows, &game, cancel)?)
+                HeroEffects::build(&archive, &project.original_model, &rows, &game, cancel).map_err(|e| unread(e.into()))
             })?;
             cancel.check()?;
+            // Without the hero's model or one of its effect files no effect file is listed: a hero
+            // without effects is told only from files that could all be read.
+            if effects.trees.trees.is_empty() && unlisted + effects.unread > 0 {
+                return Err(AppError::validation(EFFECTS_UNREAD, "The hero's effect files could not be listed."));
+            }
             let c = &effects.trees.counts;
             self.append_log("info", &format!("Hero effects: {} effects ({} parts, {} not linked to an ability, {} also used elsewhere)", c.trees, c.parts, c.unlinked, c.with_note))?;
             let trees = effects.trees.clone();
@@ -498,7 +596,7 @@ impl Application {
     /// build or blocks one, and it locks the catalog only to copy two
     /// pointers. Needs `effect_trees` first.
     pub fn effect_preview(&self, project: Project, target: String, edit: TreeEdit, pick: Option<PickRequest>, main: Option<[u8; 3]>) -> Result<EffectPreview> {
-        let (archive, _, slot, _) = self.effects_slot(&project)?;
+        let (archive, _, slot, ..) = self.effects_slot(&project)?;
         let (key, effects) = slot
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -515,7 +613,7 @@ impl Application {
     /// game changed or the effects are not loaded.
     #[allow(clippy::type_complexity)]
     pub(crate) fn effects_archive(&self, project: &Project) -> Result<(Arc<deadlock_vpk::Vpk>, String, Arc<Vec<deadlock_components::resources::CatalogRow>>)> {
-        let (archive, rows, slot, _) = self.effects_slot(project)?;
+        let (archive, rows, slot, ..) = self.effects_slot(project)?;
         let (key, _) = slot
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -527,16 +625,17 @@ impl Application {
         Ok((archive, key, rows))
     }
 
-    /// The loaded catalog's archive, Effects rows and effects slot for `project`.
+    /// The loaded catalog's archive, Effects rows, effects slot, archive identity and how many
+    /// of the game's files could not be read for it, for `project`.
     #[allow(clippy::type_complexity)]
-    fn effects_slot(&self, project: &Project) -> Result<(Arc<deadlock_vpk::Vpk>, Arc<Vec<deadlock_components::resources::CatalogRow>>, Arc<Mutex<Option<(String, Arc<HeroEffects>)>>>, String)> {
+    fn effects_slot(&self, project: &Project) -> Result<(Arc<deadlock_vpk::Vpk>, Arc<Vec<deadlock_components::resources::CatalogRow>>, Arc<Mutex<Option<(String, Arc<HeroEffects>)>>>, String, usize)> {
         let settings = self.settings()?;
         let cache = self.extras_catalog.lock().unwrap_or_else(|e| e.into_inner());
         let cache = cache
             .as_ref()
             .filter(|c| c.pak == settings.pak && c.hero == project.original_model)
             .ok_or_else(|| AppError::validation("Load this character’s assets first", "The character or game archive changed."))?;
-        Ok((cache.archive.clone(), cache.effect_rows.clone(), cache.effects.clone(), cache.archive_key.clone()))
+        Ok((cache.archive.clone(), cache.effect_rows.clone(), cache.effects.clone(), cache.archive_key.clone(), cache.unread))
     }
 
     /// Extras → Effects: the parts of the hero's ambient effects that hang from parts of the
@@ -544,14 +643,15 @@ impl Application {
     /// that offers to hide them. A note, never an error: empty without a replacement model, a
     /// prepared model file, the loaded character assets or the hero's decompiled sources of the
     /// current game archive (this never decompiles), and when anything cannot be read. No
-    /// operation lease; the last answer is kept while its inputs are the same.
+    /// operation lease; the last answer is kept while its inputs are the same, unless some of
+    /// the game's files could not be read for it.
     pub fn ambient_effects(&self, project: Project) -> Result<Vec<deadlock_pipeline::ambient_effects::AmbientPart>> {
         if project.validate_action().is_err() || !project.customization.model_enabled() || project.dmx.is_empty() {
             return Ok(vec![]);
         }
         let dmx = Path::new(&project.dmx);
         let Some(dmx_stamp) = stamp_of(dmx) else { return Ok(vec![]) };
-        let Ok((archive, _, _, archive_key)) = self.effects_slot(&project) else { return Ok(vec![]) };
+        let Ok((archive, _, _, archive_key, _)) = self.effects_slot(&project) else { return Ok(vec![]) };
         let settings = self.settings()?;
         let Ok(base) = deadlock_pipeline::sources::base_dir(&settings, &project) else { return Ok(vec![]) };
         let model = project.source_model().to_owned();
@@ -574,6 +674,7 @@ impl Application {
             }
         }
         let cancel = CancellationToken::new();
+        let since = deadlock_components::unread::Since::now(Some(&archive));
         let compiled = archive.read(&deadlock_core::text::casefold(&format!("{model}_c"))).ok();
         let kept = |text: &str| deadlock_pipeline::ambient_effects::kept_bones(&base, text, Path::new(&settings.pak), compiled.as_deref(), &project, dmx, &cancel);
         let found = deadlock_pipeline::ambient_effects::for_hero(&archive, &base, &model, &project.meshes, || deadlock_pipeline::ambient_effects::skinned_bones(dmx, &cancel), kept, &cancel);
@@ -584,14 +685,16 @@ impl Application {
                 vec![]
             }
         };
-        *self.ambient_effects.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, parts.clone()));
+        if since.count(Some(&archive)) == 0 {
+            *self.ambient_effects.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, parts.clone()));
+        }
         Ok(parts)
     }
 }
 
 /// Size and modification time of a local image, so the character preview can tell whether
 /// a texture it already shows changed on disk without reading it again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 pub struct FileStamp {
     pub len: u64,
     pub modified_ms: u64,
@@ -604,30 +707,52 @@ fn stamp_of(path: &Path) -> Option<FileStamp> {
     Some(FileStamp { len: meta.len(), modified_ms: modified.as_millis() as u64 })
 }
 
+fn stamp_with(own: FileStamp, files: &[std::path::PathBuf]) -> FileStamp {
+    use std::hash::{Hash, Hasher};
+    let stamps: Vec<_> = files.iter().map(|file| (file, stamp_of(file))).collect();
+    let mut mark = std::hash::DefaultHasher::new();
+    (own, &stamps).hash(&mut mark);
+    FileStamp {
+        len: stamps.iter().filter_map(|(_, stamp)| *stamp).fold(own.len, |sum, stamp| sum.saturating_add(stamp.len)),
+        modified_ms: mark.finish() >> 16,
+    }
+}
+
 /// One stamp per path, or `None` for a path `preview_image` would refuse (a link, a missing
 /// file, not a PNG or JPEG) or that cannot be read. Read-only; it does not record timings.
 pub fn file_stamps(paths: &[std::path::PathBuf]) -> Vec<Option<FileStamp>> {
+    file_stamps_of(paths, crate::intake::AssetKind::Icon, None)
+}
+/// `file_stamps` for files of another kind: `None` where a file chosen for that kind would be refused. A glTF is stamped with
+/// the files it names: `len` is their size together, and `modified_ms` no time but a mark that is another one when any of them
+/// is changed, gone or back (48 bits, which a number of the page holds exactly). An ability object's file of another kind is
+/// stamped so with the files its preparations in `workspace` recorded.
+pub fn file_stamps_of(paths: &[std::path::PathBuf], kind: crate::intake::AssetKind, workspace: Option<&Path>) -> Vec<Option<FileStamp>> {
     paths
         .iter()
         .map(|path| {
             deadlock_vpk::check_unlinked_path(path, false).ok()?;
-            crate::intake::validate_asset_path(path, crate::intake::AssetKind::Icon).ok()?;
-            let meta = std::fs::metadata(path).ok()?;
-            let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
-            Some(FileStamp { len: meta.len(), modified_ms: modified.as_millis() as u64 })
+            crate::intake::validate_asset_path(path, kind).ok()?;
+            let own = stamp_of(path)?;
+            let outside = match kind {
+                crate::intake::AssetKind::Icon => None,
+                _ => deadlock_preparation::source::outside_files(path, deadlock_preparation::source::Outside::All)
+                    .or_else(|| Some(deadlock_preparation::ability_object::recorded_files(workspace?, path))),
+            };
+            Some(outside.filter(|files| !files.is_empty()).map_or(own, |files| stamp_with(own, &files)))
         })
         .collect()
 }
 
 pub(crate) fn preview_file(path: &Path) -> Result<Vec<u8>> {
     if std::fs::metadata(path).map_err(|e| AppError::io("Could not read replacement file",e))?.len() > deadlock_components::MAX_RESOURCE_BYTES as u64 {
-        return Err(AppError::validation("Replacement files must be smaller than 128 MiB",path.display()));
+        return Err(AppError::validation("Replacement files must be smaller than 128 MiB",deadlock_core::safety::plain_path(path).display()));
     }
     use std::io::Read;
     let file=std::fs::File::open(path).map_err(|e| AppError::io("Could not read replacement file",e))?;
     let mut raw=Vec::new();
     file.take(deadlock_components::MAX_RESOURCE_BYTES as u64+1).read_to_end(&mut raw).map_err(|e| AppError::io("Could not read replacement file",e))?;
-    if raw.len()>deadlock_components::MAX_RESOURCE_BYTES{return Err(AppError::validation("Replacement files must be smaller than 128 MiB",path.display()));}
+    if raw.len()>deadlock_components::MAX_RESOURCE_BYTES{return Err(AppError::validation("Replacement files must be smaller than 128 MiB",deadlock_core::safety::plain_path(path).display()));}
     Ok(raw)
 }
 
@@ -1552,6 +1677,11 @@ pub mod commands {
         background(move || app.discover_extras(project)).await
     }
     #[tauri::command]
+    pub async fn extras_readable(state: State<'_>, project: Project) -> Result<bool> {
+        let app = state.inner().clone();
+        background(move || app.extras_readable(project)).await
+    }
+    #[tauri::command]
     pub async fn discover_variants(state: State<'_>, project: Project) -> Result<Vec<Variant>> {
         let app = state.inner().clone();
         background(move || app.discover_variants(project)).await
@@ -1573,13 +1703,24 @@ pub mod commands {
             .map(tauri::ipc::Response::new)
     }
     #[tauri::command]
-    pub async fn file_stamps(paths: Vec<PathBuf>) -> Result<Vec<Option<super::FileStamp>>> {
-        background(move || Ok(super::file_stamps(&paths))).await
+    pub async fn file_stamps(state: State<'_>, paths: Vec<PathBuf>, kind: Option<crate::intake::AssetKind>) -> Result<Vec<Option<super::FileStamp>>> {
+        let app = state.inner().clone();
+        background(move || {
+            let kind = kind.unwrap_or(crate::intake::AssetKind::Icon);
+            // Only an ability object's file has preparations to look at.
+            let workspace = matches!(kind, crate::intake::AssetKind::Prop).then(|| app.settings().ok()).flatten().map(|s| PathBuf::from(s.workspace)).filter(|w| w.is_absolute());
+            Ok(super::file_stamps_of(&paths, kind, workspace.as_deref()))
+        }).await
     }
     #[tauri::command]
     pub async fn preview_extra(state: State<'_>, request: ExtraPreviewRequest) -> Result<tauri::ipc::Response> {
         let app = state.inner().clone();
         background(move || app.preview_extra(request)).await.map(tauri::ipc::Response::new)
+    }
+    #[tauri::command]
+    pub async fn app_volume_sample(state: State<'_>) -> Result<tauri::ipc::Response> {
+        let app = state.inner().clone();
+        background(move || app.app_volume_sample()).await.map(tauri::ipc::Response::new)
     }
     #[tauri::command]
     pub async fn hero_scene(state: State<'_>, project: Project) -> Result<tauri::ipc::Response> {
@@ -1658,5 +1799,62 @@ mod kept_effects_tests {
             assert!(fresh.lock().unwrap().is_none());
         }
         assert!(kept_effects::<u32>(None, identity("pak01_dir.vpk", "models/heroes/haze/haze.vmdl", "key", &rows)).lock().unwrap().is_none());
+    }
+}
+
+#[cfg(test)]
+mod object_stamps {
+    use super::file_stamps_of;
+    use crate::intake::AssetKind;
+    use deadlock_preparation::ability_object;
+    use std::{fs, path::Path};
+
+    /// A .blend or .fbx is stamped with the pictures its object was prepared with, whatever project prepared it.
+    #[test]
+    fn an_object_s_stamp_is_another_one_once_a_recorded_picture_changed_or_went_away() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = deadlock_project::asset_paths::resolve(temp.path()).unwrap();
+        let (workspace, files) = (home.join("workspace"), home.join("my files"));
+        for folder in [&files, &home.join("tex"), &workspace.join("no-objects")] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let write = |project: &str, target: &str, saved: serde_json::Value| {
+            let folder = ability_object::folder(&workspace.join(project), target);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("prepared.json"), saved.to_string()).unwrap();
+        };
+        for kind in ["blend", "fbx"] {
+            let source = files.join(format!("wand.{kind}"));
+            let (skin, glow, other) = (files.join("skin.png"), home.join("tex/glow.png"), files.join("other.png"));
+            for file in [&source, &skin, &glow, &other] {
+                fs::write(file, "as it was").unwrap();
+            }
+            let stamp = |workspace: Option<&Path>| {
+                let found = file_stamps_of(std::slice::from_ref(&source), AssetKind::Prop, workspace)[0].unwrap();
+                (found.len, found.modified_ms)
+            };
+            let alone = stamp(None);
+            assert_eq!(stamp(Some(&workspace)), alone, "not prepared yet");
+            // An earlier version's stamp tells no pictures; another file's are not this one's.
+            write("first", "a.vmdl", serde_json::json!({"source": source}));
+            write("first", "b.vmdl", serde_json::json!({"source": files.join("else.fbx"), "outside_files": [{"relative": "other.png", "sha256": ""}]}));
+            assert_eq!(stamp(Some(&workspace)), alone);
+            write("second", "a.vmdl", serde_json::json!({"source": source, "outside_files": [
+                {"relative": "skin.png", "sha256": ""}, {"relative": glow, "sha256": ""}]}));
+            let mut last = stamp(Some(&workspace));
+            assert_ne!(last, alone);
+            assert_eq!(stamp(Some(&workspace)), last, "nothing changed");
+            for file in [&skin, &glow] {
+                fs::write(file, "painted over").unwrap();
+                let changed = stamp(Some(&workspace));
+                assert_ne!(changed, last, "{} changed", file.display());
+                fs::remove_file(file).unwrap();
+                last = stamp(Some(&workspace));
+                assert_ne!(last, changed, "{} gone", file.display());
+            }
+            fs::write(&other, "painted over").unwrap();
+            assert_eq!(stamp(Some(&workspace)), last, "a picture of another object");
+            fs::remove_dir_all(&workspace).unwrap();
+        }
     }
 }

@@ -27,6 +27,14 @@ pub const MIN_NAME_SIZE: u8 = 30;
 /// The largest: the picture as large as the name area allows.
 pub const FULL_NAME_SIZE: u8 = 100;
 
+/// The folder in the app's own state folder that holds the name pictures traced from a PNG.
+pub const TRACED_FOLDER: &str = "name-pictures";
+/// Whether `source` is a picture the app itself keeps (`TRACED_FOLDER`): it stays where it is when
+/// the project is moved, so its path is never saved relative to the project.
+pub fn kept_by_the_app(source: &str) -> bool {
+    source.rsplit(['/', '\\']).nth(1).is_some_and(|folder| folder.eq_ignore_ascii_case(TRACED_FOLDER))
+}
+
 fn yes() -> bool {
     true
 }

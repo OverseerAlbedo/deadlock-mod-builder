@@ -98,6 +98,10 @@ impl ModelToolset {
 fn fail(text: impl Into<String>) -> CoreError {
     CoreError::Integrity(text.into())
 }
+/// A path as the user knows it, without Windows' mark for long paths (`resolve_path` adds it).
+fn plain(path: &Path) -> String {
+    deadlock_core::safety::plain_path(path).display().to_string().replace('/', std::path::MAIN_SEPARATOR_STR)
+}
 /// Resource jobs mounted under CSDK content/citadel_addons need the matching
 /// SDK game configuration, independently of the selected model compiler.
 pub fn sdk_game(settings: &Settings) -> Result<PathBuf> {
@@ -112,8 +116,6 @@ pub fn sdk_game(settings: &Settings) -> Result<PathBuf> {
         crate::setup_checks::sdk_layout(&root)
             .map_or(crate::setup_checks::CURRENT_CSDK_COMPILER, |l| l.compiler()),
     );
-    // Paths in these messages read as the user knows them, without the verbatim prefix.
-    let plain = |path: &Path| deadlock_core::safety::plain_path(path).display().to_string();
     if settings.resourcecompiler.is_empty() {
         return Err(fail(format!("Settings → Resource compiler is empty. Choose the Community SDK's own material compiler: {}.", plain(&expected))));
     }
@@ -251,13 +253,13 @@ pub fn select(settings: &Settings, require_files: bool) -> Result<ModelToolset> 
         // The folders people choose by mistake (a Community SDK folder,
         // Deadlock's game files, the toolset's own game folder) are named.
         let mistake = || match crate::setup_checks::toolset_root(&root) {
-            Some(found) if found != root => format!(" The toolset itself is {}; choose that folder.", found.display()),
+            Some(found) if found != root => format!(" The toolset itself is {}; choose that folder.", plain(&found)),
             _ => crate::setup_checks::toolset_mistake(&root).map(|m| format!(" {m}")).unwrap_or_default(),
         };
         if !root.is_dir() || !compiler.is_file() {
             return Err(fail(format!(
                 "Model compiler is missing: {}.{} Open Settings → Advanced → Downloaded model toolset (older setups) → Set up model compiler…, download or verify the toolset, then click Use this toolset in settings and save.",
-                compiler.display(),
+                plain(&compiler),
                 mistake()
             )));
         }
@@ -265,7 +267,7 @@ pub fn select(settings: &Settings, require_files: bool) -> Result<ModelToolset> 
             let why = mistake();
             return Err(fail(format!(
                 "Model game configuration is missing: {}.{}",
-                game.join("gameinfo.gi").display(),
+                plain(&game.join("gameinfo.gi")),
                 if why.is_empty() { " The toolset is incomplete; run Verify existing acquisition in Set up model compiler… and download again if files are missing.".into() } else { why }
             )));
         }
@@ -428,7 +430,7 @@ pub fn audit_with_cancel(
             report["errors"] = serde_json::json!(required
                 .iter()
                 .filter(|p| !p.is_file())
-                .map(|p| format!("Missing {}", p.display()))
+                .map(|p| format!("Missing {}", plain(p)))
                 .collect::<Vec<_>>());
             report["selected"]["required_entry_files"] = report["required_entry_files"].clone();
             report["pe_import_audit"] = crate::pe::local_import_audit(&tool.compiler, cancel)?;

@@ -85,7 +85,7 @@ fn made_row(row: &ResourceReplacement) -> Result<()> {
 /// file in the details), not an unsupported file or a clip to make again: choosing it again is the way out.
 pub(crate) fn missing_source(path: &Path) -> Result<()> {
     if making::source_missing(path) {
-        return Err(AppError::validation(making::SOURCE_MISSING, path.display()));
+        return Err(AppError::validation(making::SOURCE_MISSING, deadlock_core::safety::plain_path(path).display()));
     }
     Ok(())
 }
@@ -124,7 +124,7 @@ impl Application {
             let bridge = deadlock_preparation::blender::BlenderBridge { executable: PathBuf::from(&settings.blender), executor: Arc::new(runner) };
             let root = deadlock_pipeline::workspace::root(&settings, &project)?;
             self.step(clock, "Read the animations of the file", || {
-                making::list_actions(&bridge, &root, &path, &fit).map_err(|e| AppError::validation("The file's animations could not be read", e))
+                making::list_actions(&bridge, &root, &path, &fit).map_err(|e| crate::preparation::blender_step_failed("The file's animations could not be read", e, &bridge, cancel))
             })
         })?;
         Ok(list)
@@ -153,7 +153,7 @@ impl Application {
             let bridge = deadlock_preparation::blender::BlenderBridge { executable: PathBuf::from(&settings.blender), executor: Arc::new(runner) };
             let root = deadlock_pipeline::workspace::root(&settings, &project)?;
             self.step(clock, "Sample the animation in Blender", || {
-                making::make_packet(&bridge, &root, &path, &fit, &made, cancel).map_err(|e| AppError::validation("The clip could not be made from the animation", e))
+                making::make_packet(&bridge, &root, &path, &fit, &made, cancel).map_err(|e| crate::preparation::blender_step_failed("The clip could not be made from the animation", e, &bridge, cancel))
             })
         })?;
         let (_, report) = self.made_clip(&project, &target, &row, &CancellationToken::new())?;
@@ -169,8 +169,16 @@ impl Application {
         let fit = inputs.fit.clone().map_err(|e| AppError::validation(&e, "The prepared model has no fit for making clips."))?;
         let made = row.made.as_ref().expect("checked");
         missing_source(Path::new(row.source.as_deref().unwrap_or_default()))?;
-        let (stamp, _) = making::load(&inputs.project_root, Path::new(row.source.as_deref().unwrap_or_default()), &fit, made, cancel)
-            .map_err(|e| AppError::validation(making::NOT_MADE, e))?;
+        if let Some(reason) = made_clips::refusal(&archive, target)? {
+            return Err(AppError::validation(reason, target));
+        }
+        let (stamp, _) = making::load(&inputs.project_root, Path::new(row.source.as_deref().unwrap_or_default()), &fit, made, cancel).map_err(|e| {
+            // To make it is no way out where the build refuses how it is to play.
+            match made_clips::choice_refusal(&archive, &project.original_model, target, made, &Default::default(), cancel) {
+                Ok(Some(reason)) => AppError::validation(&reason, target),
+                _ => AppError::validation(making::NOT_MADE, e),
+            }
+        })?;
         let key = (deadlock_core::text::casefold(target), serde_json::to_string(row).unwrap_or_default(), stamp.packet_sha256.clone());
         if let Some((held, value)) = LAST.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             if *held == key {

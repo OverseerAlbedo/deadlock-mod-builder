@@ -3,7 +3,7 @@ import type { ActionInfo, MadeReport } from './makeTypes';
 import { MAX_HEIGHT_OFFSET, MAX_LOOP_BLEND, MAX_PART_START } from './makeTypes';
 import {
   actionFrames, actionLabel, cleanMade, defaultBones, feetLine, gapWords, isAnimationFile, isMessage, latestPartStart, loopBlend, madeOf, madeRow,
-  liftLine, makesLines, needsBlender, partStart, readableBone, someBones, speedWords, withMade, withoutMade,
+  ifChosen, liftLine, makesLines, needsBlender, partStart, partTooShort, readableBone, someBones, speedWords, withMade, withoutMade,
 } from './madeRows';
 import { NewestQueue, isDropped } from './madeQueue';
 
@@ -108,6 +108,9 @@ describe('made rows', () => {
     expect(latestPartStart(1, 1.83)).toBe(0);
     expect(partStart(0.504, 2.83, 1.83)).toBe(0.5);
     expect(partStart(5, 2.83, 1.83)).toBe(1);
+    // The latest start is never rounded up past the end.
+    expect(partStart(5, 33 / 30, 31 / 30)).toBe(0.06);
+    expect(partStart(5, 1.5333, 1.0333)).toBe(0.5);
     expect(loopBlend(0.001, 1.83)).toBe(0.05);
     expect(loopBlend(3, 1.83)).toBe(1.83);
     expect(loopBlend(30, 60)).toBe(10);
@@ -162,7 +165,7 @@ describe('made report words', () => {
     // Feet where the hero's are: nothing to say; 11 in higher: the line says so.
     expect(feet(held(0.2))).toEqual([]);
     expect(feet(held(11.2))).toEqual(['The feet end 11 in above where Haze’s own pose has them: the pose may look seated or floating']);
-    expect(feet(held(-9))).toEqual(['The feet end 9 in below where Haze’s own pose has them: they may go through the floor']);
+    expect(feet(held(-9))).toEqual(['The feet end 9 in below where Haze’s own pose has them: the pose may look too low']);
     // Never "above the floor" for a held pose: the floor is not what it is measured against.
     expect(makesLines(held(30.8), 'Haze').some(l => /the floor$/.test(l.text))).toBe(false);
   });
@@ -173,6 +176,19 @@ describe('made report words', () => {
     expect(speedWords({ ...r, stretch: 1.5 }, true)).toBe('The game fixes this clip’s length at 1.83 s. Your 2.83 s animation plays 1.5 times as fast to fit it.');
     expect(speedWords({ ...r, stretch: 0.5 }, true)).toBe('The game fixes this clip’s length at 1.83 s. Your 2.83 s animation plays at 50% of its speed to fit it.');
     expect(speedWords({ ...r, stretch: 1.001 }, true)).toBe('The game fixes this clip’s length at 1.83 s. Your 2.83 s animation fits it at its own speed.');
+  });
+  it('says that an animation shorter than the clip has no part that fills it, never for one as long', () => {
+    // One as long as the clip fits, also where the two lengths differ by the rounding of the file's numbers.
+    for (const [action, clip] of [[2, 1.8333], [1.8333, 1.8333], [55 / 30, Math.fround(55 / 30)], [0, 0]]) {
+      expect(partTooShort(action, clip)).toBeNull();
+      expect(ifChosen(report({ action_seconds: action, clip_seconds: clip }), false, { clip, start: 0 })).not.toBeNull();
+    }
+    expect(partTooShort(1, 1.8333)).toBe('Your animation (1.00 s) is shorter than this clip (1.83 s), so no part of it can fill the clip. Choose another way to play it.');
+    expect(ifChosen(report({ action_seconds: 1 }), false, { clip: 1.8333, start: 0 })).toBeNull();
+    // Two lengths that would read the same are told apart.
+    expect(partTooShort(1.832, 1.8333)).toBe('Your animation (1.832 s) is shorter than this clip (1.833 s), so no part of it can fill the clip. Choose another way to play it.');
+    // A pose of one frame.
+    expect(partTooShort(0, 1)).toMatch(/^Your animation \(0\.00 s\) is shorter than this clip \(1\.00 s\)/);
   });
   it('makes bone names readable and names actions with their length', () => {
     expect(readableBone('arm_upper_L')).toBe('left arm upper');

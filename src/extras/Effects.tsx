@@ -12,16 +12,17 @@ import { T } from "../i18n/T";
 import type { Project } from "../models";
 import type { ComponentCatalog } from "../components/AssetCatalog";
 import { api, errorHelp, errorTranslations } from "../api";
-import { shownBackendMessage, shownHelp } from "../components/Notifications";
+import { shownBackendMessage, shownHelp, shownReason } from "../components/Notifications";
 import { ExtraIcon } from "./Icons";
 import { ColorPicker } from "./ColorPicker";
 import { GradientSlider, percentUnit, shiftUnit } from "./GradientSlider";
 import { cssColor, fromHsb, textOn, toHsb } from "./colorMath";
+import { OpenSettings } from "../components/OpenSettings";
 import { previewError } from "./media";
-import { treesKey, useEffectTrees, loadedTrees, forgetTrees } from "./effectTreesLoad";
+import { treesKey, useEffectTrees, loadedTrees, readTreesAnew } from "./effectTreesLoad";
 import type { AmbientPart, EffectEdit, EffectEditRow, EffectPart, EffectPartGroup, EffectPartSetting, EffectPick, EffectPickRequest, EffectPreview, EffectSiteCounts, EffectTag, EffectTree, Rgb } from "./effectTypes";
 import { useHistory } from "../history/useProjectHistory";
-import { EFFECTS_GAME_CHANGED, EFFECTS_NOT_LOADED, EFFECT_UNKNOWN_PREFIX, LIGHT_MAX, LIGHT_MIN, NO_OWN_COLOR_NOTE } from "./effectTypes";
+import { EFFECTS_GAME_CHANGED, EFFECTS_NOT_LOADED, EFFECTS_UNREAD, EFFECT_UNKNOWN_PREFIX, LIGHT_MAX, LIGHT_MIN, NO_OWN_COLOR_NOTE } from "./effectTypes";
 import {
   FACTOR_MAX,
   KIND_TEXT,
@@ -103,9 +104,13 @@ import {
 import { EffectPlayer, desktopBridge, type PlayerBridge } from "./EffectPlayer";
 import { closed, nameList, sentences } from "../build/words";
 import "./effects.css";
-import { showEffectGroup, showPartEffectText, showPartKind, showPartNote, showPickText, showStripRole, shownTreeName } from "./effectTexts";
+import { Explain, useExplanations } from "../studio/Explanations";
+import { showAlsoUsed, showEffectGroup, showGroupNote, showPartEffectText, showPartKind, showPartNote, showPickText, showStripRole, shownTreeName } from "./effectTexts";
 import { ReachBadge } from "../components/ReachBadge";
 import { rowBadge } from "../components/reach";
+import { useConfirmBox } from "./confirmBox";
+import { useRoomToBar } from "./roomToBar";
+import { showListNote } from "./viewOnlyReasons";
 
 /** The badge of an effect (reach table, `effect_edits`): "Every hero" when one of the game's records that use it
  * is every hero's, "Also used" when the game's data names other users, else none. */
@@ -163,7 +168,7 @@ export function EffectsViewSwitch({ view, setView }: { view: EffectsView; setVie
   return (
     <div className="effects-view-switch" role="radiogroup" aria-label={t("Effects view")}>
       {(["colors", "replace"] as const).map((key) => (
-        <button key={key} type="button" role="radio" aria-checked={view === key} onClick={() => setView(key)}>
+        <button key={key} type="button" role="radio" data-view={key} aria-checked={view === key} onClick={() => setView(key)}>
           {key === "colors" ? t("Edit colors") : t("Replace a file")}
         </button>
       ))}
@@ -235,7 +240,7 @@ const cancelFrame = (handle: number) =>
  * without a pick followed it. */
 function usePreviewer(project: Project, picked: (request: PreviewRequest, pick: EffectPick) => void) {
   const [answer, setAnswer] = useState<{ key: string; preview: EffectPreview } | null>(null);
-  const [error, setError] = useState<{ target: string; message: string; reload: boolean; n: number } | null>(null);
+  const [error, setError] = useState<{ target: string; cause: unknown; reload: boolean; n: number } | null>(null);
   const projectRef = useRef(project);
   projectRef.current = project;
   const pickedRef = useRef(picked);
@@ -267,7 +272,7 @@ function usePreviewer(project: Project, picked: (request: PreviewRequest, pick: 
         const message = previewError(cause);
         // The backend's effect list was lost or is stale (another hero, Reload assets, a game update).
         const reload = message === EFFECTS_NOT_LOADED || message === EFFECTS_GAME_CHANGED || message.startsWith(EFFECT_UNKNOWN_PREFIX);
-        if (n === seq.current) setError({ target: request.target, message, reload, n });
+        if (n === seq.current) setError({ target: request.target, cause, reload, n });
       },
     );
   }, []);
@@ -324,16 +329,22 @@ type Draft = { edit: EffectEdit; main: Rgb | null };
 
 export function Effects({ project, update, disabled, catalog, discovering, canDiscover, canReload, reload, openSetup, revision, hero, view, setView, playerBridge }: EffectsProps) {
   const t = useT();
+  const short = useExplanations()[0] === "short";
+  const stageNote = <Explain label={t("Selected effect")}><p>{t("Each part shows the game's colors and yours, so you can see what follows your color.")}</p></Explain>;
   // The game's names in the interface language: the search and the names below follow them.
   const gameNames = useGameNames();
   const bridge = playerBridge === undefined ? appBridge() : playerBridge;
   const projectRef = useRef(project);
+  // The list's box ends above the page's foot bar; its rows scroll inside it.
+  const listBox = useRef<HTMLElement>(null);
+  useRoomToBar(listBox);
   projectRef.current = project;
   const updateRef = useRef(update);
   updateRef.current = update;
   const [attempt, setAttempt] = useState(0);
   const key = catalog ? treesKey(project, revision) : null;
-  const trees = useEffectTrees(project, key, Boolean(catalog) && !discovering && !disabled, attempt);
+  const halfRead = catalog?.unread ? catalog : null;
+  const trees = useEffectTrees(project, key, Boolean(catalog) && !discovering && !disabled, attempt, halfRead);
   const data = trees.data;
   const [mode, setModeState] = useState<EffectsMode>(savedMode);
   const setMode = (next: EffectsMode) => { setModeState(next); rememberMode(next); };
@@ -346,7 +357,7 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
   const [picked, setPicked] = useState<{ target: string; color: [number, number, number] } | null>(null);
   const [pickInfo, setPickInfo] = useState<{ target: string; pick: EffectPick } | null>(null);
   const [swatch, setSwatch] = useState<{ target: string; index: number } | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
+  const confirm = useConfirmBox();
   // The page's own notice, kept English (only one kind today) and drawn translated.
   const [notice, setNotice] = useState("");
   /** Folded groups the user opened. */
@@ -357,6 +368,9 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
   const rows = savedRows(project);
   const filter = { query, tags, changedOnly };
   const all = data?.trees ?? [];
+  // An answer without effects for a hero that has effect files (or whose effect files could not be listed) is no hero
+  // without effects: the game's files were changing while they were read.
+  const unread = Boolean(data) && !all.length && (Boolean(catalog?.effects.length) || Boolean(catalog?.warnings.some((w) => w.startsWith("effects discovery:"))));
   const visible = useMemo(() => all.filter((tree) => matches(tree, filter, rows)), [all, query, tags, changedOnly, rows, gameNames]); // eslint-disable-line react-hooks/exhaustive-deps
   const filtering = isFiltering(filter);
   const grouped = useMemo(() => (data ? groupTrees(data, visible, filtering) : []), [data, visible, filtering]);
@@ -445,14 +459,14 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
     [tree, neutralEdit, previewer.answer],
   );
   const stale = Boolean(tree && !neutralEdit && previewer.answer?.key !== currentKey);
-  const previewFailed = previewer.error && tree && fold(previewer.error.target) === fold(tree.target) ? previewer.error.message : "";
+  const previewFailed = previewer.error && tree && fold(previewer.error.target) === fold(tree.target) ? shownReason(previewer.error.cause) : "";
 
   function select(tid: string) {
     if (fold(tid) === fold(target)) return;
     setSelected(tid);
     setPicked(null);
     setNotice("");
-    setConfirmReset(false);
+    confirm.setOpen(false);
   }
   function pick(color: [number, number, number]) {
     if (!tree) return;
@@ -475,7 +489,7 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
   function resetAll() {
     setDrafts({});
     clearPick();
-    setConfirmReset(false);
+    confirm.setOpen(false);
     update(withRows(projectRef.current, [], false));
   }
   function setIncluded(value: boolean) {
@@ -544,6 +558,10 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
   }
 
   // ── States of the list ──
+  // In Full the notes stand under the list; in Short their "?" end the last tag's line and the list's title line.
+  const tagsNote = TAGS.reduce((sum, tag) => sum + (counts.get(tag.key) ?? 0), 0) > visible.length ? <Explain label={t("Show only")}><p className="effects-list-note">{t("An effect can have more than one tag, so these numbers can add up to more than the list holds.")}</p></Explain> : null;
+  const listNote = data && all.length > 0 ? <Explain label={t("Effects")}><p className="effects-list-note">{t("Effects from {hero}'s own folders, grouped by ability.", { hero: shownHero(data.hero_name) || hero })}</p></Explain> : null;
+  const tryAgain = <button type="button" className="extra-secondary" onClick={() => { if (key) readTreesAnew(key, halfRead, trees.error); setAttempt((v) => v + 1); }}>{t("Try again")}</button>;
   function listBody() {
     if (discovering) return <div className="color-list-empty" role="status"><span className="extra-spinner" /><strong>{t("Finding {hero}'s assets", { hero })}</strong><p>{t("Reading icons, sounds and effects from your game archive.")}</p></div>;
     if (!catalog) return (
@@ -577,7 +595,7 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
       const message = previewError(trees.error);
       // Drawn in the interface language when the backend sent it; the reload hint reads the English.
       const translations = errorTranslations(trees.error), shown = shownHelp(help, translations);
-      const reloadHint = /reload assets|load this character/i.test(`${message} ${help?.steps.join(" ") ?? ""} ${(trees.error as { code?: string })?.code ?? ""}`) || /EFFECTS_(NOT_LOADED|GAME_CHANGED)/.test(JSON.stringify(trees.error ?? ""));
+      const reloadHint = message === EFFECTS_UNREAD || /reload assets|load this character/i.test(`${message} ${help?.steps.join(" ") ?? ""} ${(trees.error as { code?: string })?.code ?? ""}`) || /EFFECTS_(NOT_LOADED|GAME_CHANGED)/.test(JSON.stringify(trees.error ?? ""));
       // The title line, then the help as the error notice draws it (cause, What to do, the steps), each
       // sentence closed: a backend title or step may come without its stop (a Chinese one with the
       // Chinese stop, an English one, not translated, with its own).
@@ -592,12 +610,22 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
             </div>}
           </div>
           <div className="row-actions">
-            <button type="button" className="extra-secondary" onClick={() => { if (key) forgetTrees(key); setAttempt((v) => v + 1); }}>{t("Try again")}</button>
+            {tryAgain}
+            <OpenSettings error={trees.error} open={openSetup} className="extra-secondary" />
             {reloadHint && <button type="button" className="extra-secondary" disabled={disabled || !canReload} onClick={reload}>{t("Reload assets")}</button>}
           </div>
         </div>
       );
     }
+    if (unread) return (
+      <div className="color-list-empty">
+        <div className="effects-error" role="alert">
+          <p className="effects-error-line"><strong>{t("The effects could not be read.")}</strong> {t("The game's files may have been changing, for example during an update. Read them again when the update is done.")}</p>
+        </div>
+        {/* The page's own list of effect files is empty too: only Reload assets reads that one. */}
+        {catalog.effects.length ? tryAgain : <button type="button" className="extra-secondary" disabled={disabled || !canReload} onClick={reload}>{t("Reload assets")}</button>}
+      </div>
+    );
     if (!all.length) return <div className="color-list-empty"><ExtraIcon name="sparkles" size={24} /><strong>{t("No effects found")}</strong><p>{t("{hero} has no particle effects this page can recolor in this game version.", { hero: shownHero(data?.hero_name ?? "") || hero })}</p></div>;
     if (!flat.length && !groups.some((g) => g.hidden)) return (
       <div className="color-list-empty">
@@ -616,19 +644,19 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
       <header className="colors-head">
         <div>
           <h2>{t("Effects")}</h2>
-          <p>{t("Recolor and adjust the hero's ability and weapon effects")}{data ? ` · ${tp(all.length, { one: "{count} effect from your game", other: "{count} effects from your game" })}${catalog ? ` ${t("({files})", { files: tp(catalog.effects.length, { one: "{count} file on Replace a file", other: "{count} files on Replace a file" }) })}` : ""}` : ""}</p>
+          <p>{t("Recolor and adjust the hero's ability and weapon effects")}{data && !unread ? ` · ${tp(all.length, { one: "{count} effect from your game", other: "{count} effects from your game" })}${catalog ? ` ${t("({files})", { files: tp(catalog.effects.length, { one: "{count} file on Replace a file", other: "{count} files on Replace a file" }) })}` : ""}` : ""}</p>
         </div>
         <EffectsViewSwitch view={view} setView={setView} />
         <span className="color-picker-spacer" />
         {rows.length > 0 && <span className="color-count">{tp(rows.length, { one: "{count} changed", other: "{count} changed" })}</span>}
-        <span className="color-reset-all">
-          <button type="button" className="extra-text-button" disabled={disabled || !rows.length} aria-expanded={confirmReset} onClick={() => setConfirmReset(!confirmReset)}>{t("Reset all…")}</button>
-          {confirmReset && (
-            <div className="color-confirm" role="dialog" aria-label={t("Reset all effects")}>
-              <p>{tp(rows.length, { one: "Remove your changes from all {count} effect? They keep the game's colors and sizes. Files you replaced stay.", other: "Remove your changes from all {count} effects? They keep the game's colors and sizes. Files you replaced stay." })}</p>
+        <span className="color-reset-all" onKeyDown={confirm.onKeyDown}>
+          <button type="button" ref={confirm.opener} className="extra-text-button" disabled={disabled || !rows.length} aria-expanded={confirm.open} onClick={() => confirm.setOpen(!confirm.open)}>{t("Reset all…")}</button>
+          {confirm.open && (
+            <div className="color-confirm" role="dialog" tabIndex={-1} aria-label={t("Reset all effects")}>
+              <p>{rows.length === 1 ? t("Remove your changes from the one effect you changed? It keeps the game's colors and sizes. Files you replaced stay.") : tp(rows.length, { other: "Remove your changes from all {count} effects? They keep the game's colors and sizes. Files you replaced stay." })}</p>
               <div className="row-actions">
-                <button type="button" className="extra-remove" onClick={resetAll}>{t("Reset all")}</button>
-                <button type="button" className="extra-secondary" autoFocus onClick={() => setConfirmReset(false)}>{t("Cancel")}</button>
+                <button type="button" className="studio-action-box color-confirm-remove" onClick={resetAll}>{t("Reset all")}</button>
+                <button type="button" className="studio-action-box" autoFocus onClick={confirm.cancel}>{t("Cancel")}</button>
               </div>
             </div>
           )}
@@ -637,7 +665,7 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
       {data && data.warnings.length > 0 && (
         <details className="effects-warnings">
           <summary><ExtraIcon name="warning" size={15} />{t("Notes about these effects ({count})", { count: data.warnings.length })}</summary>
-          {data.warnings.map((w, i) => <p key={i}>{w}</p>)}
+          {data.warnings.map((w, i) => <p key={i}>{showListNote(w)}</p>)}
         </details>
       )}
       {ambientShown && (() => {
@@ -684,9 +712,9 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
         );
       })}
       <div className="colors-grid">
-        <section className="color-list effects-list" aria-label={t("Effects")}>
+        <section ref={listBox} className="color-list effects-list" aria-label={t("Effects")}>
           <div className="color-list-head">
-            <h3>{t("Effects")}</h3>
+            {short && listNote ? <span className="color-list-title"><h3>{t("Effects")}</h3>{listNote}</span> : <h3>{t("Effects")}</h3>}
             <div className="color-segmented small" role="radiogroup" aria-label={t("Show effects")}>
               <button type="button" role="radio" aria-checked={!changedOnly} onClick={() => setChangedOnly(false)}>{t("All {count}", { count: all.length })}</button>
               <button type="button" role="radio" aria-checked={changedOnly} onClick={() => setChangedOnly(true)}>{t("Changed {count}", { count: rows.length })}</button>
@@ -698,17 +726,20 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
             {query && <button aria-label={t("Clear search")} onClick={() => setQuery("")}><ExtraIcon name="close" size={14} /></button>}
           </div>
           <div className="effects-tags" role="group" aria-label={t("Show only")}>
-            {TAGS.map((tag) => (
-              <button key={tag.key} type="button" className="sounds-filter" aria-pressed={tags.includes(tag.key)} onClick={() => setTags((list) => (list.includes(tag.key) ? list.filter((tid) => tid !== tag.key) : [...list, tag.key]))}>
-                <i className={`sounds-dot ${tag.key}`} aria-hidden="true" />
-                {tagName(tag.label)}
-                <small>{counts.get(tag.key) ?? 0}</small>
-              </button>
-            ))}
+            {TAGS.map((tag, index) => {
+              const chip = (
+                <button key={tag.key} type="button" className="sounds-filter" aria-pressed={tags.includes(tag.key)} onClick={() => setTags((list) => (list.includes(tag.key) ? list.filter((tid) => tid !== tag.key) : [...list, tag.key]))}>
+                  <i className={`sounds-dot ${tag.key}`} aria-hidden="true" />
+                  {tagName(tag.label)}
+                  <small>{counts.get(tag.key) ?? 0}</small>
+                </button>
+              );
+              // Short: the numbers' "?" stays beside the last tag, on its line.
+              return short && tagsNote && index === TAGS.length - 1 ? <span key={tag.key} className="effects-tag-last">{chip}{tagsNote}</span> : chip;
+            })}
           </div>
-          {TAGS.reduce((sum, tag) => sum + (counts.get(tag.key) ?? 0), 0) > visible.length && <p className="effects-list-note">{t("An effect can have more than one tag, so these numbers can add up to more than the list holds.")}</p>}
-          {data && all.length > 0 && <p className="effects-list-note">{t("Effects from {hero}'s own folders, grouped by ability.", { hero: shownHero(data.hero_name) || hero })}</p>}
           {listBody()}
+          {!short && <>{tagsNote}{listNote}</>}
         </section>
         <section className="color-view effects-view" aria-label={t("Selected effect")}>
           {tree && preview ? (
@@ -717,6 +748,8 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
               preview={preview}
               stale={stale}
               previewFailed={previewFailed}
+              previewCause={previewer.error?.cause}
+              openSetup={openSetup}
               retry={retryPreview}
               edit={edit}
               advanced={advanced}
@@ -733,8 +766,9 @@ export function Effects({ project, update, disabled, catalog, discovering, canDi
             />
           ) : (
             <div className="color-stage-message effects-stage-empty">
-              <strong>{data ? t("Choose an effect") : t("The effect's parts appear here")}</strong>
-              <p>{t("Each part shows the game's colors and yours, so you can see what follows your color.")}</p>
+              {/* Short: the "?" ends the title's line. */}
+              <div className="effects-stage-title"><strong>{data ? t("Choose an effect") : t("The effect's parts appear here")}</strong>{short && stageNote}</div>
+              {!short && stageNote}
             </div>
           )}
         </section>
@@ -907,7 +941,7 @@ function EffectList({ groups, rows, active, selected, select, toggleGroup }: { g
           ) : (
             <div className="color-list-group-name" aria-hidden="true">{shownName(group)}<em> · {group.trees.length}</em></div>
           )}
-          {group.note && <p className="effects-group-note">{group.note}</p>}
+          {group.note && <p className="effects-group-note">{showGroupNote(group.note)}</p>}
           {group.byName && <p className="effects-group-note">{t("Grouped by their file names.")}</p>}
           {group.trees.map((tree) => {
             const row = rowOf(rows, tree.target);
@@ -918,11 +952,11 @@ function EffectList({ groups, rows, active, selected, select, toggleGroup }: { g
                 <span className="effects-row-swatch" role="img" aria-label={swatches.length ? t("Game colors {colors}", { colors: nameList(swatches.map((s) => s.hex)) }) : t("No colors")} title={swatches.map((s) => s.hex).join(" · ") || t("No colors")}>
                   {swatches.length ? swatches.map((s, i) => <i key={i} style={{ background: s.hex }} />) : <i className="none" />}
                 </span>
-                <div className="color-row-text" title={`${shownTreeName(tree)}${byFileName(tree) && !group.byName ? `\n${t(BY_NAME)}` : ""}${tree.also_used_by ? `\n${tree.also_used_by.note}` : ""}`}>
+                <div className="color-row-text" title={`${shownTreeName(tree)}${byFileName(tree) && !group.byName ? `\n${t(BY_NAME)}` : ""}${tree.also_used_by ? `\n${showAlsoUsed(tree.also_used_by)}` : ""}`}>
                   <strong>{tree.label}</strong>
                   <small>{tp(tree.parts.length, { one: "{count} part", other: "{count} parts" })}</small>
                 </div>
-                {effectBadge(tree) && <ReachBadge kind={effectBadge(tree)!} users={tree.also_used_by?.note} elsewhere={!effectUsersAreHeroes(tree)} />}
+                {effectBadge(tree) && <ReachBadge kind={effectBadge(tree)!} users={tree.also_used_by && showAlsoUsed(tree.also_used_by)} elsewhere={!effectUsersAreHeroes(tree)} />}
                 {row && <span className={`color-pill ${rowActive(row, active) ? "changed" : ""}`}>{rowActive(row, active) ? t("Changed") : t("Paused")}</span>}
               </div>
             );
@@ -953,8 +987,8 @@ function Strip({ label, kind, stops, dim }: { label: string; kind: EffectTree["p
   );
 }
 
-function EffectDetails({ tree, preview, stale, previewFailed, retry, edit, advanced, disabled, names, replaced, conflicts, status, rows, toggle, setPart, player, byDefault }: {
-  tree: EffectTree; preview: EffectPreview; stale: boolean; previewFailed: string; retry: () => void; edit: EffectEdit; advanced: boolean; disabled: boolean;
+function EffectDetails({ tree, preview, stale, previewFailed, previewCause, openSetup, retry, edit, advanced, disabled, names, replaced, conflicts, status, rows, toggle, setPart, player, byDefault }: {
+  tree: EffectTree; preview: EffectPreview; stale: boolean; previewFailed: string; /** That failure as it came. */ previewCause: unknown; openSetup?: () => void; retry: () => void; edit: EffectEdit; advanced: boolean; disabled: boolean;
   names: Map<string, string>; replaced: Set<string>; conflicts: number; status: string; rows: EffectEditRow[]; toggle: (part: EffectPart, on: boolean) => void;
   setPart: (path: string, patch: Partial<EffectPartSetting> | null) => void;
   player?: ReactNode;
@@ -976,7 +1010,7 @@ function EffectDetails({ tree, preview, stale, previewFailed, retry, edit, advan
         {hidden > 0 && <span className="effects-hidden-count">{tp(hidden, { one: "{count} part hidden", other: "{count} parts hidden" })}</span>}
       </header>
       {byFileName(tree) && <p className="effects-note effects-by-name">{t("Grouped by its file name: the game's data does not link it to {group}.", { group: showEffectGroup({ key: tree.group, name: tree.group_name }) })}</p>}
-      {tree.also_used_by && <p className="effects-note">{sentences(`${tree.also_used_by.note}.`, t(ALSO_USED[alsoUsedReach(tree, edit)]))}</p>}
+      {tree.also_used_by && <p className="effects-note">{sentences(t("{sentence}.", { sentence: showAlsoUsed(tree.also_used_by) }), t(ALSO_USED[alsoUsedReach(tree, edit)]))}</p>}
       {tree.missing.length > 0 && <p className="effects-note">{tp(tree.missing.length, { one: "{count} part is not in your game files and cannot be shown: {files}.", other: "{count} parts are not in your game files and cannot be shown: {files}." }, { files: nameList(tree.missing.map((path) => path.split("/").pop() ?? path)) })}</p>}
       {/* The moving preview (with its Compare with the game switch), above the parts. */}
       {player}
@@ -988,7 +1022,10 @@ function EffectDetails({ tree, preview, stale, previewFailed, retry, edit, advan
       {previewFailed && (
         <p className="effects-error-line" role="alert">
           {t("The preview could not be made: {error}", { error: previewFailed })}{" "}
-          <button type="button" className="extra-text-button" onClick={retry}>{t("Try again")}</button>
+          <span className="again-or-settings">
+            <button type="button" className="extra-text-button" onClick={retry}>{t("Try again")}</button>
+            <OpenSettings error={previewCause} open={openSetup} className="extra-text-button" />
+          </span>
         </p>
       )}
       {conflicts > 0 && <p className="effects-note">{t("For a part you replaced on Replace a file, your own file is used.")}</p>}

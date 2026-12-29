@@ -19,9 +19,11 @@ In the second case leave **Feet on the floor** at its default, **Shorten the
 shins**: the knees stay on the hero's joints and the feet on the floor.
 
 ![Fit & review with the Legs group open and the five Leg joints cards](../images/handbook-choose-legs.png)
-*Leg joints: the five choices, with the default, the recommended one and the two that resize.*
+*Leg joints: the default and the recommended choice, and under Less used the three that are rarely needed.*
 
 ## The five choices
+
+The first two are always in view; the other three are under **Less used**.
 
 | Choice | What it does | Take it when |
 | --- | --- | --- |
@@ -57,11 +59,11 @@ A model checked for the first time in a project, or a new model file in a
 project that never had the choice, starts with it ticked. A project made with
 an earlier version keeps it unticked, so its model is prepared as before: a
 line under the box then says that it is recommended. Tick it and click
-**Prepare model again**. The **Legs** chip shows whether it is on, partly on or
+**Prepare model** again. The **Legs** box shows whether it is on, partly on or
 off. Unticked, it stays unticked when the project is saved and opened again.
 
-**Hip details** (closed at first) holds its three fixes; the main box ticks or
-unticks all three:
+**Hip details** (closed at first) holds its three fixes and says how many are
+on; the main box ticks or unticks all three:
 
 - **Hip helper joints follow the thigh**: for models that have their own hip
   helper joints, hung from the pelvis or one joint below it (from a lower-body
@@ -77,8 +79,9 @@ your model, and why.
 
 ## After changing it
 
-Click **Prepare model** again. The card **Last conversion** then says how far
-the knees are from the hero's and how much they stretch in a 90° bend.
+Click **Prepare model** again. With **Legs** open, **Last conversion** in the
+bar at the bottom then says how far the knees are from the hero's and how much
+they stretch in a 90° bend.
 
 > **If it goes wrong**
 >

@@ -35,7 +35,9 @@ describe('The list of the last analysis is kept until Analyze runs again', () =>
     expect(states(lod)).toEqual({ materials: 'open', lod: 'done' });
     expect(lod.open).toBe(1);
     expect(lod.ready).toBe(false);
-    expect(lod.issues.map(issue => issue.text)).toEqual(['1 material assignment need review.']);
+    expect(lod.issues.map(issue => issue.text)).toEqual(['1 material assignment needs review.']);
+    // The checklist's Materials row says it in the same number.
+    expect(lod.rows.find(row => row.key === 'materials')?.value).toBe('1 needs review');
     // The report's own copy of the materials is frozen; the live project's is what counts.
     const both = kept({ ...analyzed, review_lods: true, materials: { 'body.vmat': { mode: 'generate', confirmed: true, ambiguous: [] } } } as unknown as Project);
     expect(states(both)).toEqual({ materials: 'done', lod: 'done' });
@@ -98,6 +100,28 @@ describe('The list of the last analysis is kept until Analyze runs again', () =>
   it('names meshes left out of the build on a current analysis too', () => {
     const state = projectReadiness(reviewedProject, { ...inspected, needs_review: true, secondary_meshes_left_out: ['skirt'] }, true);
     expect(state.issues.map(issue => issue.text)).toEqual([expect.stringContaining('only in meshes left out of the build: skirt')]);
+  });
+  it('names an attached prop that no part shows, and leaves it to the next check once the mapping changed', () => {
+    const found = { ...inspected, needs_review: true, attached_props_left_out: ['prop_01_Hat'] };
+    const [issue] = projectReadiness(reviewedProject, found, true).issues;
+    expect([issue.text, issue.page]).toEqual(['No part of the hero shows your attached prop: prop_01_Hat. Add it in Mesh mapping.', 'mapping']);
+    const mapped = { ...reviewedProject, meshes: { ...reviewedProject.meshes, body: ['body', 'prop_01_Hat'] } } as unknown as Project;
+    expect(projectReadiness(mapped, found, false, undefined, false, { analyzed: reviewedProject }).items.find(item => item.key === 'props')?.state).toBe('changed');
+    expect(buildRefused({ message: 'Map prepared attached prop mesh before building: prop_01_Hat' })).toBe(true);
+  });
+  it('an attached prop that no part shows needs attention in the row of the mapping, by its name, until a part shows it', () => {
+    const PROP = 'prop_01_Hat', sentence = `No part of the hero shows your attached prop: ${PROP}. Add it in Mesh mapping.`;
+    const row = (state: ReturnType<typeof projectReadiness>) => { const { tone, value } = state.rows.find(item => item.key === 'mapping')!; return [tone, value]; };
+    const known = { ...inspected, attached_props: [PROP] }, found = { ...known, needs_review: true, attached_props_left_out: [PROP] };
+    const shown = { ...reviewedProject, meshes: { ...reviewedProject.meshes, body: ['body', PROP] } } as unknown as Project;
+    expect(row(projectReadiness(reviewedProject, found, true))).toEqual(['attention', sentence]);
+    expect(row(projectReadiness(shown, known, true))[0]).toBe('ready');
+    // After a change of the mapping the rows tell: shown now, or unticked again.
+    expect(row(projectReadiness(shown, found, false, null, false, { analyzed: reviewedProject }))[0]).not.toBe('attention');
+    const unticked = projectReadiness(reviewedProject, known, false, null, false, { analyzed: shown });
+    expect(row(unticked)).toEqual(['attention', sentence]);
+    expect(unticked.items.find(item => item.key === 'props')?.state).toBe('open');
+    expect(unticked.ready).toBe(false);
   });
   it('keeps the live VPK slot check on the kept list', () => {
     const slot = reviewedProject.vpk_number;

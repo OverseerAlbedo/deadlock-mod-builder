@@ -8,6 +8,7 @@ import re
 import numpy as np
 from leg_chains import equivalents, arm_twins, POLICY as LEG_CHAINS_POLICY
 from arm_helpers import detect as arm_matches, POLICY as ARM_POLICY
+from refusals import Refused
 
 POLICY = 'anatomical-rest-alignment-v1'
 PROPORTIONS_POLICY = 'source-proportions-v1'
@@ -74,6 +75,10 @@ ON_JOINTS_FLOORS = ('ankles', 'shins')
 EARLIER_ON_JOINTS_FLOOR = 'lift'
 # Choices that scale the whole character by the leg-length ratio.
 EVENLY_SCALED = ('scaled', 'scaled_joints')
+# Character size (percent of the automatic size): the smallest and the largest.
+# Must equal fitting.rs CHARACTER_SIZE_LIMITS and CHARACTER_SIZE_REFUSED.
+CHARACTER_SIZE_LIMITS = (80, 125)
+CHARACTER_SIZE_REFUSED = 'Model fitting: Character size must be a whole number from 80 to 125 percent.'
 LEG_FLOOR_REFUSED = ('Feet on the floor -> Shorten or lengthen the legs and Move the whole character up or down cannot '
                      'be used with a Leg joints choice that puts the legs on the hero\'s joints: they would take them '
                      'off the joints again. Choose Line up the ankles or Shorten the shins.')
@@ -182,7 +187,7 @@ def unit(value, label):
     value = np.asarray(value, dtype=float)
     length = np.linalg.norm(value)
     if not np.isfinite(value).all() or length < 1e-7:
-        raise ValueError('Cannot align humanoid: degenerate ' + label + '. Review the joint landmarks.')
+        raise Refused('Cannot align humanoid: degenerate ' + label + '. Review the joint landmarks.')
     return value / length
 
 
@@ -215,7 +220,7 @@ def anatomical_frames(positions, roles, hips=False):
         # A limb aimed straight forward has no stable roll from these landmarks.
         # Stop for review instead of inventing a discontinuous local frame.
         if np.linalg.norm(z) < .05:
-            raise ValueError('Cannot align humanoid role ' + role +
+            raise Refused('Cannot align humanoid role ' + role +
                              ': pose is ambiguous along the facing axis. Use a neutral T/A pose.')
         z = unit(z, role + ' facing'); x = unit(np.cross(y, z), role + ' lateral')
         frame = np.eye(4); frame[:3, :3] = np.column_stack((x, y, z)); frame[:3, 3] = origin
@@ -417,7 +422,7 @@ def turn_feet(role_maps, sp, source_roles, foot_turn):
 
 
 def proportion_maps(source, target, mapping, source_roles, target_roles, source_parents,
-                    follow_anchors, sf, tf, parallel, matched, fit_arm_joints, fit_leg_joints='pelvis', foot_turn=None, own_arms=False):
+                    follow_anchors, sf, tf, parallel, matched, fit_arm_joints, fit_leg_joints='pelvis', foot_turn=None, own_arms=False, character_size=1.):
     """Retain source torso/legs, with optional joint-centered arm fitting.
 
     Torso, neck and head share one rigid transform. Each limb starts at its
@@ -432,6 +437,9 @@ def proportion_maps(source, target, mapping, source_roles, target_roles, source_
     `own_arms` (the model's own arms are added after this fit, own_arms.rs):
     a hero with only short legs is fitted as an ordinary hero, so the model
     keeps its own lengths.
+    `character_size` (Character size, 1 for the automatic size): `source`
+    already has it. The fits that make the body as long as the hero's part of
+    the body (below) would divide it out again, so they take it as well.
     """
     sp = {name: np.asarray(matrix)[:3, 3] for name, matrix in source.items()}
     tp = {name: np.asarray(matrix)[:3, 3] for name, matrix in target.items()}
@@ -459,11 +467,11 @@ def proportion_maps(source, target, mapping, source_roles, target_roles, source_
         top = 'neck' if 'neck' in source_roles and 'neck' in target_roles else 'head'
         span_source = _length(sp, source_roles['pelvis'], source_roles[top])
         if span_source > 1e-6:
-            scale = _length(tp, target_roles['pelvis'], target_roles[top]) / span_source
+            scale = _length(tp, target_roles['pelvis'], target_roles[top]) / span_source * character_size
     elif legs_mode in EVENLY_SCALED:
         legs_source = _leg_length(sp, source_roles)
         if legs_source > 1e-6:
-            scale = _leg_length(tp, target_roles) / legs_source
+            scale = _leg_length(tp, target_roles) / legs_source * character_size
     body = np.eye(4)
     if hips:
         body[:3, :3] = scale * (body_basis(tp, target_roles, hips=True) @ body_basis(sp, source_roles, hips=True).T)
@@ -583,7 +591,7 @@ def proportion_maps(source, target, mapping, source_roles, target_roles, source_
                 transform[:3,:3] += np.outer(delta,axis)/length2
                 transform[:3,3] -= (transform[:3,:3]-body[:3,:3])@sp[name]
                 if np.linalg.det(transform[:3,:3]) <= 1e-8:
-                    raise ValueError('Arm fitting folds the shoulder bridge. Review shoulder landmarks or disable Align arms to hero joints.')
+                    raise Refused('Arm fitting folds the shoulder bridge. Review shoulder landmarks or disable Align arms to hero joints.')
                 shoulder_maps[name] = transform
     source_role = {name: role for role, name in source_roles.items()}
     source_role.update({name: source_role[primary] for name, primary in parallel.items()})
@@ -597,7 +605,7 @@ def proportion_maps(source, target, mapping, source_roles, target_roles, source_
                 if np.allclose(np.asarray(source[name]), np.asarray(target[dest]), rtol=0, atol=1e-6):
                     anchor = None  # Already at its target bind (re-exported correction).
                     break
-                raise ValueError('Mapped bone ' + name + ' has no reviewed humanoid ancestor. Review its mapping.')
+                raise Refused('Mapped bone ' + name + ' has no reviewed humanoid ancestor. Review its mapping.')
             seen.add(anchor)
             anchor = source_parents.get(anchor)
         if anchor is None:
@@ -626,7 +634,11 @@ def proportion_maps(source, target, mapping, source_roles, target_roles, source_
             role = part+'_'+side
             source_length = _length(sp, source_roles[role], source_roles[NEXT[role]])
             if source_length > 1e-9:
-                lengths[role] = round(float(np.linalg.norm(fitted_joints[NEXT[role]] - fitted_joints[role]) / source_length), 4)
+                lengths[role] = round(float(np.linalg.norm(fitted_joints[NEXT[role]] - fitted_joints[role]) / source_length * character_size), 4)
+    # `body_scale` is this fit's own scale, on top of the Character size `source`
+    # has: the size used is the two multiplied. The length scales are of the
+    # model's lengths at the automatic size. Character size is recorded only when
+    # it is not the automatic one.
     leg_fit = {'policy': LEG_JOINT_POLICY, 'mode': fit_leg_joints, 'applied': not extremes,
                'ignored_reason': 'extreme_hero_proportions' if extremes and fit_leg_joints != 'pelvis' else None,
                'body_placed_by': 'hip_joints' if hips else 'pelvis_bone', 'legs_on_hero_joints': bool(on_joints or 'legs' in extremes),
@@ -634,7 +646,8 @@ def proportion_maps(source, target, mapping, source_roles, target_roles, source_
                'lean_degrees': round(float(np.degrees(np.arccos(np.clip(turn[2, 2] / max(np.linalg.norm(turn[:, 2]), 1e-12), -1., 1.)))), 3),
                'joint_offsets_inches': joint_offsets, 'knee_gap_at_90_degrees_inches': knee_gap,
                'fitted': {r: p.tolist() for r, p in fitted_joints.items()},
-               'hero_joints': {r: p.tolist() for r, p in hero_joints.items()}, 'measured_after_floor': False}
+               'hero_joints': {r: p.tolist() for r, p in hero_joints.items()}, 'measured_after_floor': False,
+               **({'character_size': round(character_size * 100)} if character_size != 1. else {})}
     return result, {'policy': PROPORTIONS_POLICY, 'fit_mode': 'preserve_proportions',
                     'parallel_leg_policy': LEG_CHAINS_POLICY, 'parallel_leg_joints': parallel,
                     'following_anchors': dict(follow_anchors),
@@ -754,6 +767,19 @@ def share_finger_maps(result, siblings, audit):
         audit['finger_siblings'] = shared
 
 
+def character_size(options, fit_mode, correction=False):
+    """Model fitting -> Character size in use: a whole percent of the automatic
+    size (the hero's head joint height above the ankles), CHARACTER_SIZE_LIMITS;
+    100 when never chosen. Used with Preserve source proportions only (Match
+    hero proportions takes its height from the hero's joints), and never in a
+    correction, whose scene already has its size. Must equal fitting.rs
+    character_size and character_size_in_use."""
+    size = options.get('fit_character_size', 100)
+    if type(size) is not int or not CHARACTER_SIZE_LIMITS[0] <= size <= CHARACTER_SIZE_LIMITS[1]:
+        raise ValueError(CHARACTER_SIZE_REFUSED)
+    return size if fit_mode == 'preserve_proportions' and not correction else 100
+
+
 def finger_joints_apply(fit_finger_joints, fit_arm_joints, fit_own_arms=False):
     """Whether Put finger joints on the hero's takes effect under Preserve source
     proportions: the choice is on AND the arms are aligned to the hero's joints
@@ -807,7 +833,7 @@ def finger_joint_fit(result, source, target, mapping, follow_anchors, source_rol
 
 
 def rest_maps(source, target, mapping, source_roles, target_roles, source_parents, follow_anchors=None, anchor_mapping=None, fit_mode='match_target', source_bones=None, target_bones=None, fit_arm_joints=True, fit_finger_curl=True,
-              foot_turn=None, fit_leg_joints='pelvis', fit_finger_joints=True, own_arms=False, face_bones=None):
+              foot_turn=None, fit_leg_joints='pelvis', fit_finger_joints=True, own_arms=False, face_bones=None, character_size=1.):
     """Return rigid anatomical transforms; never copy foreign bone roll.
 
     Non-primary weighted bones inherit the closest reviewed ancestor's rotation
@@ -815,6 +841,7 @@ def rest_maps(source, target, mapping, source_roles, target_roles, source_parent
     `foot_turn` (Preserve source proportions only): the foot_turn_record whose
     applied turns are given to the feet; None leaves the feet as fitted.
     `own_arms`: the model's own arms are added after this fit (proportion_maps).
+    `character_size`: the Character size `source` already has (proportion_maps).
     """
     if not isinstance(fit_mode, str) or fit_mode not in FIT_MODES:
         raise ValueError('Choose a supported Model fitting option before conversion.')
@@ -832,7 +859,7 @@ def rest_maps(source, target, mapping, source_roles, target_roles, source_parent
     for name, primary in parallel.items():
         if name in mapping and (anchor_mapping.get(name) != anchor_mapping.get(primary)
                                 or name in follow_anchors):
-            raise ValueError('Parallel leg joint ' + name + ' must use the same joint as ' + primary +
+            raise Refused('Parallel leg joint ' + name + ' must use the same joint as ' + primary +
                              '. Re-detect body mapping before preparation.')
     # Twins of the arm bones (leg_chains.arm_twins) take their arm bone's rest
     # map, as parallel leg joints do; the review refuses one on another joint.
@@ -840,7 +867,7 @@ def rest_maps(source, target, mapping, source_roles, target_roles, source_parent
              arm_twins(bones, source_roles, [b['name'] for b in bones if b.get('skin')]).items() if name in mapping}
     for name, primary in twins.items():
         if primary in anchor_mapping and (anchor_mapping.get(name) != anchor_mapping[primary] or name in follow_anchors):
-            raise ValueError('These bones carry the skin of the arms but follow another joint: ' + name +
+            raise Refused('These bones carry the skin of the arms but follow another joint: ' + name +
                              '. On the Joint matches tab, press Refresh suggestions using my roles so they follow the arms.')
     legs_only = parallel
     parallel = {**parallel, **twins}
@@ -877,7 +904,7 @@ def rest_maps(source, target, mapping, source_roles, target_roles, source_parent
     matched = {n: m for n, m in matched.items() if anchor_mapping.get(n) == m['target'] and n not in follow_anchors}
     if fit_mode == 'preserve_proportions':
         result, audit = proportion_maps(source, target, mapping, source_roles, target_roles, source_parents,
-                               follow_anchors, sf, tf, parallel, matched, fit_arm_joints, fit_leg_joints, foot_turn, own_arms)
+                               follow_anchors, sf, tf, parallel, matched, fit_arm_joints, fit_leg_joints, foot_turn, own_arms, character_size)
         audit.update(arm_deformation_policy=ARM_POLICY, arm_deformation=matched, parallel_leg_joints=legs_only)
         if twins:
             audit['arm_twins'] = twins
@@ -917,7 +944,7 @@ def rest_maps(source, target, mapping, source_roles, target_roles, source_parent
                 if np.allclose(np.asarray(source[name]), np.asarray(target[dest]), rtol=0, atol=1e-6):
                     anchor = None  # Already at its target bind (re-exported correction).
                     break
-                raise ValueError('Mapped bone ' + name + ' has no reviewed humanoid ancestor. Review its mapping.')
+                raise Refused('Mapped bone ' + name + ' has no reviewed humanoid ancestor. Review its mapping.')
             seen.add(anchor); anchor = source_parents.get(anchor)
         if anchor is None:
             result[name] = np.eye(4)

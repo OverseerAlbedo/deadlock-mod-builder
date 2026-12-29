@@ -156,6 +156,106 @@ fn named_secondary(name:&str)->bool {
 pub fn wider_named(name:&str)->bool {
     let n=name.to_lowercase();crate::wider_detection::HINTS.iter().any(|h|n.contains(h))
 }
+/// The name parts the finger and toe rule reads: ASCII letters and digits
+/// only (any other character separates), split on camel case, in lower case,
+/// without trailing digits. Same as secondary_bones.py digit_words.
+fn digit_words(name:&str)->Vec<String> {
+    let mut out=vec![];let mut word=String::new();let mut previous_lower=false;
+    for c in name.chars() {
+        if !c.is_ascii_alphanumeric() {if !word.is_empty(){out.push(std::mem::take(&mut word));}previous_lower=false;continue;}
+        if c.is_ascii_uppercase()&&previous_lower&&!word.is_empty(){out.push(std::mem::take(&mut word));}
+        previous_lower=c.is_ascii_lowercase()||c.is_ascii_digit();word.push(c.to_ascii_lowercase());
+    }
+    if !word.is_empty(){out.push(word);}
+    out.into_iter().map(|t|t.trim_end_matches(|c:char|c.is_ascii_digit()).to_owned()).filter(|t|!t.is_empty()).collect()
+}
+/// The ASCII word `hint` in a name: a whole name part, or from five letters on anywhere.
+fn digit_word(words:&[String],lower:&str,hint:&str)->bool {
+    words.iter().any(|w|w==hint)||(hint.len()>=5&&lower.contains(hint))
+}
+/// Always named as a finger or a toe (`wider_detection::DIGIT_HINTS`,
+/// `PINYIN_DIGIT_HINTS`). Same as secondary_bones.py digit_named.
+pub fn digit_named(name:&str)->bool {
+    use crate::wider_detection::{DIGIT_HINTS,PINYIN_DIGIT_HINTS};
+    let words=digit_words(name);let lower=name.to_ascii_lowercase();
+    DIGIT_HINTS.iter().any(|h|if h.is_ascii(){digit_word(&words,&lower,h)}else{name.contains(h)})
+        || (0..words.len()).any(|j|{let run=words[..=j].concat();PINYIN_DIGIT_HINTS.iter().any(|h|run.ends_with(h))})
+}
+/// The finger words (`wider_detection::FINGER_NAME_HINTS`) a name carries.
+fn finger_words(name:&str)->BTreeSet<&'static str> {
+    let words=digit_words(name);let lower=name.to_ascii_lowercase();
+    crate::wider_detection::FINGER_NAME_HINTS.iter().copied().filter(|h|digit_word(&words,&lower,h)).collect()
+}
+/// A name part ends in the pinyin word `wider_detection::PINYIN_EVERYDAY_DIGIT_HINTS`.
+fn zhi_named(name:&str)->bool {
+    digit_words(name).iter().any(|w|crate::wider_detection::PINYIN_EVERYDAY_DIGIT_HINTS.iter().any(|h|w.ends_with(h)))
+}
+/// Named with an everyday word that also names a finger
+/// (`wider_detection::EVERYDAY_DIGIT_HINTS`, `PINYIN_EVERYDAY_DIGIT_HINTS`).
+/// Same as secondary_bones.py everyday_digit_named.
+pub fn everyday_digit_named(name:&str)->bool {
+    finger_words(name).iter().any(|w|crate::wider_detection::EVERYDAY_DIGIT_HINTS.contains(w))||zhi_named(name)
+}
+/// The name parts of a bone named with finger words, without those words, in
+/// order: what the names of one hand's fingers have in common
+/// (LeftHandRing1 and LeftHandIndex1: hand, left).
+fn finger_frame(name:&str)->Vec<String> {
+    let mut frame:Vec<String>=digit_words(name).into_iter()
+        .filter(|w|!crate::wider_detection::FINGER_NAME_HINTS.iter().any(|h|w==h||(h.len()>=5&&w.contains(h)))).collect();
+    frame.sort();frame
+}
+/// Whether a line with everyday finger words is a piece with a name of its own
+/// after all: `line` are the names of its bones, `off` those of the other bones
+/// below the hand or foot. Every bone of the line with a finger word also has a
+/// name part (three letters or more: Ring_Chain, Middle_Tie) that no bone named
+/// after another finger has; and either the hand has no fingers by name (no
+/// `digit_named` bone, no two different finger words in names alike but for
+/// them), or each everyday word of the line already names one of the hand's
+/// fingers: another bone carries it in a name like that of a different finger
+/// (`finger_frame`). Same as secondary_bones.py own_piece_name.
+fn own_piece_name(line:&[&str],off:&[&str])->bool {
+    let read=|n:&str|(finger_words(n),finger_frame(n));
+    let own:Vec<_>=line.iter().map(|n|read(n)).filter(|(words,_)|!words.is_empty()).collect();
+    let others:Vec<_>=off.iter().map(|n|read(n)).filter(|(words,_)|!words.is_empty()).collect();
+    let line_words:BTreeSet<&str>=own.iter().flat_map(|(words,_)|words.iter().copied()).collect();
+    let taken:BTreeSet<&str>=others.iter().filter(|(words,_)|words.iter().any(|w|!line_words.contains(w)))
+        .flat_map(|(_,frame)|frame.iter().map(String::as_str)).collect();
+    if !own.iter().all(|(_,frame)|frame.iter().any(|part|part.len()>=3&&!taken.contains(part.as_str()))) {return false;}
+    // The finger words of the bones named like a bone of a different finger.
+    let fingers:BTreeSet<&str>=others.iter().filter(|(words,frame)|others.iter().any(|(more,like)|like==frame&&more.iter().any(|w|!words.contains(w))))
+        .flat_map(|(words,_)|words.iter().copied()).collect();
+    if fingers.is_empty()&&!off.iter().any(|n|digit_named(n)) {return true;}
+    line_words.iter().all(|w|fingers.contains(w))
+}
+/// Whether the main line `chain` of the piece `branch` hanging from the hand or
+/// foot `extremity` is a finger or toe: a bone of the line is named as one
+/// (`digit_named`); or the line carries an everyday finger word
+/// (`wider_detection::EVERYDAY_DIGIT_HINTS`) and another bone below the hand or
+/// foot, off the line, carries a finger word the line does not
+/// (`FINGER_NAME_HINTS`), unless the line has a name of its own
+/// (`own_piece_name`); or a name part of the line ends in zhi
+/// (`PINYIN_EVERYDAY_DIGIT_HINTS`) and a bone below the hand or foot outside
+/// the piece has such a part too. Same as secondary_bones.py digit_line.
+fn digit_line(chain:&[&Bone],branch:&[&str],extremity:&str,children:&BTreeMap<&str,Vec<&str>>)->bool {
+    if chain.iter().any(|b|digit_named(&b.name)) {return true;}
+    let line_words:BTreeSet<&str>=chain.iter().flat_map(|b|finger_words(&b.name)).collect();
+    let everyday=line_words.iter().any(|w|crate::wider_detection::EVERYDAY_DIGIT_HINTS.contains(w));
+    let zhi=chain.iter().any(|b|zhi_named(&b.name));
+    if !everyday&&!zhi {return false;}
+    let line:BTreeSet<&str>=chain.iter().map(|b|b.name.as_str()).collect();
+    let piece:BTreeSet<&str>=branch.iter().copied().collect();
+    // Every bone below the hand or foot.
+    let mut below:Vec<&str>=vec![];let mut seen:BTreeSet<&str>=BTreeSet::from([extremity]);let mut at=0;
+    let mut next:Vec<&str>=children.get(extremity).cloned().unwrap_or_default();
+    while at<next.len() {
+        let name=next[at];at+=1;
+        if !seen.insert(name) {continue;}
+        below.push(name);next.extend(children.get(name).into_iter().flatten().copied());
+    }
+    let off:Vec<&str>=below.iter().copied().filter(|n|!line.contains(n)).collect();
+    (everyday&&off.iter().any(|n|finger_words(n).iter().any(|w|!line_words.contains(w)))&&!own_piece_name(&line.iter().copied().collect::<Vec<_>>(),&off))
+        || (zhi&&below.iter().any(|n|!piece.contains(n)&&zhi_named(n)))
+}
 /// Named as a collarbone (`wider_detection::COLLARBONE_HINTS`; ASCII words as
 /// whole name parts, or anywhere from six letters). Same as secondary_bones.py
 /// collarbone_named.
@@ -495,7 +595,7 @@ fn hanging_chain<'a>(bone:&'a Bone,names:&BTreeMap<&'a str,&'a Bone>,children:&B
         let chain:Vec<&Bone>=line.iter().map(|n|names[n]).collect();
         if !(chain.len()>=3&&chain.iter().filter(|b|weighted.contains(b.name.as_str())).count()>=3&&!branch.iter().any(|n|roles.contains(n))
             &&distance(&chain[0].position,&chain[chain.len()-1].position)>=0.25*torso) {return false;}
-        return limb.is_none_or(|l|limb_piece(&chain,&branch,*l,names,source_roles));
+        return limb.is_none_or(|l|limb_piece(&chain,&branch,*l,names,children,source_roles));
     }
     let mut chain=vec![bone];
     let mut cursor=bone.name.as_str();
@@ -562,9 +662,10 @@ fn hanging_line<'a>(name:&'a str,names:&BTreeMap<&'a str,&'a Bone>,children:&BTr
 /// count (not as the root of a piece either, unless it sits at one of the
 /// limb's joints); from a
 /// hand or foot it leaves the limb's direction by at least `EXTREMITY_DEGREES`
-/// (never fingers or toes); and no bone of its `branch` belongs to a gun. Same
-/// as secondary_bones.py limb_piece.
-fn limb_piece(chain:&[&Bone],branch:&[&str],limb:(&str,&str,&str),names:&BTreeMap<&str,&Bone>,source_roles:&BTreeMap<String,String>)->bool {
+/// and its line is no finger or toe (`digit_line`: a thumb leaves the hand's
+/// direction too); and no bone of its `branch` belongs to a gun. Same as
+/// secondary_bones.py limb_piece.
+fn limb_piece(chain:&[&Bone],branch:&[&str],limb:(&str,&str,&str),names:&BTreeMap<&str,&Bone>,children:&BTreeMap<&str,Vec<&str>>,source_roles:&BTreeMap<String,String>)->bool {
     use crate::wider_detection::{EXTREMITY_DEGREES,LIMB_GAP,LIMB_HANG_SHARE,LIMB_TIP_GAP};
     let at=|r:&str|source_roles.get(r).and_then(|n|names.get(n.as_str())).map(|b|b.position);
     let (Some(start),Some(end))=(at(limb.1),at(limb.2)) else {return false;};
@@ -584,6 +685,7 @@ fn limb_piece(chain:&[&Bone],branch:&[&str],limb:(&str,&str,&str),names:&BTreeMa
     // A root on the limb's line away from both of its joints is a twist or helper joint.
     if off(&first)<LIMB_GAP&&along(&first)>LIMB_GAP&&along(&first)<1.-LIMB_GAP {return false;}
     if limb.0.starts_with("hand_")||limb.0.starts_with("foot_") {
+        if source_roles.get(limb.0).is_none_or(|hand|digit_line(chain,branch,hand,children)) {return false;}
         let d=[last[0]-first[0],last[1]-first[1],last[2]-first[2]];
         let n=(d[0]*d[0]+d[1]*d[1]+d[2]*d[2]).sqrt();
         if n<=1e-9||((d[0]*unit[0]+d[1]*unit[1]+d[2]*unit[2])/n).clamp(-1.,1.).acos().to_degrees()<EXTREMITY_DEGREES {return false;}
@@ -1042,11 +1144,26 @@ pub fn kept_bones_problem(groups: &[PhysicsGroup]) -> Option<String> {
 pub const MAX_KEPT_GROUPS: usize = deadlock_project::customization::MAX_MOTION_GROUPS;
 /// The name stem of a group's root: the root without its trailing ASCII digits
 /// and separators (`_`, `.`, `-`, space), or the whole root when nothing else is
-/// left. The same rule is `groupStem` in src/preparation/secondary-bones.ts
-/// (both tests use the same cases).
-pub fn group_stem(root: &str) -> &str {
-    let stem = root.trim_end_matches(|c: char| c.is_ascii_digit() || matches!(c, '_' | '.' | '-' | ' '));
-    if stem.is_empty() { root } else { stem }
+/// left. A number before a side mark (`numbered_side`) goes too and the mark
+/// stays, so left and right are two stems (`Sleeve10_0.R` is `Sleeve.R`, as
+/// `Sleeve.R.010` is). The same rule is `groupStem` in
+/// src/preparation/secondary-bones.ts (both tests use the same cases).
+pub fn group_stem(root: &str) -> std::borrow::Cow<'_, str> {
+    let bare = |name: &'_ str| name.trim_end_matches(|c: char| c.is_ascii_digit() || SEPARATORS.contains(&c)).len();
+    let stem = &root[..bare(root)];
+    if stem.is_empty() { return root.into(); }
+    match numbered_side(stem) {
+        Some(at) if bare(&stem[..at]) > 0 => format!("{}{}", &stem[..bare(&stem[..at])], &stem[at..]).into(),
+        _ => stem.into(),
+    }
+}
+const SEPARATORS: [char; 4] = ['_', '.', '-', ' '];
+/// Where the side mark after a name's last number starts: a side word
+/// (`SIDE_WORDS`, 左, 右) with nothing but separators or brackets around it.
+fn numbered_side(name: &str) -> Option<usize> {
+    let at = name.rfind(|c: char| c.is_ascii_digit())? + 1;
+    let word = name[at..].trim_matches(|c: char| SEPARATORS.contains(&c) || matches!(c, '[' | ']' | '(' | ')')).to_lowercase();
+    (SIDE_WORDS.contains(&word.as_str()) || word == "左" || word == "右").then_some(at)
 }
 /// Groups with one anchor bone and one name stem (`group_stem`).
 #[derive(Debug, Clone, PartialEq, Eq)]

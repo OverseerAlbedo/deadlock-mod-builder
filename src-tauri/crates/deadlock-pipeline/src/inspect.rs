@@ -24,6 +24,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// The first words of a build's refusal of an attached prop that no part of the hero shows (its mesh follows).
+pub const PROP_NOT_MAPPED: &str = "Map prepared attached prop mesh before building";
+pub(crate) fn check_props_mapped(report: &InspectionReport) -> Result<()> {
+    match report.attached_props_left_out.first() {
+        Some(name) => Err(invalid(format!("{PROP_NOT_MAPPED}: {name}"))),
+        None => Ok(()),
+    }
+}
 pub struct ModelPipeline<'a> {
     pub settings: &'a Settings,
     pub runner: &'a dyn ToolExecutor,
@@ -136,6 +144,13 @@ pub struct InspectionReport {
     /// bones kept from the rig: automatic motion waits for Mesh mapping.
     #[serde(default, skip_serializing_if="Vec::is_empty")]
     pub secondary_meshes_left_out: Vec<String>,
+    /// The meshes of the attached props, so that Mesh mapping tells one that is unticked after Analyze.
+    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    pub attached_props: Vec<String>,
+    /// Meshes of attached props that no part of the hero shows: Analyze finishes, so that Mesh mapping lists them, and the
+    /// build refuses them (`check_props_mapped`).
+    #[serde(default, skip_serializing_if="Vec::is_empty")]
+    pub attached_props_left_out: Vec<String>,
     /// Generated materials that face inward (`deadlock_materials::INWARD_FACING_SHARE`),
     /// with the share of their corners whose stored normal opposes the polygon:
     /// the build writes them without the outline.
@@ -233,7 +248,7 @@ impl InspectionReport {
             if safety::digest_with_cancel(path, cancel)? != *expected {
                 return Err(invalid(format!(
                     "Source input changed after analysis: {}",
-                    path.display()
+                    safety::plain_path(path).display()
                 )));
             }
         }
@@ -255,6 +270,10 @@ pub(crate) fn project_hash(project: &Project) -> Result<String> {
 }
 pub(crate) fn map_error(error: impl std::fmt::Display) -> CoreError {
     invalid(error.to_string())
+}
+/// The moving parts of `p` as the build makes them, planned from its prepared model.
+fn moving_parts(p: &Project, dmx: &Dmx, binding: Option<&deadlock_skeleton::extensions::SourceBinding>, hero_sets: &[String], cancel: &CancellationToken) -> Result<Option<deadlock_cloth_authoring::secondary::Setup>> {
+    deadlock_cloth_authoring::secondary::setup_with(p, dmx, binding, hero_sets, cancel).map_err(|e| cancel.cancelled_or(map_error(e)))
 }
 pub(crate) fn material_error(error: deadlock_materials::Error) -> CoreError {
     match error {
@@ -310,8 +329,8 @@ impl<'a> ModelPipeline<'a> {
                             "Read original compiled model from VPK",
                             Some(parent.id()),
                             |_| {
-                                deadlock_vpk::Vpk::open(&self.settings.pak)
-                                    .and_then(|v| v.read(&format!("{}_c", p.source_model())))
+                                deadlock_components::unread::open_game(&self.settings.pak)?
+                                    .read(&format!("{}_c", p.source_model()))
                                     .map_err(vpk_error)
                             },
                         )?;
@@ -401,12 +420,25 @@ impl<'a> ModelPipeline<'a> {
                 Ok(report)
             })
     }
+    /// `inspect` for Analyze and for a build: an extra the build would refuse stops it first, with
+    /// the build's reason (`ComponentService::check_extras`), because the extras are built after
+    /// the model is compiled. A project that only prepares its model builds no extras.
+    pub fn inspect_for_build(&self, p: &mut Project) -> Result<InspectionReport> {
+        self.inspect_with(p, true)
+    }
+    /// The check of the replacement model alone.
     pub fn inspect(&self, p: &mut Project) -> Result<InspectionReport> {
+        self.inspect_with(p, false)
+    }
+    fn inspect_with(&self, p: &mut Project, extras: bool) -> Result<InspectionReport> {
         self.clock.measure("Analyze replacement",None,|parent|{
             let path_rebases=self.clock.measure("Resolve project asset paths",Some(parent.id()),|_|p.rebase_assets("","").map_err(map_error))?;
             p.validate_action().map_err(map_error)?;
             if !p.customization.model_enabled(){return Err(invalid("Use the component pipeline for an assets-only project."));}
             let required_props=deadlock_preparation::service::required_prop_meshes(p).map_err(map_error)?;
+            let extra_notes=if extras&&p.compile_model{
+                deadlock_components::service::ComponentService{settings:self.settings,runner:self.runner,cancel:self.cancel,clock:self.clock,log:self.log}.check_extras(p,Some(parent.id()))?
+            }else{vec![]};
             let initial_inputs=self.fingerprint_inputs(p,&p.materials)?;
             let base=self.sources().ensure_base(p)?;let mut original=self.inspect_original(p,Some(&base))?;let root=self.root(p)?;
             deadlock_vpk::check_unlinked_path(Path::new(&p.dmx),false).map_err(vpk_error)?;
@@ -430,8 +462,8 @@ impl<'a> ModelPipeline<'a> {
             // a readable name and a successful build do not show that.
             let mut target_warning=None;
             if !self.settings.pak.is_empty()&&Path::new(&self.settings.pak).is_file(){
-                let archive=self.clock.measure("Open the game archive",Some(parent.id()),|_|deadlock_vpk::Vpk::open(&self.settings.pak).map_err(vpk_error))?;
-                target_warning=self.clock.measure("Read the game's hero models",Some(parent.id()),|_|Ok::<_,CoreError>(deadlock_components::heroes::GameModels::read(&archive).ok().flatten().and_then(|game|game.target_warning(p.source_model()).ok().flatten())))?;
+                let archive=self.clock.measure("Open the game archive",Some(parent.id()),|_|deadlock_components::unread::open_game(&self.settings.pak))?;
+                target_warning=self.clock.measure("Read the game's hero models",Some(parent.id()),|_|Ok::<_,CoreError>(deadlock_components::unread::whole(&archive,||Ok(deadlock_components::heroes::GameModels::read(&archive).ok().flatten()))?.and_then(|game|game.target_warning(p.source_model()).ok().flatten())))?;
                 for material in &summary.materials{
                     self.cancel.check()?;let source=safety::inside(&base,material)?;
                     if !p.source_overlay.is_empty()&&safety::inside(Path::new(&p.source_overlay),material)?.is_file(){continue;}
@@ -450,7 +482,8 @@ impl<'a> ModelPipeline<'a> {
             let (built_in,mut piece_notes)=self.clock.measure("Find the hero's own pieces",Some(parent.id()),|_|{
                 let compiled=if original.compiled_snapshot.is_some(){original.compiled_bytes(self.cancel).ok()}else{None};
                 let pak=Some(Path::new(&self.settings.pak)).filter(|p|!self.settings.pak.is_empty()&&p.is_file());
-                crate::built_in::analyze(&base,&original_source,pak,compiled.as_deref(),&crate::built_in::fitted_gun_bones(p,&dmx),self.cancel)
+                // Which pieces are kept hangs on the hero's animation graphs: none is left out for a graph that could not be read.
+                deadlock_components::unread::whole_noted(||crate::built_in::analyze(&base,&original_source,pak,compiled.as_deref(),&crate::built_in::fitted_gun_bones(p,&dmx),self.cancel))
             })?;
             crate::built_in::apply(&mut model,&built_in);
             // The connected pieces of the hero's gun nodes, each kept unless switched off while the node is kept whole.
@@ -469,7 +502,7 @@ impl<'a> ModelPipeline<'a> {
             let project_mappings=mappings.clone();let mut mappings=model::equipment::apply_mappings(&model,&mappings,&p.customization,&name_set).map_err(map_error)?;
             let unresolved_meshes=model.meshes.iter().filter(|m|!mappings.contains_key(&m.name)).map(|m|m.name.clone()).collect::<Vec<_>>();
             let selected=model::selected_meshes(&mappings).map_err(map_error)?;
-            if let Some(name)=required_props.iter().find(|n|!selected.contains(*n)){return Err(invalid(format!("Map prepared attached prop mesh before building: {name}")));}
+            let attached_props_left_out:Vec<String>=required_props.iter().filter(|n|!selected.contains(*n)).cloned().collect();
             if let Some(name)=selected.iter().find(|n|!name_set.contains(*n)){return Err(invalid(format!("Replacement DMX does not contain mapped mesh: {name}")));}
             let source_audit=original.source_audit();
             let source_identity=self.clock.measure("Validate source skeleton identity",Some(parent.id()),|_|source_identity::preflight(&dmx,&source_audit,&selected,Some(&analyzed_sha256)).map_err(map_error))?;
@@ -532,7 +565,7 @@ impl<'a> ModelPipeline<'a> {
                 sets
             } else { vec![] };
             let secondary_motion = if secondary_waiting_for_mesh_mapping { None } else {
-                deadlock_cloth_authoring::secondary::setup_with(p,&dmx,binding.as_ref(),&hero_sets,self.cancel).map_err(map_error)?
+                moving_parts(p, &dmx, binding.as_ref(), &hero_sets, self.cancel)?
             };
             // The movement preview's cloth packet: a file of its own, never part
             // of this report (see `crate::preview_cloth`). It only feeds the
@@ -591,6 +624,9 @@ impl<'a> ModelPipeline<'a> {
             if let Some(setup) = secondary_motion.as_ref().filter(|s| !s.left_out_missing.is_empty()) {
                 warnings.push(deadlock_cloth_authoring::secondary::left_out_bones_note(&setup.left_out_missing));
             }
+            if let Some(setup) = secondary_motion.as_ref().filter(|s| !s.carried_without_length.is_empty()) {
+                warnings.push(deadlock_cloth_authoring::secondary::carried_note(&setup.carried_without_length));
+            }
             if let Some(e)=&source_identity.extension{warnings.push(format!("Custom skeleton: {} weighted or ancestor bones require source and compiled binding checks; motion needs an in-game check.",e.required_extra_names.len()));}
             else if source_identity.identity.required&&!source_identity.identity.passed&&!selected.is_empty(){warnings.push("Source skeleton differs from the original. Final compiled identity, binds and cloth still require validation.".into());}
             if original.runtime().is_some_and(|r|r.cloth_nodes>0){warnings.push("Original runtime cloth is present; source ModelDoc alone does not retain its compiled simulation.".into());}
@@ -599,23 +635,24 @@ impl<'a> ModelPipeline<'a> {
             if !unused_meshes.is_empty()&&!selected.is_empty(){warnings.push(format!("Not used by any render node, so missing in game: {}. Tick {} on step 4, {}, or use its button “Add {} to … and its lower-detail levels”.",unused_meshes.join(", "),if unused_meshes.len()==1{"it"}else{"them"},deadlock_preparation::page_names::MESH_MAPPING_STEP,if unused_meshes.len()==1{"it"}else{"them"}));}
             // Face in the game: the eyes and the blink left out where the eyes sit too far from the hero's (never a refusal).
             warnings.extend(deadlock_components::face_clips::left_out(p));
+            warnings.extend(extra_notes);
             if geometry.source_triangles>500000{warnings.push(format!("Replacement source has {} triangles. No new LODs are generated; choose a LOD strategy explicitly.",geometry.source_triangles));}
             let unskinned_meshes:Vec<_>=summary.meshes.iter().filter(|m|selected.contains(&m.name)&&!m.has_skin_weights).map(|m|m.name.clone()).collect();
             if !unskinned_meshes.is_empty()&&!summary.bones.is_empty(){warnings.push(format!("Replacement meshes have no skin weights: {}",unskinned_meshes.join(", ")));}
             if model.lod_groups>1{warnings.push(lod_warning(p.lod_strategy).into());}
             if !model.ag2.is_empty(){warnings.push(if deadlock_tools::toolchain::select(self.settings,false).is_ok_and(|t|t.backend=="csdk"){"AG2 is compiled by the Community SDK (Reduced CSDK 13), which also compiles the materials. Original graph identifiers are verified after compilation."}else{"AG2 uses the selected native model toolset. Original graph identifiers are verified after compilation; CSDK compiles materials."}.into());}
             if p.animation_policy==AnimationPolicy::DisableLegacy{warnings.push("Legacy animation nodes will be disabled only in the compiler copy; check sequences in game.".into());}
-            let needs_review=!unresolved_meshes.is_empty()||!secondary_meshes_left_out.is_empty()||materials.values().any(|c|c.mode.as_deref()==Some("generate")&&(!c.confirmed.unwrap_or(false)||c.ambiguous.as_ref().is_some_and(|v|!v.is_empty())))||p.lod_strategy==LodStrategy::Choose||((model.lod_groups>1||geometry.source_triangles>500000)&&!p.review_lods)||(!unskinned_meshes.is_empty()&&!summary.bones.is_empty()&&!p.allow_unskinned);
+            let needs_review=!unresolved_meshes.is_empty()||!secondary_meshes_left_out.is_empty()||!attached_props_left_out.is_empty()||materials.values().any(|c|c.mode.as_deref()==Some("generate")&&(!c.confirmed.unwrap_or(false)||c.ambiguous.as_ref().is_some_and(|v|!v.is_empty())))||p.lod_strategy==LodStrategy::Choose||((model.lod_groups>1||geometry.source_triangles>500000)&&!p.review_lods)||(!unskinned_meshes.is_empty()&&!summary.bones.is_empty()&&!p.allow_unskinned);
             let input_hashes=self.fingerprint_inputs(p,&materials)?;
             // Pictures of materials only your model's switched-off parts used are read no more.
             let left_out_inputs:BTreeSet<PathBuf>=match &own_cut{
                 Some(cut)=>{let only:deadlock_materials::Plans=p.materials.iter().filter(|(name,_)|crate::own_parts::left_out_material(cut,name)).map(|(k,v)|(k.clone(),v.clone())).collect();self.fingerprint_inputs(p,&only)?.into_keys().filter(|path|!input_hashes.contains_key(path)).collect()}
                 None=>BTreeSet::new(),
             };
-            for(path,sha)in &initial_inputs{if left_out_inputs.contains(path){continue;}if input_hashes.get(path)!=Some(sha){return Err(invalid(format!("Source input changed during analysis: {}",path.display())));}}
+            for(path,sha)in &initial_inputs{if left_out_inputs.contains(path){continue;}if input_hashes.get(path)!=Some(sha){return Err(invalid(format!("Source input changed during analysis: {}",safety::plain_path(path).display())));}}
             if input_hashes.get(Path::new(&p.dmx))!=Some(&source_sha256){return Err(invalid("Replacement DMX changed during analysis."));}
             let effective_hashes=inventory(&effective,self.cancel)?;
-            let report=InspectionReport{reload_door,secondary_motion,motion_preview_nodes,motion_travel_before_body,moving_parts_prepared_earlier,secondary_meshes_left_out,inward_materials,generated_contract:None,project:p.name.clone(),hero_root:p.hero_root(),model,dmx:summary,geometry,source_materials,source_bones,source_identity,vertex_preflight,automatic_split,source_mappings,project_mappings,path_rebases,effective_sources:effective,mappings,unresolved_meshes,materials,warnings,unskinned_meshes,original,needs_review,source_sha256,project_sha256:project_hash(p)?,input_hashes,effective_hashes,built_in,gun_found,own_parts:own_found.rows(),own_found,own_cut};
+            let report=InspectionReport{reload_door,secondary_motion,motion_preview_nodes,motion_travel_before_body,moving_parts_prepared_earlier,secondary_meshes_left_out,attached_props:required_props,attached_props_left_out,inward_materials,generated_contract:None,project:p.name.clone(),hero_root:p.hero_root(),model,dmx:summary,geometry,source_materials,source_bones,source_identity,vertex_preflight,automatic_split,source_mappings,project_mappings,path_rebases,effective_sources:effective,mappings,unresolved_meshes,materials,warnings,unskinned_meshes,original,needs_review,source_sha256,project_sha256:project_hash(p)?,input_hashes,effective_hashes,built_in,gun_found,own_parts:own_found.rows(),own_found,own_cut};
             self.cancel.check()?;safety::write_json(&root.join("inspection.json"),&report)?;
             for warning in &report.warnings{(self.log)(warning);}
             (self.log)(&format!("Replacement DMX parsed: {} meshes, {} materials, {} bones",names.len(),report.dmx.materials.len(),report.dmx.bones.len()));Ok(report)
@@ -634,8 +671,13 @@ impl<'a> ModelPipeline<'a> {
             p.material_remap.clone(),
             p.preparation_report.clone(),
         ];
-        for material in plans.values() {
+        for (name, material) in plans {
             if let Some(textures) = &material.textures {
+                for (channel, path) in textures.iter().filter(|(_, path)| !path.is_empty()) {
+                    if let Err(e) = std::fs::metadata(path) {
+                        return Err(invalid(format!("The texture chosen for {name} ({channel}) cannot be opened: {}: {e}", safety::plain_path(Path::new(path)).display())));
+                    }
+                }
                 paths.extend(textures.values().filter(|v| !v.is_empty()).cloned());
             }
         }
@@ -698,5 +740,42 @@ fn lod_warning(strategy: LodStrategy) -> &'static str {
         }
         LodStrategy::Disable => "Disabled lower LOD meshes may disappear at a distance.",
         LodStrategy::Custom => "Check every custom LOD mapping for appearance and performance.",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Planning the moving parts of a model that has some: stopped, it says so
+    /// and not that the model is wrong; its own refusals keep their words.
+    #[test]
+    fn moving_parts_stopped_while_they_are_planned_are_cancelled() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../deadlock-cloth-authoring/tests/fixtures/long_skirt");
+        let dmx = Dmx::parse(std::fs::read(fixtures.join("panels.dmx")).unwrap()).unwrap();
+        let oracle: serde_json::Value = serde_json::from_slice(&std::fs::read(fixtures.join("oracle.json")).unwrap()).unwrap();
+        let mut p = Project::default();
+        p.original_model = "models/heroes/independent_fixture/model.vmdl".into();
+        p.customization.enabled = Some(true);
+        p.customization.secondary_motion = Some(deadlock_project::customization::SecondaryMotion { enabled: Some(true), preset: Some("automatic".into()), ..Default::default() });
+        p.preparation_options.values.insert("preserve_physics_bones".into(), true.into());
+        p.preparation_options.values.insert("physics_roots".into(), oracle["roots"].clone());
+        let mut skeleton = deadlock_cloth_authoring::surface::binds(&dmx).unwrap().skeleton;
+        skeleton.flags.fill(64);
+        let extra: Vec<String> = skeleton.names.iter().filter(|n| n.starts_with("dmb_secondary_")).cloned().collect();
+        let binding = deadlock_skeleton::extensions::SourceBinding {
+            original_sha256: "0".repeat(64),
+            source_sha256: format!("{:x}", Sha256::digest(dmx.bytes())),
+            skeleton,
+            extra_names: extra.clone(),
+            required_extra_names: extra,
+        };
+        let cancel = CancellationToken::new();
+        assert!(moving_parts(&p, &dmx, Some(&binding), &[], &cancel).unwrap().is_some());
+        let refused = moving_parts(&p, &dmx, None, &[], &cancel).err().unwrap();
+        assert!(matches!(refused, CoreError::Integrity(_)), "{refused:?}");
+        cancel.cancel();
+        let stopped = moving_parts(&p, &dmx, Some(&binding), &[], &cancel).err().unwrap();
+        assert!(matches!(stopped, CoreError::Cancelled), "{stopped:?}");
     }
 }

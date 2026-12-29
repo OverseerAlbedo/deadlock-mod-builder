@@ -177,8 +177,10 @@ describe("Colors: the editor's three tabs", () => {
     const first = screen.getByRole("group", { name: "Range 1" });
     await waitFor(() => expect(first).toHaveTextContent("selects 50% of this material"));
     expect(within(first).getByText("Blue → gold")).toBeInTheDocument();
+    // Each range's share is measured in a later frame, and a range already measured on the same image
+    // (in an earlier test) shows its share at once: wait for the second range's own share as well.
     const second = screen.getByRole("group", { name: "Range 2" });
-    expect(second).toHaveTextContent("selects nothing in this material");
+    await waitFor(() => expect(second).toHaveTextContent("selects nothing in this material"));
     expect(within(second).getByRole("note")).toHaveTextContent("the image has no color in that hue: grey and white areas have no hue to select.");
     // Fine-tune holds today's sliders, unchanged.
     fireEvent.click(within(first).getByRole("button", { name: /Fine-tune this range/ }));
@@ -337,6 +339,21 @@ describe("Colors: Undo and Redo", () => {
     fireEvent.keyDown(screen.getByLabelText("Tint hex color"), { key: "z", ctrlKey: true });
     expect(heroRow()).toMatchObject({ brightness: 0.6 });
   });
+  it("Cancel and Escape close the reset's confirmation and give the focus back to its button", async () => {
+    await open(heroWith({ ranges: [blueRange] }), /hazev2/);
+    const button = screen.getByRole("button", { name: "Reset all colors…" });
+    fireEvent.click(button);
+    expect(screen.getByRole("dialog", { name: "Reset all colors" })).toHaveTextContent("Remove your colors from the one material you changed? The hero keeps the game's colors.");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Reset all colors" })).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Reset all colors" })).toBeNull();
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(within(screen.getByRole("dialog", { name: "Reset all colors" })).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Reset all colors" })).toBeNull();
+    expect(button).toHaveFocus();
+    expect(heroRow()!.ranges).toHaveLength(1);
+  });
   it("undoes Reset all colors, and Pause all extras is a step of the same history", async () => {
     await open(heroWith({ color: [0, 0, 0] }), /hazev2/);
     fireEvent.click(screen.getByRole("button", { name: "Reset all colors…" }));
@@ -354,6 +371,135 @@ describe("Colors: Undo and Redo", () => {
     expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Redo" }));
     expect(heroRow()?.enabled).toBe(false);
+  });
+});
+
+describe("Colors: removing a range while another is open", () => {
+  const redRange = { ...blueRange, hue: 0 }, yellowRange = { ...blueRange, hue: 60 };
+  const card = (n: number) => screen.getByRole("group", { name: `Range ${n}` });
+  const ranges = () => heroRow()!.ranges!;
+  /** Opens "Change the new color…" on a range's card and gives the chooser a new color. */
+  function changeOn(n: number) {
+    fireEvent.click(within(card(n)).getByRole("button", { name: "Change the new color…" }));
+    const chooser = screen.getByRole("group", { name: "Choose the new color" });
+    fireEvent.change(within(chooser).getByLabelText("New color hex color"), { target: { value: "#E2B23A" } });
+    fireEvent.blur(within(chooser).getByLabelText("New color hex color"));
+  }
+  const done = () => fireEvent.click(within(screen.getByRole("group", { name: "Choose the new color" })).getByRole("button", { name: "Done" }));
+  it("keeps the remembered This part only spot with its own range when an earlier range is removed", async () => {
+    await open(heroWith({ ranges: [{ ...blueRange, part: { u: 0.1, v: 0.1 } }, greenRange] }), /hazev2/);
+    // Range 1 is set to Everywhere: its card remembers the spot, so This part only can come back.
+    fireEvent.click(within(card(1)).getByRole("radio", { name: /^Everywhere this color/ }));
+    expect(ranges()[0]).not.toHaveProperty("part");
+    expect(within(card(1)).getByRole("radio", { name: /^This part only/ })).toBeInTheDocument();
+    // Range 2 was never on a part: it offers no choice.
+    expect(within(card(2)).queryByRole("radio", { name: /^This part only/ })).toBeNull();
+    fireEvent.click(within(card(1)).getByRole("button", { name: "Remove" }));
+    expect(ranges()).toEqual([greenRange]);
+    // The remaining range (now Range 1) does not take the removed range's spot.
+    expect(within(card(1)).queryByRole("radio", { name: /^This part only/ })).toBeNull();
+  });
+  it("recolors the range being changed after an earlier range is removed", async () => {
+    await open(heroWith({ ranges: [blueRange, greenRange, redRange, yellowRange] }), /hazev2/);
+    changeOn(3);
+    fireEvent.click(within(card(1)).getByRole("button", { name: "Remove" }));
+    done();
+    const now = ranges();
+    expect(now).toHaveLength(3);
+    expect(now[0]).toEqual(greenRange);
+    expect(now[1]).toMatchObject({ hue: redRange.hue });
+    expect(now[1]).not.toEqual(redRange);
+    expect(now[2]).toEqual(yellowRange);
+  });
+  it("never writes a list with a hole when the ranges before the open one are removed", async () => {
+    await open(heroWith({ ranges: [blueRange, greenRange, redRange] }), /hazev2/);
+    changeOn(3);
+    fireEvent.click(within(card(1)).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(card(1)).getByRole("button", { name: "Remove" }));
+    done();
+    const now = ranges();
+    expect(now).toHaveLength(1);
+    expect(now.every((range) => range && typeof range === "object")).toBe(true);
+    expect(now[0]).toMatchObject({ hue: redRange.hue });
+    expect(screen.getByRole("group", { name: "Range 1" })).toBeInTheDocument();
+  });
+  describe("a pick for a new range on a material with room for one more", () => {
+    const FULL = "All 8 of its color ranges are in use. Remove one to recolor another color.";
+    const seven = Array.from({ length: 7 }, (_, i) => ({ ...greenRange, hue: 100 + i }));
+    const pickBlue = () => {
+      act(() => (view.props!.pick as (hit: unknown) => void)({ id: body, mesh: 0, u: 0.1, v: 0.1, x: 50, y: 60, w: 400 }));
+      const box = within(screen.getByRole("group", { name: "Choose the new color" })).getByLabelText("New color hex color");
+      fireEvent.change(box, { target: { value: "#E2B23A" } });
+      fireEvent.blur(box);
+    };
+    /** The pick is over, the page says why, and neither Enter nor a way back brings a ninth range. */
+    const ended = () => {
+      expect(screen.queryByRole("group", { name: "Choose the new color" })).toBeNull();
+      expect(screen.getByText(FULL)).toBeInTheDocument();
+      fireEvent.keyDown(document.body, { key: "Enter" });
+      expect(heroRow()!.ranges).toHaveLength(8);
+    };
+    it("ends when Ctrl+Y brings the eighth range, and Ctrl+Z does not open it again", async () => {
+      await open(heroWith({ ranges: seven }), /hazev2/);
+      fireEvent.click(screen.getByRole("button", { name: "Set a range by hand" }));
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      expect(heroRow()!.ranges).toHaveLength(7);
+      pickBlue();
+      // The page's own Undo and Redo buttons end a pick themselves; the keys and the header's buttons do not.
+      fireEvent.keyDown(document.body, { key: "y", ctrlKey: true });
+      ended();
+      fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+      expect(heroRow()!.ranges).toHaveLength(7);
+      expect(screen.queryByRole("group", { name: "Choose the new color" })).toBeNull();
+      // With room again a new pick is kept as the eighth range.
+      pickBlue();
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      expect(heroRow()!.ranges).toHaveLength(8);
+    });
+    it("ends when the eighth range is set by hand", async () => {
+      await open(heroWith({ ranges: seven }), /hazev2/);
+      pickBlue();
+      fireEvent.click(screen.getByRole("button", { name: "Set a range by hand" }));
+      ended();
+    });
+    it("leaves a pick on a range of a full material alone", async () => {
+      await open(heroWith({ ranges: seven }), /hazev2/);
+      fireEvent.click(screen.getByRole("button", { name: "Set a range by hand" }));
+      fireEvent.click(screen.getAllByRole("button", { name: /Change the new color/ })[0]);
+      expect(screen.getByRole("group", { name: "Choose the new color" })).toBeInTheDocument();
+    });
+  });
+  it("keeps the open change on its own range through Ctrl+Z and Ctrl+Y", async () => {
+    await open(heroWith({ ranges: [blueRange, greenRange, redRange] }), /hazev2/);
+    fireEvent.click(within(card(1)).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(card(1)).getByRole("button", { name: "Remove" }));
+    expect(ranges()).toEqual([redRange]);
+    changeOn(1);
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    expect(ranges()).toEqual([greenRange, redRange]);
+    fireEvent.keyDown(document.body, { key: "y", ctrlKey: true });
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    expect(ranges()).toEqual([greenRange, redRange]);
+    // Done changes the range that was opened, wherever it is now; the other is untouched.
+    done();
+    const now = ranges();
+    expect(now).toHaveLength(2);
+    expect(now[0]).toEqual(greenRange);
+    expect(now[1]).toMatchObject({ hue: redRange.hue });
+    expect(now[1]).not.toEqual(redRange);
+  });
+  it("ends the open change when Redo takes its range away, and Undo does not open it again", async () => {
+    await open(heroWith({ ranges: [blueRange, greenRange, redRange] }), /hazev2/);
+    fireEvent.click(within(card(3)).getByRole("button", { name: "Remove" }));
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    expect(ranges()).toEqual([blueRange, greenRange, redRange]);
+    changeOn(3);
+    fireEvent.keyDown(document.body, { key: "y", ctrlKey: true });
+    expect(ranges()).toEqual([blueRange, greenRange]);
+    expect(screen.queryByRole("group", { name: "Choose the new color" })).toBeNull();
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    expect(ranges()).toEqual([blueRange, greenRange, redRange]);
+    expect(screen.queryByRole("group", { name: "Choose the new color" })).toBeNull();
   });
 });
 

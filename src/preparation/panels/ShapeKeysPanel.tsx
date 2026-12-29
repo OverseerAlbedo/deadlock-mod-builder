@@ -10,6 +10,8 @@ import { StudioOptionCards, type StudioOption } from '../../studio/StudioChoices
 import { DecimalInput } from '../../components/DecimalInput';
 import type { Project } from '../../models';
 import './shapeKeys.css';
+import { useExplanations } from '../../studio/Explanations';
+import { EndMark } from './ExplainedLine';
 
 type ShapeKeys=NonNullable<PreparationOptions['shape_key_mode']>;
 /** The Shape key handling cards: the two stored modes, and the third card (the page's own value,
@@ -48,21 +50,26 @@ export function ShapeKeysPanel({analysis,options,project,busy,changeOptions,chan
   const chooseShape=(value:ShapeCard)=>value==='expression'?changeExpression({...face,enabled:true,mode:'static',weights:face?.weights??{}},true)
     :expression?changeExpression({...face,enabled:false},false,{shape_key_mode:value,reviewed:false})
     :changeOptions({shape_key_mode:value,reviewed:false});
-  const shapeOptions=SHAPE_OPTIONS.map(option=>({...option,title:t(option.title)}));
+  // Each card carries the sentence of what the 3D view then shows; the
+  // expression's sentence stays under its list while that card is chosen.
+  const helps:Partial<Record<ShapeCard,string>>={current_static:t('The 3D view shows the shape saved in your file. To set each key yourself, choose an expression.'),basis_static:t('The 3D view shows the base shape: every shape key at 0.'),expression:expression?undefined:t(EXPRESSION_NOTE)};
+  const shapeOptions=SHAPE_OPTIONS.map(option=>({...option,title:t(option.title),help:helps[option.value]}));
+  const short=useExplanations()[0]==='short';
+  // What becomes of the one kept shape: the last line; Short: the "?" at the end of the title.
+  const plainNote=<p className="hint sk-plain-hint">{t('One shape is baked into the prepared model; animated expressions are not exported. Your file keeps all shape keys.')}</p>;
   return <div className="studio-card sk-panel">
+    <div className="studio-card-head"><h2 className="prep-tab-card-title">{t('Shape keys')}</h2>{!expression&&<EndMark label={t('Shape keys')}>{plainNote}</EndMark>}</div>
     <p className="studio-card-sub sk-detected">{morphs.length===1
       ?<T text="<strong>{count} shape key detected.</strong> Choose how to keep the model’s shape during conversion." values={{count:morphs.length}}/>
       :<T text="<strong>{count} shape keys detected.</strong> Choose how to keep the model’s shape during conversion." values={{count:morphs.length}}/>}</p>
-    <div className="sk-choices"><StudioOptionCards label={t('Shape key handling')} name={`${base}-shapes`} options={shapeOptions} value={card} disabled={busy} onChange={chooseShape}/></div>
+    <div className="sk-choices"><span className="sk-choices-label" aria-hidden="true">{t('Shape key handling')}</span><StudioOptionCards explain label={t('Shape key handling')} name={`${base}-shapes`} options={shapeOptions} value={card} disabled={busy} onChange={chooseShape}/></div>
     {expression?<ExpressionList analysis={analysis} weights={expression} busy={busy} language={language} set={next=>changeExpression({...face,enabled:true,mode:'static',weights:next},true)}/>
       :<>
-        {card==='current_static'&&<p className="sk-line">{t('The 3D view shows the shape saved in your file. To set each key yourself, choose an expression.')}</p>}
-        {card==='basis_static'&&<p className="sk-line">{t('The 3D view shows the base shape: every shape key at 0.')}</p>}
         {/* Back to no choice: the key is removed (the old drop-down's empty entry stored '', which
             the review and Blender read the same way), so Prepare model asks for a choice again.
             Unset has no behaviour of its own. */}
         {options.shape_key_mode&&<p className="prep-fit-clear"><button type="button" className="tertiary" disabled={busy} onClick={()=>changeOptions({shape_key_mode:undefined,reviewed:false})}>{t('Clear this choice')}</button> <span className="hint">{t('Prepare model then asks again.')}</span></p>}
-        <p className="hint sk-plain-hint">{t('One shape is baked into the prepared model; animated expressions are not exported. Your file keeps all shape keys.')}</p>
+        {!short&&plainNote}
       </>}
   </div>;
 }
@@ -72,6 +79,7 @@ export function ShapeKeysPanel({analysis,options,project,busy,changeOptions,chan
  * offer are counted in a line with "Remove them" (Prepare model stops while they are saved). */
 function ExpressionList({analysis,weights,busy,language,set}:{analysis:PreparationAnalysis;weights:Record<string,number>;busy:boolean;language:string;set:(weights:Record<string,number>)=>void}){
   const t=useT();
+  const short=useExplanations()[0]==='short';
   const [search,setSearch]=useState(''),[changedOnly,setChangedOnly]=useState(false),[group,setGroup]=useState<KeyGroup|'all'>('all');
   const rows=keyRows(analysis.analysis.morphs??[],language==='zh-CN'?'zh':'en');
   const unknown=Object.keys(weights).filter(name=>!rows.some(row=>row.name===name));
@@ -105,7 +113,7 @@ function ExpressionList({analysis,weights,busy,language,set}:{analysis:Preparati
         </section>;})
         :<p className="sk-empty-list">{t('No key matches this search.')}</p>}
     </div>
-    <div className="sk-notes-narrow"><p className="hint">{t(EXPRESSION_NOTE)}</p><p className="sk-about">{t(NAMES_NOTE)}</p></div>
+    <div className="sk-notes-narrow"><p className="hint">{t(EXPRESSION_NOTE)}<EndMark><span className="sk-about">{t(NAMES_NOTE)}</span></EndMark></p>{!short&&<p className="sk-about">{t(NAMES_NOTE)}</p>}</div>
   </>;
 }
 

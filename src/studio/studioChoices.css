@@ -19,7 +19,7 @@
 .studio-option:hover:not(.disabled) { border-color: var(--border); }
 .studio-option.selected { border-color: var(--accent); background: var(--accent-soft); }
 .studio-option.disabled { cursor: default; opacity: .7; }
-.studio-option input[type=radio] { flex: none; width: 17px; height: 17px; min-height: 0; margin: 2px 0 0; accent-color: var(--accent); }
+.studio-option.studio-option input[type=radio] { flex: none; width: 17px; height: 17px; min-height: 0; margin: 2px 0 0; accent-color: var(--accent); }
 .studio-option:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* A card holding controls of its own (`extra`): the label is its top line, the controls sit below the text. */
 .studio-option-boxed { flex-direction: column; gap: 0; cursor: default; }
@@ -36,3 +36,43 @@
 .studio-option-badge.ok { border-color: var(--ok-border); background: var(--ok-faint); color: var(--ok-text); }
 .studio-option-badge.quiet { border-color: var(--border); background: transparent; color: var(--secondary); }
 .studio-option-badge.attention { border-color: rgba(var(--warn-rgb), .5); background: rgba(var(--warn-rgb), .1); color: var(--warn-text); }
+/* The fold of less used cards (StudioOptionCards `fold`): a boxed line that opens to the cards. */
+.studio-options-fold { min-width: 0; border: 1px solid var(--border-subtle); border-radius: 9px; }
+.studio-options-fold > summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 12px; border-radius: 9px; cursor: pointer; color: var(--secondary); font-size: 12.5px; font-weight: 600; list-style: none; }
+.studio-options-fold > summary::-webkit-details-marker { display: none; }
+.studio-options-fold > summary::before { content: '▸'; font-size: 11px; color: var(--secondary); }
+.studio-options-fold[open] > summary::before { content: '▾'; }
+.studio-options-fold > summary:hover { background: var(--hover); color: var(--text); }
+.studio-options-fold > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.studio-options-fold > summary small { display: inline-grid; place-items: center; min-width: 20px; height: 18px; padding: 0 5px; border: 1px solid var(--border); border-radius: 9px; font-size: 11px; font-weight: 600; }
+.studio-options-fold > .studio-options { padding: 0 8px 8px; }
+/* layout="row": the cards side by side, three across; two, then one, in a narrower panel. */
+.studio-options.row { display: grid; flex-wrap: nowrap; align-items: stretch; gap: 8px; margin: 0; grid-template-columns: repeat(auto-fit, minmax(max(180px, calc((100% - 16px) / 3)), 1fr)); }
+/* explain with Explanations Short: the "?" at the right of the card's title line, outside its label. */
+.studio-option-explained { position: relative; }
+.studio-option-explained > .studio-option-main { padding-right: 28px; }
+.studio-option-explain { position: absolute; top: 10px; right: 10px; }
+/* size="small": smaller cards; in a row they stay three across in a narrow panel. */
+.studio-options.studio-options.small { gap: 6px; }
+.studio-options.studio-options.row.small { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.studio-options.small .studio-option { gap: 8px; padding: 7px 9px; }
+.studio-options.small .studio-option-main { gap: 8px; }
+.studio-options.small .studio-option-title strong { font-size: 12.5px; }
+.studio-options.small .studio-option-help, .studio-options.small .studio-option-reason { font-size: 11.5px; line-height: 1.45; }
+.studio-options.small .studio-option-badge { min-height: 18px; padding: 0 6px; font-size: 10.5px; }
+.studio-options.small .studio-option-extra { margin-left: 25px; }
+
+/* .studio-radio-card: the option-card look for a page's own button[role=radio][aria-checked] (CSS only).
+   Inside: .studio-radio-card-title (the name), .studio-radio-card-help (a smaller line). A ring on the left
+   shows the choice like the cards' radio. Weight 0,3,0 so the global button rules never win; a page that
+   places or resizes it writes 0,3,1 or more. */
+.studio-radio-card.studio-radio-card.studio-radio-card { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; align-items: start; gap: 3px 11px; min-width: 0; min-height: 0; margin: 0; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; text-align: left; white-space: normal; cursor: pointer; box-shadow: none; }
+.studio-radio-card.studio-radio-card.studio-radio-card::before { content: ''; grid-row: 1 / span 2; width: 15px; height: 15px; margin-top: 2px; border: 2px solid var(--border); border-radius: 50%; background: var(--surface); box-sizing: border-box; }
+.studio-radio-card.studio-radio-card.studio-radio-card > * { grid-column: 2; min-width: 0; }
+.studio-radio-card.studio-radio-card.studio-radio-card:hover:not(:disabled):not([aria-checked=true]) { border-color: var(--border); background: var(--surface); color: var(--text); }
+.studio-radio-card.studio-radio-card.studio-radio-card[aria-checked=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.studio-radio-card.studio-radio-card.studio-radio-card[aria-checked=true]::before { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 3.5px, transparent 4px), var(--surface); }
+.studio-radio-card.studio-radio-card.studio-radio-card:disabled { cursor: default; opacity: .7; }
+.studio-radio-card.studio-radio-card.studio-radio-card:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.studio-radio-card-title { font-weight: 600; }
+.studio-radio-card-help { color: var(--secondary); font-size: 12px; line-height: 1.45; }

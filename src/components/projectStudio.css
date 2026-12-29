@@ -1,0 +1,82 @@
+/* Character & model in the studio frame (`.project-studio`, ProjectOverview's root): three numbered cards (the hero,
+   the model, the project), Setup progress beside Advanced project details, the next step in the bar at the foot.
+   The page is its own size container, so the cards follow the room the page has, not the window. The hero list
+   (`.hero-selector`) still opens under the three cards: `.overview-identity` stays its positioned box. */
+.project-studio { container: project-studio / inline-size; }
+
+.project-studio.project-studio .overview-identity { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; padding: 0; margin: 0 0 18px; border: 0; background: none; box-shadow: none; }
+.project-studio.project-studio .overview-identity > div { display: flex; flex-direction: column; align-items: stretch; gap: 10px; min-width: 0; padding: 20px 22px; border: 1px solid var(--studio-border); border-radius: 12px; background: var(--studio-card); }
+.project-studio.project-studio .overview-identity > div > .eyebrow { display: flex; align-items: center; gap: 8px; }
+.project-studio.project-studio .overview-number { display: inline-grid; place-items: center; width: 19px; height: 19px; border: 1px solid var(--accent-soft-border); border-radius: 6px; color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: 0; }
+.project-studio.project-studio .overview-identity .hero-name { margin: 2px 0 0; font-size: 24px; letter-spacing: -.5px; overflow-wrap: anywhere; }
+.project-studio.project-studio .overview-identity > div > button { align-self: flex-start; }
+.project-studio.project-studio .overview-character .hero-picker { margin: 0; }
+.project-studio.project-studio .overview-character .hero-copy-picker { margin-top: 6px; padding-top: 14px; }
+.project-studio.project-studio .overview-model-state.ready { color: var(--ok-text); }
+.project-studio.project-studio .overview-model-state.attention { color: var(--warn-text); }
+.project-studio.project-studio .overview-gun { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--border-subtle); }
+.project-studio.project-studio .overview-gun .path-control, .project-studio.project-studio .overview-gun .field { margin: 0; }
+.project-studio.project-studio .overview-gun .hint, .project-studio.project-studio .overview-name .hint { font-size: 12px; }
+.project-studio.project-studio .overview-name .field { margin: 0; }
+.project-studio.project-studio .overview-saved { align-self: flex-start; padding: 2px 8px; border: 1px solid var(--border-subtle); border-radius: 6px; font-size: 12px; }
+.project-studio.project-studio .overview-name .preset-menu { margin: 4px 0 0; padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; }
+.project-studio.project-studio .overview-name .preset-menu > summary { font-size: 13px; font-weight: 600; }
+.project-studio.project-studio .overview-name .preset-menu .hint { margin: 8px 0 0; }
+/* The hero chip in another language: the English name after the game's own, joined as in the hero list. */
+.project-studio.project-studio .studio-hero-chip .hero-english { margin-left: 6px; font-weight: 400; }
+/* Short: the presets' "?" ends the fold's title line, whatever the width (the line never breaks before it). */
+.project-studio.project-studio .preset-menu > summary:has(> .studio-explain) { white-space: nowrap; }
+.project-studio.project-studio .preset-menu > summary > .studio-explain { margin: -2px 0 -2px 8px; }
+
+.project-studio.project-studio .overview-lower { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.project-studio.project-studio .setup-progress { margin: 0; padding: 18px 20px; border: 1px solid var(--studio-border); border-radius: 12px; background: var(--studio-card); }
+.project-studio.project-studio .setup-progress > .section-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+.project-studio.project-studio .setup-progress .readiness-rows { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.project-studio.project-studio .setup-progress .readiness-row { grid-template-columns: minmax(110px, 200px) minmax(0, 1fr) auto; gap: 12px; min-height: 0; padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-secondary); }
+.project-studio.project-studio .setup-progress .readiness-row .row-label { font-weight: 600; }
+.project-studio.project-studio .setup-progress .readiness-row button { white-space: nowrap; }
+.project-studio.project-studio .setup-progress .readiness-row .state-label { grid-column: auto; grid-row: auto; }
+.project-studio.project-studio .setup-progress .readiness-row button { grid-column: auto; grid-row: auto; justify-self: end; }
+.project-studio.project-studio .setup-progress .readiness-row.tone-attention { border-color: rgba(var(--warn-rgb), .55); background: rgba(var(--warn-rgb), .08); }
+.project-studio.project-studio .setup-progress .readiness-row.tone-error { border-color: rgba(var(--problem-rgb), .55); background: rgba(var(--problem-rgb), .08); }
+.project-studio.project-studio .overview-lower > .disclosure { margin: 0; }
+.project-studio.project-studio .overview-lower .summary-list { margin: 0; grid-template-columns: minmax(100px, 150px) minmax(0, 1fr); }
+
+/* The bar: the kit's bar inside the page's Next step region (its sentence at the size of a status line). */
+.project-studio.project-studio > .studio-action-bar { margin: 18px 0 0; }
+.project-studio.project-studio > .studio-action-bar .studio-action-text strong { color: var(--studio-accent); font-size: 11px; letter-spacing: 1.3px; text-transform: uppercase; }
+.project-studio.project-studio > .studio-action-bar .studio-action-text p { max-width: none; margin: 2px 0 0; font-size: 14px; line-height: 1.5; color: var(--text); }
+.project-studio.project-studio > .studio-action-bar .studio-action-buttons button { white-space: nowrap; }
+
+/* What Make a copy for another hero did, drawn above this page by the app: its Close is a boxed button here. */
+.workspace.page-project .hero-copy-notice { border-color: var(--studio-border); border-left-color: var(--accent); border-radius: 12px; background: var(--studio-card); }
+.workspace.page-project .hero-copy-notice .hero-copy-head > button { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-secondary); color: var(--text); }
+
+@container project-studio (max-width: 900px) {
+  .project-studio.project-studio .overview-identity { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .project-studio.project-studio .overview-identity > .overview-name { grid-column: 1 / -1; }
+  .project-studio.project-studio .overview-lower { grid-template-columns: minmax(0, 1fr); }
+}
+/* A narrow list: what a refused model needs is a whole sentence, so it takes the row under the name and the button. */
+@container project-studio (max-width: 1100px) {
+  .project-studio.project-studio .setup-progress .readiness-row.row-refused { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
+  .project-studio.project-studio .setup-progress .readiness-row.row-refused .state-label { grid-column: 1 / -1; grid-row: 2; }
+  .project-studio.project-studio .setup-progress .readiness-row.row-refused button { grid-column: 2; grid-row: 1; }
+}
+@container project-studio (max-width: 600px) {
+  .project-studio.project-studio .overview-identity { grid-template-columns: minmax(0, 1fr); }
+  .project-studio.project-studio .setup-progress .readiness-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .project-studio.project-studio .setup-progress .readiness-row .state-label { grid-column: 1; grid-row: 2; }
+  .project-studio.project-studio .setup-progress .readiness-row button { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+  .project-studio.project-studio > .studio-action-bar .studio-action-buttons button { white-space: normal; }
+}
+
+/* A narrow page: the gun's drop field takes its own row and Browse sits under it, so the field's words are never cut. */
+@container project-studio (max-width: 760px) {
+  .project-studio.project-studio .overview-gun .path-editor .row { flex-wrap: wrap; }
+  .project-studio.project-studio .overview-gun .path-editor input { flex: 1 1 100%; min-width: 0; }
+}
+
+/* Short: the gun's "?" ends the line of its drop field and Browse, never a line of its own. */
+.project-studio.project-studio .overview-gun:has(> .studio-explain) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 8px; }
+.project-studio.project-studio .overview-gun > .studio-explain { margin-bottom: 9px; }

@@ -9,12 +9,15 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Poin
 import { api, isDesktop } from "../api";
 import { m, t, tc, tp, useT, type Values } from "../i18n";
 import { closed, nameList, sentences } from "../build/words";
+import { useRoomToBar } from "./roomToBar";
 import type { Project } from "../models";
 import { EFFECTS_GAME_CHANGED, EFFECTS_NOT_LOADED, type EffectEdit, type EffectTree } from "./effectTypes";
+import { OpenSettings } from "../components/OpenSettings";
 import { showPlayerText, shownTreeName } from "./effectTexts";
 import {
   DEFAULT_VIEW,
   PLAYER_BACKGROUNDS,
+  PLAYER_FILE_LINES,
   PLAYER_SPEEDS,
   parseFrame,
   type PlayerAnswer,
@@ -93,16 +96,19 @@ export function resetSessionView() {
   sessionView = { compare: false, loop: true, speed: 1, background: DEFAULT_VIEW.background, brightness: 0 };
 }
 
-/** The line under the player: a message from the helper as it comes, or the page's own sentence (English, drawn translated). */
+/** The line at the top of the picture: a message from the helper as it comes, or the page's own sentence (English, drawn translated). */
 type Line = string | { text: string; values?: Values };
-/** A line as drawn. The backend's "list not loaded" message (recognised by its constant, which stays
- * as it is) is drawn as the page's own sentence, so it reads as one with the sentence after it. */
-const lineText = (line: Line) => (typeof line === "string" ? (line === EFFECTS_NOT_LOADED ? t("The effect list is not loaded. Open Extras → Effects again") : line) : t(line.text, line.values));
+/** A line as the page shows it. The backend's "list not loaded" message (recognised by its constant, which stays
+ * as it is) is drawn as the page's own sentence, so it reads as one with the sentence after it; so are its lines
+ * about a game update (`PLAYER_FILE_LINES`). */
+const lineText = (line: Line) => (typeof line === "string" ? (line === EFFECTS_NOT_LOADED ? t("The effect list is not loaded. Open Extras → Effects again") : PLAYER_FILE_LINES.includes(line) ? t(line) : line) : t(line.text, line.values));
 /** A line followed by the page's sentence: a backend message without its final stop gets one, so the two read as
  * two sentences (an English message ends with "."; the page's own sentence, which may end in it, in its language). */
 const lineSentence = (line: Line) => (typeof line === "string" ? closed(lineText(line)) : closed(lineText(line), tc("sentence end", ".")));
 /** The backgrounds' accessible names, whole per background. */
 const BACKGROUND_NAMES: Record<string, string> = { Black: m("Black background"), Slate: m("Slate background") };
+/** The space between the notes under the control row and the page's foot bar, in px. */
+const NOTES_GAP = 6;
 type Status = "starting" | "loading" | "playing" | "paused" | "finished" | "unavailable" | "failed";
 const frameCallback = (cb: () => void) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number));
 
@@ -161,6 +167,8 @@ export function EffectPlayer({ project, tree, edit, bridge, listed, onUnlisted }
   const t = useT();
   const [status, setStatus] = useState<Status>("starting");
   const [line, setLine] = useState<Line>("");
+  /** The backend's refusal the line is from, as it came. */
+  const [refusal, setRefusal] = useState<unknown>(null);
   const [notice, setNotice] = useState("");
   const [loaded, setLoaded] = useState<PlayerLoaded | null>(null);
   const [view, setViewState] = useState<PlayerView>(() => ({ ...DEFAULT_VIEW, ...sessionView, fps: savedFps() }));
@@ -171,6 +179,19 @@ export function EffectPlayer({ project, tree, edit, bridge, listed, onUnlisted }
   const [updating, setUpdating] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  // Its view and both control rows end above the page's foot bar (the view keeps 16:9).
+  const player = useRef<HTMLElement>(null);
+  const notesBox = useRef<HTMLUListElement>(null);
+  useRoomToBar(player, { below: (element) => {
+    // The notes under the control row give way first where the view would get too low: their whole height counts
+    // here, also while their box is lower and scrolls.
+    const box = notesBox.current;
+    const whole = box?.scrollHeight ?? 0;
+    element.style.setProperty("--player-notes", `${whole}px`);
+    return element.offsetHeight - (stage.current?.offsetHeight ?? 0) - (box?.offsetHeight ?? 0) + whole;
+  } });
+  // After the player's own room: the notes begin under the view that was just sized, and end a little above the bar.
+  useRoomToBar(notesBox, { edge: true, below: () => NOTES_GAP });
   const alive = useRef(true);
   const projectRef = useRef(project);
   projectRef.current = project;
@@ -241,6 +262,8 @@ export function EffectPlayer({ project, tree, edit, bridge, listed, onUnlisted }
     let current = true;
     setStatus((s) => (s === "unavailable" ? s : playing.current ? "loading" : "starting"));
     setLine("");
+    setRefusal(null);
+    setNotice("");
     setLoaded(null);
     setCoverage(null);
     coverageSince.current = 0;
@@ -264,6 +287,7 @@ export function EffectPlayer({ project, tree, edit, bridge, listed, onUnlisted }
         const message = typeof cause === "object" && cause && "message" in cause ? String((cause as { message: unknown }).message) : String(cause);
         setStatus("failed");
         setLine(message);
+        setRefusal(cause);
         if (message === EFFECTS_NOT_LOADED || message === EFFECTS_GAME_CHANGED) {
           unlisted.current = true;
           onUnlistedRef.current?.();
@@ -524,7 +548,10 @@ export function EffectPlayer({ project, tree, edit, bridge, listed, onUnlisted }
     return (
       <div className="effects-player-off" role="alert">
         <span>{sentences(line ? lineSentence(line) : t("The moving preview stopped."), t("The color strips below still show your edit."))}</span>
-        <button type="button" className="extra-secondary small" onClick={() => setAttempt((a) => a + 1)}>{t("Try again")}</button>
+        <div className="again-or-settings">
+          <button type="button" className="extra-secondary small" onClick={() => setAttempt((a) => a + 1)}>{t("Try again")}</button>
+          <OpenSettings error={refusal} className="extra-secondary small" />
+        </div>
       </div>
     );
   }
@@ -533,7 +560,7 @@ export function EffectPlayer({ project, tree, edit, bridge, listed, onUnlisted }
   const busy = status === "starting" || status === "loading";
   const label = view.compare ? t("Moving preview of {name}: the game's version on the left, yours on the right", { name }) : t("Moving preview of {name}: your version", { name });
   return (
-    <section className="effects-player" aria-label={t("Effect preview")}>
+    <section ref={player} className="effects-player" aria-label={t("Effect preview")}>
       <div className="effects-player-bar">
         <button type="button" className="effects-player-button" aria-pressed={status === "paused"} disabled={busy} onClick={togglePause}>
           {status === "finished" ? t("Play again") : status === "paused" ? t("Play") : t("Pause")}
@@ -566,12 +593,23 @@ export function EffectPlayer({ project, tree, edit, bridge, listed, onUnlisted }
           onWheel={onWheel}
           onKeyDown={onKey}
         />
-        {view.compare ? (
-          <>
-            <span className="effects-player-tag left">{t("Game")}</span>
-            <span className="effects-player-tag right">{t("Yours")}</span>
-          </>
-        ) : <span className="effects-player-tag left">{t("Yours")}</span>}
+        {/* What happened stands at the top of the picture, over the names of its sides: under the player the page's foot bar can cover it, and a row of its own would move the controls. */}
+        <div className="effects-player-top">
+          {(line || notice) && (
+            <div className="effects-player-lines">
+              {line && <p role="status">{lineText(line)}</p>}
+              {notice && <p role="status">{notice}</p>}
+            </div>
+          )}
+          <div className="effects-player-tags">
+            {view.compare ? (
+              <>
+                <span className="effects-player-tag left">{t("Game")}</span>
+                <span className="effects-player-tag right">{t("Yours")}</span>
+              </>
+            ) : <span className="effects-player-tag left">{t("Yours")}</span>}
+          </div>
+        </div>
         {busy && (
           <div className="effects-player-wait" role="status">
             <span className="extra-spinner" />
@@ -605,9 +643,7 @@ export function EffectPlayer({ project, tree, edit, bridge, listed, onUnlisted }
           <button type="button" className="extra-secondary small" disabled={busy} onClick={() => void control({ command: "reset_view" })}>{t("Reset view")}</button>
         </span>
       </div>
-      {line && <p className="effects-player-line" role="status">{lineText(line)}</p>}
-      {notice && <p className="effects-player-line" role="status">{notice}</p>}
-      <ul className="effects-player-notes">
+      <ul ref={notesBox} className="effects-player-notes">
         <li>{t("Approximate preview: no map lighting, and the effect is not attached to the hero. Drag to turn it, scroll to zoom. Background, view brightness and frame rate only change this view, never the mod.")}</li>
         {notes.map((n, i) => <li key={i}>{n}</li>)}
       </ul>

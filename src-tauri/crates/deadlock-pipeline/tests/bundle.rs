@@ -564,6 +564,9 @@ fn recursive_duplicate_foreign_and_cancelled_members_fail_before_any_build() {
     child.id = fixture.parent.id.clone();
     child.save(&fixture.child_path).unwrap();
     assert!(service.build(&fixture.parent, false, false).is_err());
+    fs::remove_file(&fixture.child_path).unwrap();
+    let gone = service.build(&fixture.parent, false, false).err().unwrap().to_string();
+    assert!(gone.contains(&format!("Could not load alternate-form project {}: ", fixture.child_path.display())) && gone.ends_with("(os error 2)"), "{gone}");
     fixture.child.clone().save(&fixture.child_path).unwrap();
     cancel.cancel();
     assert!(matches!(

@@ -10,11 +10,12 @@ and weapon sounds.
 
 1. On **Extras**, open **Sounds**.
 2. Search, for example "reload", "kill" or "ping".
-3. Or use the chips under **Show**: **Hero**, **Ability**, **Weapon**,
+3. Or use the boxes beside **Show**: **Hero**, **Ability**, **Weapon**,
    **Voice**, **Other**. With **Voice** on, pick a kind: **Pings**, **Emotes
    and efforts**, **Ability lines**, **Match start**, **Kills**, **Hero
    select**, **Other heroes about this hero**.
-4. Click ▶ to hear the original.
+4. Click ▶ to hear the original; click again to stop. How loud the app plays it
+   is set by **App volume** under [Settings → General](settings.md#general).
 
 Many sounds have several variations; the game picks one at random. Each
 variation can be replaced on its own.
@@ -23,7 +24,7 @@ variation can be replaced on its own.
 
 1. Click the sound.
 2. Drop a WAV, MP3, FLAC or OGG file, or click **Choose file**.
-3. Set **Replacement volume** (0 to 200 %).
+3. Set **Replacement volume** (0 to 200%).
 4. Choose **Sound timing**. Take **Match original timing · pad shorter
    audio**: your sound gets the game's length.
 

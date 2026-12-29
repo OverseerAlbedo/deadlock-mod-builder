@@ -1,0 +1,156 @@
+/* Extras in the studio design (ExtrasPage.tsx): the head, the boxes, the bottom bar and the Icons,
+   Sounds and Effects tabs. Only the Extras page's root carries .extras-studio (the Select screen
+   also uses .extras-shell and loads extras.css, and keeps its look), so every rule starts at
+   .extras-shell.extras-studio: two classes, so the global stylesheets, which load after this file,
+   do not win at equal weight. Theme tokens only. The other four tabs (Colors, Objects, Items, Map
+   textures) style themselves; nothing here reaches inside them. */
+.extras-shell.extras-studio { container: extras-studio / inline-size; }
+
+/* ── The head: the step strip, the change count, the save note and Reload assets in its card ── */
+.extras-shell.extras-studio .extras-head { margin-bottom: 16px; }
+/* The card is wide (cardWide) and stays beside the title with the Explanations box (sideTogether): its two lines
+   take the width the step strip needs on one line. */
+.extras-shell.extras-studio .extras-head .studio-head-card { gap: 8px; padding: 10px 14px; }
+.extras-shell.extras-studio .extras-head :is(.extras-guide, .extras-head-state) { width: 540px; max-width: 100%; }
+/* Under the title (1000 px and below) the card gives way so the Explanations box stays beside it: a short head. */
+@media (max-width: 1000px) {
+  .extras-shell.extras-studio.extras-studio header.page-title.extras-head .studio-head-side { flex: 1 1 100%; flex-wrap: nowrap; }
+  .extras-shell.extras-studio.extras-studio header.page-title.extras-head .studio-head-card { flex: 1 1 auto; min-width: 0; }
+  .extras-shell.extras-studio .extras-head :is(.extras-guide, .extras-head-state) { width: auto; }
+}
+.extras-shell.extras-studio .extras-head .extras-guide { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; padding: 0; border: 0; background: none; font-size: 12.5px; color: var(--secondary); }
+.extras-shell.extras-studio .extras-head .extras-guide i { flex: 0 1 26px; min-width: 6px; width: auto; }
+.extras-shell.extras-studio .extras-head-state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.extras-shell.extras-studio .extras-head-state .extra-change-count { color: var(--text); font-size: 12.5px; }
+.extras-shell.extras-studio .extras-head-state small { flex: 1 1 180px; min-width: 0; color: var(--muted); font-size: 12px; }
+.extras-shell.extras-studio .extras-head-state button.studio-action-box { flex: none; margin-left: auto; }
+
+/* ── The boxes ── */
+.extras-shell.extras-studio .extras-places { margin-bottom: 14px; }
+
+/* ── Every action in these tabs has a box (a bare text button reads as a word, not a button) ── */
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects, .sounds-layout, .sounds-edit-layout, .effects-studio, .effects-replace-bar) button.extra-text-button {
+  min-height: 30px; padding: 4px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600;
+}
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects, .sounds-layout, .sounds-edit-layout, .effects-studio, .effects-replace-bar) button.extra-text-button:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); }
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects, .sounds-layout, .sounds-edit-layout, .effects-studio, .effects-replace-bar) button.extra-text-button:disabled { opacity: 0.55; }
+
+/* ── Icons (and Effects → Replace a file, the same layout): the chosen item in the frame on the
+   left, the note and the list on the right; stacked when the page is narrow. ── */
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects) {
+  grid-template-columns: minmax(0, 960px) minmax(420px, 1fr);
+  grid-template-areas: "editor library";
+  gap: 14px 18px;
+}
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects):has(> .extras-moved) { grid-template-areas: "editor note" "editor library"; grid-template-rows: auto 1fr; }
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects) > .extras-moved { grid-area: note; margin: 0; }
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects) > .extras-library { grid-area: library; overflow: visible; }
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects) > .extras-inspector { grid-area: editor; container: extras-frame / inline-size; overflow: visible; }
+/* The arrow stays on the first line of its text; the button under the text, at the right. */
+.extras-shell.extras-studio .extras-moved { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; }
+.extras-shell.extras-studio .extras-moved button.studio-action-box { grid-column: 2; justify-self: end; }
+/* The list scrolls in its own box; the rest of the page stays still. */
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects) .extras-assets { max-height: max(360px, calc(100dvh - 430px)); }
+/* The frame: the two pictures side by side as squares, then the fit and the file as one dock. */
+.extras-shell.extras-studio .extras-layout-icons .extra-comparison { gap: 14px; padding: 16px 18px 14px; }
+.extras-shell.extras-studio .extras-layout-icons .extra-image-stage { height: auto; aspect-ratio: 1 / 1; max-height: calc(100dvh - 330px - var(--studio-foot-h, 0px)); min-height: 160px; margin-inline: auto; padding: 6%; }
+.extras-shell.extras-studio .extras-layout-icons .extra-image-stage img { max-width: 100%; max-height: 100%; width: auto; height: auto; }
+.extras-shell.extras-studio .extras-layout-icons .extra-media > .extra-preview-placeholder { min-height: 0; aspect-ratio: 1 / 1; max-height: calc(100dvh - 330px - var(--studio-foot-h, 0px)); }
+.extras-shell.extras-studio .extras-layout-icons .extra-picture-place { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; padding: 0 18px 12px; border-bottom: 1px solid var(--border-subtle); }
+.extras-shell.extras-studio .extras-layout-icons .extra-edit-controls { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 16px; align-items: start; padding: 0 18px 18px; }
+.extras-shell.extras-studio .extras-layout-icons .extra-edit-controls:has(> .extra-image-fit) { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+.extras-shell.extras-studio .extras-layout-icons .extra-edit-controls > * { grid-column: 1 / -1; min-width: 0; }
+.extras-shell.extras-studio .extras-layout-icons .extra-edit-controls:has(> .extra-image-fit) > .extra-image-fit { grid-column: 1; grid-row: 1; }
+.extras-shell.extras-studio .extras-layout-icons .extra-edit-controls:has(> .extra-image-fit) > .extra-dropzone { grid-column: 2; grid-row: 1; }
+.extras-shell.extras-studio .extras-layout-icons .extra-image-fit { margin: 0; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); }
+.extras-shell.extras-studio .extras-layout-icons .extra-image-fit legend { float: left; width: 100%; padding: 0 0 8px; font-size: 12.5px; font-weight: 600; color: var(--text); }
+/* The fit choices as tiles (they stay pressed buttons). */
+.extras-shell.extras-studio .extras-layout-icons .extra-image-fit > div { clear: both; }
+.extras-shell.extras-studio .extras-layout-icons .extra-image-fit button { min-height: 58px; padding: 10px 6px; border-radius: 9px; background: var(--surface-secondary); border-color: var(--border); }
+.extras-shell.extras-studio .extras-layout-icons .extra-image-fit button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+.extras-shell.extras-studio .extras-layout-icons .extra-image-fit button strong { font-size: 12.5px; }
+.extras-shell.extras-studio .extras-layout-icons .extra-image-fit button small { font-size: 11px; }
+.extras-shell.extras-studio .extras-layout-icons .extra-replacement-actions { margin: 0; }
+/* Remove replacement and File details: boxed actions. */
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects, .sounds-layout) button.extra-remove { min-height: 30px; padding: 4px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; }
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects, .sounds-layout) button.extra-remove:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); }
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects, .sounds-layout) .extra-file-details { margin-top: 4px; padding-top: 12px; }
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects, .sounds-layout) .extra-file-details > summary { display: inline-flex; min-height: 30px; padding: 4px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; cursor: pointer; list-style: none; }
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects, .sounds-layout) .extra-file-details > summary::-webkit-details-marker { display: none; }
+.extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects, .sounds-layout) .extra-file-details dl { font-size: 11.5px; }
+@container extras-frame (max-width: 680px) {
+  .extras-shell.extras-studio .extras-layout-icons .extra-edit-controls:has(> .extra-image-fit) { grid-template-columns: minmax(0, 1fr); }
+  .extras-shell.extras-studio .extras-layout-icons .extra-edit-controls:has(> .extra-image-fit) > :is(.extra-image-fit, .extra-dropzone) { grid-column: 1; grid-row: auto; }
+}
+@container extras-studio (max-width: 860px) {
+  .extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "library" "editor"; grid-template-rows: none; }
+  .extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects):has(> .extras-moved) { grid-template-areas: "note" "library" "editor"; grid-template-rows: none; }
+  .extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects) .extra-editor-empty { min-height: 0; padding: 28px; }
+  .extras-shell.extras-studio :is(.extras-layout-icons, .extras-layout-effects) .extras-assets { max-height: 520px; }
+  .extras-shell.extras-studio .extras-layout-icons .extra-image-stage,
+  .extras-shell.extras-studio .extras-layout-icons .extra-media > .extra-preview-placeholder { max-height: 420px; }
+}
+
+/* ── Sounds: the arrangement (the list with the chosen sound beside it; the sound editor over
+   both with Back to sounds), dressed: cards as the other tabs, the editor's bar as a frame head. ── */
+.extras-shell.extras-studio .sounds-layout { gap: 14px 18px; }
+.extras-shell.extras-studio .sounds-layout > :is(.extras-library, .extras-inspector) { border-color: var(--border-subtle); border-radius: 12px; overflow: visible; }
+.extras-shell.extras-studio .sounds-edit-layout .sound-edit-bar { padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface-secondary); }
+.extras-shell.extras-studio .sounds-edit-layout .sound-edit-back { min-height: 32px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; }
+.extras-shell.extras-studio .sounds-edit-layout .sound-edit-back:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); }
+
+/* ── Effects → Edit colors: the moving preview on the left, the list, then the editor. In a mid-size page the
+   list stays beside the preview and the editor goes under the preview; one column when narrow. ── */
+.extras-shell.extras-studio .effects-studio .colors-grid {
+  grid-template-columns: minmax(0, 1fr) clamp(250px, 22%, 330px) clamp(340px, 28%, 480px);
+  grid-template-areas: "view list editor";
+  gap: 14px 16px;
+}
+.extras-shell.extras-studio .effects-studio .effects-view { padding: 12px; }
+@container colors-studio (max-width: 1240px) {
+  .extras-shell.extras-studio .effects-studio .colors-grid { grid-template-columns: minmax(0, 1fr) clamp(230px, 34%, 300px); grid-template-areas: "view list" "editor list"; align-items: start; }
+  .extras-shell.extras-studio .effects-studio .color-view { position: static; }
+}
+@container colors-studio (max-width: 700px) {
+  .extras-shell.extras-studio .effects-studio .colors-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "view" "editor" "list"; }
+}
+
+/* ── The bottom bar: Pause all extras and Build options boxed, Build & install the green button ── */
+.extras-shell.extras-studio > .studio-action-bar { margin-top: 18px; }
+.extras-shell.extras-studio .studio-action-buttons { align-items: center; }
+.extras-shell.extras-studio .studio-action-buttons > button { min-height: 36px; }
+/* The green main button (the studio pages get it from .studio-workspace, which the app does not set on Extras). */
+.extras-shell.extras-studio .studio-action-buttons > button.primary { padding: 6px 20px; font-size: 13.5px; background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.extras-shell.extras-studio .studio-action-buttons > button.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
+.extras-shell.extras-studio .extras-settings > summary.studio-action-box { min-height: 36px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; cursor: pointer; list-style: none; }
+.extras-shell.extras-studio .extras-settings > summary.studio-action-box::-webkit-details-marker { display: none; }
+.extras-shell.extras-studio .extras-settings[open] > summary.studio-action-box { border-color: var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-strong); }
+.extras-shell.extras-studio .extras-settings > div { max-width: min(330px, calc(100vw - 40px)); }
+/* Short: the "?" about the tags' numbers stays beside the last tag. */
+.extras-shell.extras-studio .effects-tag-last { display: inline-flex; align-items: center; gap: 8px; }
+/* Short: the library's "?" ends its title's line. */
+.extras-shell.extras-studio .extras-library-heading > div:has(> .studio-explain) { display: flex; align-items: center; gap: 8px; }
+/* A switched-off strength slider: its fill ends at the thumb, the rest of the track stays plain. */
+.extras-shell.extras-studio .effects-multiplier .gradient-slider.disabled .gradient-track::before { background: linear-gradient(90deg, transparent calc(10px + var(--at, 0) * (100% - 20px)), var(--surface-secondary) 0), var(--track); }
+.extras-shell.extras-studio .extra-empty-title { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.extras-shell.extras-studio .extra-empty-title > h2 { margin: 0; }
+/* The part group's box: its name and its switches on one line, the sentence under them. */
+.extras-shell.extras-studio .effects-part-group-text { grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; row-gap: 4px; align-items: center; }
+.extras-shell.extras-studio .effects-part-group-text > strong { grid-column: 1; grid-row: 1; }
+.extras-shell.extras-studio .effects-part-group-text > .effects-part-group-switches { grid-column: 2; grid-row: 1; }
+.extras-shell.extras-studio .effects-part-group-text > p { grid-column: 1 / -1; grid-row: 2; margin: 0; }
+.extras-shell.extras-studio .effects-ambient-note.effects-part-group { padding-block: 8px; }
+/* While the page's foot bar sticks (roomToBar.ts): the effect view with its two control rows, and the
+   effects list's box, end above the bar; the view keeps 16:9. Where it would be lower than 314 px, the notes under the rows
+   give way first, and it keeps at least 180 px. The notes end above the bar too and scroll in their own box; on
+   a page so low that less than 30 px are left for them, they stay whole and the page scrolls to them. The
+   list's rows scroll inside its box. */
+.extras-shell .effects-player[data-room] .effects-player-stage { width: min(100%, calc(max(180px, var(--room-to-bar), min(314px, var(--room-to-bar) + var(--player-notes, 0px))) * 16 / 9)); }
+.extras-shell .effects-player-notes[data-room] { max-height: calc(var(--room-to-bar) + max(0px, (30px - var(--room-to-bar)) * 9999)); overflow-y: auto; }
+.extras-shell .effects-list[data-room] { max-height: max(360px, var(--room-to-bar)); min-height: 0; }
+.extras-shell .effects-list[data-room] .color-list-scroll { flex: 1 1 auto; min-height: 120px; max-height: none; }
+/* The confirm box's two buttons (Colors' and Effects' Reset all) are the kit's boxed buttons, one height and
+   type size: the removing action in the app's colour for removing, Cancel the quiet one. */
+.extras-shell .color-confirm .row-actions { align-items: center; }
+.extras-shell .color-confirm button.studio-action-box.color-confirm-remove { border-color: rgba(var(--problem-rgb), .6); background: rgba(var(--problem-rgb), .08); color: var(--problem-text); }
+.extras-shell .color-confirm button.studio-action-box.color-confirm-remove:hover:not(:disabled) { border-color: rgba(var(--problem-rgb), .75); background: rgba(var(--problem-rgb), .14); color: var(--problem-text); }

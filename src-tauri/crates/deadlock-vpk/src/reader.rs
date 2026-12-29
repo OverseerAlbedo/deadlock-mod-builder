@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
@@ -36,6 +37,7 @@ pub struct Vpk {
     pub embedded_end: u64,
     v2_sections: Option<[u32; 4]>,
     baseline: Baseline,
+    unread: AtomicUsize,
 }
 
 struct Tree<'a> {
@@ -70,14 +72,20 @@ impl Tree<'_> {
     }
 }
 
-impl Vpk {
-    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref().to_owned();
-        let mut file = open_read(&path)?;
-        let baseline = Baseline::from_file(&path, &file)?;
+/// What a package says of itself before its list of files.
+struct Head {
+    version: u32,
+    tree_size: u64,
+    sections: Option<[u32; 4]>,
+    data_start: u64,
+    embedded_end: u64,
+}
+impl Head {
+    /// The first 12 or 28 bytes of `file`, held against its size.
+    fn read(path: &Path, file: &mut File, size: u64) -> Result<Self> {
         let mut header = [0; 12];
         file.read_exact(&mut header)
-            .map_err(|e| Error::io(&path, e))?;
+            .map_err(|e| Error::io(path, e))?;
         let version = u32_at(&header, 4)?;
         if u32_at(&header, 0)? != 0x55aa1234 || !matches!(version, 1 | 2) {
             return Err(Error::invalid("Not a supported VPK v1/v2 archive."));
@@ -87,7 +95,7 @@ impl Vpk {
         if version == 2 {
             let mut extra = [0; 16];
             file.read_exact(&mut extra)
-                .map_err(|e| Error::io(&path, e))?;
+                .map_err(|e| Error::io(path, e))?;
             sections = Some([
                 u32_at(&extra, 0)?,
                 u32_at(&extra, 4)?,
@@ -96,18 +104,36 @@ impl Vpk {
             ]);
         }
         let header_size = if version == 1 { 12 } else { 28 };
-        if tree_size > MAX_TREE_BYTES || tree_size + header_size > baseline.size() {
+        if tree_size > MAX_TREE_BYTES || tree_size + header_size > size {
             return Err(Error::invalid("Invalid VPK directory size."));
         }
         let data_start = header_size + tree_size;
         let embedded_end = sections
             .map(|s| data_start + s[0] as u64)
-            .unwrap_or(baseline.size());
-        if embedded_end > baseline.size() {
+            .unwrap_or(size);
+        if embedded_end > size {
             return Err(Error::invalid(
                 "VPK data section extends beyond the archive.",
             ));
         }
+        Ok(Self { version, tree_size, sections, data_start, embedded_end })
+    }
+}
+
+/// Whether `path` is a package by its first bytes (at most 28) and its size. Its list of files is not
+/// read, so this is quick for a package of any size; a list damaged inside is found by `Vpk::open` only.
+pub fn check_head(path: &Path) -> Result<()> {
+    let mut file = open_read(path)?;
+    let size = file.metadata().map_err(|e| Error::io(path, e))?.len();
+    Head::read(path, &mut file, size).map(|_| ())
+}
+
+impl Vpk {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref().to_owned();
+        let mut file = open_read(&path)?;
+        let baseline = Baseline::from_file(&path, &file)?;
+        let Head { version, tree_size, sections, data_start, embedded_end } = Head::read(&path, &mut file, baseline.size())?;
         let mut bytes = vec![0; tree_size as usize];
         file.read_exact(&mut bytes)
             .map_err(|e| Error::io(&path, e))?;
@@ -190,6 +216,7 @@ impl Vpk {
             embedded_end,
             v2_sections: sections,
             baseline,
+            unread: AtomicUsize::new(0),
         })
     }
 
@@ -212,6 +239,15 @@ impl Vpk {
             .ok_or_else(|| Error::invalid(format!("Resource is missing from VPK: {relative}")))
     }
 
+    /// How many reads of a listed entry failed so far: its file could not be
+    /// opened, is too short or does not match the list, as while the game is
+    /// being updated. A read that was cancelled or stopped by its consumer is
+    /// not one of them. What was made from an archive is complete when this
+    /// number is the same after it.
+    pub fn unread(&self) -> usize {
+        self.unread.load(Ordering::SeqCst)
+    }
+
     /// Exhaustively stream and check one entry. A consumer error aborts immediately.
     /// Consumers must not publish collected output until this function succeeds.
     pub fn stream(
@@ -222,6 +258,21 @@ impl Vpk {
         consume: &mut dyn FnMut(&[u8]) -> Result<()>,
     ) -> Result<()> {
         let entry = self.entry(relative)?;
+        let mut stopped = false;
+        let result = self.stream_entry(relative, entry, verify, check, &mut |bytes| consume(bytes).inspect_err(|_| stopped = true));
+        if !stopped && !matches!(result, Ok(()) | Err(Error::Cancelled)) {
+            self.unread.fetch_add(1, Ordering::SeqCst);
+        }
+        result
+    }
+    fn stream_entry(
+        &self,
+        relative: &str,
+        entry: &Entry,
+        verify: bool,
+        check: &mut Check<'_>,
+        consume: &mut dyn FnMut(&[u8]) -> Result<()>,
+    ) -> Result<()> {
         check()?;
         self.baseline.check_path(&self.path)?;
         let (path, offset, bound) = if entry.archive == 0x7fff {

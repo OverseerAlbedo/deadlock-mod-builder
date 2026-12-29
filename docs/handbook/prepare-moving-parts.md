@@ -8,12 +8,12 @@ Changes here apply the next time you click **Prepare model**. How the parts
 move is set later, on [Step 5: Physics & preview](physics-and-preview.md).
 
 ![Prepare model on the Moving parts tab](../images/handbook-prepare-moving-parts.png)
-*Moving parts on Prepare model: Keep existing physics bones on, one detected group kept and labelled on the model.*
+*Moving parts on Prepare model: Keep existing physics bones on, one detected group kept and labeled on the model.*
 
 ## The switches
 
 - **Keep existing physics bones (rig only)**: keeps the hair, cloth and tail
-  bones of your model's rig. Leave it on. It is greyed when the check found
+  bones of your model's rig. Leave it on. It is grayed when the check found
   none.
 - **Automatically add hair, cloth and tail motion when using the prepared
   model**: the build picks a movement for each part. You set the amounts on
@@ -37,6 +37,10 @@ it hangs from.
 - **Families of groups** gathers many groups with one name on one bone (for
   example 12 skirt strips) with **Tick all** and **Untick all**.
 
+When the app finds parts that your saved project does not have yet, the tab says
+how many. **Prepare model** adds them, or **Add now** does it at once. A part you
+untick stays off.
+
 There is a limit on kept bones and groups. The counters **Kept bones** and
 **Kept groups** show how many you use. When you are over the limit, untick some
 groups.
@@ -45,7 +49,7 @@ groups.
 
 If you changed your model file, a saved group may no longer be found. The page
 says "A saved group is no longer detected". Click **Use the detected groups**
-to keep only the groups found now.
+to keep the groups found now, the new ones included.
 
 ## Gun charms
 

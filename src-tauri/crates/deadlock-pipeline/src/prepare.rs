@@ -264,8 +264,12 @@ pub(crate) fn copy_file_verified(
     deadlock_vpk::check_unlinked_path(source, false).map_err(vpk_error)?;
     deadlock_vpk::check_unlinked_path(destination, true).map_err(vpk_error)?;
     safety::require_native_path(destination)?;
-    safety::copy_verified(source, destination, cancel)
-        .map_err(|_| invalid("Source changed while staging generated output."))
+    copy_unchanged(source, destination, "Source changed while staging generated output.", cancel)
+}
+/// Copy one file and return its SHA-256; `changed` is the refusal of a copy
+/// that is not what the file holds.
+pub(crate) fn copy_unchanged(source: &Path, destination: &Path, changed: &str, cancel: &CancellationToken) -> Result<String> {
+    safety::copy_verified(source, destination, cancel).map_err(|_| cancel.cancelled_or(invalid(changed)))
 }
 /// Copy a source tree; every file is read while it is copied and the tree is
 /// hashed once afterwards, so a file that changed during the copy is caught.
@@ -294,4 +298,26 @@ pub(crate) fn copy_tree_verified(
         return Err(invalid("Source tree changed during preparation."));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Copying a source file for a build: stopped, it says so and not that the
+    /// file changed.
+    #[test]
+    fn a_copy_stopped_on_its_way_is_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("a.png");
+        std::fs::write(&source, b"a texture").unwrap();
+        let cancel = CancellationToken::new();
+        let copied = copy_file_verified(&source, &dir.path().join("one/a.png"), &cancel).unwrap();
+        assert_eq!(copied, safety::digest_with_cancel(&source, &cancel).unwrap());
+        let missing = copy_file_verified(&dir.path().join("gone.png"), &dir.path().join("two/a.png"), &cancel).unwrap_err();
+        assert!(!matches!(missing, deadlock_core::CoreError::Cancelled), "{missing:?}");
+        cancel.cancel();
+        let stopped = copy_file_verified(&source, &dir.path().join("three/a.png"), &cancel).unwrap_err();
+        assert!(matches!(stopped, deadlock_core::CoreError::Cancelled), "{stopped:?}");
+    }
 }

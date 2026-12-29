@@ -6,8 +6,10 @@ import type { Project, ResourceReplacement } from '../models';
 import type { ComponentCatalog } from '../components/AssetCatalog';
 import type { PreviewScene } from '../preview/packet';
 import { changeCustomization } from '../components/customization';
+import { shownReason } from '../components/Notifications';
 import { ClipCard, type ReplacementRoute } from './ClipCard';
 import { ClipPlayer, type MadePreview } from './ClipPlayer';
+import { useHeroRound } from '../selectscreen/heroAnswers';
 import { onSelectScreen } from './selectView';
 import { MakeClip, type Operate } from './MakeClip';
 import { TakeClip } from './TakeClip';
@@ -15,38 +17,49 @@ import { ClothNote, clothStaysBehind } from './menuCloth';
 import { takenOf, withCompiledFile } from './takenRows';
 import { madeOf } from './madeRows';
 import { NewestQueue } from './madeQueue';
+import { clipReason } from './clipRefusal';
+import { useFileChanges, useMakeAgain } from './madeChecks';
+import { useRowStates } from '../useRowStates';
 import { clipState, fitKey, type ClipItem } from './motionCatalog';
 import type { FitReport } from './motionTypes';
 
 export type Fit = FitReport | 'checking' | Error;
 
 /** The hero's clip list (`api.motionCatalog`: lease-free, kept per game archive and hero), read once
- * per project and hero while a page that shows it is open, also while another operation runs. */
+ * per project and hero while a page that shows it is open, also while another operation runs. A list
+ * made while some of the game's files could not be read is read again when the hero's assets were. */
 export function useMotionCatalog(project: Project, canDiscover: boolean) {
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const [listed, setListed] = useState<{key: string; catalog: ComponentCatalog | null; error: string | null; loading: boolean}>({key: '', catalog: null, error: null, loading: false});
+  const [listed, setListed] = useState<{key: string; catalog: ComponentCatalog | null; error: unknown; loading: boolean}>({key: '', catalog: null, error: null, loading: false});
   const listKey = `${project.id}:${project.original_model}`;
   const attempted = useRef('');
-  const loadList = useCallback((reload = false) => {
+  const loadList = useCallback((reload = false, quiet = false) => {
     const key = listKey, asked = project;
     attempted.current = key;
-    setListed({key, catalog: null, error: null, loading: true});
+    // Quietly: the list on screen, and the clip being edited, stay until the new one is there.
+    if (!quiet) setListed({key, catalog: null, error: null, loading: true});
     Promise.resolve().then(() => api.motionCatalog(asked, reload)).then(
-      result => { if (mounted.current && attempted.current === key) setListed({key, loading: false, error: null, catalog: {hero_path: result.hero_path, animations: result.animations, icons: [], effects: [], audio: [], variants: [], animation_unavailable: null, warnings: [], includes_animations: true, select_view: result.select_view, menu_cloth: result.menu_cloth, menu_cloth_carry: result.menu_cloth_carry, menu_cloth_refused: result.menu_cloth_refused}}); },
-      error => { if (mounted.current && attempted.current === key) setListed({key, catalog: null, loading: false, error: error && typeof error === 'object' && 'message' in error ? String(error.message) : String(error)}); });
+      result => { if (mounted.current && attempted.current === key) setListed({key, loading: false, error: null, catalog: {hero_path: result.hero_path, unread: result.unread, animations: result.animations, icons: [], effects: [], audio: [], variants: [], animation_unavailable: null, warnings: [], includes_animations: true, select_view: result.select_view, menu_cloth: result.menu_cloth, menu_cloth_carry: result.menu_cloth_carry, menu_cloth_refused: result.menu_cloth_refused}}); },
+      error => { if (mounted.current && attempted.current === key && !quiet) setListed({key, catalog: null, loading: false, error: error ?? ''}); });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names the project and hero
   }, [listKey]);
   useEffect(() => { if (canDiscover && attempted.current !== listKey) loadList(); }, [canDiscover, listKey, loadList]);
+  const round = useHeroRound(), halfRead = useRef(false);
+  halfRead.current = listed.key === listKey && Boolean(listed.catalog?.unread);
+  useEffect(() => { if (canDiscover && halfRead.current) loadList(false, true); /* eslint-disable-next-line react-hooks/exhaustive-deps -- once per load of the assets */ }, [round]);
   const current = listed.key === listKey ? listed : null;
   const catalog = current?.catalog && current.catalog.hero_path === project.original_model ? current.catalog : null;
-  return {catalog, error: current?.error ?? null, discovering: Boolean(current?.loading), discover: () => loadList(true), listKey};
+  return {catalog, error: current?.error == null ? null : shownReason(current.error), cause: current?.error, discovering: Boolean(current?.loading), discover: () => loadList(true), listKey};
 }
 
 export interface ClipEditorProps {
   project: Project; update: (project: Project) => void; disabled: boolean; fail: (title: string, error: unknown) => void;
   preview?: PreviewScene | null; load?: () => void; autoLoad?: () => Promise<boolean>; previewCurrent?: boolean;
   next?: () => void; operate?: Operate; openPreparation?: () => void;
+  /** `disabled` only because the app reads the hero's assets now: the card's choices, which write the project alone, stay
+   * on; what is an operation itself (Blender, loading the character) waits, as the app takes one at a time. */
+  reading?: boolean;
 }
 
 /** One selected clip edited the Motion page's way: its fit check, the player and the card with the
@@ -54,7 +67,7 @@ export interface ClipEditorProps {
  * Motion page and the Select screen page both use it, so neither has a copy of this logic. The rows
  * stay `customization.animations`; nothing here writes on selection. */
 export function useClipEditor(props: ClipEditorProps & {item: ClipItem | null; catalog: ComponentCatalog | null; heroName: string; nothingReplaced: boolean}) {
-  const {project, update, disabled, fail, preview = null, load, autoLoad, previewCurrent = true, next, operate, openPreparation, item, catalog, heroName, nothingReplaced} = props;
+  const {project, update, disabled, reading = false, fail, preview = null, load, autoLoad, previewCurrent = true, next, operate, openPreparation, item, catalog, heroName, nothingReplaced} = props;
   const rows = useMemo(() => project.customization.animations ?? [], [project.customization.animations]);
   const projectRef = useRef(project); projectRef.current = project;
   const mounted = useRef(true);
@@ -66,15 +79,30 @@ export function useClipEditor(props: ClipEditorProps & {item: ClipItem | null; c
   // A clip made from an animation has no file to check (its source is the .blend): the engine's report says what it makes.
   const madeRow = madeOf(item?.row) ? item!.row : null;
   const key = item && source && !madeRow ? fitKey(item.entry.target, source) : '';
+  // A check that failed (a file that could not be read at that moment) is made again when the clip is selected next.
+  // It is asked again when that file changed (`useFileChanges`).
+  const fileChanges = useFileChanges(madeRow ? source : '');
+  useMakeAgain();
+  useRowStates(project, 'clips');
+  // When the window is back, a file may have been saved again under its name: it is checked again when it is selected (the selected
+  // one now), and the earlier answer stays until then.
+  const old = useRef(new Set<string>()), fitsNow = useRef(fits); fitsNow.current = fits;
+  const [backs, setBacks] = useState(0);
   useEffect(() => {
-    if (!key || !item || fits.has(key)) return;
-    setFits(current => new Map(current).set(key, 'checking'));
+    const back = () => { for (const [name, fit] of fitsNow.current) if (fit !== 'checking') old.current.add(name); setBacks(value => value + 1); };
+    window.addEventListener('focus', back);
+    return () => window.removeEventListener('focus', back);
+  }, []);
+  useEffect(() => {
+    const again = fits.has(key) && old.current.delete(key);
+    if (!key || !item || (!again && fits.has(key) && !(fits.get(key) instanceof Error))) return;
+    if (!again) setFits(current => new Map(current).set(key, 'checking'));
     const asked = project;
     api.clipFit(asked, item.entry.target, source)
       .then(report => { if (mounted.current) setFits(current => new Map(current).set(key, report)); })
-      .catch(error => { if (mounted.current) setFits(current => new Map(current).set(key, new Error(error && typeof error === 'object' && 'message' in error ? String(error.message) : String(error)))); });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one check per clip and file
-  }, [key]);
+      .catch(error => { if (mounted.current && !again) setFits(current => new Map(current).set(key, new Error('', {cause: error}))); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one check per clip and file, and one more after the window was away
+  }, [key, backs]);
   const change = (nextRows: ResourceReplacement[], activate = true) => update(changeCustomization(project, {animations: nextRows}, activate));
   // Replace: the row the old destination picker wrote (target from the list, not shared). A
   // compiled file chosen for a clip made from an animation takes the place of that.
@@ -93,8 +121,8 @@ export function useClipEditor(props: ClipEditorProps & {item: ClipItem | null; c
   const takenRow = takenOf(item?.row) ? item!.row : null;
   const route: ReplacementRoute = routes.get(routeKey) ?? (madeRow ? 'make' : takenRow ? 'taken' : 'file');
   const setRoute = (value: ReplacementRoute) => setRoutes(current => new Map(current).set(routeKey, value));
-  /** Bumped after every make, so the report and the player ask again for the same row. */
-  const [revision, setRevision] = useState(0);
+  /** Another number after every make and every change of the animation file, so the report and the player ask again for the same row. */
+  const [makes, setMakes] = useState(0), revision = makes + fileChanges;
   /** The clip's row written as ONE step (replaced in place, or added); returns the project written. */
   function writeRow(row: ResourceReplacement): Project | null {
     const now = projectRef.current, current = now.customization.animations ?? [];
@@ -125,6 +153,8 @@ export function useClipEditor(props: ClipEditorProps & {item: ClipItem | null; c
   }, [madeRow && JSON.stringify(madeRow), item?.entry.target, revision]);
   // A clip taken from another hero: its packet, asked through its own queue (newest wins).
   const takenPreviews = useRef(new NewestQueue());
+  // The engine makes one clip at a time for a player, the newest asked: a page that is closed asks for nothing more.
+  useEffect(() => { const queues = [previews.current, takenPreviews.current]; return () => { for (const queue of queues) queue.drop(); }; }, []);
   /** The other hero's name, as the panel learns it from the engine's answers (for the player's words). */
   const [takenName, setTakenName] = useState('');
   const takenPreview: MadePreview | null = useMemo(() => {
@@ -139,20 +169,21 @@ export function useClipEditor(props: ClipEditorProps & {item: ClipItem | null; c
     projectRef.current = written;
     update(written);
   }
-  const busy = disabled || localBusy;
+  const busy = disabled || localBusy, held = (disabled && !reading) || localBusy;
   // A card's strip scrubs the player (`ClipPlayer` fills it).
   const seekTo = useRef<((seconds: number) => void) | null>(null);
   const scrub = useCallback((seconds: number) => seekTo.current?.(seconds), []);
   const player: ReactNode = <ClipPlayer project={project} entry={item?.entry ?? null} source={source} made={madePreview ?? takenPreview} preview={preview} load={load} autoLoad={autoLoad} previewCurrent={previewCurrent} busy={busy} seekTo={seekTo}
     selectClip={onSelectScreen(item?.entry.menu_places)} selectView={catalog?.select_view ?? null}/>;
   const fit = key ? fits.get(key) : undefined;
-  const card: ReactNode = <ClipCard item={item} state={item ? clipState(project, item, fits) : 'original'} fit={fit} nothingReplaced={nothingReplaced} disabled={busy} fail={fail}
+  const state = item ? clipState(project, item, fits) : 'original';
+  const card: ReactNode = <ClipCard item={item} state={state} reason={item ? clipReason(project, item, state) : undefined} fit={fit} nothingReplaced={nothingReplaced} disabled={held} fail={fail}
     choose={choose} remove={remove} include={enabled => edit({enabled})} next={next}
     route={route} setRoute={setRoute}
-    clothNote={clothStaysBehind(project, catalog, item) ? <ClothNote project={project} update={update} hero={heroName} carry={Boolean(catalog?.menu_cloth_carry)} refused={Boolean(catalog?.menu_cloth_refused)} disabled={busy}/> : null}
-    takenPanel={item && route === 'taken' ? slots => <TakeClip key={item.entry.target} project={project} entry={item.entry} entries={catalog?.animations ?? []} heroName={heroName} row={item.row} disabled={busy}
-      write={writeRow} writeRows={writeRows} remove={remove} useCompiled={() => setRoute('file')} fail={fail} named={setTakenName} scrub={scrub} after={slots.after} link={slots.link}/> : undefined}
-    makePanel={item && route === 'make' ? <MakeClip key={item.entry.target} project={project} entry={item.entry} row={item.row} disabled={busy} revision={revision}
-      write={writeRow} remove={remove} operate={run} made={() => { if (mounted.current) setRevision(r => r + 1); }} useCompiled={() => setRoute('file')} openPreparation={openPreparation} scrub={scrub}/> : null}/>;
+    clothNote={clothStaysBehind(project, catalog, item) ? <ClothNote project={project} update={update} hero={heroName} carry={Boolean(catalog?.menu_cloth_carry)} refused={Boolean(catalog?.menu_cloth_refused)} disabled={held}/> : null}
+    takenPanel={item && route === 'taken' ? slots => <TakeClip key={item.entry.target} project={project} entry={item.entry} entries={catalog?.animations ?? []} heroName={heroName} row={item.row} disabled={held}
+      write={writeRow} writeRows={writeRows} remove={remove} useCompiled={() => setRoute('file')} fail={fail} named={setTakenName} scrub={scrub} after={slots.after} link={slots.link} about={slots.about}/> : undefined}
+    makePanel={item && route === 'make' ? <MakeClip key={item.entry.target} project={project} entry={item.entry} row={item.row} disabled={held} running={busy} revision={revision}
+      write={writeRow} remove={remove} operate={run} made={() => { if (mounted.current) setMakes(r => r + 1); }} useCompiled={() => setRoute('file')} openPreparation={openPreparation} scrub={scrub}/> : null}/>;
   return {fits, busy, player, card};
 }

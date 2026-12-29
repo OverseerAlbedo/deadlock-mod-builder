@@ -748,6 +748,13 @@ fn parts_of<'a>(packet: &'a Packet, fitted: &'a [PreparedMesh]) -> Vec<deadlock_
 pub fn part_name(mesh: &PreparedMesh) -> &str {
     mesh.extra.get("part").and_then(|v| v.as_str()).unwrap_or(&mesh.name)
 }
+/// Writes `file` for the compiler into its content folder. One that the compiler could not open is refused by its
+/// path: the compiler's own words name no cause.
+fn put(content: &Path, file: &str, bytes: impl AsRef<[u8]>) -> Result<()> {
+    let destination = safety::inside(content, file)?;
+    safety::require_native_path(&destination)?;
+    safety::atomic_write(&destination, bytes)
+}
 /// The decompiled animation files the game's vmdl names (`AnimFile` `source_filename`),
 /// copied beside the written vmdl in the compiler's content folder (never packaged).
 pub fn copy_animation_sources(text: &str, original: &Original, content: &Path) -> Result<usize> {
@@ -759,7 +766,7 @@ pub fn copy_animation_sources(text: &str, original: &Original, content: &Path) -
         if !from.is_file() {
             return Err(invalid(format!("The game's ability object names an animation the decompile did not write: {file}")));
         }
-        safety::atomic_write(&safety::inside(content, file)?, fs::read(&from).map_err(|e| CoreError::io("Read a decompiled animation", e))?)?;
+        put(content, file, fs::read(&from).map_err(|e| CoreError::io("Read a decompiled animation", e))?)?;
         copied += 1;
     }
     Ok(copied)
@@ -778,7 +785,7 @@ pub fn copy_physics_sources(text: &str, original: &Original, content: &Path) -> 
             if !from.is_file() {
                 return Err(invalid(format!("The game's ability object names a physics file the decompile did not write: {file}")));
             }
-            safety::atomic_write(&safety::inside(content, file)?, fs::read(&from).map_err(|e| CoreError::io("Read a decompiled physics file", e))?)?;
+            put(content, file, fs::read(&from).map_err(|e| CoreError::io("Read a decompiled physics file", e))?)?;
             copied += 1;
         }
     }
@@ -1239,9 +1246,9 @@ impl ObjectBuild<'_> {
             // Sources: the mesh, the model, the materials.
             let dmx_rel = dmx_path(&target);
             let (dmx, _) = object_dmx(&packet, &row.fit, &original)?;
-            safety::atomic_write(&safety::inside(&content, &dmx_rel)?, dmx)?;
+            put(&content, &dmx_rel, dmx)?;
             let vmdl = mesh_vmdl(&crate::sources::read_text(&original.vmdl_path()?)?, &dmx_rel)?;
-            safety::atomic_write(&safety::inside(&content, &target)?, vmdl)?;
+            put(&content, &target, vmdl)?;
             let plans = material_plans(&packet);
             if plans.keys().any(|m| !objects::own_file(m)) {
                 return Err(invalid("A prepared ability object's material is outside its folder. Prepare it again."));
@@ -1342,7 +1349,7 @@ impl ObjectBuild<'_> {
             (self.log)(&format!("Ability objects: {target}: outline shells made from your object: {:.3} in out, faces {}, normals {}", style.distance, if style.turned { "turned" } else { "as the body's" }, if style.normals_turned { "turned" } else { "as the body's" }));
         }
         for (path, bytes) in &files.files {
-            safety::atomic_write(&safety::inside(content, path)?, bytes)?;
+            put(content, path, bytes)?;
         }
         let plans = material_plans(packet);
         if plans.keys().any(|m| !objects::own_file(m)) {
@@ -1395,7 +1402,7 @@ impl ObjectBuild<'_> {
                 (self.log)(&format!("Ability objects: {target}: {note}"));
             }
             if let Some((path, prefab)) = prefab {
-                safety::atomic_write(&safety::inside(content, &path)?, prefab)?;
+                put(content, &path, prefab)?;
             }
             text
         };
@@ -1464,7 +1471,7 @@ impl ObjectBuild<'_> {
             let physics = copy_physics_sources(&vmdl, original, content)?;
             (self.log)(&format!("Ability objects: {target}: {physics} decompiled physics files beside the model for the compiler (never packaged; the game's own physics block is kept)"));
         }
-        safety::atomic_write(&safety::inside(content, &target)?, vmdl)?;
+        put(content, &target, vmdl)?;
         for material in &materials {
             compiler::compile_resource(self.runner, &tool.compiler, &safety::inside(content, material)?, &safety::inside(compiled, &format!("{material}_c"))?, Some(&tool.game), self.clock, None, self.cancel)?;
         }
@@ -1609,6 +1616,36 @@ mod tests {
 
     /// A vmdl holding a game data list and an animation graph list as the decompile writes them.
     const DATA_VMDL: &str = "<!-- kv3 -->\n{\n\trootNode = \n\t{\n\t\t_class = \"RootNode\"\n\t\tchildren = \n\t\t[\n\t\t\t{\n\t\t\t\t_class = \"AnimGraph2List\"\n\t\t\t\tchildren = \n\t\t\t\t[\n\t\t\t\t\t{\n\t\t\t\t\t\t_class = \"DefaultAnimGraph2\"\n\t\t\t\t\t\tfilename = \"animgraphs/sample_a.vnmgraph\"\n\t\t\t\t\t},\n\t\t\t\t\t{\n\t\t\t\t\t\t_class = \"AnimGraph2\"\n\t\t\t\t\t\tname = \"ui_2\"\n\t\t\t\t\t\tfilename = \"animgraphs/sample_b.vnmgraph\"\n\t\t\t\t\t},\n\t\t\t\t]\n\t\t\t},\n\t\t\t{\n\t\t\t\t_class = \"GameDataList\"\n\t\t\t\tchildren = \n\t\t\t\t[\n\t\t\t\t\t{\n\t\t\t\t\t\t_class = \"GenericGameData\"\n\t\t\t\t\t\tgame_class = \"StatusSettings\"\n\t\t\t\t\t\tgame_keys = { a = 1 }\n\t\t\t\t\t},\n\t\t\t\t\t{\n\t\t\t\t\t\t_class = \"GenericGameData\"\n\t\t\t\t\t\tgame_class = \"particle_cfg\"\n\t\t\t\t\t\tgame_keys = { b = 2 }\n\t\t\t\t\t},\n\t\t\t\t]\n\t\t\t},\n\t\t]\n\t}\n}\n";
+
+    /// A decompiled file whose own path is longer than the compiler opens reaches it through a copy with a
+    /// short path; where the copy's path is too long as well, it is refused and named.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_on_a_long_path_reaches_the_compiler_by_a_copy_it_can_open() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = "models/particle/cone_fx_model_unnamed_1_hull.dmx";
+        let deep = |total: usize| {
+            let length = total - temp.path().as_os_str().len() - file.len() - 2;
+            let mut folder = temp.path().to_path_buf();
+            let mut left = length;
+            while left > 100 { folder.push("w".repeat(99)); left -= 100; }
+            folder.push("v".repeat(left));
+            folder
+        };
+        let folder = deep(266);
+        assert_eq!(folder.join(file).as_os_str().len(), 266);
+        safety::atomic_write(&safety::inside(&folder, file).unwrap(), b"hull").unwrap();
+        let original = Original { target: "models/particle/cone_fx_model.vmdl".into(), compiled_sha256: String::new(), folder, meshes: vec![], axis: None, facts: ModelFacts::default() };
+        let text = format!("<!-- kv3 -->\n{{\n\trootNode = \n\t{{\n\t\t_class = \"PhysicsHullFile\"\n\t\tfilename = \"{file}\"\n\t}}\n}}\n");
+        for (total, fits) in [(259, true), (260, false)] {
+            let content = deep(total);
+            match copy_physics_sources(&text, &original, &content) {
+                Ok(copied) => assert!(fits && copied == 1 && safety::inside(&content, file).unwrap().is_file(), "{total}"),
+                Err(CoreError::NativePathTooLong { units, .. }) => assert!(!fits && units == total, "{total}: {units}"),
+                Err(error) => panic!("{total}: {error}"),
+            }
+        }
+    }
 
     #[test]
     fn the_game_data_goes_in_the_game_s_order_and_nothing_else_changes() {

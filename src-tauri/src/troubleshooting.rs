@@ -43,15 +43,104 @@ const MODEL_TOOLSET_STEPS: &[&str] = &[
     "Only if you keep a model toolset downloaded from Steam: choose it under Settings → Advanced → Downloaded model toolset (older setups).",
 ];
 
-const TAKEN_TARGET_STEPS: &[&str] = &["On the Motion page, replace this clip with a compiled clip file instead, or use the other hero's clip in place of a different clip of this hero."];
+const TAKEN_TARGET_STEPS: &[&str] = &[FIND_CLIP, "Replace it with a compiled clip file instead, or use the other hero's clip in place of a different clip of this hero."];
 const KEPT_PIECE_STEPS: &[&str] = &[
     "Try the same step again: the pieces are cut again from the hero's model.",
     "If it happens again, open step 4, Mesh mapping, switch off the Keep switch of the pieces listed under the part, then click Analyze project on Build & install and build again.",
     "If you need the pieces, send the Copy for support text and the saved log (Logs → Save complete log…).",
 ];
-const MADE_TARGET_STEPS: &[&str] = &["On the Motion page, replace this clip with a compiled clip file instead, or make another clip from your animation."];
+/// Where a row of the extras is found.
+const FIND_ROW: &str = "Open Extras and find the row the message names: on Icons and on Effects → Replace a file it is under Changed, on Sounds turn on Replaced only. The roster picture and the ability pictures are on Select screen.";
+/// Where a picture is found.
+const FIND_PICTURE: &str = "Find the picture the message names. The roster picture and the ability pictures are on Select screen; every other picture is on Extras → Icons or Extras → Items (turn on Changed only).";
+/// The same two steps for a picture that is changed on the Select screen page (`of_select_screen_picture`).
+const FIND_ON_SELECT_SCREEN: &str = "On the Select screen page, open the picture the message names: the roster picture is under Roster picture, an ability's picture under Ability pictures.";
+/// A replacement whose game file a game update changed: a row of the extras, and a picture of the Select screen page.
+const KEEP_ROW: &str = "Compare it with the original and click Keep my replacement (one button over the list keeps all of them when several are marked). Or click Remove replacement (Remove silence for a silenced sound) and choose your file again.";
+const KEEP_PICTURE: &str = "Compare it with the original and click Keep my replacement (one button over the ability pictures keeps all of them when several are marked). Or click Remove replacement and choose your picture again.";
+/// The steps that read differently for a picture of the Select screen page: the general one, and that page's own.
+const SELECT_SCREEN_STEPS: &[(&str, &str)] = &[(FIND_ROW, FIND_ON_SELECT_SCREEN), (FIND_PICTURE, FIND_ON_SELECT_SCREEN), (KEEP_ROW, KEEP_PICTURE)];
+const FIND_CLIP: &str = "On the Motion page, find the clip the message names. An animation of a menu screen is on the Select screen page under Menu animations; a row the list cannot show is under Other saved rows.";
+/// A row without a file or a clip, or of a clip that is not the hero's: no list of either page shows it.
+const FIND_OTHER_ROW: &str = "Open the Motion page (in the side bar when the top bar is set to Expert). The row is at the bottom, under Other saved rows.";
+const FILE_GONE: &str = "The file you chose for this replacement is not where it was: it was moved, renamed or deleted, or its drive is not connected. The project remembers where the file is; it does not keep a copy.";
+const FILE_BACK: &str = "Put the file back where it was, choose it again, or remove the replacement.";
+/// The cause for a file of the project that is not a row of the extras.
+const PROJECT_FILE_GONE: &str = "The file named in the message is not where it was: it was moved, renamed or deleted, or its drive is not connected. The project remembers where the file is; it does not keep a copy.";
+/// The cause for a chosen file that is none, a folder or of another kind.
+const NO_MODEL_THERE: &str = "The app reads a model from this file, and that takes a Blender, GLB, glTF, FBX or MMD file. None is chosen, or what is chosen is a folder or a file of another kind.";
+/// After a file the check of the model reads was put back or chosen again.
+const CHECK_AND_PREPARE: &str = "On Prepare model, click Load and check only (under Model file & orientation), then click Prepare model.";
+const MADE_TARGET_STEPS: &[&str] = &[FIND_CLIP, "Replace it with a compiled clip file instead, or make another clip from your animation."];
+
+/// Where a path in the workspace is too long for Blender.
+const SHORTER_WORKSPACE: &str = r"Open Settings and choose a shorter Workspace folder, for example C:\DMB.";
+const SHORTER_DATA_FILE: &str = "Or, when it names a data file of a glTF file (.bin), export the glTF file again with shorter folder and file names.";
 
 const RULES: &[Rule] = &[
+    // A path in the workspace that Blender could not open (deadlock-preparation source.rs `TooLong::refusal`), by what
+    // was chosen. First: the names of the files in it can hold any words.
+    Rule { any: &["the workspace folder is too long for blender: "], all: &[],
+        cause: "The app puts files for Blender into the Workspace folder. The path of that folder is so long that Blender could not open them.",
+        steps: &[SHORTER_WORKSPACE, "Click Save settings, then try again."],
+        action: Some(("Open Settings", "settings")) },
+    // The game's tools (error.rs `native_path_title`, or its details under another title). Such a file keeps the name it has in the game.
+    Rule { any: &["is too long for the game's tools: it has ", "choose a shorter workspace; keep the original asset filename"], all: &[],
+        cause: "The app puts the files for the game's tools into the Workspace folder, the game's own files among them. That folder is so deep that the path of the file that the message names gets too long.",
+        steps: &[SHORTER_WORKSPACE, "Click Save settings, then try again."],
+        action: Some(("Open Settings", "settings")) },
+    // A folder of the tools, not the Workspace folder (error.rs `tools_folder`).
+    Rule { any: &["the community sdk folder is too deep for the game's tools: "], all: &[],
+        cause: "The app compiles in the Community SDK folder, and a file there gets a path that is too long for the game's tools.",
+        steps: &[r"Move the Community SDK folder to a short path such as C:\CSDK13.", "In Settings, choose it there at Community SDK, and its resourcecompiler.exe at Resource compiler.", "Click Save settings, then try again."],
+        action: Some(("Open Settings", "settings")) },
+    Rule { any: &["the model compiler toolset folder is too deep for the game's tools: "], all: &[],
+        cause: "The app compiles in the Model compiler toolset folder, and a file there gets a path that is too long for the game's tools.",
+        steps: &[r"Move the Model compiler toolset folder to a short path such as C:\DMBTools\toolset.", "In Settings → Advanced → Downloaded model toolset (older setups), choose it there at Model compiler toolset, with its Model compiler executable and Model compiler game folder.", "Click Save settings, then try again."],
+        action: Some(("Open Settings", "settings")) },
+    // An MMD file whose own path is too long (`LongFile::Source`).
+    Rule { any: &["the path of the model file ("], all: &["is too long for blender: it has "],
+        cause: "Blender opens an MMD file where it is, and the path of the one that the message names is too long for it.",
+        steps: &[r"Move the folder with the file to a shorter path, for example C:\Models.", "Then choose the file there on Character & model.", CHECK_AND_PREPARE],
+        action: Some(("Open Character & model", "project")) },
+    Rule { any: &["the path of the gun file ("], all: &["is too long for blender: it has "],
+        cause: "Blender opens an MMD file where it is, and the path of the one that the message names is too long for it.",
+        steps: &[r"Move the folder with the file to a shorter path, for example C:\Models.", "Then choose the file there on Prepare model at Gun from another file (optional): on the Gun tab, or under Model file & orientation while the model is not checked.", CHECK_AND_PREPARE],
+        action: Some(("Open Prepare model", "prepare:weapon")) },
+    Rule { any: &["the path of the garment file ("], all: &["is too long for blender: it has "],
+        cause: "Blender opens an MMD file where it is, and the path of the one that the message names is too long for it.",
+        steps: &[r"Move the folder with the file to a shorter path, for example C:\Models.", "Then choose the file there under Physics & preview → Tested cloth setup → Additional garment.", CHECK_AND_PREPARE],
+        action: Some(("Open Physics & preview", "physics:cloth")) },
+    Rule { any: &["the path of the file of attached prop "], all: &["is too long for blender: it has "],
+        cause: "Blender opens an MMD file where it is, and the path of the one that the message names is too long for it.",
+        steps: &[r"Move the folder with the file to a shorter path, for example C:\Models.", "Then choose the file there under Appearance & weapons → Accessories & props → Attached props.", CHECK_AND_PREPARE],
+        action: Some(("Open Appearance & weapons", "appearance:accessories")) },
+    Rule { any: &["the path of the gun file (", "the path of a file of the gun ("], all: &["is too long for blender: it would have "],
+        cause: "The app copies the gun file and the files it uses into the workspace, where Blender opens them. The path of the one that the message names would be too long for Blender there.",
+        steps: &[SHORTER_WORKSPACE, "Or, when the message names the gun file, give that file a shorter name. Then choose it again on Prepare model at Gun from another file (optional): on the Gun tab, or under Model file & orientation while the model is not checked.", SHORTER_DATA_FILE, CHECK_AND_PREPARE],
+        action: Some(("Open Settings", "settings")) },
+    Rule { any: &["the path of the garment file (", "the path of a file of the added garment ("], all: &["is too long for blender: it would have "],
+        cause: "The app copies the file of the added garment and the files it uses into the workspace, where Blender opens them. The path of the one that the message names would be too long for Blender there.",
+        steps: &[SHORTER_WORKSPACE, "Or, when the message names the garment file, give that file a shorter name. Then choose it again under Physics & preview → Tested cloth setup → Additional garment.", SHORTER_DATA_FILE, CHECK_AND_PREPARE],
+        action: Some(("Open Settings", "settings")) },
+    Rule { any: &["the path of the file of attached prop ", "the path of a file of attached prop "], all: &["is too long for blender: it would have "],
+        cause: "The app copies the attached prop's file and the files it uses into the workspace, where Blender opens them. The path of the one that the message names would be too long for Blender there.",
+        steps: &[SHORTER_WORKSPACE, "Or, when the message names the prop's file, give that file a shorter name. Then choose it again under Appearance & weapons → Accessories & props → Attached props.", SHORTER_DATA_FILE, CHECK_AND_PREPARE],
+        action: Some(("Open Settings", "settings")) },
+    Rule { any: &["the path of the object's file (", "the path of a file of the object ("], all: &["is too long for blender: it would have "],
+        cause: "The app copies the object's file and the files it uses into the workspace, where Blender opens them. The path of the one that the message names would be too long for Blender there.",
+        steps: &[SHORTER_WORKSPACE, "Or, when the message names the object's file, give that file a shorter name. Then choose it again in Extras → Objects.", SHORTER_DATA_FILE, "Prepare the object's file again."],
+        action: Some(("Open Settings", "settings")) },
+    Rule { any: &["the path of the model file (", "the path of a file of the model ("], all: &["is too long for blender: it would have "],
+        cause: "The app copies your model file and the files it uses into the workspace, where Blender opens them. The path of the one that the message names would be too long for Blender there.",
+        steps: &[SHORTER_WORKSPACE, "Or, when the message names your model file, give that file a shorter name. Then choose it again on Character & model.", SHORTER_DATA_FILE, CHECK_AND_PREPARE],
+        action: Some(("Open Settings", "settings")) },
+    // A game file that could not be read (`unread::UNREAD`): before the rules for the reason in its
+    // details, which may not be true then. Any page can say it, so no button names one page.
+    Rule { any: &["some of the game's files could not be read, for example because the game is being updated"], all: &[],
+        cause: "One of the game's files is missing, or another program has it open. Both happen while Steam updates the game.",
+        steps: &["Wait until Steam has finished updating the game.", "Then do the same again. For a list in Extras, click Reload assets.", "If it still happens, let Steam verify the game files."],
+        action: None },
     // The build analyzes the project again first (build.rs) and refuses what still
     // needs a choice; Build & install may start a build without a current analysis.
     // Keep these phrases in step with `BUILD_REFUSALS` in src/build/readiness.ts.
@@ -300,10 +389,100 @@ const RULES: &[Rule] = &[
         cause: "The record of the model's own arms or ankles beside the prepared model is missing or was changed after the model was prepared, so the build cannot trust it.",
         steps: &["Open Prepare model and click Prepare model again.", "Click Analyze project on Build & install, then build."],
         action: Some(("Open Prepare model", "prepare")) },
+    // A file the project names outside the extras that is gone. Before the general missing-file rule, which speaks of
+    // Settings and the model file. The check of a model (deadlock-preparation source.rs): the gun file, the garment, a prop.
+    Rule { any: &["os error 2)", "os error 3)"], all: &["the model file cannot be opened"],
+        cause: PROJECT_FILE_GONE,
+        steps: &["On Character & model, find Your model.", "Put the file back where it was, or click Choose another model… and choose it again.", CHECK_AND_PREPARE],
+        action: Some(("Open Character & model", "project")) },
+    Rule { any: &["os error 2)", "os error 3)"], all: &["the gun file cannot be opened"],
+        cause: PROJECT_FILE_GONE,
+        steps: &["On Prepare model, find Gun from another file (optional): on the Gun tab, or under Model file & orientation while the model is not checked.", "Put the file back where it was, choose it again, or clear the field.", CHECK_AND_PREPARE],
+        action: Some(("Open Prepare model", "prepare:weapon")) },
+    Rule { any: &["the gun file is not where it was when the model was checked"], all: &[],
+        cause: PROJECT_FILE_GONE,
+        steps: &["On Prepare model, find Gun from another file (optional): on the Gun tab, or under Model file & orientation while the model is not checked.", "Put the file back where it was, choose it again, or clear the field.", CHECK_AND_PREPARE],
+        action: Some(("Open Prepare model", "prepare:weapon")) },
+    Rule { any: &["os error 2)", "os error 3)"], all: &["the garment file cannot be opened"],
+        cause: PROJECT_FILE_GONE,
+        steps: &["Open Physics & preview → Tested cloth setup and open Additional garment.", "Put the file back where it was, choose it again, or turn off Include an added garment.", CHECK_AND_PREPARE],
+        action: Some(("Open Physics & preview", "physics:cloth")) },
+    Rule { any: &["(a file of the added garment)"], all: &["a file the model was prepared from is not where it was"],
+        cause: PROJECT_FILE_GONE,
+        steps: &["Open Physics & preview → Tested cloth setup and open Additional garment.", "Put the file back where it was, choose it again, or turn off Include an added garment.", CHECK_AND_PREPARE],
+        action: Some(("Open Physics & preview", "physics:cloth")) },
+    Rule { any: &["os error 2)", "os error 3)"], all: &["the file of attached prop"],
+        cause: PROJECT_FILE_GONE,
+        steps: &["Open Appearance & weapons → Accessories & props and find the prop with that number under Attached props.", "Put the file back where it was, choose it again, or remove the prop.", CHECK_AND_PREPARE],
+        action: Some(("Open Appearance & weapons", "appearance:accessories")) },
+    Rule { any: &["(a file of attached prop "], all: &["a file the model was prepared from is not where it was"],
+        cause: PROJECT_FILE_GONE,
+        steps: &["Open Appearance & weapons → Accessories & props and find the prop with that number under Attached props.", "Put the file back where it was, choose it again, or remove the prop.", CHECK_AND_PREPARE],
+        action: Some(("Open Appearance & weapons", "appearance:accessories")) },
+    // A file of these that is not chosen, or no model at all (deadlock-preparation source.rs `Chosen`).
+    Rule { any: &["no model file is chosen", "the model file is a folder, not a file", "the model file is of a kind that cannot be used"], all: &[],
+        cause: NO_MODEL_THERE,
+        steps: &["On Character & model, find Your model.", "Click Choose model file… (or Choose another model…) and choose a Blender, GLB, glTF, FBX or MMD file.", CHECK_AND_PREPARE],
+        action: Some(("Open Character & model", "project")) },
+    Rule { any: &["no gun file is chosen", "the gun file is a folder, not a file", "the gun file is of a kind that cannot be used"], all: &[],
+        cause: NO_MODEL_THERE,
+        steps: &["On Prepare model, find Gun from another file (optional): on the Gun tab, or under Model file & orientation while the model is not checked.", "Choose a Blender, GLB, glTF, FBX or MMD file, or clear the field.", CHECK_AND_PREPARE],
+        action: Some(("Open Prepare model", "prepare:weapon")) },
+    Rule { any: &["no file is chosen for the added garment", "the garment file is a folder, not a file", "the garment file is of a kind that cannot be used"], all: &[],
+        cause: NO_MODEL_THERE,
+        steps: &["Open Physics & preview → Tested cloth setup and open Additional garment.", "Choose a Blender, GLB, glTF or FBX file, or turn off Include an added garment.", CHECK_AND_PREPARE],
+        action: Some(("Open Physics & preview", "physics:cloth")) },
+    Rule { any: &["no file is chosen for attached prop ", " is a folder, not a file", " is of a kind that cannot be used"], all: &["attached prop "],
+        cause: NO_MODEL_THERE,
+        steps: &["Open Appearance & weapons → Accessories & props and find the prop with that number under Attached props.", "Choose a Blender, GLB, glTF or FBX file, or remove the prop.", CHECK_AND_PREPARE],
+        action: Some(("Open Appearance & weapons", "appearance:accessories")) },
+    // What the check of a model says itself about the garment, the gun file and the props (deadlock-preparation service.rs).
+    Rule { any: &["new simulated cloth requires separately validated source 2 simulation data"], all: &[],
+        cause: "The added garment is set to Independent cloth simulation. The app cannot make such cloth when it prepares a model.",
+        steps: &["Open Physics & preview → Tested cloth setup and open Additional garment.", "Set Garment movement to Follow the character’s bones, or turn off Include an added garment.", CHECK_AND_PREPARE],
+        action: Some(("Open Physics & preview", "physics:cloth")) },
+    Rule { any: &["the garment file is the same as the model file"], all: &[],
+        cause: "The same file is chosen as your model and as the added garment, so the garment would be added a second time.",
+        steps: &["Open Physics & preview → Tested cloth setup and open Additional garment.", "Turn off Include an added garment, or choose the file that holds only the garment.", CHECK_AND_PREPARE],
+        action: Some(("Open Physics & preview", "physics:cloth")) },
+    Rule { any: &["the gun file is the character source itself"], all: &[],
+        cause: "The same file is chosen as your model and as the gun file, so the gun is already in your model.",
+        steps: &["On Prepare model, find Gun from another file (optional): on the Gun tab, or under Model file & orientation while the model is not checked.", "Clear the field. To take the gun from another file instead, choose a file that holds only the gun.", "Click Load and check only (under Model file & orientation), choose the gun of your model on the Gun tab, then click Prepare model."],
+        action: Some(("Open Prepare model", "prepare:weapon")) },
+    Rule { any: &["choose an existing target bone for attached prop "], all: &[],
+        cause: "An attached prop follows one bone of the hero. No bone is chosen for this one, or this hero does not have the chosen bone.",
+        steps: &["Open Appearance & weapons → Accessories & props and find the prop with that number under Attached props.", "Choose a bone in the prop's list of bones, or remove the prop.", CHECK_AND_PREPARE],
+        action: Some(("Open Appearance & weapons", "appearance:accessories")) },
+    Rule { any: &[" is the whole character. choose a separate rigid prop file"], all: &[],
+        cause: "The same file is chosen as your model and as this attached prop.",
+        steps: &["Open Appearance & weapons → Accessories & props and find the prop with that number under Attached props.", "Choose the file that holds only the prop, or remove the prop.", CHECK_AND_PREPARE],
+        action: Some(("Open Appearance & weapons", "appearance:accessories")) },
+    Rule { any: &["must be rigid geometry without its own skeleton or shape keys"], all: &[],
+        cause: "An attached prop follows one bone of the hero as one solid piece. The file of this prop has an armature or shape keys, which such a prop cannot use.",
+        steps: &["Open Appearance & weapons → Accessories & props and find the prop with that number under Attached props.", "In Blender, apply the prop's armature and shape keys so that it keeps its look, delete the armature, and save or export the file under the same name. Or choose another file, or remove the prop.", CHECK_AND_PREPARE],
+        action: Some(("Open Appearance & weapons", "appearance:accessories")) },
+    // A prop's mesh that no part of the hero shows, at the build (deadlock-pipeline inspect.rs PROP_NOT_MAPPED).
+    Rule { any: &["map prepared attached prop mesh before building"], all: &[],
+        cause: "Prepare model adds an attached prop to your model as a mesh of its own, whose name starts with prop_ and a number. No part of the hero shows that mesh yet, so the prop would be missing in game.",
+        steps: &["Open Mesh mapping. If it lists no parts, click Analyze there first.", "Under Not shown in game, click the button that adds the mesh, or open the card of the part that shows your body and tick the mesh the message names.", "Click Analyze and continue, then build again."],
+        action: Some(("Open Mesh mapping", "mapping")) },
+    // At Analyze and at build (deadlock-pipeline motion.rs, bundle.rs, inspect.rs).
+    Rule { any: &["os error 2)", "os error 3)"], all: &["the tested cloth model cannot be opened"],
+        cause: PROJECT_FILE_GONE,
+        steps: &["Open Physics & preview → Tested cloth setup and find Tested compiled model.", "Put the file back where it was, choose it again, or turn off Use tested hair and cloth physics.", "Analyze and build again."],
+        action: Some(("Open Physics & preview", "physics:cloth")) },
+    Rule { any: &["os error 2)", "os error 3)"], all: &["could not load alternate-form project"],
+        cause: PROJECT_FILE_GONE,
+        steps: &["Open Appearance & weapons → Accessories & props and find the form under Alternate forms. A gun that is its own model is on the page's Gun tab, under Heroes whose gun is its own model.", "Put the file back where it was, choose it again, or remove the form.", "Analyze and build again."],
+        action: Some(("Open Appearance & weapons", "appearance:accessories")) },
+    Rule { any: &["os error 2)", "os error 3)"], all: &["the texture chosen for "],
+        cause: PROJECT_FILE_GONE,
+        steps: &["Open Appearance & weapons → Materials and find the material the message names.", "Put the file back where it was, or choose it again. If it came with your model, open Prepare model and click Prepare model again.", "Analyze and build again."],
+        action: Some(("Open Appearance & weapons", "appearance:materials")) },
     // The gun file is not the one the model was checked with (deadlock-preparation
     // provenance.rs check_weapon_file_selection).
     Rule { any: &["the gun file changed since the model was checked"], all: &[],
-        cause: "The gun file of this project was changed, moved or removed after the app last checked the model, so what the app knows about the gun no longer fits the file.",
+        cause: "The gun file of this project was changed after the app last checked the model, so what the app knows about the gun no longer fits the file.",
         steps: &["Open Prepare model, open Model file & orientation and click Load and check only.", "Look at the Gun tab, then click Prepare model.", "Click Analyze project on Build & install, then build."],
         action: Some(("Open Prepare model", "prepare")) },
     // Attached props and the expression (deadlock-preparation provenance.rs): props changed
@@ -319,13 +498,39 @@ const RULES: &[Rule] = &[
         action: Some(("Open Prepare model", "prepare")) },
     // What the check of the model knows no longer fits its files or the hero
     // (deadlock-preparation provenance.rs, service.rs): check again, then prepare.
-    Rule { any: &["the attached props were checked by an older version of the app", "a file the model was prepared from is no longer chosen", "a file the model was prepared from changed or is missing since the model was checked", "the hero changed since this model was checked and prepared"], all: &[],
+    Rule { any: &["the model file changed since the model was checked", "the attached props were checked by an older version of the app", "a file the model was prepared from is no longer chosen", "a file the model was prepared from changed since the model was checked", "the hero changed since this model was checked and prepared"], all: &[],
         cause: "What the app learned when it checked the model no longer fits the model's files or the project's hero (the message says which), so the model must be checked again before it is prepared.",
         steps: &["Open Prepare model, open Model file & orientation and click Load and check only (if a file named in the message was moved or renamed by mistake, put it back instead).", "Click Prepare model.", "Click Analyze project on Build & install, then build."],
         action: Some(("Open Prepare model", "prepare")) },
     Rule { any: &["this model was prepared by an older version of the app", "the prepared model file changed after it was prepared"], all: &[],
         cause: "The prepared model in use was not made by this version of the app as it is now (an older preparation, or a file changed after it was written), so the build does not trust it.",
         steps: &["Open Prepare model and click Prepare model again.", "Click Analyze project on Build & install, then build."],
+        action: Some(("Open Prepare model", "prepare")) },
+    // The prepared model or its record cannot be read (service.rs check_handoff).
+    Rule { any: &["the prepared model file is missing or cannot be read"], all: &[],
+        cause: "The prepared model file is not where the project expects it, so there is nothing to build from.",
+        steps: &["Open Prepare model and click Prepare model again.", "Click Analyze project on Build & install, then build."],
+        action: Some(("Open Prepare model", "prepare")) },
+    Rule { any: &["the record of this model's preparation is missing", "the record of this model's preparation is damaged"], all: &[],
+        cause: "Beside the prepared model the app keeps a record of the choices it was made with, and it cannot read that record any more, so it cannot tell whether the model still fits the project.",
+        steps: &["Open Prepare model, open Model file & orientation and click Load and check only.", "Click Prepare model.", "Click Analyze project on Build & install, then build."],
+        action: Some(("Open Prepare model", "prepare")) },
+    Rule { any: &["the check of this model's file is missing"], all: &[],
+        cause: "Beside the prepared model the app keeps what it read from your model file when it checked it, and it cannot read that any more, so it cannot tell whether the model still fits the project.",
+        steps: &["Open Prepare model, open Model file & orientation and click Load and check only.", "Click Prepare model.", "Click Analyze project on Build & install, then build."],
+        action: Some(("Open Prepare model", "prepare")) },
+    Rule { any: &["prepare this humanoid and accept its review"], all: &[],
+        cause: "This project's model has no finished preparation, and the build needs one.",
+        steps: &["Open Prepare model, open Model file & orientation and click Load and check only.", "Click Prepare model.", "If your model is a ready-made DMX, attached props and an expression cannot be added to it: switch them off, or choose the Blender, GLB, glTF or FBX file it was made from.", "Click Analyze project on Build & install, then build."],
+        action: Some(("Open Prepare model", "prepare")) },
+    Rule { any: &["clothing selection changed. import and prepare the garment again"], all: &[],
+        cause: "The added garment of this project was changed, switched on or switched off after the model was prepared, so the prepared model does not have it as chosen now.",
+        steps: &["Open Prepare model, open Model file & orientation and click Load and check only.", "Click Prepare model.", "Click Analyze project on Build & install, then build."],
+        action: Some(("Open Prepare model", "prepare")) },
+    // A saved Fit & review value no choice on the page has (fitting.rs).
+    Rule { any: &["choose a supported arm skinning option", "choose a supported model fitting option", "model fitting: choose a supported", "model fitting: align arms to hero joints must be", "model fitting: bend fingers like the hero must be", "model fitting: put finger joints on the hero's must be", "model fitting: turn the feet toward the hero's must be", "model fitting: the own-arms choice must be", "model fitting: character size must be"], all: &[],
+        cause: "A saved choice under Fit & review has a value this version of the app does not offer.",
+        steps: &["Open Prepare model → Fit & review and choose the setting the message names again.", "Click Prepare model again."],
         action: Some(("Open Prepare model", "prepare")) },
     // Shape keys: no choice yet (the review in service.rs, worker.py and static_face.py inside a
     // Blender failure), an expression the keys cannot make, names the model does not have.
@@ -385,12 +590,13 @@ const RULES: &[Rule] = &[
                  "If your model really has no skeleton, pose it in Blender as one person standing upright, arms away from the body and legs apart, save the file and prepare again.",
                  "If the model lies down or faces sideways, set its orientation under Model file & orientation on Prepare model and check it again."],
         action: Some(("Open Prepare model", "prepare")) },
-    // Saved preparation choices the current body roles no longer allow
+    // Saved preparation choices the current body roles, or the detection of this
+    // version, no longer allow
     // (deadlock-preparation secondary_bones::stale_groups_message, also raised by
     // secondary_bones.py inside a Blender run, so before the Blender rules; and
     // following::stale_message). The review normally shows them on the page first.
     Rule { any: &["saved moving parts are no longer found in your model", "no longer fits your body roles", "no longer fit your body roles"], all: &[],
-        cause: "Some choices saved on Prepare model no longer fit the model's body roles: a moving part or a bone that follows a body joint was chosen for joints that changed (for example after correcting a role by hand).",
+        cause: "Some choices saved on Prepare model no longer fit your model: a moving part, or a bone that follows a body joint. Either body roles were changed after you saved them, or this version of the app reads the model's moving parts differently from the version you saved them with.",
         steps: &["Open Prepare model and click Check for problems.",
                  "Click the button next to each item: Refresh the matches (the same as Refresh suggestions using my roles on the Joint matches tab) or Use the detected groups (also on the Moving parts tab). Your body roles stay as you chose them.",
                  "Click Prepare model again."],
@@ -445,7 +651,7 @@ const RULES: &[Rule] = &[
         cause: "The Deadlock folder chosen in Settings has no game\\citadel\\addons folder: it is not the Deadlock folder itself, or the game was moved.",
         steps: &["Open Settings → Folders and tools and choose the Deadlock folder itself (Deadlock installation), the one that holds the game folder.", "Save settings, then open Build & install → Installed mods again."],
         action: Some(("Open Settings", "settings")) },
-    Rule { any: &["the game's archive could not be read ("], all: &[],
+    Rule { any: &["could not read the game archive ("], all: &[],
         cause: "The game's own archive (pak01_dir.vpk) chosen in Settings could not be opened (its reader's words are in brackets), so the app cannot compare the installed mods with the game.",
         steps: &["Open Settings → Folders and tools and check Deadlock game archive: pak01_dir.vpk inside game\\citadel, not one of the numbered pak01_000.vpk files.", "If it is right, close Deadlock and let Steam verify the game files, then try again."],
         action: Some(("Open Settings", "settings")) },
@@ -523,6 +729,10 @@ const RULES: &[Rule] = &[
         cause: "The renamed items in the project are not the ones this build was made with.",
         steps: &["Open Build & install and build again, then install the new build."],
         action: Some(("Open Build & install", "build")) },
+    Rule { any: &["the app cannot rename seasonal items yet"], all: &[],
+        cause: "The game keeps the names of seasonal items in a text of their own, and the app does not change that text. The item keeps the game's name; a picture you chose for it is used.",
+        steps: &["Open Extras → Items, find the renamed item the message names and remove its row (or switch it off)."],
+        action: Some(("Open Extras", "extras")) },
     Rule { any: &["a renamed item is not in the game's item list now"], all: &[],
         cause: "A saved renamed item names an item the game's names file does not have now (a game update removed or renamed it).",
         steps: &["Open Extras → Items, find the renamed item the message names and remove its row (or switch it off).", "Build again."],
@@ -682,40 +892,48 @@ const RULES: &[Rule] = &[
     Rule { any: &["the name picture holds a picture inside it"], all: &[],
         cause: "The SVG file chosen for the hero's name picture holds a picture (embedded or linked). The game draws only the vector shapes of a name picture, so the lettering would not show.",
         steps: &["Export the lettering again as vector shapes only: text turned into paths, no embedded or linked picture (in Inkscape: Path → Object to Path; a traced picture works too, with Path → Trace Bitmap).", "Open the Select screen page and choose the new file for the name picture."],
-        action: Some(("Open Select screen", "select")) },
+        action: Some(("Open Select screen", "select:name")) },
+    // The file of the name picture is gone (name_pictures.rs `read_svg`). Before the general missing-file rule.
+    Rule { any: &["os error 2)", "os error 3)"], all: &["your name picture ", "could not be used"],
+        cause: FILE_GONE, steps: &["On the Select screen page, open Name picture.", FILE_BACK, "Analyze and build again."],
+        action: Some(("Open Select screen", "select:name")) },
     Rule { any: &["the name picture is not an svg file", "the name picture holds a script", "the name picture's file is larger than", "the name picture has no size"], all: &[],
         cause: "The SVG file chosen for the hero's name picture cannot be used as it is (the message says why).",
         steps: &["Export the lettering again as a plain SVG: vector shapes only (text turned into paths), no pictures inside it, no scripts, no links to other files, no animation, under 2 MB, with a viewBox or a width and height in pixels.", "Open the Select screen page and choose the new file for the name picture."],
-        action: Some(("Open Select screen", "select")) },
+        action: Some(("Open Select screen", "select:name")) },
     // A PNG chosen for the name picture, traced into shapes (deadlock-components name_trace.rs).
     Rule { any: &["the png has no lettering the app can trace", "the png could not be traced", "the png traces into more shapes than a name picture can hold"], all: &[],
         cause: "The PNG chosen for the hero's name picture could not be turned into vector shapes the game can draw (the message says why). The app traces the lettering by its opacity, or by its brightness in a picture without transparency.",
         steps: &["Use plain lettering in one colour on a transparent background (or on a plain background of a clearly lighter or darker colour), without texture, noise or photo detail.", "Open the Select screen page and choose the PNG again, or choose an SVG of the lettering instead."],
-        action: Some(("Open Select screen", "select")) },
+        action: Some(("Open Select screen", "select:name")) },
     Rule { any: &["the png is larger than the app can trace"], all: &[],
         cause: "The PNG chosen for the hero's name picture is larger than the app reads (over 64 megapixels or a file over 512 MiB).",
         steps: &["Save the picture smaller in your drawing program: about 4096 pixels on its longer side is plenty for a name picture.", "Open the Select screen page and choose the smaller PNG."],
-        action: Some(("Open Select screen", "select")) },
+        action: Some(("Open Select screen", "select:name")) },
     Rule { any: &["the png could not be read as a picture"], all: &[],
         cause: "The file chosen for the hero's name picture could not be read as a picture: it is damaged, not a PNG although it is named .png, or a kind of PNG the app does not read (an animated one).",
         steps: &["Open the picture in your drawing program and save the picture again as a PNG (one still picture).", "Open the Select screen page and choose the new PNG, or choose an SVG of the lettering instead."],
-        action: Some(("Open Select screen", "select")) },
+        action: Some(("Open Select screen", "select:name")) },
     Rule { any: &["the chosen name picture cannot be opened"], all: &[],
         cause: "The app opens only a file chosen by its full path on a drive, never a shortcut or link to it.",
         steps: &["Open the Select screen page and choose the file itself (where the shortcut or link points)."],
-        action: Some(("Open Select screen", "select")) },
+        action: Some(("Open Select screen", "select:name")) },
     Rule { any: &["cannot replace the hero's name picture yet"], all: &[],
         cause: "The project holds a replaced name picture, which this version of the app does not write yet.",
         steps: &["Open the Select screen page and remove the name picture.", "Build again."],
-        action: Some(("Open Select screen", "select")) },
+        action: Some(("Open Select screen", "select:name")) },
     Rule { any: &["the name picture row does not name this hero's name picture", "the game names no name picture for this hero", "a name picture row names one of the game's name pictures", "a name picture row needs an svg file", "invalid original name picture fingerprint", "a hero has one name picture to replace", "a name picture's size is a share from"], all: &[],
         cause: "The saved name picture does not fit the project's hero (the hero changed, or the game no longer names that picture), or its row is not one the app can read.",
         steps: &["Check that the project's hero is the one you want and that Settings points at the current Deadlock pak01_dir.vpk.", "Open the Select screen page, remove the name picture and choose your SVG file again.", "Build again."],
-        action: Some(("Open Select screen", "select")) },
+        action: Some(("Open Select screen", "select:name")) },
     Rule { any: &["the game's name picture is stored in a way this version", "the written name picture did not read back"], all: &[],
         cause: "The game's name picture file is not laid out the way the app writes it (a game update may have changed it), so the app did not replace it.",
         steps: &["Open the Select screen page and remove the name picture, then build again to keep the game's lettering.", "Let Steam verify the game files if the game was just updated."],
-        action: Some(("Open Select screen", "select")) },
+        action: Some(("Open Select screen", "select:name")) },
+    Rule { any: &["the game's name picture changed after your picture was chosen"], all: &[],
+        cause: "A game update changed the game's name picture after you chose yours. The saved picture still belongs to the old one, so loading the assets again is not enough.",
+        steps: &["Open Extras and click Reload assets.", "Open the Select screen page, choose Name picture and click Keep my replacement. Or choose your SVG file again.", "Analyze and build again."],
+        action: Some(("Open Select screen", "select:name")) },
     Rule { any: &["the game's name picture changed since this mod was built", "the name picture changed since this mod was built"], all: &[],
         cause: "The game's name picture or your replacement changed after this mod was built, so the package is not the build of the project as it is now.",
         steps: &["Open Build & install and build the mod again, then install the new build."],
@@ -786,21 +1004,21 @@ const RULES: &[Rule] = &[
         action: Some(("Open Build & install", "build")) },
     Rule { any: &["the tags of this project's hero cannot be renamed", "a hero tag is not in the game's english hero text now"], all: &[],
         cause: "The game's data gives the project's hero no three tags the app can change now (the message says why), or a game update removed one of them.",
-        steps: &["Check that the project's hero is the one you want and that Settings points at the current Deadlock pak01_dir.vpk.", "If the hero has no tags in the game, remove the hero tags from the project (or switch them off) in Extras.", "Build again."],
-        action: Some(("Open Extras", "extras")) },
+        steps: &["Check that the project's hero is the one you want and that Settings points at the current Deadlock pak01_dir.vpk.", "If the hero has no tags in the game, remove the hero tags from the project (or switch them off) on the Select screen page, under Hero tags.", "Build again."],
+        action: Some(("Open Select screen", "select:tags")) },
     Rule { any: &["the game's hero text was not found beside the game archive", "the game's hero text file could not be read and written back exactly", "to see the hero's tags"], all: &[],
         cause: "The app makes the hero's tags from the game's own hero text files (Deadlock\\game\\citadel\\resource\\localization\\citadel_heroes), and could not find or read them.",
-        steps: &["Open Settings and check that the game archive is the current Deadlock pak01_dir.vpk (in Deadlock\\game\\citadel); the text folder sits beside it.", "If it is, let Steam verify the game files, then build again.", "To build without hero tags, switch them off in Extras."],
+        steps: &["Open Settings and check that the game archive is the current Deadlock pak01_dir.vpk (in Deadlock\\game\\citadel); the text folder sits beside it.", "If it is, let Steam verify the game files, then build again.", "To build without hero tags, switch them off on the Select screen page, under Hero tags."],
         action: Some(("Open Settings", "settings")) },
     Rule { any: &["type a tag for the hero", "a hero tag is at most", "a hero tag is one line", "a hero tag cannot", "a hero tag has no spaces", "two hero tag rows name the same tag", "a hero tag row names tag", "a hero has at most"], all: &[],
         cause: "A hero tag's text or row is not one the game's hero text can carry.",
-        steps: &["Open Extras and change the tag: one line of at most 24 characters, without \" \\ < > { } or %, not starting with #.", "Save, then build again."],
-        action: Some(("Open Extras", "extras")) },
+        steps: &["Open Select screen → Hero tags and change the tag: one line of at most 24 characters, without \" \\ < > { } or %, not starting with #.", "Save, then build again."],
+        action: Some(("Open Select screen", "select:tags")) },
     // The colors of the hero's tags and ability icons (deadlock-project hero_colors.rs).
     Rule { any: &["a tag or icon color is # followed by six hexadecimal digits"], all: &[],
         cause: "A color of the hero's tags or ability icons in the project is not one the game's style files can carry.",
         steps: &["Open Select screen and choose the color again, or choose Game color.", "A color written by hand is # and six digits from 0 to 9 and a to f, such as #1a2b3c.", "Save, then build again."],
-        action: Some(("Open Select screen", "select")) },
+        action: Some(("Open Select screen", "select:tags")) },
     // The game's style files the colors are written into (deadlock-components hero_styles.rs).
     Rule { any: &["the game's style file for the hero tags or ability icons is stored in a way"], all: &[],
         cause: "The app writes the colors into the game's own style files for the hero tags and ability icons, and the file in the game archive is not laid out as the app expects (a game update may have changed it, or the file is damaged).",
@@ -809,12 +1027,12 @@ const RULES: &[Rule] = &[
     Rule { any: &["the game's style file has no rule for this hero's colors"], all: &[],
         cause: "The game's style files hold no rule for this hero's colors, and no other rule the app could place a new one after, so a game update may have changed them.",
         steps: &["Open Select screen and choose Game color for this hero's tags and ability icons.", "Let Steam verify the game files; if it happens again, a newer version of the app may be needed."],
-        action: Some(("Open Select screen", "select")) },
+        action: Some(("Open Select screen", "select:tags")) },
     // The colors in a build and an install (deadlock-components hero_tags.rs, hero_styles.rs).
     Rule { any: &["cannot apply the colors of the hero's tags and ability icons yet"], all: &[],
         cause: "The project holds colors for the hero's tags or ability icons, which this version of the app does not apply yet (the project was saved by a version that does).",
         steps: &["Open the project in the version of the app that saved the colors and set each one back to Game color on the Select screen page, or build it with that version.", "Build again."],
-        action: Some(("Open Select screen", "select")) },
+        action: Some(("Open Select screen", "select:tags")) },
     Rule { any: &["the colors of this project's hero cannot be set"], all: &[],
         cause: "The app finds the hero's colors through the game's hero definitions, and none of the enabled heroes there loads this project's hero model (or the definitions could not be read).",
         steps: &["Open Settings and check that the game archive is the current Deadlock pak01_dir.vpk.", "Check that the project's hero is one the game has now.", "Build again."],
@@ -831,7 +1049,7 @@ const RULES: &[Rule] = &[
     Rule { any: &["a name area value is outside what the game is known to show"], all: &[],
         cause: "A value of the hero's name area in the project lies outside the ends the app offers.",
         steps: &["Open Select screen and choose a ready-made area, or Game's area, or move the sliders under Fine-tune the numbers.", "Save, then build again."],
-        action: Some(("Open Select screen", "select")) },
+        action: Some(("Open Select screen", "select:name")) },
     Rule { any: &["the game's style file for the hero's name is stored in a way"], all: &[],
         cause: "The app writes the name area into the game's own style files for the hero's name and the select screen, and the file in the game archive is not laid out as the app expects (a game update may have changed it, or the file is damaged).",
         steps: &["Open Settings and check that the game archive is the current Deadlock pak01_dir.vpk.", "Let Steam verify the game files, then try again.", "If it happens again, a newer version of the app may be needed: until then choose Game's area for the name."],
@@ -839,7 +1057,7 @@ const RULES: &[Rule] = &[
     Rule { any: &["the game's style file for the hero's name has no rule to add"], all: &[],
         cause: "The game's style files hold no rule the app could add this hero's name area after, so a game update may have changed them.",
         steps: &["Open Select screen and choose Game's area for this hero's name.", "Let Steam verify the game files; if it happens again, a newer version of the app may be needed."],
-        action: Some(("Open Select screen", "select")) },
+        action: Some(("Open Select screen", "select:name")) },
     Rule { any: &["the name area of this project's hero cannot be set"], all: &[],
         cause: "The app finds the hero's name area through the game's hero definitions, and none of the enabled heroes there loads this project's hero model (or the definitions could not be read).",
         steps: &["Open Settings and check that the game archive is the current Deadlock pak01_dir.vpk.", "Check that the project's hero is one the game has now.", "Build again."],
@@ -851,37 +1069,81 @@ const RULES: &[Rule] = &[
     Rule { any: &["cannot apply a larger or moved name area yet"], all: &[],
         cause: "The project holds a larger or moved name area, which this version of the app does not apply yet (the project was saved by a version that does).",
         steps: &["Open the project in the version of the app that saved the area and choose Game's area on the Select screen page, or build it with that version.", "Build again."],
-        action: Some(("Open Select screen", "select")) },
-    Rule { any: &["the item list is not loaded", "since the items were loaded", "the game's item icon changed after it was chosen"], all: &[],
+        action: Some(("Open Select screen", "select:name")) },
+    Rule { any: &["the item list is not loaded", "since the items were loaded"], all: &[],
         cause: "The game's items were read before the game files changed, or not read yet.",
         steps: &["Open Extras → Items and click Reload assets.", "Select the item again, check your picture, then build again."],
         action: Some(("Open Extras", "extras")) },
+    Rule { any: &["the game's item icon changed after your picture was chosen"], all: &[],
+        cause: "A game update changed the game's file after you chose this replacement. The saved replacement still belongs to the old file, so loading the assets again is not enough.",
+        steps: &["Open Extras → Items and click Reload assets.", "Turn on Changed only, select the item marked Changed by a game update and click Keep my replacement. Or click Remove replacement and add your picture to the item again.", "Then repeat the step that stopped: Apply item changes, or Analyze and build."],
+        action: Some(("Open Extras", "extras")) },
     Rule { any: &["is not one of the game's item icons now"], all: &[],
         cause: "This picture is no longer one of the game's item icons (a game update removed or renamed it, or it is an older item icon the app no longer offers), so a saved item icon points at a picture that cannot be built.",
-        steps: &["Open Extras → Items and click Reload assets.", "Turn on Replaced only, remove the replacement the build names, and add your picture to the item again.", "Build again."],
+        steps: &["Open Extras → Items and click Reload assets.", "Turn on Changed only, remove the replacement the build names, and add your picture to the item again.", "Build again."],
         action: Some(("Open Extras", "extras")) },
     Rule { any: &["the game's item list could not be read"], all: &[],
         cause: "The game archive chosen in Settings has no readable item definitions.",
         steps: &["Open Settings and check that the game archive is the current Deadlock pak01_dir.vpk.", "If it is, let Steam verify the game files, then click Reload assets in Extras → Items."],
         action: Some(("Open Settings", "settings")) },
+    // A row of the extras that Analyze and the build refuse (deadlock-components service.rs, icons.rs,
+    // resources.rs); the message names the row (row_names.rs).
+    Rule { any: &["add a source file for each enabled character replacement"], all: &["integrity check failed: animation "],
+        cause: "A replacement that is switched on has no file of yours, so the build has nothing to put in the place of the game's file.",
+        steps: &[FIND_OTHER_ROW, "Choose a file for it, switch it off, or remove it.", "Analyze and build again."],
+        action: Some(("Open Motion", "motion:others")) },
+    Rule { any: &["add a source file for each enabled character replacement"], all: &[],
+        cause: "A replacement that is switched on has no file of yours, so the build has nothing to put in the place of the game's file.",
+        steps: &[FIND_ROW, "Choose a file for it, switch it off, or remove it.", "Analyze and build again."],
+        action: Some(("Open Extras", "extras")) },
+    Rule { any: &["choose which hero asset to replace"], all: &["integrity check failed: animation "],
+        cause: "A replacement that is switched on does not say which file of the game it replaces, so the build does not know where it goes.",
+        steps: &[FIND_OTHER_ROW, "Choose the game clip it replaces, switch it off, or remove it.", "Analyze and build again."],
+        action: Some(("Open Motion", "motion:others")) },
+    Rule { any: &["choose which hero asset to replace"], all: &[],
+        cause: "A replacement that is switched on does not say which file of the game it replaces, so the build does not know where it goes.",
+        steps: &[FIND_ROW, "Select it and click Choose destination to pick the game's file it replaces, or click Remove replacement.", "Analyze and build again."],
+        action: Some(("Open Extras", "extras")) },
+    Rule { any: &["choose an image discovered for the selected hero", "select a discovered audio target for the current hero", "select a discovered effects target for the current hero"], all: &[],
+        cause: "The game's file this replacement was made for is not one of this hero's files now: a game update removed or renamed it, or the project's hero changed.",
+        steps: &["Open Extras and click Reload assets.", FIND_ROW, "Select it and click Choose destination to pick the game's file it replaces, or click Remove replacement.", "Analyze and build again."],
+        action: Some(("Open Extras", "extras")) },
+    // An animation row of a clip that is not the hero's (motion.rs): the lists of the two pages show only
+    // the hero's own clips, so the row is always under Other saved rows of the Motion page.
+    Rule { any: &["choose an animation belonging to the selected hero"], all: &[],
+        cause: "This row replaces an animation that is not one of this hero's: the project's hero was changed after the row was made, or a game update removed or renamed the animation.",
+        steps: &[FIND_OTHER_ROW, "Click Remove. Or keep the row and choose one of this hero's animations as its game destination.", "Analyze and build again."],
+        action: Some(("Open Motion", "motion:others")) },
+    Rule { any: &["this game asset changed since selection", "the game image changed after selection"], all: &[],
+        cause: "A game update changed the game's file after you chose this replacement. The saved replacement still belongs to the old file, so loading the assets again is not enough.",
+        steps: &["Open Extras and click Reload assets.", FIND_ROW, KEEP_ROW, "Analyze and build again."],
+        action: Some(("Open Extras", "extras")) },
     Rule { any: &["add a picture for each item icon you replace", "replaced both in extras → icons and in extras → items", "two enabled item icon replacements use the same picture"], all: &[],
         cause: "A saved item icon needs a change before the build.",
-        steps: &["Open Extras → Items and turn on Replaced only.", "Give every replaced item a picture, or remove the ones you do not want. A picture can be replaced in Icons or in Items, not in both.", "Build again."],
+        steps: &["Open Extras → Items and turn on Changed only.", "Give every replaced item a picture, or remove the ones you do not want. A picture can be replaced in Icons or in Items, not in both.", "Build again."],
         action: Some(("Open Extras", "extras")) },
     // A picture row whose file is not an image (icons.rs PICTURE_NOT_READABLE, at
     // Analyze and at build; for example a text file renamed to .png).
     Rule { any: &["a replacement picture is not a png or jpeg image the app can read", "the image format could not be determined"], all: &[],
-        cause: "A file chosen as a replacement picture in Extras is not a PNG or JPEG image the app can read. It may be another kind of file with a .png or .jpg name.",
-        steps: &["Open Extras → Icons (or Items) and find the picture the message names.", "Choose a real PNG or JPEG image for it, or remove that replacement.", "Analyze and build again."],
+        cause: "A file chosen as a replacement picture is not a PNG or JPEG image the app can read. It may be another kind of file with a .png or .jpg name.",
+        steps: &[FIND_PICTURE, "Choose a real PNG or JPEG image for it, or remove that replacement.", "Analyze and build again."],
         action: Some(("Open Extras", "extras")) },
+    // A clip, sound or effect row whose file is gone: "Sound …: C:\\…: … (os error 2)". Before the
+    // general missing-file rule, which speaks of Settings and the model file.
+    Rule { any: &["os error 2)", "os error 3)"], all: &["integrity check failed: animation "],
+        cause: FILE_GONE, steps: &[FIND_CLIP, FILE_BACK, "Analyze and build again."], action: Some(("Open Motion", "motion")) },
+    Rule { any: &["os error 2)", "os error 3)"], all: &["integrity check failed: sound "],
+        cause: FILE_GONE, steps: &[FIND_ROW, FILE_BACK, "Analyze and build again."], action: Some(("Open Extras", "extras")) },
+    Rule { any: &["os error 2)", "os error 3)"], all: &["integrity check failed: effect "],
+        cause: FILE_GONE, steps: &[FIND_ROW, FILE_BACK, "Analyze and build again."], action: Some(("Open Extras", "extras")) },
     // A picture row whose file is gone (icons.rs `picture`, at Analyze and at build:
     // "The replacement picture … could not be used: …: … (os error 2)"). Before the
     // general missing-file rule, which speaks of Settings and the model file. The
-    // row is on Select screen or in Extras, so no button names one page.
+    // row is on Select screen or in Extras; the first step says where.
     Rule { any: &["os error 2)", "os error 3)"], all: &["the replacement picture", "could not be used"],
         cause: "A picture you chose as a replacement is not where it was: the file was moved, renamed or deleted. The project remembers where the picture is; it does not keep a copy.",
-        steps: &["Find the picture the message names. The roster picture and the ability pictures are on Select screen; every other picture is on Extras → Icons or Extras → Items (turn on Replaced only).", "Choose the picture again, or remove that replacement to keep the game's picture.", "Keep replacement pictures in a folder you do not clean out, for example the project's folder, then build again."],
-        action: None },
+        steps: &[FIND_PICTURE, "Choose the picture again, or remove that replacement to keep the game's picture.", "Keep replacement pictures in a folder you do not clean out, for example the project's folder, then build again."],
+        action: Some(("Open Extras", "extras")) },
     // Effect edits at build (deadlock-components effect_build.rs).
     Rule { any: &["an edited effect is no longer one of this hero's effects"], all: &[],
         cause: "A game update removed or renamed an effect you edited, so the saved edit points at an effect the game no longer has.",
@@ -901,29 +1163,48 @@ const RULES: &[Rule] = &[
         cause: "The app needs the game's archive to list the hero's ability objects, and Blender to prepare your file for one.",
         steps: &["Open Settings and choose the current Deadlock pak01_dir.vpk (in Deadlock\\game\\citadel) and blender.exe.", "Save, then open Extras → Objects again."],
         action: Some(("Open Settings", "settings")) },
+    // The program chosen as Blender (preparation.rs blender_step_failed), for objects and for clips made from an animation.
+    // Before the rules of Blender: the details hold what the program answered.
+    Rule { any: &["the program chosen as blender in settings"], all: &[],
+        cause: "The app needs Blender for this step. The program that Settings names as Blender does not start, or is another program, so the step was not done.",
+        steps: &["Open Settings → Folders and tools.", r"At Blender executable, choose blender.exe in the folder Blender is installed in, for example C:\Program Files\Blender Foundation\Blender 5.2\blender.exe, or click Detect tools.", "Click Save settings, then try again."],
+        action: Some(("Open Settings", "settings")) },
     Rule { any: &["this ability object cannot be replaced"], all: &[],
         cause: "The game model this ability object row replaces is no longer one the app can replace for this hero (a game update changed it, or the row is for another hero).",
         steps: &["Open Extras → Objects and click Reload assets.", "Remove the row the message names, or choose the object again from the list.", "Build again."],
-        action: Some(("Open Extras", "extras")) },
-    Rule { any: &["ability object's file is not prepared", "an ability object comes from a blender, fbx, glb or gltf file", "choose a file for each enabled ability object"], all: &[],
-        cause: "An ability object needs its file chosen and prepared before the build, and the file changed or was never prepared.",
-        steps: &["Open Extras → Objects and select the object named in the message.", "Choose its file (Blender, FBX, GLB or glTF) and click Prepare.", "Build again."],
-        action: Some(("Open Extras", "extras")) },
+        action: Some(("Open Extras", "extras:objects")) },
+    // Before the next rule: the object's view gives both sentences.
+    Rule { any: &["a file that this ability object's model uses is not there"], all: &[],
+        cause: "Your ability object's model keeps a part of itself in the file named in the message: its shapes (.bin) or a picture. That file is not there: it was moved, renamed or deleted, or it was not copied together with the model.",
+        steps: &["Put the file back at the place the message names. Or export the object again (a .glb keeps everything in one file), open Extras → Objects and choose it there.", "If the object is then said to be not prepared, select it in Extras → Objects and click Prepare it again.", "Build again."],
+        action: Some(("Open Extras", "extras:objects")) },
+    Rule { any: &["ability object's file is not prepared"], all: &[],
+        cause: "An ability object needs its file prepared before the build. This one was never prepared, was changed since, or is not where it was.",
+        steps: &["Open Extras → Objects and select the object named in the message.", "If it says File not found, your file was moved, renamed or deleted: put it back where it was, or click Change file… and choose it where it is now.", "If your file is there but is not prepared, or changed since, click Prepare it again. The button comes with the object's view: click Show this object first where the view still has that button.", "Build again."],
+        action: Some(("Open Extras", "extras:objects")) },
+    Rule { any: &["an ability object comes from a blender, fbx, glb or gltf file", "choose a file for each enabled ability object"], all: &[],
+        cause: "An ability object that is switched on needs a model file of yours, in a format the app can prepare.",
+        steps: &["Open Extras → Objects and select the object named in the message.", "Click Choose file… (Change file… where it has one) and choose a Blender, FBX, GLB or glTF file: the app prepares it at once. Or click Remove to keep the game's object.", "Build again."],
+        action: Some(("Open Extras", "extras:objects")) },
     // Preparing the object's file (staging in source.rs, then ability_object.py;
     // the words of the staging and of Blender 5.3 when a file cannot be read:
     // .blend, FBX, glTF and GLB).
     Rule { any: &["has no visible mesh object to use as the ability object", "has no polygons to use as the ability object", "the prepared object has no points", "the prepared object has no meshes"], all: &[],
         cause: "The file you chose for the ability object has no visible mesh with faces to use: it holds only empties, armatures, curves or hidden objects, or meshes without polygons.",
         steps: &["In Blender, make the object a visible mesh with faces: show it, enable it for rendering, and convert a curve or text to a mesh (Object → Convert → Mesh).", "Save the file (or export it again), then choose it again in Extras → Objects."],
-        action: Some(("Open Extras", "extras")) },
+        action: Some(("Open Extras", "extras:objects")) },
+    Rule { any: &["invalid normal on "], all: &["the object's file could not be prepared"],
+        cause: "A mesh of your file has a point without a direction, so it cannot be lit there. This happens with smooth shading where two faces lie back to back on the same points, for example a sheet that was doubled to be seen from both sides, or where a face has no area because its corners lie on one line. The mesh is named under Technical details.",
+        steps: &["In Blender, select that mesh and choose Object → Shade Flat. To keep it smooth, delete the faces without area and one of each two faces that lie on each other; a sheet that needs two sides can then get a thickness with the Solidify modifier.", "Save the file (or export it again), then choose it again in Extras → Objects."],
+        action: Some(("Open Extras", "extras:objects")) },
     Rule { any: &["missing or escaping gltf dependency"], all: &["the object's file could not be prepared"],
         cause: "The glTF file (.gltf) names a data or image file that is not beside it (or lies outside its folder), so it cannot be read.",
         steps: &["Keep the .gltf together with its .bin and image files in one folder, or export the object again as one .glb file.", "Choose the file again in Extras → Objects."],
-        action: Some(("Open Extras", "extras")) },
+        action: Some(("Open Extras", "extras:objects")) },
     Rule { any: &["file format is not supported", "failed to read blend file", "not a blend file", "ascii fbx files are not supported", "couldn't open file", "bad gltf", "bad glb", "invalid glb", " at line "], all: &["the object's file could not be prepared"],
         cause: "Blender could not open the file you chose for the ability object: it is damaged or incomplete (a download or copy that did not finish), or it is not really the kind of file its name says (an ASCII FBX, for example, which Blender does not read).",
         steps: &["Open the file in Blender yourself to see whether it loads. If it does not, export or download it again.", "For an FBX, export it again as a binary FBX; for a glTF, export a .glb.", "Choose the file again in Extras → Objects."],
-        action: Some(("Open Extras", "extras")) },
+        action: Some(("Open Extras", "extras:objects")) },
     Rule { any: &["the game's ability object changed since this build", "ability objects changed. rebuild before installing"], all: &[],
         cause: "The game's object, or your ability object rows, changed after this mod was built, so the built files no longer match.",
         steps: &["Open Build & install and build again.", "Install the new build."],
@@ -932,36 +1213,36 @@ const RULES: &[Rule] = &[
     Rule { any: &["using your file's own skeleton is not offered yet"], all: &[],
         cause: "This ability object row uses your file's own skeleton (Same skeleton), and the app does not offer that way yet.",
         steps: &["Open Extras → Objects and select the object named in the message.", "Under How your model moves, choose In one piece or By parts.", "Build again."],
-        action: Some(("Open Extras", "extras")) },
+        action: Some(("Open Extras", "extras:objects")) },
     Rule { any: &["your file has no armature, so it cannot use the game object's skeleton", "your file's armature has no bone named as the game object's bones", "your file weights a part to a bone the game's object does not have", "part of your file follows no bone"], all: &[],
         cause: "Same skeleton uses your file's own armature and weights, and they do not fit the game object's bones: the armature is missing, its bones are named otherwise, or some points are weighted to other bones or to none.",
         steps: &["In Blender, name your armature's bones exactly as the game object's bones (the message names one) and weight every point to them; then prepare the file again in Extras → Objects.", "Or choose In one piece or By parts under How your model moves: they need no armature.", "Build again."],
-        action: Some(("Open Extras", "extras")) },
+        action: Some(("Open Extras", "extras:objects")) },
     Rule { any: &["your file weights a part to a bone that one of the game object's states does not follow"], all: &[],
         cause: "This ability object shows one of several states (for example whole and broken), and each state follows only some of its bones. Same skeleton uses your file's own weights in every state, and some points are weighted to a bone that one state does not follow.",
         steps: &["In Blender, weight your file only to bones that every state of the object follows (the message names the bone that does not fit); then prepare the file again in Extras → Objects.", "Or choose In one piece or By parts under How your model moves: each state then follows its own bones by itself.", "Build again."],
-        action: Some(("Open Extras", "extras")) },
+        action: Some(("Open Extras", "extras:objects")) },
     Rule { any: &["your model can follow only a bone that carries part of the game object's mesh"], all: &[],
         cause: "A part of your model is set to follow a bone that carries none of the game object's mesh (the message lists the bones that do).",
         steps: &["Open Extras → Objects and select the object.", "Under Your parts (or Follows, in one piece), choose one of the bones the message lists.", "Build again."],
-        action: Some(("Open Extras", "extras")) },
+        action: Some(("Open Extras", "extras:objects")) },
     // A row that chose the frame too (deadlock-components object_parts.rs, frame_parts).
     Rule { any: &["replacing the frame as well is not offered for this ability object"], all: &[],
         cause: "This ability object row is set to replace the object's frame too, and the app does not offer that for this object (or not yet).",
         steps: &["Open Extras → Objects and select the object named in the message.", "Under Replace, choose the door only (the object without its frame).", "Build again."],
-        action: Some(("Open Extras", "extras")) },
+        action: Some(("Open Extras", "extras:objects")) },
     Rule { any: &["with its frame, your model is split between the frame and the parts that move, so it cannot follow in one piece"], all: &[],
         cause: "With the frame chosen too, each part of your file goes either to the frame or to one of the parts that move, so the whole model cannot follow one bone.",
         steps: &["Open Extras → Objects and select the object.", "Under How your model moves, choose By parts (or the same skeleton for a rigged file).", "Or, under Replace, choose the door only.", "Build again."],
-        action: Some(("Open Extras", "extras")) },
+        action: Some(("Open Extras", "extras:objects")) },
     Rule { any: &["no part of your model follows the frame's bone, so the frame would be left empty", "every part of your model follows the frame's bone, so the parts that move would be left empty", "each part of your file is weighted either to the frame's bones or to the bones of the parts that move, never to both"], all: &[],
         cause: "With the frame chosen too, your model is split by the bone each part follows: the frame and the parts that move each need at least one part of their own, and no part may be weighted to both.",
         steps: &["Open Extras → Objects and select the object.", "Under Your parts, let at least one part follow the frame's bone and at least one follow a moving part (the message names the bones).", "With your own skeleton, weight each separate object of your file either to the frame's bones or to the moving parts' bones; then prepare the file again.", "Or, under Replace, choose the door only.", "Build again."],
-        action: Some(("Open Extras", "extras")) },
+        action: Some(("Open Extras", "extras:objects")) },
     Rule { any: &["the game's object has no bone that carries its mesh"], all: &[],
         cause: "The game's object has bones, but none of them carries its mesh, so there is nothing for your model to follow.",
         steps: &["Remove this row in Extras → Objects; the object cannot be replaced this way.", "Open Logs and report the object named in the message."],
-        action: Some(("Open Extras", "extras")) },
+        action: Some(("Open Extras", "extras:objects")) },
     // Objects that keep the game's own animation or collision (deadlock-components keep_blocks.rs).
     Rule { any: &["the game's own animation or collision cannot be kept in the rebuilt ability object"], all: &[],
         cause: "This ability object keeps the game's own animation or collision unchanged, and the compiled model did not fit them (its skeleton, its blocks or its references came out otherwise), so the build stopped before packaging it.",
@@ -1046,7 +1327,7 @@ const RULES: &[Rule] = &[
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["the hero this clip is taken from is not in the game", "the other hero's clip this clip is taken from is not in the game"], all: &[],
         cause: "The clip is taken from a hero or a clip this game does not have (a game update may have renamed or removed it).",
-        steps: &["Open Motion and select the clip named in the message.", "Under How the replacement is made, choose another hero and one of its clips, or another way to replace the clip.", "Build again."],
+        steps: &[FIND_CLIP, "Under How the replacement is made, choose another hero and one of its clips, or another way to replace the clip.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["own animations cannot be carried onto its clips"], all: &[],
         cause: "The hero's own skeleton lacks body bones a clip is carried on (the message names them), so none of its own animations can be taken for its clips. Some heroes are built differently, for example a body without the usual spine.",
@@ -1074,37 +1355,41 @@ const RULES: &[Rule] = &[
     // TakenTurn, deadlock-components hero_clips.rs).
     Rule { any: &["cannot yet turn a taken animation towards the camera"], all: &[],
         cause: "The clip is saved with the choice to turn the taken animation towards the camera of the hero selection screen, which this version of the app does not build yet.",
-        steps: &["Open Motion and select the clip named in the message.", "Under Turn, choose As the animation is made.", "Build again."],
+        steps: &[FIND_CLIP, "Under Turn, choose As the animation is made.", "Build again."],
+        action: Some(("Open Motion", "motion")) },
+    Rule { any: &["the camera of the hero selection screen could not be read"], all: &[],
+        cause: "One of the game's files is missing, or another program has it open. Both happen while Steam updates the game.",
+        steps: &["Wait until Steam has finished updating the game.", "If it still happens, let Steam verify the game files."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["is turned towards the camera only while the hero is hovered"], all: &[],
         cause: "Only the hero selection screen, while the hero is hovered, has a camera the app can read, so only an animation the game plays there can be turned towards it. This clip plays elsewhere.",
-        steps: &["Open Motion and select the clip named in the message.", "Under Turn, choose As the animation is made.", "Build again."],
+        steps: &[FIND_CLIP, "Under Turn, choose As the animation is made.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["is turned towards the camera only when it plays once, plays in a loop or holds one moment"], all: &[],
         cause: "A turn towards the camera is saved for a taken animation that does not play once, play in a loop or hold one moment on a menu screen, for example after the way it plays was changed in the project file.",
-        steps: &["Open Motion and select the clip named in the message.", "Choose how the taken animation plays again, or choose As the animation is made under Turn.", "Build again."],
+        steps: &[FIND_CLIP, "Choose how the taken animation plays again, or choose As the animation is made under Turn.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["cannot yet play a taken animation in a loop, once, or held at one moment"], all: &[],
         cause: "The clip is saved with a way to play the taken animation (in a loop, once, or held at one moment) that this version of the app does not build yet.",
-        steps: &["Open Motion and select the clip named in the message.", "Remove the choice of how the taken animation plays, so the clip keeps the game's length.", "Build again."],
+        steps: &[FIND_CLIP, "Remove the choice of how the taken animation plays, so the clip keeps the game's length.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["only where the game shows the hero on the hero selection screen or in the shop during a match"], all: &[],
         cause: "Only the hero selection screen and the shop during a match wait for their animation, so only a clip the game plays there can take the length of the taken animation. This clip plays elsewhere: during a match the game moves on when the clip ends, and elsewhere nothing of it is seen.",
-        steps: &["Open Motion and select the clip named in the message.", "Remove the choice of how the taken animation plays: the clip then fits the game's length.", "Build again."],
+        steps: &[FIND_CLIP, "Remove the choice of how the taken animation plays: the clip then fits the game's length.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["so a taken animation cannot loop there"], all: &[],
         cause: "The hero selection screen plays its animation one time (while the hero is hovered, and at the moment the hero is picked) and keeps the last pose, so it never repeats a taken animation.",
-        steps: &["Open Motion and select the clip named in the message.", "Choose to play the taken animation once.", "Build again."],
+        steps: &[FIND_CLIP, "Choose to play the taken animation once.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     // An animation that repeats while the hero is hovered (hero_clips.rs
     // TakenSwitches::hover_loop; the hero's menu graph, motion.rs looped_on_hover).
     Rule { any: &["the app cannot make a taken animation repeat"], all: &[],
         cause: "At the moment the hero is picked, the hero selection screen plays its animation one time and then the game's own animation goes on. The app can make an animation repeat only while the hero is hovered.",
-        steps: &["Open Motion and select the clip named in the message.", "Choose to play the taken animation once.", "Build again."],
+        steps: &[FIND_CLIP, "Choose to play the taken animation once.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["the app cannot make this animation repeat while the hero is hovered"], all: &[],
         cause: "To repeat an animation while the hero is hovered, the app changes one value in a copy of the hero's menu file from the game. In this hero's file it did not find the one place it knows how to change, for example after a game update changed the hero's menu screens.",
-        steps: &["Open Motion and select the clip named in the message.", "Choose to play the animation once.", "Build again."],
+        steps: &[FIND_CLIP, "Choose to play the animation once.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["the hero's menu file changed in the game since this build"], all: &[],
         cause: "The mod makes an animation repeat while the hero is hovered, and for that it carries a copy of the hero's menu file from the game. A game update changed that file since the build, or the copy in the build is not the one the app writes.",
@@ -1119,27 +1404,27 @@ const RULES: &[Rule] = &[
         action: Some(("Open Build & install", "build")) },
     Rule { any: &["so a taken animation cannot play once and stop there"], all: &[],
         cause: "The shop repeats the hero's animation for as long as it is shown, so a taken animation there cannot stop at its end.",
-        steps: &["Open Motion and select the clip named in the message.", "Choose to play the taken animation in a loop.", "Build again."],
+        steps: &[FIND_CLIP, "Choose to play the taken animation in a loop.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["holding one moment is offered only for the animation of the hero hovered"], all: &[],
         cause: "This version of the app holds one moment of a taken animation only for the hero hovered on the hero selection screen. This clip also plays at the moment the hero is picked or in the shop during a match, where holding one moment is not offered yet.",
-        steps: &["Open Motion and select the clip named in the message.", "Choose to play the taken animation once (at the moment the hero is picked) or in a loop (in the shop).", "Build again."],
+        steps: &[FIND_CLIP, "Choose to play the taken animation once (at the moment the hero is picked) or in a loop (in the shop).", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["no way of playing a taken animation suits every place it plays"], all: &[],
         cause: "The game plays this one animation file in two places that play it differently: the shop repeats it, the hero selection screen plays it once. A taken animation written for one would look wrong in the other.",
-        steps: &["Open Motion and select the clip named in the message.", "Remove the choice of how the taken animation plays: the clip then fits the game's length.", "Build again."],
+        steps: &[FIND_CLIP, "Remove the choice of how the taken animation plays: the clip then fits the game's length.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["cannot play on it once or in a loop yet"], all: &[],
         cause: "The game keeps this menu pose as one single frame. This version of the app does not yet lengthen such a pose into a whole animation.",
-        steps: &["Open Motion and select the clip named in the message.", "Choose to hold one moment of the taken animation instead.", "Build again."],
+        steps: &[FIND_CLIP, "Choose to hold one moment of the taken animation instead.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["the moment to hold is past the end"], all: &[],
         cause: "The moment chosen to hold comes after the end of the taken animation (the message gives both times).",
-        steps: &["Open Motion and select the clip named in the message.", "Choose a moment to hold within the length of the taken animation.", "Build again."],
+        steps: &[FIND_CLIP, "Choose a moment to hold within the length of the taken animation.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["plays in a loop, once, or held at one moment from 0 to 3600 seconds"], all: &[],
         cause: "A clip taken from another hero is saved with a way to play it the app does not accept: a held moment out of range or missing, or a way beside a timing or a start of its own.",
-        steps: &["Open Motion and select the clip.", "Choose again how the taken animation plays, then save.", "Build again."],
+        steps: &[FIND_CLIP, "Choose again how the taken animation plays, then save.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     // Clips made from an animation (Motion; deadlock-preparation clip_making.rs and
     // animation_export.py, deadlock-project made_clip.rs, deadlock-components
@@ -1147,24 +1432,24 @@ const RULES: &[Rule] = &[
     // How a made clip plays on a menu screen (made_clip.rs way, made_clips.rs MENU_WAYS).
     Rule { any: &["cannot yet play a clip made from an animation in a loop, once, or held at one moment"], all: &[],
         cause: "The clip is saved with a way to play your animation on a menu screen (in a loop, once, or held at one moment) that this version of the app does not build yet.",
-        steps: &["Open Motion and select the clip named in the message.", "Remove the choice of how the clip plays, so it keeps the game's length.", "Build again."],
+        steps: &[FIND_CLIP, "Remove the choice of how the clip plays, so it keeps the game's length.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["this way of playing a clip made from an animation does not suit where the game plays this clip", "how a clip made from an animation plays on a menu screen does not fit its other choices"], all: &[],
         cause: "The way the clip made from your animation plays does not suit where the game plays it, or does not fit its other choices (a part from a chosen second, a loop blend, a held moment). The message says which.",
-        steps: &["Open Motion and select the clip named in the message.", "Choose again how the clip plays, as the message says.", "Build again."],
+        steps: &[FIND_CLIP, "Choose again how the clip plays, as the message says.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["the moment to hold is past the end of the animation the clip is made from"], all: &[],
         cause: "The moment held is later than the end of your animation (for example after the animation was shortened in its file).",
-        steps: &["Open Motion and select the clip named in the message.", "Choose a moment within the animation's length.", "Build again."],
+        steps: &[FIND_CLIP, "Choose a moment within the animation's length.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     // The height of a made menu pose (made_clip.rs pose_height, made_clips.rs placement).
     Rule { any: &["cannot yet set the height of your pose on a menu screen", "the height of your pose is set only for a pose the hero holds on a menu screen"], all: &[],
         cause: "The clip is saved with a height for your pose (by the head or the feet, higher or lower), which applies only to a pose the hero holds on a menu screen and which this version of the app does not build yet.",
-        steps: &["Open Motion and select the clip named in the message.", "Remove the height choice from the clip.", "Build again."],
+        steps: &[FIND_CLIP, "Remove the height choice from the clip.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["your pose can be moved at most"], all: &["higher or lower"],
         cause: "The height of your pose is moved further than the app allows, for example after the project file was edited by hand.",
-        steps: &["Open Motion and select the clip.", "Under Higher or lower, choose a value within the limit.", "Build again."],
+        steps: &[FIND_CLIP, "Under Higher or lower, choose a value within the limit.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["clips are made from an animation with blender"], all: &[],
         cause: "Making a clip from your animation reads your animation file with Blender, and no Blender is chosen.",
@@ -1225,8 +1510,8 @@ const RULES: &[Rule] = &[
         action: None },
     Rule { any: &["is not made from its animation yet", "changed while the clip was being made", "the file has no animation named", "the part of the animation that plays does not fit",
                   "choose the animation file and the animation the clip is made from", "choose the animation (action) the clip is made from", "the part that plays must start", "the loop blend must be"], all: &[],
-        cause: "A clip made from your animation needs to be made again on the Motion page: its animation file, its animation or the prepared model changed since, or a choice for it is missing or out of range.",
-        steps: &["Open Motion and select the clip named in the message.", "Check the animation file, the animation and the part that plays, then make the clip again.", "Build again."],
+        cause: "A clip made from your animation needs to be made again: its animation file, its animation or the prepared model changed since, or a choice for it is missing or out of range.",
+        steps: &[FIND_CLIP, "Check the animation file, the animation and the part that plays, then make the clip again.", "Build again."],
         action: Some(("Open Motion", "motion")) },
     Rule { any: &["a clip is made from an animation in a blender, fbx or gltf file", "needs a blender, fbx or gltf file", "only animations can be made from an animation"], all: &[],
         cause: "A clip is made from an animation saved in a Blender, FBX or glTF file (.blend, .fbx, .glb or .gltf); other files and other kinds of rows cannot be used for it.",
@@ -1253,7 +1538,11 @@ const RULES: &[Rule] = &[
         cause: "Another game model uses the same material, so recoloring it changes that model too.",
         steps: &["Open Extras → Colors and select the material named in the message.", "Turn on Recolor everywhere it is used if that is fine, or remove it and choose another material.", "Build again."],
         action: Some(("Open Extras", "extras")) },
-    Rule { any: &["changed since you chose it", "is no longer one of this hero's materials", "is not one of this hero's materials"], all: &[],
+    Rule { any: &["changed since you chose it"], all: &[],
+        cause: "A game update changed the game's material after you chose this color. The saved color still belongs to the old one, so loading the assets again is not enough.",
+        steps: &["Open Extras and click Reload assets.", "Open Colors, select the material the message names, check its color and click Keep my color. Or click Remove color and choose the color again.", "Analyze and build again."],
+        action: Some(("Open Extras", "extras")) },
+    Rule { any: &["is no longer one of this hero's materials", "is not one of this hero's materials"], all: &[],
         cause: "The hero's materials in the game changed since you chose this color, usually after a game update.",
         steps: &["Open Extras and click Reload assets.", "Open Colors, check the material and its color, then build again."],
         action: Some(("Open Extras", "extras")) },
@@ -1449,6 +1738,16 @@ const RULES: &[Rule] = &[
         cause: "Blender failed while exporting the model for the preview.",
         steps: &["Open Logs and look for the Python error under EXPORT_SCENE_OT_gltf.", "Use Blender 5.2 LTS (Settings → Blender executable, then Tool diagnostics → Validate Blender).", "In Blender, apply or remove broken modifiers and save the file, then try again."],
         action: Some(("Open Logs", "logs")) },
+    // The worker's refusals of the added garment (blender.rs REFUSED). Before the general rules of Blender.
+    Rule { any: &["clothing has unweighted vertices", "clothing references an armature outside", "clothing weights reference bones outside", "clothing uses a different rest skeleton", "clothing rest transform differs", "weighted clothing needs a source character armature", "the character is unrigged but clothing has an armature", "character and clothing together exceed", "the fitted clothing blender file must contain one scene"], all: &[],
+        cause: "The added garment cannot be joined to your model as it is; the message says what does not fit. A garment for a model with a skeleton must be weighted to that skeleton, in the same rest pose; one for a model without a skeleton must have none.",
+        steps: &["In Blender, correct the garment as the message says and save or export it under the same name.", "If the file has another name now, open Physics & preview → Tested cloth setup → Additional garment and choose it there. To go on without the garment, turn off Include an added garment.", CHECK_AND_PREPARE],
+        action: Some(("Open Physics & preview", "physics:cloth")) },
+    // Any other sentence that the app's Blender scripts wrote for the user.
+    Rule { any: &["the app's blender script refused this"], all: &[],
+        cause: "Something in your file, or in a choice on Prepare model, cannot be used as it is; the message says what it is. Blender itself works.",
+        steps: &["If the message is about the file, correct it in Blender and save or export it again. If it is about a choice, change it on Prepare model.", CHECK_AND_PREPARE],
+        action: Some(("Open Prepare model", "prepare")) },
     Rule { any: &["blender"], all: &["exit code"],
         cause: "Blender stopped while preparing your model.",
         steps: &["Open Logs and look for the lines starting with Traceback or Error just before the failure.", "Check that the file opens in Blender on its own.", "Use a supported Blender: 4.2–4.5, 5.0, 5.2 LTS or 5.3 (5.2 LTS is recommended). Set it in Settings → Blender executable and click Validate Blender.", "Save the file as a new .blend without add-on data and prepare again."],
@@ -1494,8 +1793,10 @@ const RULES: &[Rule] = &[
         action: Some(("Open Prepare model", "prepare")) },
     // A joint of a moving part that sits on its parent with other joints below it
     // (deadlock-cloth-authoring secondary::joints_without_length; the message names
-    // every such bone with its parent and its part). A bone like that at the end of
-    // a chain is carried by its parent and gives no message.
+    // every such bone with its parent and its part). Analyze carries a bone like
+    // that by the joint above it (`reviewed_groups_leaving`, with a note), at the end
+    // of a chain and inside it, so this refusal is a backstop: groups handed to
+    // `generate` directly, or a bone whose place cannot be measured.
     Rule { any: &["has a joint without length", "are joints without length"], all: &[],
         cause: "A moving part kept from your model's rig has a bone, inside one of its chains, that sits exactly on the bone above it. A joint needs some length to swing on, so that part cannot be made to move as it is. The message names every such bone, the bone it sits on and its moving part.",
         steps: &["Open Physics & preview → Moving parts, click Bones under the moving part the message names and untick the bone it names. That bone then moves with the bone above it and the rest of the part keeps moving. Click Analyze project again; there is no need to prepare the model again.",
@@ -1539,7 +1840,10 @@ const RULES: &[Rule] = &[
         cause: "The game updated this hero's model after your character was prepared, so the prepared model no longer matches the hero.",
         steps: &["Open Prepare model and click Prepare model again. Your choices are kept.", "Click Analyze project on Build & install, then build."],
         action: Some(("Open Prepare model", "prepare")) },
-    Rule { any: &["model fitting changed", "moving-part choices changed since this model was prepared", "does not match the model fitting choice of this project", "moving parts or breast motion changed after this model was prepared"], all: &[],
+    Rule { any: &["model fitting changed", "moving-part choices changed since this model was prepared", "the gun's placement changed since this model was prepared", "the gun choices changed since this model was prepared",
+        "the model file or its preparation mode changed since this model was prepared", "the model's orientation changed since this model was prepared", "the scene objects changed since this model was prepared", "the shape key handling changed since this model was prepared",
+        "the face choices changed since this model was prepared", "breast or butt motion choices changed since this model was prepared", "the body roles or joint matches changed since this model was prepared",
+        "the landmarks changed since this model was prepared", "the finger bend or the maximum skin influences changed since this model was prepared", "does not match the model fitting choice of this project", "moving parts or breast motion changed after this model was prepared"], all: &[],
         cause: "A choice the prepared model depends on (on Prepare model, or breast motion on Physics & preview) changed after the model was prepared, so the prepared model no longer fits what the project asks for.",
         steps: &["Open Prepare model and click Prepare model again. Your choices are kept.", "Click Analyze project on Build & install, then build."],
         action: Some(("Open Prepare model", "prepare")) },
@@ -1562,7 +1866,8 @@ const RULES: &[Rule] = &[
     Rule { any: &["too many moving bones for the cloth"], all: &[],
         cause: "@line:your moving parts need",
         steps: &["Open Physics & preview → Moving parts.",
-            "Untick the parts that matter least (short strands, small ornaments) until about as many bones as the message says are left out. Each part shows its bone count under its name; an unticked part follows its bone without swinging.",
+            "Untick the parts that matter least (short strands, small ornaments) until enough bones are left out. Each part also takes 3 points of its own, so an unticked part of one bone counts as two bones. An unticked part follows its bone without swinging.",
+            "If your model has hundreds of parts of one bone (a sleeve or cloak made of loose bones), leaving them out together is quicker: on Prepare model → Moving parts, click Untick all under Families of groups, or, when the parts are not listed there, click Clear group selection and tick only the parts that should move. Then click Prepare model again.",
             "Click Analyze project on Build & install again."],
         action: Some(("Open Moving parts", "physics:parts")) },
     Rule { any: &["automatic motion has nothing to simulate"], all: &[],
@@ -1623,10 +1928,56 @@ const RULES: &[Rule] = &[
         cause: "The compiler reported an error.",
         steps: &["Open Logs and look for lines with ERROR; they name the file that failed.", "Click Check paths in Settings; every compiler field should be green.", "Missing or unreadable textures: open Appearance & weapons and check the materials listed in the error."],
         action: Some(("Open Logs", "logs")) },
+    // The archive below Deadlock installation, which installing and the items file read whatever the field of the archive holds.
+    Rule { any: &["could not read the game's own archive in the deadlock installation"], all: &[],
+        cause: "The game's own archive (game\\citadel\\pak01_dir.vpk) in the folder chosen as Deadlock installation could not be read: it is damaged, or that folder is not the game's.",
+        steps: &["Close Deadlock and let Steam verify the game files, then try again.", "If it still happens, open Settings → Folders and tools and check Deadlock installation: the folder that Steam runs the game from (…\\steamapps\\common\\Deadlock), not a copy of it."],
+        action: Some(("Open Settings", "settings")) },
+    // The same for every page that reads the archive. Last: a cause of Windows (another program holds it) has its own help.
+    Rule { any: &["could not read the game archive"], all: &[],
+        cause: "The game's own archive (pak01_dir.vpk) chosen in Settings could not be read: it is another kind of file, or it is damaged.",
+        steps: &["Open Settings → Folders and tools and check Deadlock game archive: pak01_dir.vpk inside game\\citadel, not one of the numbered pak01_000.vpk files.", "If it is right, close Deadlock and let Steam verify the game files, then try again."],
+        action: Some(("Open Settings", "settings")) },
 ];
 
 const GENERIC_TOOL: &[&str] = &["Open Logs for the full tool output; the last lines before the failure usually say what is wrong.", "Click Check paths in Settings and fix any field marked red.", "Try again."];
 const GENERIC: &[&str] = &["Try again.", "If it keeps happening, open Logs, copy the lines around the failure and send them with the technical details below."];
+
+/// The first rule that knows this text (in lowercase).
+fn rule_for(text: &str) -> Option<&'static Rule> {
+    RULES.iter().find(|r| r.any.iter().any(|w| text.contains(w)) && r.all.iter().all(|w| text.contains(w)))
+}
+/// The tab or part of its page where the row a refusal names is changed (`goPage` in App.tsx opens it).
+/// None for a text that names no row and for an animation of the Motion page, which has no tabs.
+fn row_place(message: &str) -> Option<&'static str> {
+    use deadlock_components::row_names;
+    Some(match row_names::split(message)?.0 {
+        row_names::ICON => "extras:icons",
+        row_names::ITEM_ICON => "extras:items",
+        row_names::SOUND => "extras:audio",
+        row_names::EFFECT => "extras:effects:replace",
+        row_names::OBJECT => "extras:objects",
+        row_names::ROSTER => "select:roster",
+        row_names::ABILITY => "select:abilities",
+        _ if of_menu_clip(message) => "select:pose",
+        _ => return None,
+    })
+}
+/// The name of the page where the animations of the menu screens, the roster picture and the ability pictures are changed.
+const SELECT_SCREEN: &str = "Open Select screen";
+/// Whether the row a refusal names is the hero's roster picture or an ability's picture (`icons::of_select_screen`).
+fn of_select_screen_picture(message: &str) -> bool {
+    use deadlock_components::row_names;
+    row_names::split(message).is_some_and(|(kind, _, _)| kind == row_names::ROSTER || kind == row_names::ABILITY)
+}
+/// Whether the row a refusal names is an animation of a menu screen, as its file name says.
+fn of_menu_clip(message: &str) -> bool {
+    use deadlock_components::{clip_names, row_names};
+    row_names::split(message).is_some_and(|(kind, name, _)| {
+        let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        kind == row_names::ANIMATION && clip_names::describe(file.split('.').next().unwrap_or(file)).name.starts_with("Menu screen")
+    })
+}
 
 /// Help for an error. `kind` is the AppError kind (cancelled errors get none).
 /// A rule whose cause is `@line:<phrase>` shows the message's own sentence that starts
@@ -1643,12 +1994,26 @@ pub fn help(kind: &str, message: &str, details: &str) -> Option<Help> {
     if kind == "cancelled" {
         return None;
     }
-    let text = format!("{message}\n{details}").to_lowercase();
-    if let Some(rule) = RULES.iter().find(|r| r.any.iter().any(|w| text.contains(w)) && r.all.iter().all(|w| text.contains(w))) {
+    // A row's refusal is known by "integrity check failed: animation " and the like: also where only its
+    // sentence was handed on.
+    let of_row = if deadlock_components::row_names::split(message).is_some() { format!("\nIntegrity check failed: {message}") } else { String::new() };
+    let text = format!("{message}\n{details}{of_row}").to_lowercase();
+    if let Some(rule) = rule_for(&text) {
+        let on_select_screen = of_select_screen_picture(message);
+        let step = |step: &'static str| SELECT_SCREEN_STEPS.iter().find(|(general, _)| on_select_screen && *general == step).map_or(step, |(_, own)| *own);
         return Some(Help {
             cause: if rule.cause.starts_with(LINE_CAUSE) { line_cause(rule.cause, message, details).unwrap_or_else(|| message.into()) } else { rule.cause.into() },
-            steps: rule.steps.iter().map(|s| (*s).into()).collect(),
-            action: rule.action.map(|(label, page)| HelpAction { label: label.into(), page: page.into() }),
+            steps: rule.steps.iter().map(|s| step(s).into()).collect(),
+            action: rule
+                .action
+                .map(|(label, page)| match row_place(message) {
+                    // Only a button that opens the page of such rows goes to the row's own place, and it is
+                    // called by the page of that place.
+                    Some(place) if place.starts_with("select:") && (page == "extras" || page == "motion" && rule.steps.contains(&FIND_CLIP)) => (SELECT_SCREEN, place),
+                    Some(place) if page == "extras" && place.starts_with("extras:") => (label, place),
+                    _ => (label, page),
+                })
+                .map(|(label, page)| HelpAction { label: label.into(), page: page.into() }),
         });
     }
     let (cause, steps) = match kind {
@@ -1678,13 +2043,24 @@ fn chinese() -> &'static BTreeMap<String, String> {
 fn in_chinese(english: &str) -> Option<&'static str> {
     chinese().get(english).map(String::as_str)
 }
+/// How a title that names its row is built (`row_names::split`).
+fn row_title(kind: &str) -> String {
+    format!("{kind} {{name}}: {{reason}}")
+}
+/// An error's title in Chinese: a fixed title, also behind the name of its row.
+fn title_in_chinese(message: &str) -> Option<String> {
+    in_chinese(message).map(str::to_string).or_else(|| {
+        let (kind, name, reason) = deadlock_components::row_names::split(message)?;
+        Some(in_chinese(&row_title(kind))?.replace("{reason}", in_chinese(reason)?).replace("{name}", name))
+    })
+}
 
 /// The title and help of an error in the other interface languages, by language id (empty
 /// when no piece has a translation). The page draws the one of its language.
 pub fn translations(message: &str, help: Option<&Help>) -> BTreeMap<String, Shown> {
     let piece = |english: &str| in_chinese(english).map_or_else(|| english.to_string(), str::to_string);
     let shown = Shown {
-        message: in_chinese(message).map(str::to_string),
+        message: title_in_chinese(message),
         help: help.map(|help| Help {
             cause: piece(&help.cause),
             steps: help.steps.iter().map(|step| piece(step)).collect(),
@@ -1736,10 +2112,251 @@ mod tests {
                     assert_eq!(label, "Open Moving parts");
                 }
                 _ => {
+                    let page = page.split(':').next().unwrap();
                     let name = label.strip_prefix("Open ").unwrap_or_else(|| panic!("the button {label} does not open a page by its name"));
                     assert!(app.contains(&format!("{{id:'{page}',label:m('{name}'),")), "the sidebar has no page {page} named {name}");
                 }
             }
+        }
+    }
+    /// A help button opens the tab or part of the row its message names, and every place a button
+    /// names is there: a tab renamed in the page's source fails here.
+    #[test]
+    fn a_help_button_opens_the_place_of_the_row_it_names() {
+        use deadlock_components::row_names;
+        // `goPage` hands the tab to the helper that selects it by the ids of the pages' tab rows.
+        let opener = include_str!("../../src/helpPlaces.ts");
+        assert!(include_str!("../../src/App.tsx").contains("openPageTab(page, tab, view)"));
+        let extras = include_str!("../../src/extras/ExtrasPage.tsx");
+        let select = include_str!("../../src/selectscreen/SelectScreenPage.tsx");
+        let effects = include_str!("../../src/extras/Effects.tsx");
+        assert!(opener.contains("extras: 'extras', select: 'ss', prepare: 'prep'") && extras.contains("`extras-tab-${id}`") && select.contains("base=\"ss\""));
+        let there = |target: &str| {
+            let mut parts = target.split(':');
+            let (page, tab, view) = (parts.next().unwrap(), parts.next().unwrap(), parts.next());
+            match page {
+                "extras" => assert!(extras.contains(&format!("place(\"{tab}\", ")), "Extras has no tab {tab}"),
+                "select" => assert!(select.contains(&format!("{{id: '{tab}', mark: ")), "Select screen has no part {tab}"),
+                "motion" => assert!(tab == "others" && opener.contains("'motion-other-rows'") && include_str!("../../src/motion/MotionPage.tsx").contains("id=\"motion-other-rows\"")),
+                "physics" => assert!(include_str!("../../src/components/CustomizationPages.tsx").contains(&format!("id:'{tab}',label:"))),
+                "prepare" => assert!(include_str!("../../src/preparation/PreparationPage.tsx").contains(&format!("<StudioTabPanel base=\"prep\" id=\"{tab}\""))),
+                "appearance" => assert!(opener.contains(".appearance-places [id$=") && include_str!("../../src/components/Appearance.tsx").contains(&format!("{{id: '{tab}', label: "))),
+                _ => panic!("no tabs of {page} are known: {target}"),
+            }
+            if let Some(view) = view {
+                assert!(page == "extras" && tab == "effects" && opener.contains(".effects-view-switch [data-view=") && effects.contains("data-view={key}"), "{target}");
+                assert!(effects.contains(&format!("type EffectsView = \"colors\" | \"{view}\"")), "Effects has no view {view}");
+            }
+        };
+        let page_of = |message: &str| crate::app::AppError::from(deadlock_core::CoreError::Integrity(message.into())).help.and_then(|h| h.action).unwrap_or_else(|| panic!("no button for {message}")).page;
+        for kind in row_names::KINDS {
+            let (file, place) = match kind {
+                row_names::ICON => ("panorama/images/a.vtex_c", "extras:icons"),
+                row_names::ITEM_ICON => ("panorama/images/a.vtex_c", "extras:items"),
+                row_names::ANIMATION => ("models/heroes/a/ui_hero_info.vnmclip_c", "select:pose"),
+                row_names::EFFECT => ("particles/a.vpcf_c", "extras:effects:replace"),
+                row_names::SOUND => ("sounds/a.vsnd_c", "extras:audio"),
+                row_names::OBJECT => ("models/a.vmdl", "extras:objects"),
+                row_names::ROSTER => ("panorama/images/a.vtex_c", "select:roster"),
+                row_names::ABILITY => ("panorama/images/a.vtex_c", "select:abilities"),
+                _ => panic!("{kind} rows have no place"),
+            };
+            there(place);
+            let reason = match kind {
+                row_names::OBJECT => "Choose a file for each enabled ability object",
+                row_names::ANIMATION => r"C:\files\a.vnmclip_c: The system cannot find the file specified. (os error 2)",
+                _ => "Add a source file for each enabled character replacement",
+            };
+            assert_eq!(page_of(&format!("{kind} {file}: {reason}")), place);
+        }
+        // An animation that is not one of a menu screen has a page without tabs.
+        assert_eq!(page_of(r"Animation models/heroes/a/run.vnmclip_c: C:\files\a.vnmclip_c: The system cannot find the file specified. (os error 2)"), "motion");
+        // A row without a file or a clip is in no list, a menu screen's neither: Other saved rows has it.
+        for clip in ["models/heroes/a/run.vnmclip_c", "models/heroes/a/ui_hero_info.vnmclip_c", "ui_hero_info.glb", "3"] {
+            for reason in [deadlock_components::service::NO_FILE, deadlock_components::service::NO_DESTINATION] {
+                assert_eq!(page_of(&format!("Animation {clip}: {reason}")), "motion:others");
+            }
+        }
+        there("motion:others");
+        // A message that names no row opens the page as it opens by itself.
+        assert_eq!(page_of("Add a source file for each enabled character replacement"), "extras");
+        // A row's name does not turn a button of another page.
+        assert_eq!(page_of("Sound sounds/a.vsnd_c: The hero tags changed since this mod was built."), "build");
+        for rule in RULES {
+            if let Some((_, target)) = rule.action.filter(|(_, target)| target.contains(':')) {
+                there(target);
+            }
+        }
+    }
+    /// A file the project names outside the extras that is gone: the message says which one and where it was, and the help
+    /// leads to the place where it is chosen, never to Settings.
+    #[test]
+    fn a_file_of_the_project_that_is_gone_leads_to_the_place_where_it_is_chosen() {
+        let why = "The system cannot find the file specified. (os error 2)";
+        for (message, label, target, words) in [
+            (format!(r"The model file cannot be opened: C:\files\figure.fbx: {why}"), "Open Character & model", "project", vec!["Your model", "Choose another model", "choose it again", "Load and check only"]),
+            (format!(r"The gun file cannot be opened: C:\files\gun.fbx: {why}"), "Open Prepare model", "prepare:weapon", vec!["Gun from another file (optional)", "choose it again", "clear the field", "Load and check only"]),
+            (format!(r"The garment file cannot be opened: C:\files\coat.fbx: {why}"), "Open Physics & preview", "physics:cloth", vec!["Additional garment", "choose it again", "Include an added garment", "Load and check only"]),
+            (format!(r"The file of attached prop 2 cannot be opened: C:\files\hat.fbx: {why}"), "Open Appearance & weapons", "appearance:accessories", vec!["Attached props", "choose it again", "remove the prop", "Load and check only"]),
+            (format!(r"The tested cloth model cannot be opened: C:\files\cloth.vmdl_c: {why}"), "Open Physics & preview", "physics:cloth", vec!["Tested cloth setup", "Tested compiled model", "Use tested hair and cloth physics"]),
+            (format!(r"Could not load alternate-form project C:\files\form.dmb.json: {why}"), "Open Appearance & weapons", "appearance:accessories", vec!["Alternate forms", "Heroes whose gun is its own model", "remove the form"]),
+            (format!(r"The texture chosen for materials/skin.vmat (color) cannot be opened: C:\files\skin.png: {why}"), "Open Appearance & weapons", "appearance:materials", vec!["Materials", "choose it again", "Prepare model again"]),
+        ] {
+            for message in [message.clone(), message.replace("(os error 2)", "(os error 3)")] {
+                let found = crate::app::AppError::from(deadlock_core::CoreError::Integrity(message.clone())).help.unwrap_or_else(|| panic!("no help for {message}"));
+                let steps = found.steps.join(" ");
+                assert!(words.iter().all(|w| steps.contains(w)) && steps.contains("Put the file back"), "{message}: {steps}");
+                assert!(found.cause.contains("moved, renamed or deleted"), "{message}: {}", found.cause);
+                assert_eq!(found.action.map(|a| (a.label, a.page)), Some((label.into(), target.into())), "{message}");
+            }
+        }
+        // The names of the steps are the pages' own.
+        for (page, names) in [
+            (include_str!("../../src/components/ProjectOverview.tsx"), vec!["Your model", "Choose another model…"]),
+            (include_str!("../../src/preparation/WeaponPanel.tsx"), vec!["Gun from another file (optional)"]),
+            (include_str!("../../src/components/CustomizationPages.tsx"), vec!["Additional garment", "Include an added garment", "Tested cloth setup", "Tested compiled model", "Use tested hair and cloth physics"]),
+            (include_str!("../../src/components/Equipment.tsx"), vec!["Attached props", "Alternate forms"]),
+            (include_str!("../../src/components/Appearance.tsx"), vec!["Materials", "Accessories & props", "Heroes whose gun is its own model"]),
+        ] {
+            for name in names {
+                assert!(page.contains(&format!("t('{name}')")), "the page has no {name}");
+            }
+        }
+    }
+    /// A file that went away after the model was checked did not change: its help leads to the place where it is chosen,
+    /// and that of a changed one to the check.
+    #[test]
+    fn a_file_that_went_away_after_the_check_leads_to_the_place_where_it_is_chosen() {
+        use deadlock_preparation::provenance::{CHECK_AGAIN, GUN_FILE_CHANGED, GUN_FILE_GONE, SOURCE_FILE_CHANGED, SOURCE_FILE_GONE};
+        for (message, page, cause) in [
+            (format!(r"{GUN_FILE_GONE}: C:\files\gun.fbx. Put it back."), "prepare:weapon", "moved, renamed or deleted"),
+            (format!(r"{SOURCE_FILE_GONE}: C:\files\coat.fbx (a file of the added garment). Put it back."), "physics:cloth", "moved, renamed or deleted"),
+            (format!(r"{SOURCE_FILE_GONE}: C:\files\hat.fbx (a file of attached prop 2). Put it back."), "appearance:accessories", "moved, renamed or deleted"),
+            (format!(r"{GUN_FILE_CHANGED}: C:\files\gun.fbx. {CHECK_AGAIN}"), "prepare", "was changed after the app last checked"),
+            (format!(r"{SOURCE_FILE_CHANGED}: C:\files\hat.fbx (a file of attached prop 2). {CHECK_AGAIN}"), "prepare", "must be checked again"),
+        ] {
+            let found = crate::app::AppError::from(deadlock_core::CoreError::Integrity(message.clone())).help.unwrap_or_else(|| panic!("no help for {message}"));
+            assert!(found.cause.contains(cause), "{message}: {}", found.cause);
+            assert_eq!(found.action.map(|a| a.page).as_deref(), Some(page), "{message}");
+        }
+    }
+    /// What the check of a model says itself about the garment, the gun file and a prop, and the build about a prop no part
+    /// shows: the sentence is the message, and the help leads to the place of the choice.
+    #[test]
+    fn the_app_s_own_checks_of_a_garment_a_gun_and_a_prop_have_help() {
+        use deadlock_preparation::service::{prop_is_model, prop_not_rigid, prop_without_bone, GARMENT_IS_MODEL, GARMENT_SIMULATED, GUN_IS_MODEL};
+        for (sentence, page, step) in [
+            (GARMENT_SIMULATED.to_owned(), "physics:cloth", "Garment movement"),
+            (GARMENT_IS_MODEL.to_owned(), "physics:cloth", "Include an added garment"),
+            (GUN_IS_MODEL.to_owned(), "prepare:weapon", "Clear the field"),
+            (prop_without_bone(2), "appearance:accessories", "Choose a bone"),
+            (prop_is_model(2), "appearance:accessories", "holds only the prop"),
+            (prop_not_rigid(2), "appearance:accessories", "delete the armature"),
+            (format!("{}: prop_01_Cone", deadlock_pipeline::inspect::PROP_NOT_MAPPED), "mapping", "Not shown in game"),
+        ] {
+            let shown = crate::app::AppError::from(deadlock_core::CoreError::Integrity(sentence.clone()));
+            assert_eq!(shown.message, sentence);
+            // The Gun tab is there only once the model is checked.
+            assert!(!sentence.contains("Gun tab"), "{sentence}");
+            let found = shown.help.unwrap_or_else(|| panic!("no help for {sentence}"));
+            assert!(found.steps.iter().any(|s| s.contains(step)), "{sentence}: {found:?}");
+            assert_eq!(found.action.map(|a| a.page).as_deref(), Some(page), "{sentence}");
+        }
+    }
+    /// A chosen file that is none, a folder or of another kind: the message names it, and the help leads to where it is chosen.
+    #[test]
+    fn a_chosen_file_that_is_no_model_leads_to_the_place_where_it_is_chosen() {
+        use deadlock_preparation::source::Chosen;
+        for (chosen, page, step) in [(Chosen::Model, "project", "Choose model file…"), (Chosen::Gun, "prepare:weapon", "clear the field"),
+            (Chosen::Garment, "physics:cloth", "Include an added garment"), (Chosen::Prop(2), "appearance:accessories", "remove the prop")] {
+            for sentence in [chosen.not_chosen(), format!(r"{}: C:\files\models", chosen.is_folder()), format!(r"{}: C:\files\hat.png", chosen.other_kind())] {
+                let shown = crate::app::AppError::from(deadlock_core::CoreError::Integrity(sentence.clone()));
+                assert_eq!(shown.message, sentence);
+                let found = shown.help.unwrap_or_else(|| panic!("no help for {sentence}"));
+                assert!(found.cause.contains("a folder or a file of another kind") && found.steps.iter().any(|s| s.contains(step)), "{sentence}: {found:?}");
+                assert_eq!(found.action.map(|a| a.page).as_deref(), Some(page), "{sentence}");
+            }
+        }
+    }
+    /// A garment that Blender's worker refuses, as the page gets it: worker.py's sentence is the message, what Blender wrote
+    /// stays in the details, and the help is about the garment.
+    #[test]
+    fn a_garment_with_unweighted_vertices_says_so() {
+        let worker = include_str!("../crates/deadlock-preparation/resources/blender/worker.py");
+        assert!(worker.contains("'Clothing has unweighted vertices: '+obj.name+") && worker.contains("'. Weight the fitted garment to the same source rig in Blender before importing.'"), "worker.py raises another sentence");
+        let sentence = "Clothing has unweighted vertices: Cone. Weight the fitted garment to the same source rig in Blender before importing.";
+        let shown = crate::app::AppError::from(deadlock_core::CoreError::Integrity(format!("{sentence}\n{}\nTool C:\\Blender\\blender.exe failed (exit code 23).\nstderr:\nValueError: {sentence}", deadlock_preparation::blender::REFUSED)));
+        assert_eq!(shown.message, sentence);
+        assert!(shown.details.contains("exit code 23"), "{}", shown.details);
+        let found = shown.help.unwrap();
+        assert!(found.cause.contains("garment") && found.steps.iter().any(|s| s.contains("Additional garment")), "{found:?}");
+        assert_eq!(found.action.map(|a| a.page).as_deref(), Some("physics:cloth"));
+    }
+    /// What Blender's scripts refuse is the message now, not only a line of the details: a sentence with a rule of its own keeps
+    /// it, and any other gets the rule that says the message is the reason, not that Blender stopped.
+    #[test]
+    fn what_blender_refuses_keeps_its_own_help() {
+        let own = ["This model has shape keys and no choice for them. On Prepare model, open the Shape keys tab", "Face in the game: the blink cannot be made from the shape key Face/Blink: its mesh is not part of the converted model.",
+            "Face in the game: the mouth cannot be made from the shape key Face/Open: the hero has no jaw bone of its own.", "Unsupported: cannot isolate one head and two legs.", "Needs review: arms must be separated from the torso.",
+            "The shape keys of Face are absolute keys, so an expression cannot be baked from them.", "The expression uses shape keys this model does not have: A/B.", "Joining the gun's parts changed their geometry. On the Gun tab",
+            "Model fitting: the model's own arms are made with Preserve source proportions only.", "Model fitting: your model's own arms need a model with its own skeleton.", "Model fitting: your model's own arms are not available on a hero with a long or uneven arm yet.",
+            "Feet on the floor -> Shorten or lengthen the legs and Move the whole character up or down cannot be used with a Leg joints choice that puts the legs on the hero's joints: they would", "Feet on the floor -> Shorten the shins works only with Preserve source proportions and a Leg joints choice",
+            "Parallel leg joint a must use the same joint as b. Re-detect body mapping before preparation.", "These bones carry the skin of the arms but follow another joint: a. On the Joint matches tab", "Some saved moving parts are no longer found in your model. On the Moving parts tab",
+            "Clothing uses a different rest skeleton. Fit"];
+        let garment = ["Weighted clothing needs a source character armature.", "The character is unrigged but clothing has an armature. Use", "Character and clothing together exceed the five million preparation vertex limit.", "The fitted clothing Blender file must contain one scene."];
+        let other = ["No armature: switch to Unrigged Humanoid.", "This Blender file uses linked libraries. In a separate source copy", "An attached prop must be a rigid mesh without an armature.", "Unsupported: multiple armatures affect the same character mesh. Body", "The gun file has no scene."];
+        let run = |said: &str| format!("Tool C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe failed (exit code 23).\nstderr:\nTraceback (most recent call last):\n  File \"worker.py\", line 1\nrefusals.Refused: {said}");
+        let now = |said: &str| crate::app::AppError::from(deadlock_core::CoreError::Integrity(format!("{said}\n{}\n{}", deadlock_preparation::blender::REFUSED, run(said)))).help.unwrap();
+        let general = help("tool", "External tool failed", &run("list index out of range")).unwrap();
+        assert!(general.cause.starts_with("Blender stopped"));
+        for said in own {
+            let before = help("tool", "External tool failed", &run(said)).unwrap();
+            assert_ne!(before.cause, general.cause, "{said}");
+            assert_eq!(now(said), before, "{said}");
+        }
+        for said in garment { assert_eq!(now(said).action.map(|a| a.page).as_deref(), Some("physics:cloth"), "{said}"); }
+        for said in other {
+            let found = now(said);
+            assert!(found.cause.contains("the message says what it is"), "{said}: {found:?}");
+            assert_eq!(found.action.map(|a| a.page).as_deref(), Some("prepare"), "{said}");
+        }
+    }
+    /// Whatever row a message names and whatever rule knows its sentence: the button is called by the
+    /// page it opens.
+    #[test]
+    fn a_help_button_is_called_by_the_page_it_opens() {
+        use deadlock_components::row_names;
+        let mut names = std::collections::BTreeMap::<&str, std::collections::BTreeSet<&str>>::new();
+        for (label, target) in RULES.iter().filter_map(|rule| rule.action) {
+            names.entry(target.split(':').next().unwrap()).or_default().insert(label);
+        }
+        // Only these two have a second name, by a tab of the page or by what is done there; no row leads to them.
+        assert_eq!(names.iter().filter(|(_, labels)| labels.len() > 1).map(|(page, _)| *page).collect::<Vec<_>>(), ["physics", "setup"], "{names:?}");
+        let mut wrong = vec![];
+        for rule in RULES {
+            let sentence = [&rule.any[..1], rule.all].concat().join(" ");
+            for kind in row_names::KINDS {
+                let files: &[&str] = if kind == row_names::ANIMATION { &["models/heroes/a/run.vnmclip_c", "models/heroes/a/ui_hero_info.vnmclip_c"] } else { &["a/b.vtex_c"] };
+                for file in files {
+                    let message = format!("{kind} {file}: {sentence}");
+                    assert_eq!(row_names::split(&message).map(|(k, f, _)| (k, f)), Some((kind, *file)));
+                    let prefixed = format!("Integrity check failed: {message}");
+                    // The bare sentence, the sentence with the error's own words before it, and the two as the app shows them.
+                    for (title, details) in [(&message, ""), (&prefixed, ""), (&message, prefixed.as_str())] {
+                        if let Some(button) = help("validation", title, details).and_then(|h| h.action) {
+                            if !names.get(button.page.split(':').next().unwrap()).is_some_and(|labels| labels.contains(button.label.as_str())) {
+                                wrong.push(format!("{} -> {}: {title} | {details}", button.label, button.page));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} buttons with another page's name:\n{}", wrong.len(), wrong.join("\n"));
+        // A row's animation is on no tab of Extras: without the error's own words before it, too.
+        for clip in ["run", "ui_hero_info"] {
+            let found = help("validation", &format!("Animation models/heroes/a/{clip}.vnmclip_c: {}", deadlock_components::service::NO_FILE), "").unwrap();
+            assert_eq!((found.steps[0].as_str(), found.action.unwrap().page.as_str()), (FIND_OTHER_ROW, "motion:others"));
         }
     }
     /// How messages and page hints once pointed at pages the app has since renamed: the
@@ -1800,8 +2417,8 @@ mod tests {
             (include_str!("../crates/deadlock-pipeline/src/prepare.rs"), "Choose the Community SDK folder (Reduced CSDK 13) in Settings.", Some("settings")),
             (include_str!("../crates/deadlock-pipeline/src/sources.rs"), "Select Deadlock's pak01_dir.vpk in Settings, or import a decompiled source folder.", Some("settings")),
             (include_str!("../crates/deadlock-preview/src/gltf.rs"), "Configure Blender in Settings to preview Blender or FBX sources", None),
-            (include_str!("../crates/deadlock-preparation/src/fitting.rs"), "Choose a supported Arm skinning option in Fit & review.", None),
-            (include_str!("../crates/deadlock-preparation/src/fitting.rs"), "Choose a supported Model fitting option in Fit & review.", None),
+            (include_str!("../crates/deadlock-preparation/src/fitting.rs"), "Choose a supported Arm skinning option in Fit & review.", Some("prepare")),
+            (include_str!("../crates/deadlock-preparation/src/fitting.rs"), "Choose a supported Model fitting option in Fit & review.", Some("prepare")),
             (include_str!("../crates/deadlock-preparation/src/service.rs"), "Blender did not return a weapon fit. Click Prepare model again.", None),
             ("", crate::clips::CLIPS_NO_GAME, None),
             ("", crate::hero_tags::TAGS_NO_GAME, Some("settings")),
@@ -2090,7 +2707,7 @@ mod tests {
     fn help_for_taken_clips_style_rules_and_private_names_reads_plainly() {
         use deadlock_components::{hero_clips, hero_styles};
         let taken = help("validation", hero_clips::TARGET_ADDITIVE, "").expect("taken clip help");
-        assert_eq!(taken.steps, ["On the Motion page, replace this clip with a compiled clip file instead, or use the other hero's clip in place of a different clip of this hero."]);
+        assert_eq!(taken.steps, [FIND_CLIP, "Replace it with a compiled clip file instead, or use the other hero's clip in place of a different clip of this hero."]);
         let styles = help("validation", hero_styles::NO_RULE, "").expect("style rule help");
         assert!(styles.cause.contains(", and no other rule the app could place a new one after,"), "{}", styles.cause);
         let stranded = "A file could not go back to its name and stays at C:\\Game\\addons\\.dmb-check-1 (its name: C:\\Game\\addons\\pak08_dir.vpk).";
@@ -2282,9 +2899,15 @@ mod tests {
         assert_eq!(error.message, "Too many moving bones for the cloth");
         let found = error.help.expect("help for too many cloth points");
         assert_eq!(found.cause, "Your moving parts need 4,502 cloth points; the cloth of a hero takes at most 3,840. Every moving bone takes 3 points, so about 221 bones have to stop moving.");
-        assert_eq!(found.steps.len(), 3, "{found:?}");
+        assert_eq!(found.steps.len(), 4, "{found:?}");
         assert_eq!(found.steps[0], "Open Physics & preview → Moving parts.");
-        assert!(found.steps[1].starts_with("Untick the parts that matter least") && found.steps[2].contains("Analyze project"), "{found:?}");
+        assert!(found.steps[1].starts_with("Untick the parts that matter least") && found.steps[3].contains("Analyze project"), "{found:?}");
+        // A part's own points are named, and the way to leave many parts out at once, by the labels of its card.
+        assert!(found.steps[1].contains("takes 3 points of its own") && found.steps[1].contains("part of one bone counts as two bones"), "{found:?}");
+        let groups = include_str!("../../src/preparation/PhysicsBoneChoices.tsx");
+        for label in ["Untick all", "Families of groups", "Clear group selection"] {
+            assert!(found.steps[2].contains(label) && groups.contains(&format!("t('{label}')")), "{label}: {found:?}");
+        }
         assert_eq!(found.action, Some(HelpAction { label: "Open Moving parts".into(), page: "physics:parts".into() }));
         // Wrapped on one line, the same help with the same sentence.
         let found = help("validation", &format!("Integrity check failed: {}", message.replace('\n', ": ")), "").expect("help");
@@ -2363,6 +2986,8 @@ mod tests {
             }
         }
         let blender = help("tool", "Blender preparation failed", &format!("Traceback (most recent call last):\n  File \"worker.py\", line 1\nValueError: {groups}")).unwrap();
+        // Both causes are named: roles changed by the user, and a version that reads the parts differently.
+        assert!(blender.cause.contains("body roles were changed") && blender.cause.contains("this version of the app reads"), "{}", blender.cause);
         assert_eq!(blender.action.unwrap().page, "prepare");
     }
     /// Every refusal of the model's own arms, as Rust gives it and (for the three
@@ -2435,7 +3060,9 @@ mod tests {
     fn a_prepared_model_that_is_out_of_date_points_to_prepare_model() {
         let gun = "The gun file changed since the model was checked. On Prepare model, click Load and check only (under Model file & orientation), then prepare the model again.";
         assert!(include_str!("../crates/deadlock-preparation/src/provenance.rs").contains(gun), "provenance.rs gives another sentence");
-        for message in [deadlock_preparation::service::MOVING_PARTS_CHANGED, gun] {
+        let named = gun.replace("checked.", r"checked: C:\files\gun.fbx.");
+        assert!(include_str!("../crates/deadlock-preparation/src/provenance.rs").contains(&gun.replace("checked.", "checked: {}.")), "provenance.rs names the gun file otherwise");
+        for message in [deadlock_preparation::service::MOVING_PARTS_CHANGED, gun, &named] {
             let help = help("validation", message, &format!("Integrity check failed: {message}")).unwrap_or_else(|| panic!("no help: {message}"));
             assert_eq!(help.action.map(|a| a.page).as_deref(), Some("prepare"), "{message}");
         }
@@ -2459,11 +3086,16 @@ mod tests {
         for (message, step) in [
             (provenance::PROPS_OR_EXPRESSION_CHANGED.to_string(), check),
             (provenance::PROPS_UNPROVED.to_string(), check),
-            (provenance::SOURCE_REPLACED.to_string(), check),
-            (format!("{}: C:\\models\\textures\\Face.png. {}", provenance::SOURCE_FILE_CHANGED, provenance::CHECK_AGAIN), check),
+            (format!("{}2). {}", provenance::PROP_REPLACED, provenance::CHECK_AGAIN), check),
+            (format!("{}. {}", provenance::GARMENT_REPLACED, provenance::CHECK_AGAIN), check),
+            (format!("{}: C:\\models\\textures\\Face.png (a file of the added garment). {}", provenance::SOURCE_FILE_CHANGED, provenance::CHECK_AGAIN), check),
             (service::HERO_CHANGED.to_string(), check),
             (service::OLDER_PREPARATION.to_string(), "Prepare model again"),
             (service::PREPARED_CHANGED.to_string(), "Prepare model again"),
+            (service::PREPARED_MISSING.to_string(), "Prepare model again"),
+            (service::RECORD_MISSING.to_string(), check),
+            (service::RECORD_DAMAGED.to_string(), check),
+            (service::CHECK_MISSING.to_string(), check),
         ] {
             assert!(message.contains(step), "the message says what to click: {message}");
             for text in [message.clone(), format!("Integrity check failed: {message}")] {
@@ -2472,12 +3104,27 @@ mod tests {
                 assert_eq!(found.action.map(|a| a.page).as_deref(), Some("prepare"), "{text}");
             }
         }
+        // Refusals whose own words name no button: the help does.
+        for (source, message, step) in [
+            (include_str!("../crates/deadlock-preparation/src/service.rs"), "Prepare this humanoid and accept its review before Analyze / Build.", check),
+            (include_str!("../crates/deadlock-preparation/src/provenance.rs"), "Clothing selection changed. Import and prepare the garment again.", check),
+            (include_str!("../crates/deadlock-preparation/src/fitting.rs"), "Choose a supported Arm skinning option in Fit & review.", "Fit & review"),
+            (include_str!("../crates/deadlock-preparation/src/fitting.rs"), "Model fitting: choose a supported Leg joints option.", "Fit & review"),
+            (include_str!("../crates/deadlock-preparation/src/fitting.rs"), "Model fitting: Turn the feet toward the hero's must be enabled or disabled.", "Fit & review"),
+            (include_str!("../crates/deadlock-preparation/src/fitting.rs"), "Model fitting: the own-arms choice must be on or off.", "Fit & review"),
+            (include_str!("../crates/deadlock-preparation/src/fitting.rs"), "Model fitting: Character size must be a whole number from 80 to 125 percent.", "Fit & review"),
+        ] {
+            assert!(source.contains(message), "not the program's sentence: {message}");
+            let found = help("validation", message, &format!("Integrity check failed: {message}")).unwrap_or_else(|| panic!("no help for {message}"));
+            assert!(found.steps[0].contains(step), "{message}: {found:?}");
+            assert_eq!(found.action.map(|a| a.page).as_deref(), Some("prepare"), "{message}");
+        }
         // The old wordings are gone from the program.
         let sources = [include_str!("../crates/deadlock-preparation/src/provenance.rs"), include_str!("../crates/deadlock-preparation/src/service.rs")];
         for old in ["import and prepare again", "Import and prepare again", "Revalidate preparation", "Target hero changed", "Changed or missing source input", "no source proof"] {
             assert!(sources.iter().all(|s| !s.contains(old)), "still says {old}");
         }
-        assert!(sources[0].contains("format!(\"{SOURCE_FILE_CHANGED}: {}. {CHECK_AGAIN}\", path.display())"));
+        assert!(sources[0].contains("format!(\"{SOURCE_FILE_CHANGED}: {} (a file of the added garment). {CHECK_AGAIN}\", path.display())"));
         // The place and the button the messages name.
         assert_eq!(deadlock_preparation::page_names::LOAD_AND_CHECK, check);
         assert!(include_str!("../../src/preparation/pageNames.ts").contains("loadAndCheck:m('Load and check only')"));
@@ -2504,13 +3151,14 @@ mod tests {
         assert!(found.steps[1].contains("Choose an expression (static)"), "{found:?}");
         // The attached props and the expression.
         expect(help("validation", provenance::PROPS_CHANGED, "").unwrap(), "part of the checked model", provenance::PROPS_CHANGED);
+        expect(help("validation", provenance::MODEL_FILE_NOT_CHECKED, "").unwrap(), "must be checked again before it is prepared", provenance::MODEL_FILE_NOT_CHECKED);
         expect(help("validation", provenance::PROPS_OR_EXPRESSION_CHANGED, "").unwrap(), "does not have them yet", provenance::PROPS_OR_EXPRESSION_CHANGED);
         // The scripts' sentences.
         let face = include_str!("../crates/deadlock-preparation/resources/blender/static_face.py");
         let worker = include_str!("../crates/deadlock-preparation/resources/blender/worker.py");
         let quoted = |script: &str, start: &str| -> String {
-            let at = script.find(&format!("ValueError('{start}")).unwrap_or_else(|| panic!("no ValueError('{start}"));
-            script[at + "ValueError('".len()..].split('\'').next().unwrap().to_string()
+            let at = script.find(&format!("Refused('{start}")).unwrap_or_else(|| panic!("no Refused('{start}"));
+            script[at + "Refused('".len()..].split('\'').next().unwrap().to_string()
         };
         let way_out = face.lines().find_map(|l| l.strip_prefix("WAY_OUT='")).and_then(|l| l.strip_suffix('\'')).expect("WAY_OUT in static_face.py");
         for message in [quoted(face, "This model has shape keys."), quoted(worker, "This model has shape keys and no choice")] {
@@ -2727,6 +3375,17 @@ mod tests {
             ("The model in use has no moving-part bones kept from your rig, so automatic secondary motion has nothing to move. If you turned on Keep existing physics bones after the model was prepared, open Prepare model and click Prepare model again, then click Analyze project again. Clothes weighted only to body bones have no bones of their own to move.", "prepare"),
             ("Model fitting changed since this model was prepared. Open Prepare model and click Prepare model again before building or exporting a corrected scene.", "prepare"),
             ("The moving-part choices changed since this model was prepared. Open Prepare model and click Prepare model again before building.", "prepare"),
+            (deadlock_preparation::service::GUN_PLACEMENT_CHANGED, "prepare"),
+            (deadlock_preparation::service::GUN_CHOICES_CHANGED, "prepare"),
+            (deadlock_preparation::choices::MODEL_FILE_CHANGED, "prepare"),
+            (deadlock_preparation::choices::ORIENTATION_CHANGED, "prepare"),
+            (deadlock_preparation::choices::SCENE_CHANGED, "prepare"),
+            (deadlock_preparation::choices::SHAPE_KEYS_CHANGED, "prepare"),
+            (deadlock_preparation::choices::FACE_CHANGED, "prepare"),
+            (deadlock_preparation::choices::MOTION_CHANGED, "prepare"),
+            (deadlock_preparation::choices::MATCHES_CHANGED, "prepare"),
+            (deadlock_preparation::choices::LANDMARKS_CHANGED, "prepare"),
+            (deadlock_preparation::choices::FIT_DETAILS_CHANGED, "prepare"),
             ("The prepared model does not match the Model fitting choice of this project. Open Prepare model and click Prepare model again.", "prepare"),
             // Issue #6, with the detail the audit now gives.
             ("Invalid compiled mesh remapping table: mesh 1 (Face) refers to bone 5 but the compiled skeleton has 3 bones (2 such entries in 1 meshes)", "build"),
@@ -2876,7 +3535,7 @@ mod tests {
         assert!(ascii.action.is_none());
         // An ability object's file keeps its own help.
         let object = help("validation", "The object's file could not be prepared", r"Error: ASCII FBX files are not supported 'C:\w\object-1\source\shape.fbx'").unwrap();
-        assert_eq!(object.action.unwrap().page, "extras");
+        assert_eq!(object.action.unwrap().page, "extras:objects");
     }
     /// A text file named .png as a replacement picture, as Analyze and the build report it.
     #[test]
@@ -2910,7 +3569,7 @@ mod tests {
         assert!(picture.cause.contains("moved, renamed or deleted"), "{}", picture.cause);
         assert!(picture.steps[0].contains("Select screen") && picture.steps[0].contains("Extras → Icons"), "{:?}", picture.steps);
         assert!(picture.steps[1].contains("Choose the picture again"), "{:?}", picture.steps);
-        assert!(picture.action.is_none());
+        assert_eq!(picture.action.as_ref().unwrap().page, "extras");
         // The same with the path gone (a folder that was removed).
         let folder = message.replace("(os error 2)", "(os error 3)");
         assert_eq!(help("validation", &folder, "").unwrap().cause, picture.cause);
@@ -2924,6 +3583,7 @@ mod tests {
         for (name, text) in [
             ("EFFECTS_NOT_LOADED", crate::catalogs::EFFECTS_NOT_LOADED),
             ("EFFECTS_GAME_CHANGED", crate::catalogs::EFFECTS_GAME_CHANGED),
+            ("EFFECTS_UNREAD", crate::catalogs::EFFECTS_UNREAD),
             ("EFFECT_UNKNOWN_PREFIX", deadlock_components::effect_trees::TREE_UNKNOWN),
             ("NO_OWN_COLOR_NOTE", deadlock_components::effect_trees::NO_OWN_COLOR_NOTE),
         ] {
@@ -2939,6 +3599,7 @@ mod tests {
             ("OBJECTS_NO_BLENDER", crate::objects::OBJECTS_NO_BLENDER),
             ("OBJECT_NOT_OFFERED", deadlock_components::ability_objects::NOT_OFFERED),
             ("OBJECT_NOT_PREPARED", deadlock_preparation::ability_object::NOT_PREPARED),
+            ("OBJECT_MODEL_FILE_GONE", deadlock_preparation::ability_object::MODEL_FILE_GONE),
             ("OBJECT_UNSUPPORTED_FILE", deadlock_preparation::ability_object::UNSUPPORTED_FILE),
             ("OBJECT_NEEDS_CURRENT_SDK", deadlock_components::ability_objects::NEEDS_CURRENT_SDK),
         ] {
@@ -3003,10 +3664,14 @@ mod tests {
             (format!("Integrity check failed: {}. Settings → Model compiler is set to the downloaded model toolset.", objects::NEEDS_CURRENT_SDK), "Reduced CSDK 13", "settings"),
             (crate::objects::OBJECTS_NO_GAME.to_owned(), "pak01_dir.vpk", "settings"),
             (crate::objects::OBJECTS_NO_BLENDER.to_owned(), "blender.exe", "settings"),
-            (format!("Integrity check failed: {}: {target}", objects::NOT_OFFERED), "Reload assets", "extras"),
-            (format!("Integrity check failed: {}: C:\\files\\shape.fbx", deadlock_preparation::ability_object::NOT_PREPARED), "Prepare", "extras"),
-            (format!("{}: C:\\files\\shape.pmx", deadlock_preparation::ability_object::UNSUPPORTED_FILE), "Prepare", "extras"),
-            (format!("Integrity check failed: {}", objects::EMPTY_ROW), "Prepare", "extras"),
+            (format!("Integrity check failed: {}: {target}", objects::NOT_OFFERED), "Reload assets", "extras:objects"),
+            (format!("Integrity check failed: {}: C:\\files\\shape.fbx", deadlock_preparation::ability_object::NOT_PREPARED), "Prepare it again", "extras:objects"),
+            (format!("Integrity check failed: {}: C:\\files\\gone.glb", deadlock_preparation::ability_object::NOT_PREPARED), "Change file…", "extras:objects"),
+            // A file the object's model names that is gone: as the build says it, and in the details of the view's sentence.
+            (format!("Integrity check failed: Object {target}: {}: C:\\files\\shape.bin", deadlock_preparation::ability_object::MODEL_FILE_GONE), "Put the file back", "extras:objects"),
+            (format!("{}\n{}: C:\\files\\shape.bin", deadlock_preparation::ability_object::NOT_PREPARED, deadlock_preparation::ability_object::MODEL_FILE_GONE), "Put the file back", "extras:objects"),
+            (format!("{}: C:\\files\\shape.pmx", deadlock_preparation::ability_object::UNSUPPORTED_FILE), "Choose file…", "extras:objects"),
+            (format!("Integrity check failed: {}", objects::EMPTY_ROW), "Choose file…", "extras:objects"),
             (format!("Integrity check failed: {}: {target}_c", objects::OBJECT_CHANGED), "build again", "build"),
             ("Integrity check failed: Ability objects changed. Rebuild before installing.".to_owned(), "build again", "build"),
             (format!("Integrity check failed: {} (attachments): {target}", objects::COMPILED_DIFFERS), "Logs", "logs"),
@@ -3063,7 +3728,12 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         ] {
             let found = help("validation", message, details).unwrap_or_else(|| panic!("no help for {details}"));
             assert!(found.steps.iter().any(|s| s.contains(words)), "{details}: {found:?}");
-            assert_eq!(found.action.unwrap().page, "extras", "{details}");
+            assert_eq!(found.action.unwrap().page, "extras:objects", "{details}");
+        }
+        // Every other refusal of the script names what to do itself; a button beside it opens the object too.
+        for refusal in script.lines().filter_map(|line| line.trim().strip_prefix("raise ValueError('")?.split('\'').next()) {
+            let found = help("validation", message, &format!("Validation error: {refusal}"));
+            assert!(found.as_ref().and_then(|f| f.action.as_ref()).is_none_or(|action| action.page == "extras:objects"), "{refusal}: {found:?}");
         }
         for sentence in ["The file has no visible mesh object to use as the ability object.", "The file has no polygons to use as the ability object."] {
             assert!(script.contains(sentence), "ability_object.py still says {sentence}");
@@ -3071,6 +3741,26 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         // Blender itself not set: its own sentence.
         let found = help("validation", crate::objects::OBJECTS_NO_BLENDER, "No Blender is configured.").unwrap();
         assert_eq!(found.action.unwrap().page, "settings");
+    }
+    /// A sentence in Chinese ends as its English does, not in the middle of one that was cut.
+    #[test]
+    fn no_chinese_help_text_ends_in_the_middle_of_a_sentence() {
+        for (english, shown) in chinese() {
+            assert!(!shown.ends_with(['；', '，', '、', '：']) || !english.ends_with('.'), "{english}: {shown}");
+        }
+    }
+    /// A mesh of the object without a direction at a point, as ability_object.py refuses it.
+    #[test]
+    fn an_object_with_faces_back_to_back_has_help() {
+        assert!(include_str!("../crates/deadlock-preparation/resources/blender/ability_object.py").contains("'Invalid normal on ' + obj.get('dmb_part', obj.name)"), "the mesh is named as in the user's file");
+        let found = help("validation", "The object's file could not be prepared", "Validation error: Invalid normal on Sheet").expect("help");
+        assert!(found.cause.contains("back to back") && found.steps.iter().any(|s| s.contains("Shade Flat")), "{found:?}");
+        let zh = translations("The object's file could not be prepared", Some(&found));
+        assert!(zh.get(CHINESE).and_then(|s| s.help.as_ref()).is_some_and(|h| h.cause.contains("背靠背") && h.steps.iter().any(|s| s.contains("平直着色"))), "{zh:?}");
+        assert_eq!(found.action.as_ref().map(|a| a.page.as_str()), Some("extras:objects"));
+        assert!(!found.cause.contains("another one than in your file"), "{found:?}");
+        // Another step's message keeps its own help.
+        assert!(help("validation", "Something else", "Invalid normal on Sheet").is_none_or(|h| !h.cause.contains("back to back")));
     }
     /// How a model follows an object with several bones: the refusals as the
     /// build, the fit view and the install check write them.
@@ -3100,11 +3790,11 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         ] {
             let found = help("validation", &message, "").unwrap_or_else(|| panic!("no help for {message}"));
             assert!(found.steps.iter().any(|s| s.contains(words)), "{message}: {found:?}");
-            assert_eq!(found.action.unwrap().page, "extras", "{message}");
+            assert_eq!(found.action.unwrap().page, "extras:objects", "{message}");
         }
         // The fit view shows the same sentences without the prefix.
         for message in [follow::SAME_SKELETON_NONE, follow::SAME_SKELETON_CLOSED, follow::NO_CARRIERS, parts::FRAME_NOT_OFFERED, parts::FRAME_ONE_PIECE, parts::FRAME_NOT_FOLLOWED, parts::FRAME_LEAVES_EMPTY, parts::FRAME_MIXED] {
-            assert_eq!(help("validation", message, "").unwrap().action.unwrap().page, "extras", "{message}");
+            assert_eq!(help("validation", message, "").unwrap().action.unwrap().page, "extras:objects", "{message}");
         }
     }
     #[test]
@@ -3275,6 +3965,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             ("TAKEN_BAD_TURN", saved::BAD_TURN),
             ("TAKEN_TURN_OFF", taken::TURN_OFF),
             ("TAKEN_TURN_NOT_HOVERED", taken::TURN_NOT_HOVERED),
+            ("TAKEN_CAMERA_UNREAD", taken::CAMERA_UNREAD),
             ("TAKEN_HOLD_PAST_END", taken::HOLD_PAST_END),
         ] {
             assert!(types.contains(&format!("export const {name} = \"{text}\";")), "{name}");
@@ -3326,6 +4017,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             (wrap(deadlock_components::motion::HOVER_LOOP_CHANGED), "build again", "build"),
 
             (wrap(deadlock_components::menu_cloth::MODEL_CHANGED), "build again", "build"),
+            (wrap(taken::CAMERA_UNREAD), "steam has finished updating", "motion"),
             (wrap(taken::WAY_ONCE_LOOPING), "play the taken animation in a loop", "motion"),
             (wrap(taken::WAY_HOLD_NOT_OFFERED), "play the taken animation once (at the moment the hero is picked)", "motion"),
             (wrap(taken::WAY_NO_SHARED), "fits the game's length", "motion"),
@@ -3423,14 +4115,16 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             (format!("Integrity check failed: {}", item_icons::ITEM_ICON_CHANGED), "Reload assets", "extras"),
             (format!("Integrity check failed: {}: {target}", item_icons::NOT_AN_ITEM_ICON), "Reload assets", "extras"),
             (format!("Integrity check failed: {}: the game has no ability definitions (scripts/abilities.vdata_c).", item_icons::ITEM_ICONS_UNREADABLE), "pak01_dir.vpk", "settings"),
-            (format!("Integrity check failed: {}", item_icons::EMPTY_ROW), "Replaced only", "extras"),
-            (format!("This picture is replaced both in Extras → Icons and in Extras → Items: {target}. Remove one of them."), "Replaced only", "extras"),
-            (format!("Two enabled item icon replacements use the same picture: {target}"), "Replaced only", "extras"),
+            (format!("Integrity check failed: {}", item_icons::EMPTY_ROW), "Changed only", "extras"),
+            (format!("This picture is replaced both in Extras → Icons and in Extras → Items: {target}. Remove one of them."), "Changed only", "extras"),
+            (format!("Two enabled item icon replacements use the same picture: {target}"), "Changed only", "extras"),
         ] {
             let found = help("validation", &message, "").unwrap_or_else(|| panic!("no help for {message}"));
             assert!(found.steps.iter().any(|s| s.contains(words)), "{message}: {found:?}");
             assert_eq!(found.action.unwrap().page, page, "{message}");
         }
+        // The switch has that name on the page.
+        assert!(include_str!("../../src/extras/Items.tsx").contains("{t(\"Changed only\")}"));
         // The project check's own messages, as validation reports them.
         let rows = |value: serde_json::Value| serde_json::from_value::<Vec<deadlock_project::customization::ResourceReplacement>>(value).unwrap();
         for (items, icons) in [
@@ -3455,6 +4149,11 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         let english = "\u{feff}\"lang\"\r\n{\r\n\t\"Tokens\"\r\n\t{\r\n\t\t\"upgrade_sample\"\t\"Sample\"\r\n\t}\r\n}\r\n";
         std::fs::write(folder.join("citadel_gc_mod_names_english.txt"), english).unwrap();
         let unknown = item_names::stage(&nowhere, &[row("upgrade_gone")], &temp.path().join("out")).unwrap_err().to_string();
+        let seasonal = folder.with_file_name("citadel_christmas_items");
+        std::fs::create_dir_all(&seasonal).unwrap();
+        std::fs::write(seasonal.join("citadel_christmas_items_english.txt"), "\"lang\"\n{\n\"Tokens\"\n{\n\"upgrade_winter\" \"Winter\"\n}\n}\n").unwrap();
+        let seasonal = item_names::stage(&nowhere, &[row("upgrade_winter")], &temp.path().join("out")).unwrap_err().to_string();
+        assert!(seasonal.contains(item_names::SEASONAL_ITEM), "{seasonal}");
         std::fs::write(folder.join("citadel_gc_mod_names_english.txt"), format!("{english}\"upgrade_sample\" \"x\"\r\n").replace("\t}\r\n}", "\"upgrade_sample\" \"twice\"\r\n\t}\r\n}")).unwrap();
         let not_carried = item_names::stage(&nowhere, &[row("upgrade_sample")], &temp.path().join("out")).unwrap_err().to_string();
         assert!(not_carried.contains(item_names::NOT_CARRIED), "{not_carried}");
@@ -3462,6 +4161,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             (missing, "pak01_dir.vpk", "settings"),
             (not_carried, "pak01_dir.vpk", "settings"),
             (unknown, "remove its row", "extras"),
+            (seasonal, "remove its row", "extras"),
             (format!("Integrity check failed: {}", item_names::GAME_NAMES_CHANGED), "build the mod again", "build"),
             (format!("Integrity check failed: {}", item_names::ITEM_NAMES_CHANGED), "build again", "build"),
             (format!("Validation failed: {}", item_names::ITEM_NAMES_CHANGED), "build again", "build"),
@@ -3540,8 +4240,8 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         let not_carried = hero_tags::stage(&vpk, model, &[row(1)]).unwrap_err().to_string();
         assert!(not_carried.contains(hero_tags::NOT_CARRIED), "{not_carried}");
         for (message, step, page) in [
-            (unknown, "pak01_dir.vpk", "extras"),
-            (tag_missing, "remove the hero tags", "extras"),
+            (unknown, "pak01_dir.vpk", "select:tags"),
+            (tag_missing, "remove the hero tags", "select:tags"),
             (missing, "pak01_dir.vpk", "settings"),
             (not_carried, "pak01_dir.vpk", "settings"),
             (crate::hero_tags::TAGS_NO_GAME.to_owned(), "pak01_dir.vpk", "settings"),
@@ -3562,7 +4262,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         project_messages.push(validate_rows(&[row(1), row(2), row(3), row(1)]).unwrap_err().to_string());
         for message in project_messages {
             let found = help("validation", &message, "").unwrap_or_else(|| panic!("no help for {message}"));
-            assert_eq!(found.action.unwrap().page, "extras", "{message}");
+            assert_eq!(found.action.unwrap().page, "select:tags", "{message}");
         }
     }
     /// The hero's tag and icon colors: the project check's real message.
@@ -3572,7 +4272,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         let message = colors.validate().unwrap_err().to_string();
         let found = help("validation", &message, "").unwrap_or_else(|| panic!("no help for {message}"));
         assert!(found.steps.iter().any(|s| s.contains("#1a2b3c")), "{found:?}");
-        assert_eq!(found.action.unwrap().page, "select", "{message}");
+        assert_eq!(found.action.unwrap().page, "select:tags", "{message}");
         // The style file writer: a file it does not know, and no rule to change or add after.
         use deadlock_components::hero_styles::{TagPattern, restyle_abilities, restyle_tags};
         let edit = vec![("hero_sample".to_owned(), deadlock_project::hero_colors::HeroColors { ability_icons: Some("#123456".into()), tag_words: Some("#654321".into()), ..Default::default() })];
@@ -3606,9 +4306,9 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         let heroes = format!("Integrity check failed: {}", deadlock_components::hero_tags::GAME_HEROES_CHANGED);
         for (message, step, page) in [
             (form, "verify", "settings"),
-            (no_rule, "Game color", "select"),
+            (no_rule, "Game color", "select:tags"),
             (classes, "pak01_dir.vpk", "settings"),
-            (switched, "Game color", "select"),
+            (switched, "Game color", "select:tags"),
             (changed, "build again", "build"),
             (heroes, "build the mod again", "build"),
         ] {
@@ -3652,12 +4352,12 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         assert!(classes.contains(deadlock_components::hero_tags::AREA_CLASSES_UNKNOWN), "{classes}");
         let changed = format!("Integrity check failed: {}", deadlock_components::hero_tags::AREA_CHANGED);
         for (message, step, page) in [
-            (limits, "Game's area", "select"),
+            (limits, "Game's area", "select:name"),
             (classes, "pak01_dir.vpk", "settings"),
             (changed, "build again", "build"),
             (form, "verify", "settings"),
-            (no_rule, "Game's area", "select"),
-            (switched, "Game's area", "select"),
+            (no_rule, "Game's area", "select:name"),
+            (switched, "Game's area", "select:name"),
         ] {
             let found = help("validation", &message, "").unwrap_or_else(|| panic!("no help for {message}"));
             assert!(found.steps.iter().any(|s| s.contains(step)), "{message}: {found:?}");
@@ -3764,7 +4464,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             (line(Outcome::SwitchedOff { files: vec![PathBuf::from("addons/pak02_dir.vpk.off")], repairs: Repairs::default() }), "mod manager", "build"),
             (line(deleted(vec![PathBuf::from("addons/pak03_dir.vpk")], vec![], vec![])), "close the game", "build"),
             (line(deleted(vec![], vec![stranded], vec![])), "own name", "build"),
-            (line(deleted(vec![], vec![], vec![Dropped { keys, reason }])), "remove the hero tags", "extras"),
+            (line(deleted(vec![], vec![], vec![Dropped { keys, reason }])), "remove the hero tags", "select:tags"),
             (format!("Hero tags: {} (C:/state/shared-package.json): access denied.", crate::shared_tags::STATE_NOT_KEPT), "can be written", ""),
         ] {
             let found = help("validation", &message, "").unwrap_or_else(|| panic!("no help for {message}"));
@@ -3959,7 +4659,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         ] {
             let found = help("validation", &message, "").unwrap_or_else(|| panic!("no help for {message}"));
             assert!(found.steps.iter().any(|s| s.to_lowercase().contains(step)), "{message}: {found:?}");
-            assert_eq!(found.action.unwrap().page, "select", "{message}");
+            assert_eq!(found.action.unwrap().page, "select:name", "{message}");
         }
         // A file that is not a picture, and a damaged PNG, as the user reads them (the decoder's words follow).
         let cancel = deadlock_components::CancellationToken::new();
@@ -3968,7 +4668,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             assert!(error.message.contains(trace::NOT_READ), "{error:?}");
             let found = help(&error.kind, &error.message, &error.details).unwrap_or_else(|| panic!("no help for {error:?}"));
             assert!(found.steps.iter().any(|s| s.to_lowercase().contains("save the picture again as a png")), "{error:?}: {found:?}");
-            assert_eq!(found.action.unwrap().page, "select", "{error:?}");
+            assert_eq!(found.action.unwrap().page, "select:name", "{error:?}");
         }
     }
     #[test]
@@ -3979,7 +4679,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         assert_eq!(error.message, crate::name_trace::NOT_OPENED);
         let found = error.help.clone().unwrap_or_else(|| panic!("no help for {error:?}"));
         assert!(found.steps.iter().any(|s| s.to_lowercase().contains("choose the file itself")), "{found:?}");
-        assert_eq!(found.action.unwrap().page, "select");
+        assert_eq!(found.action.unwrap().page, "select:name");
     }
     #[test]
     fn name_picture_messages_have_help() {
@@ -3994,24 +4694,24 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         let mut layout = vec![0u8; 16];
         layout[4] = 12;
         for (message, step, page) in [
-            (refused(b"not a picture"), "plain svg", "select"),
-            (refused(b"<svg viewBox=\"0 0 1 1\" xmlns=\"http://www.w3.org/2000/svg\"><script/></svg>"), "plain svg", "select"),
-            (refused(&vec![b' '; names::MAX_SVG_BYTES as usize + 1]), "under 2 mb", "select"),
-            (refused(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), "viewbox", "select"),
-            (refused(b"<svg viewBox=\"0 0 1 1\" xmlns=\"http://www.w3.org/2000/svg\"><image href=\"data:image/png;base64,iVBORw0KGgo=\"/></svg>"), "no embedded or linked picture", "select"),
-            (format!("Integrity check failed: {}", names::SWITCHED_OFF), "remove the name picture", "select"),
-            (format!("Integrity check failed: {}", names::NOT_THE_NAME), "choose your svg file again", "select"),
-            (format!("Integrity check failed: {}", names::NO_NAME), "pak01_dir.vpk", "select"),
-            (names::write(&layout, "<svg/>").unwrap_err().to_string(), "keep the game's lettering", "select"),
-            (names::check_written(&layout, &empty, b"").unwrap_err().to_string(), "keep the game's lettering", "select"),
+            (refused(b"not a picture"), "plain svg", "select:name"),
+            (refused(b"<svg viewBox=\"0 0 1 1\" xmlns=\"http://www.w3.org/2000/svg\"><script/></svg>"), "plain svg", "select:name"),
+            (refused(&vec![b' '; names::MAX_SVG_BYTES as usize + 1]), "under 2 mb", "select:name"),
+            (refused(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), "viewbox", "select:name"),
+            (refused(b"<svg viewBox=\"0 0 1 1\" xmlns=\"http://www.w3.org/2000/svg\"><image href=\"data:image/png;base64,iVBORw0KGgo=\"/></svg>"), "no embedded or linked picture", "select:name"),
+            (format!("Integrity check failed: {}", names::SWITCHED_OFF), "remove the name picture", "select:name"),
+            (format!("Integrity check failed: {}", names::NOT_THE_NAME), "choose your svg file again", "select:name"),
+            (format!("Integrity check failed: {}", names::NO_NAME), "pak01_dir.vpk", "select:name"),
+            (names::write(&layout, "<svg/>").unwrap_err().to_string(), "keep the game's lettering", "select:name"),
+            (names::check_written(&layout, &empty, b"").unwrap_err().to_string(), "keep the game's lettering", "select:name"),
             (format!("Integrity check failed: {}", names::GAME_CHANGED), "build the mod again", "build"),
             (format!("Integrity check failed: {}", names::NAME_CHANGED), "build the mod again", "build"),
             (format!("Validation failed: {}", names::NAME_CHANGED), "build the mod again", "build"),
-            (validate_rows(&[row("panorama/images/heroes/sample_psd.vtex_c", "a.svg")]).unwrap_err().to_string(), "choose your svg file again", "select"),
-            (validate_rows(&[row(TARGET, "a.png")]).unwrap_err().to_string(), "choose your svg file again", "select"),
-            (validate_rows(&[fingerprint]).unwrap_err().to_string(), "choose your svg file again", "select"),
-            (validate_rows(&[row(TARGET, "a.svg"), row(TARGET, "b.svg")]).unwrap_err().to_string(), "choose your svg file again", "select"),
-            (validate_rows(&[NamePictureRow { layout: Some(NameLayout { size: 10, ..NameLayout::default() }), ..row(TARGET, "a.svg") }]).unwrap_err().to_string(), "choose your svg file again", "select"),        ] {
+            (validate_rows(&[row("panorama/images/heroes/sample_psd.vtex_c", "a.svg")]).unwrap_err().to_string(), "choose your svg file again", "select:name"),
+            (validate_rows(&[row(TARGET, "a.png")]).unwrap_err().to_string(), "choose your svg file again", "select:name"),
+            (validate_rows(&[fingerprint]).unwrap_err().to_string(), "choose your svg file again", "select:name"),
+            (validate_rows(&[row(TARGET, "a.svg"), row(TARGET, "b.svg")]).unwrap_err().to_string(), "choose your svg file again", "select:name"),
+            (validate_rows(&[NamePictureRow { layout: Some(NameLayout { size: 10, ..NameLayout::default() }), ..row(TARGET, "a.svg") }]).unwrap_err().to_string(), "choose your svg file again", "select:name"),        ] {
             let found = help("validation", &message, "").unwrap_or_else(|| panic!("no help for {message}"));
             assert!(found.steps.iter().any(|s| s.to_lowercase().contains(step)), "{message}: {found:?}");
             assert_eq!(found.action.unwrap().page, page, "{message}");
@@ -4058,12 +4758,232 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             assert_eq!(found.action.unwrap().page, "extras", "{message}");
         }
     }
+    /// A row of the extras that Analyze and the build refuse: the help says where the row is changed,
+    /// by the names the pages have.
+    #[test]
+    fn a_refused_row_of_the_extras_says_where_it_is_changed() {
+        let help_of = |message: String| crate::app::AppError::from(deadlock_core::CoreError::Integrity(message.clone())).help.unwrap_or_else(|| panic!("no help for {message}"));
+        let (sound, clip) = ("sounds/heroes/a/fire.vsnd_c", "models/heroes/a/idle.vnmclip_c");
+        let no_file = "Add a source file for each enabled character replacement, or remove its empty row.";
+        let no_destination = "Choose which hero asset to replace. Find character assets first.";
+        use deadlock_components::row_names;
+        // The name picture's file is gone: the program's own message.
+        let gone_name = || match deadlock_components::name_pictures::read_svg(std::path::Path::new(r"C:\no such folder\name.svg")) {
+            Err(deadlock_core::CoreError::Integrity(message)) => message,
+            other => panic!("{other:?}"),
+        };
+        for (message, page, words) in [
+            (format!("Sound {sound}: {no_file}"), "extras:audio", vec!["Replaced only", "Select screen", "Choose a file"]),
+            (format!("Icon 2: {no_file}"), "extras:icons", vec!["Changed", "Choose a file"]),
+            (format!("Animation {clip}: {no_file}"), "motion:others", vec!["Motion page", "Other saved rows", "Choose a file"]),
+            (format!("Effect own.vpcf_c: {no_destination}"), "extras:effects:replace", vec!["Replace a file", "Choose destination", "Remove replacement"]),
+            (format!("Animation own.glb: {no_destination}"), "motion:others", vec!["Motion page", "Other saved rows", "the game clip it replaces"]),
+            ("Choose an image discovered for the selected hero in the current game VPK: panorama/images/a.vtex_c".into(), "extras", vec!["Reload assets", "Choose destination", "Remove replacement"]),
+            (format!("Select a discovered audio target for the current hero: {sound}"), "extras", vec!["Reload assets", "Choose destination"]),
+            ("Select a discovered effects target for the current hero: particles/a.vpcf_c".into(), "extras", vec!["Reload assets", "Choose destination"]),
+            // Loading the assets again is not enough: the saved row keeps the old file's fingerprint.
+            (format!("Sound {sound}: This game asset changed since selection (a game update). Open Extras, click Reload assets, then click Keep my replacement, or remove it."), "extras:audio", vec!["Reload assets", "Keep my replacement", "Remove replacement", "choose your file again"]),
+            (format!("Item icon panorama/images/a.vtex_c: {}", deadlock_components::item_icons::ITEM_ICON_CHANGED), "extras:items", vec!["Reload assets", "Changed only", "Changed by a game update", "Keep my replacement", "Remove replacement", "Apply item changes, or Analyze and build"]),
+            ("Icon panorama/images/a.vtex_c: The game image changed after selection (a game update). Open Extras, click Reload assets, then click Keep my replacement, or remove it.".into(), "extras:icons", vec!["Reload assets", "Keep my replacement", "Remove replacement", "choose your file again"]),
+            ("The game material cloth changed since you chose it (a game update). Open Extras, click Reload assets, check the color and click Keep my color, or remove it.".into(), "extras", vec!["Reload assets", "Keep my color", "Remove color"]),
+            (deadlock_components::name_pictures::SAVED_FOR_ANOTHER.into(), "select:name", vec!["Reload assets", "Name picture", "Keep my replacement"]),
+            // A picture that is changed on the Select screen page: the button opens that page.
+            (format!("{} panorama/images/a.vtex_c: {}", row_names::ROSTER, deadlock_components::icons::SELECT_SCREEN_CHANGED), "select:roster", vec!["Reload assets", "Select screen", "Keep my replacement"]),
+            (format!("{} panorama/images/a.vtex_c: {}", row_names::ABILITY, deadlock_components::icons::SELECT_SCREEN_CHANGED), "select:abilities", vec!["Reload assets", "Select screen", "Keep my replacement"]),
+            (format!(r"{} panorama/images/a.vtex_c: The replacement picture C:\files\a.png (it replaces panorama/images/a.vtex_c) could not be used: C:\files\a.png: The system cannot find the file specified. (os error 2)", row_names::ROSTER), "select:roster", vec!["Select screen", "Choose the picture again"]),
+            (format!(r"{} panorama/images/a.vtex_c: {}: C:\files\a.png (it replaces panorama/images/a.vtex_c). No.", row_names::ABILITY, deadlock_components::icons::PICTURE_NOT_READABLE), "select:abilities", vec!["Select screen", "PNG or JPEG"]),
+            (format!(r"{} panorama/images/a.vtex_c: The replacement picture C:\files\a.png (it replaces panorama/images/a.vtex_c) could not be used: C:\files\a.png: The system cannot find the file specified. (os error 2)", row_names::ICON), "extras:icons", vec!["Extras → Icons", "Choose the picture again"]),
+            (format!(r"{} panorama/images/a.vtex_c: {}: C:\files\a.png (it replaces panorama/images/a.vtex_c). No.", row_names::ICON, deadlock_components::icons::PICTURE_NOT_READABLE), "extras:icons", vec!["Extras → Icons", "PNG or JPEG"]),
+            (format!(r"{} panorama/images/a.vtex_c: The replacement picture C:\files\a.png (it replaces panorama/images/a.vtex_c) could not be used: C:\files\a.png: The system cannot find the file specified. (os error 2)", row_names::ITEM_ICON), "extras:items", vec!["Extras → Items", "Choose the picture again"]),
+            (gone_name(), "select:name", vec!["Select screen", "Name picture", "Put the file back", "choose it again", "remove"]),
+            (r"The replacement picture C:\files\a.png (it replaces panorama/images/a.vtex_c) could not be used: C:\files\a.png: The system cannot find the file specified. (os error 2)".into(), "extras", vec!["Extras → Icons", "Choose the picture again"]),
+            // The row's file is gone from the disk.
+            (format!(r"Sound {sound}: C:\files\snd.wav: The system cannot find the file specified. (os error 2)"), "extras:audio", vec!["Replaced only", "Put the file back", "choose it again", "remove the replacement"]),
+            (r"Effect particles/a.vpcf_c: C:\files\a.vpcf_c: The system cannot find the path specified. (os error 3)".into(), "extras:effects:replace", vec!["Replace a file", "Put the file back"]),
+            (format!(r"Animation {clip}: C:\files\a.vnmclip_c: The system cannot find the file specified. (os error 2)"), "motion", vec!["Motion page", "Menu animations", "Put the file back"]),
+            // A clip that must be made again; an animation of a menu screen is on another page.
+            (format!("Animation {clip}: {}", deadlock_preparation::clip_making::NOT_MADE), "motion", vec!["Motion page", "Menu animations", "make the clip again"]),
+            (format!("Animation models/heroes/a/ui_hero_info.vnmclip_c: {}", deadlock_preparation::clip_making::NOT_MADE), "select:pose", vec!["Motion page", "Menu animations", "make the clip again"]),
+            (format!("Animation models/heroes/a/shop_ui_idle.vnmclip_c: {no_file}"), "motion:others", vec!["Other saved rows"]),
+            (format!("Animation ui_hero_info.glb: {no_destination}"), "motion:others", vec!["Other saved rows"]),
+            (format!("Animation models/heroes/a/ui_hero_info.vnmclip_c: {}", deadlock_components::hero_clips::TARGET_ADDITIVE), "select:pose", vec!["Menu animations", "compiled clip file"]),
+            (format!("Animation models/heroes/a/ui_hero_info.vnmclip_c: {}", deadlock_preparation::clip_making::SCALED), "select:pose", vec!["Menu animations", "compiled clip file"]),
+            (format!("Animation models/heroes/a/ui_hero_info.vnmclip_c: {}", deadlock_project::made_clip::BAD_WAY), "select:pose", vec!["Menu animations", "Choose again how the clip plays"]),
+            ("Animation models/heroes/a/ui_hero_info.vnmclip_c: Your pose can be moved at most 48 in higher or lower.".into(), "select:pose", vec!["Menu animations", "Higher or lower"]),
+            (format!("Animation models/heroes/a/ui_hero_info.vnmclip_c: {}", deadlock_components::made_clips::WAYS_OFF), "select:pose", vec!["Menu animations", "Remove the choice"]),
+        ] {
+            let found = help_of(message.clone());
+            let steps = found.steps.join(" ");
+            assert!(words.iter().all(|w| steps.contains(w)), "{message}: {steps}");
+            assert_eq!(found.action.map(|a| a.page).as_deref(), Some(page), "{message}");
+        }
+        assert_eq!(help_of(gone_name()).action.unwrap().label, SELECT_SCREEN);
+        // The sentences are the program's own, and the pages have every name of the steps.
+        let source = [include_str!("../crates/deadlock-components/src/service.rs"), include_str!("../crates/deadlock-components/src/icons.rs"), include_str!("../crates/deadlock-components/src/resources.rs")].concat();
+        for own in [no_file, no_destination, "Choose an image discovered for the selected hero", "Select a discovered effects target for the current hero", "Select a discovered audio target for the current hero", "This game asset changed since selection (a game update). Open Extras, click Reload assets, then click Keep my replacement, or remove it.", "The game image changed after selection (a game update). Open Extras, click Reload assets, then click Keep my replacement, or remove it.", deadlock_components::icons::SELECT_SCREEN_CHANGED] {
+            assert!(source.contains(own), "{own}");
+        }
+        let extras = include_str!("../../src/extras/ExtrasPage.tsx");
+        for name in ["Changed ({count})", "Choose destination", "Remove replacement", "Remove silence", "Reload assets"] {
+            assert!(extras.contains(&format!("t(\"{name}\"")), "Extras has no {name}");
+        }
+        let kept = include_str!("../../src/extras/GameChanged.tsx");
+        for name in ["Keep my replacement", "Keep my color"] {
+            assert!(kept.contains(&format!("t(\"{name}\")")), "{name}");
+        }
+        assert!(include_str!("../../src/extras/models.ts").contains("m(\"Changed by a game update\")"));
+        assert!(include_str!("../../src/extras/Items.tsx").contains("t(\"Changed only\")"));
+        assert!(include_str!("../../src/extras/ColorEditor.tsx").contains("t(\"Remove color\")"));
+        assert!(include_str!("../../src/extras/Sounds.tsx").contains("t(\"Replaced only\")"));
+        assert!(include_str!("../../src/extras/Effects.tsx").contains("t(\"Replace a file\")"));
+        assert!(include_str!("../../src/motion/MotionPage.tsx").contains("t('Other saved rows')"));
+        assert!(include_str!("../../src/selectscreen/SelectScreenPage.tsx").contains("t('Menu animations')"));
+    }
+    /// The steps for an ability object name the buttons the Objects page has.
+    #[test]
+    fn the_steps_for_an_ability_object_name_buttons_of_its_page() {
+        let page = include_str!("../../src/extras/Objects.tsx");
+        for name in ["Show this object", "Prepare it again", "Change file…", "Choose file…", "Remove"] {
+            assert!(page.contains(&format!("t(\"{name}\")")), "Objects has no {name}");
+        }
+        for message in [deadlock_preparation::ability_object::NOT_PREPARED, deadlock_preparation::ability_object::UNSUPPORTED_FILE, deadlock_components::ability_objects::EMPTY_ROW] {
+            assert!(!help("validation", message, "").unwrap().steps.iter().any(|step| step.contains("click Prepare.")), "{message}");
+        }
+    }
+    /// The panel has Prepare it again only for a file that is there and is not the prepared one, and only
+    /// once the object's view was asked for (Show this object): each button is named for its own case.
+    #[test]
+    fn the_steps_for_an_unprepared_object_name_each_button_for_its_case() {
+        let page = include_str!("../../src/extras/Objects.tsx");
+        assert!(page.contains("!preparing && unprepared && !gone && row?.source") && include_str!("../../src/extras/goneFiles.ts").contains("\"File not found\""));
+        let steps = help("validation", deadlock_preparation::ability_object::NOT_PREPARED, "").unwrap().steps;
+        let naming = |name: &str| steps.iter().filter(|s| s.contains(name)).collect::<Vec<_>>();
+        let (gone, changed) = (naming("Change file…"), naming("Prepare it again"));
+        assert!(gone.len() == 1 && gone[0].starts_with("If it says File not found") && !gone[0].contains("Prepare it again"), "{steps:?}");
+        assert!(changed.len() == 1 && changed[0].starts_with("If your file is there but") && changed == naming("Show this object"), "{steps:?}");
+    }
+    /// A clip that is not the hero's is under Other saved rows of the Motion page, whatever its name:
+    /// no list shows it, that of the Select screen page neither.
+    #[test]
+    fn an_animation_that_is_not_the_heros_leads_to_other_saved_rows() {
+        let sentence = "Choose an animation belonging to the selected hero";
+        assert_eq!(include_str!("../crates/deadlock-components/src/motion.rs").matches(sentence).count(), 3);
+        for clip in ["models/heroes/a/run.vnmclip_c", "models/heroes/a/ui_hero_info.vnmclip_c"] {
+            for message in [format!("{sentence}: {clip}"), format!("Animation {clip}: {sentence}: {clip}")] {
+                let found = crate::app::AppError::from(deadlock_core::CoreError::Integrity(message.clone())).help.unwrap_or_else(|| panic!("no help for {message}"));
+                let steps = found.steps.join(" ");
+                assert!(["Expert", "Other saved rows", "Remove", "game destination"].iter().all(|word| steps.contains(word)), "{message}: {steps}");
+                assert_eq!(found.action, Some(HelpAction { label: "Open Motion".into(), page: "motion:others".into() }), "{message}");
+            }
+        }
+    }
+    /// The steps for the roster picture and an ability's picture speak of the Select screen page only,
+    /// besides reading the assets again; every other row keeps the steps that name its own tab.
+    #[test]
+    fn the_steps_for_a_picture_of_the_select_screen_name_no_other_place() {
+        use deadlock_components::{icons, row_names};
+        let page = include_str!("../../src/selectscreen/SelectScreenPage.tsx");
+        for part in ["Roster picture", "Ability pictures"] {
+            assert!(FIND_ON_SELECT_SCREEN.contains(part) && page.contains(&format!("'{part}'")), "{part}");
+        }
+        let gone = r"The replacement picture C:\files\a.png (it replaces panorama/images/a.vtex_c) could not be used: C:\files\a.png: The system cannot find the file specified. (os error 2)";
+        let unreadable = format!(r"{}: C:\files\a.png (it replaces panorama/images/a.vtex_c). No.", icons::PICTURE_NOT_READABLE);
+        let changed = icons::SELECT_SCREEN_CHANGED;
+        for reason in [changed, gone, unreadable.as_str(), "Add a source file for each enabled character replacement, or remove its empty row."] {
+            let steps = |kind: &str| help("validation", &format!("{kind} panorama/images/a.vtex_c: {reason}"), "").unwrap_or_else(|| panic!("no help for {kind}: {reason}")).steps;
+            for kind in [row_names::ROSTER, row_names::ABILITY] {
+                let steps = steps(kind);
+                assert!(steps.contains(&FIND_ON_SELECT_SCREEN.to_string()), "{kind}: {steps:?}");
+                for other in ["Icons", "Sounds", "Effects", "Items", "silence"] {
+                    assert!(!steps.iter().any(|step| step.contains(other)), "{kind}: {other} in {steps:?}");
+                }
+            }
+            assert!(!steps(row_names::ICON).contains(&FIND_ON_SELECT_SCREEN.to_string()), "{reason}");
+        }
+    }
+    /// The name of a row in front of a sentence changes the help only to that of the row itself:
+    /// every sentence of the crates that check a row, alone and behind each kind's name.
+    #[test]
+    fn the_name_of_a_row_in_front_of_a_sentence_keeps_its_help() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("crates");
+        let mut sentences = std::collections::BTreeSet::new();
+        for folder in ["deadlock-components", "deadlock-preparation", "deadlock-project"] {
+            let mut folders = vec![root.join(folder).join("src")];
+            let mut files = vec![];
+            while let Some(folder) = folders.pop() {
+                for path in std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+                    if path.is_dir() { folders.push(path) } else if path.extension().is_some_and(|x| x == "rs") { files.push(path) }
+                }
+            }
+            for file in files {
+                for line in std::fs::read_to_string(file).unwrap().lines().filter(|line| !line.trim_start().starts_with("//")) {
+                    let line = line.replace("\\\"", "'");
+                    sentences.extend(line.split('"').skip(1).step_by(2).filter(|text| text.len() > 15 && text.contains(' ') && !text.contains("\\n")).map(str::to_string));
+                }
+            }
+        }
+        // The system's own words about a file, as a row's file is refused.
+        sentences.extend([r"C:\files\own.png: The system cannot find the file specified. (os error 2)", r"C:\files\own.png: Access is denied. (os error 5)", r"C:\files\own.png: The process cannot access the file because it is being used by another process. (os error 32)", "There is not enough space on the disk. (os error 112)"].map(String::from));
+        assert!(sentences.len() > 1000 && sentences.iter().any(|s| s.starts_with("Add a source file for each enabled")) && sentences.contains(deadlock_preparation::clip_making::NOT_MADE), "{}", sentences.len());
+        let rule = |message: &str| rule_for(&format!("{message}\nIntegrity check failed: {message}").to_lowercase());
+        let mut faults = vec![];
+        for sentence in &sentences {
+            let alone = rule(sentence);
+            for kind in deadlock_components::row_names::KINDS {
+                let name = match kind { "Animation" => "models/heroes/a/idle.vnmclip_c", "Sound" => "sounds/heroes/a/fire.vsnd_c", "Effect" => "particles/heroes/a/trail.vpcf_c", "Object" => "models/abilities/a.vmdl", _ => "panorama/images/heroes/a.vtex_c" };
+                let named = rule(&format!("{kind} {name}: {sentence}"));
+                let own = named.is_some_and(|r| r.all.contains(&format!("integrity check failed: {} ", kind.to_lowercase()).as_str()));
+                if !own && named.map(std::ptr::from_ref) != alone.map(std::ptr::from_ref) {
+                    faults.push(format!("{kind}: {sentence}\n  alone: {:?}\n  named: {:?}", alone.map(|r| r.cause), named.map(|r| r.cause)));
+                }
+            }
+        }
+        assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
+    }
+    /// A clip is listed on the Motion page or, for a menu screen, on the Select screen page: a refusal of one names both.
+    #[test]
+    fn a_refusal_of_a_clip_names_both_pages_that_list_clips() {
+        use deadlock_components::{hero_clips as taken, made_clips as made, motion};
+        for sentence in [
+            taken::NO_SOURCE_HERO, taken::NO_SOURCE_CLIP, taken::WAYS_OFF, taken::TURN_OFF, made::WAYS_OFF, made::HEIGHT_OFF, made::HEIGHT_NOT_HELD,
+            motion::UNSUPPORTED_SOURCE, deadlock_project::made_clip::BAD_WAY, deadlock_preparation::clip_making::NOT_MADE,
+        ] {
+            assert!(sentence.contains("on the Motion page, or on the Select screen page for an animation of a menu screen"), "{sentence}");
+        }
+    }
+    /// The title of a refusal that names its row is in Chinese with the name as it is.
+    #[test]
+    fn a_title_that_names_its_row_carries_its_chinese() {
+        let not_made = deadlock_preparation::clip_making::NOT_MADE;
+        // The clip may be listed on either page.
+        assert!(not_made.contains("Motion page") && not_made.contains("Select screen page"), "{not_made}");
+        let error = crate::app::AppError::from(deadlock_core::CoreError::Integrity(format!("Animation models/a.vnmclip_c: {not_made}")));
+        assert_eq!(error.translations[CHINESE].message.as_deref(), Some(format!("动画 models/a.vnmclip_c：{}", in_chinese(not_made).unwrap()).as_str()));
+        assert_eq!(error.message, format!("Animation models/a.vnmclip_c: {not_made}"));
+        // A reason that comes in English keeps its whole title.
+        assert_eq!(translations("Sound a.vsnd_c: Something else.", None), BTreeMap::new());
+    }
+    /// A numbered file of the game that is missing or held: the update, not the paths in Settings.
+    #[test]
+    fn a_game_file_that_cannot_be_read_leads_to_the_update() {
+        for details in [
+            r"G:\Deadlock\pak01_010.vpk: The system cannot find the file specified. (os error 2)",
+            r"G:\Deadlock\pak01_010.vpk: The process cannot access the file because it is being used by another process. (os error 32)",
+            // A reason that was given because the file could not be read.
+            deadlock_components::name_pictures::NO_NAME,
+        ] {
+            let found = help("validation", crate::catalogs::EFFECTS_UNREAD, details).unwrap();
+            assert!(found.steps[0].contains("Steam has finished updating"), "{found:?}");
+            assert!(found.action.is_none(), "it is said on every page: {found:?}");
+        }
+    }
     /// A new user's empty settings, as Test my setup's first step reports
     /// them, and the model compiler messages: the fix is in Settings
     /// (Reduced CSDK 13), not on the model toolset page.
     #[test]
     fn missing_model_compiler_help_leads_to_csdk_13_in_settings() {
-        let step = crate::setup_test::path_step(&deadlock_project::Settings::default());
+        let empty = deadlock_project::Settings::default();
+        let step = crate::setup_test::path_step(&empty, &deadlock_tools::setup_checks::field_checks(&empty));
         let error = step.error.expect("empty settings fail the path step");
         assert!(error.details.contains(deadlock_tools::toolchain::MODEL_TOOLSET_NOT_SET), "{}", error.details);
         let paths = error.help.expect("help for wrong paths");
@@ -4082,7 +5002,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         for (message, cause) in [
             ("Hero colors change the game's own model. Turn off Include replacement model and textures in Extras → Build options, or recolor your replacement model in Appearance → Surface changes.", "cannot be combined"),
             ("metal is also used by 1 other game model (crate.vmdl). Turn on Recolor everywhere it is used, or choose another material.", "changes that model too"),
-            ("The game material hazev2 changed since you chose it (a game update). Load character assets again, check the color, then build.", "game update"),
+            ("The game material hazev2 changed since you chose it (a game update). Open Extras, click Reload assets, check the color and click Keep my color, or remove it.", "game update"),
             ("models/other/materials/x.vmat_c is not one of this hero's materials. Load character assets again and choose a material from the list.", "game update"),
             ("odd uses the environment_blend.vfx shader. Hero colors support pbr.vfx materials only.", "does not have the color setting"),
             ("plain has no saturation or brightness setting. Use Tint instead.", "does not have the color setting"),
@@ -4171,7 +5091,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         assert!(found.cause.contains("could not read"), "{found:?}");
         assert_eq!(found.action.unwrap().page, "project");
         // The model's own path too long for Blender (source.rs), not the copy rule.
-        let long = help("validation", r"The model file D:\m\a.pmx is too long for Blender: its path is 270 characters, and Blender can only open paths shorter than 260. Move the model's folder to a shorter path, or choose a shorter Workspace folder in Settings, for example C:\DMB.", "").unwrap();
+        let long = help("validation", r"The model file D:\m\a.pmx is too long for Blender: its path is 270 characters, and Blender can only open paths shorter than 260. Move the model's folder to a shorter path, for example C:\Models.", "").unwrap();
         assert!(long.cause.contains("Blender copy") && long.steps[0].contains("move its folder"), "{long:?}");
     }
     /// Preparing a model without a skeleton whose shape gives no joints: Blender
@@ -4182,7 +5102,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         const SCRIPT: &str = include_str!("../crates/deadlock-preparation/resources/blender/algorithms.py");
         let body = SCRIPT.split("def estimate_landmarks").nth(1).expect("estimate_landmarks in algorithms.py");
         let body = body.split("\ndef ").next().unwrap();
-        let messages: Vec<&str> = body.split("ValueError('").skip(1).map(|rest| rest.split('\'').next().unwrap()).collect();
+        let messages: Vec<&str> = body.split("Refused('").skip(1).map(|rest| rest.split('\'').next().unwrap()).collect();
         assert_eq!(messages.len(), 7, "{messages:?}");
         for message in messages {
             // As a Blender failure reaches the page: the tool error with the traceback's last line.
@@ -4210,6 +5130,44 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         assert!(blender.steps.iter().any(|s| s.contains(r"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe")), "{blender:?}");
     }
 
+    /// A path too long for Blender: its help fits what was refused, whatever the sentence in the details says.
+    #[test]
+    fn a_path_too_long_for_blender_is_helped_by_what_was_chosen() {
+        use deadlock_preparation::source::{Chosen, OBJECT_FILE, OBJECT_USED};
+        let old = "The model file D:\\m\\hero.fbx is too long for Blender once copied into the workspace: its path there would be 261 characters, and Blender can only open paths shorter than 260.";
+        let kinds = [Chosen::Model, Chosen::Gun, Chosen::Garment, Chosen::Prop(2)].map(|chosen| (chosen.file(), chosen.used()));
+        let places = ["on Character & model", "on the Gun tab", "Additional garment", "Attached props", "in Extras → Objects"];
+        for ((file, used), place) in kinds.into_iter().chain([(OBJECT_FILE.into(), OBJECT_USED.into())]).zip(places) {
+            for what in [file, used] {
+                let message = format!("The path of {what} (hero.fbx) is too long for Blender: it would have 261 characters in the workspace, and Blender opens only paths shorter than 260.");
+                let found = help("validation", &message, &format!("Integrity check failed: {message}\n{old}")).unwrap();
+                assert_eq!(found.action.as_ref().unwrap().page, "settings", "{message}");
+                assert!(found.steps[0].contains("shorter Workspace folder"), "{found:?}");
+                for other in places { assert_eq!(found.steps[1].contains(other), other == place, "{message}: {found:?}"); }
+                assert_eq!(found.cause.contains("your model") || found.steps.iter().any(|step| step.contains("your model")), place == places[0], "{found:?}");
+                let shown = translations(&message, Some(&found)).remove(CHINESE).unwrap().help.unwrap();
+                assert!(!shown.cause.is_ascii() && shown.steps.iter().all(|step| !step.is_ascii()), "{shown:?}");
+            }
+        }
+    }
+    /// An MMD file has to move; a shorter Workspace folder changes nothing.
+    #[test]
+    fn an_mmd_file_on_a_long_path_is_helped_by_where_it_was_chosen() {
+        use deadlock_preparation::source::Chosen;
+        for (chosen, page) in [(Chosen::Model, "project"), (Chosen::Gun, "prepare:weapon"), (Chosen::Garment, "physics:cloth"), (Chosen::Prop(2), "appearance:accessories")] {
+            let message = format!("The path of {} (gun.pmx) is too long for Blender: it has 260 characters, and Blender opens only paths shorter than 260.", chosen.file());
+            let found = help("validation", &message, "The model file D:\\m\\gun.pmx is too long for Blender: its path is 260 characters. Choose a shorter Workspace folder in Settings.").unwrap();
+            assert_eq!(found.action.as_ref().unwrap().page, page);
+            assert!(found.steps[0].starts_with("Move the folder") && !found.steps.iter().any(|step| step.contains("Workspace")), "{found:?}");
+            assert!(translations(&message, Some(&found))[CHINESE].help.as_ref().unwrap().steps.iter().all(|step| !step.is_ascii()));
+        }
+    }
+    /// Its help also stands where only the accepted Blender file was to be opened in Blender (Prepare model).
+    #[test]
+    fn the_help_for_a_wrong_blender_is_true_where_no_file_is_read() {
+        let help = help("validation", crate::preparation::BLENDER_NOT_STARTED, "").unwrap();
+        assert!(!help.cause.contains("read") && help.cause.contains("Settings names as Blender"), "{help:?}");
+    }
     /// Every English piece of help the rules can show: causes (not the `@line:` ones, which
     /// are the message's own words), steps, button labels and the help for any other error.
     fn help_pieces() -> Vec<&'static str> {
@@ -4218,6 +5176,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             .flat_map(|r| std::iter::once(r.cause).filter(|cause| !cause.starts_with(LINE_CAUSE)).chain(r.steps.iter().copied()).chain(r.action.map(|(label, _)| label)))
             .collect();
         pieces.extend(GENERIC_TOOL.iter().chain(GENERIC).copied());
+        pieces.extend(SELECT_SCREEN_STEPS.iter().map(|(_, own)| *own));
         pieces.extend(["An external tool stopped with an error.", "Something unexpected went wrong.", "Open Logs"]);
         for kind in ["tool", "internal"] {
             let generic = help(kind, "", "").unwrap();
@@ -4225,21 +5184,22 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         }
         pieces
     }
-    /// The fixed titles of the app's errors: every `AppError::new` / `io` / `validation` in
-    /// this crate whose title is written where it is called, and the named titles.
+    /// The fixed titles of the app's errors: every `AppError::new` / `io` / `validation` / `step_failed`
+    /// in this crate whose title is written where it is called, and the named titles.
     fn fixed_titles() -> Vec<String> {
         let mut titles: Vec<String> = [
             crate::app::PROJECT_NOT_FOUND, crate::app::PROJECT_UNREADABLE, crate::app::PROJECT_NOT_A_PROJECT, crate::app::PROJECT_NOT_ACCEPTED,
             crate::app::MODEL_UNREADABLE, crate::app::MODEL_TOO_LARGE, crate::app::MODEL_CHANGED, crate::app::DMX_UNREADABLE, crate::app::GLTF_UNREADABLE,
-            crate::catalogs::EFFECTS_GAME_CHANGED, crate::catalogs::EFFECTS_NOT_LOADED, crate::clips::CLIPS_NO_GAME, crate::hero_tags::TAGS_NO_GAME,
+            crate::catalogs::EFFECTS_GAME_CHANGED, crate::catalogs::EFFECTS_NOT_LOADED, crate::catalogs::EFFECTS_UNREAD, crate::clips::CLIPS_NO_GAME, crate::hero_tags::TAGS_NO_GAME,
             crate::items::ITEMS_NO_GAME, crate::items::ITEMS_NOT_LOADED, crate::items::ITEMS_GAME_CHANGED,
             deadlock_components::map_pictures::MAP_NO_GAME, deadlock_components::map_pictures::MAP_TEXTURES_OFF,
             deadlock_components::map_pictures::SHEET_CHANGED, deadlock_components::map_pictures::UNKNOWN_PICTURE,
             crate::made_clips::MADE_NOT_A_ROW, crate::made_clips::MADE_NO_BLENDER, crate::taken_clips::TAKEN_NOT_A_ROW, crate::name_trace::NOT_OPENED,
-            crate::objects::OBJECTS_NO_GAME, crate::objects::OBJECTS_NO_BLENDER,
+            crate::objects::OBJECTS_NO_GAME, crate::objects::OBJECTS_NO_BLENDER, crate::preparation::BLENDER_NOT_STARTED, crate::preparation::NOT_BLENDER,
             deadlock_components::motion::UNSUPPORTED_SOURCE, deadlock_components::effect_trees::TREE_UNKNOWN, deadlock_components::ability_objects::NOT_OFFERED,
             deadlock_preparation::clip_making::ONLY_ANIMATION_FILES, deadlock_preparation::clip_making::NOT_MADE, deadlock_preparation::clip_making::SOURCE_MISSING,
             deadlock_preparation::ability_object::UNSUPPORTED_FILE, deadlock_preparation::ability_object::NOT_PREPARED,
+            deadlock_components::unread::GAME_ARCHIVE, deadlock_components::unread::INSTALLED_ARCHIVE,
             // Prepare, Analyze and Build show the project's own refusal as the title.
             deadlock_project::PROJECT_NAME_RULE,
             // Chosen in `From<CoreError>` (app.rs).
@@ -4247,6 +5207,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
         ]
         .map(str::to_string)
         .to_vec();
+        titles.extend(deadlock_components::row_names::KINDS.map(row_title));
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         for entry in std::fs::read_dir(&folder).unwrap() {
             let path = entry.unwrap().path();
@@ -4254,7 +5215,7 @@ Error: Loading "C:\files\shape.blend" failed: Failed to read blend file 'C:\file
             if !name.ends_with(".rs") || name.ends_with("_tests.rs") { continue; }
             let text = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
             let text = text.split("#[cfg(test)]\nmod tests").next().unwrap();
-            for call in ["AppError::new(", "AppError::io(", "AppError::validation("] {
+            for call in ["AppError::new(", "AppError::io(", "AppError::validation(", "AppError::step_failed(", "blender_step_failed("] {
                 for (at, _) in text.match_indices(call) {
                     let mut rest = text[at + call.len()..].trim_start();
                     // `new` names the kind first.

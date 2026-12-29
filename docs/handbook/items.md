@@ -8,27 +8,28 @@ changes: the chosen item's icon and name carry the mark **Every hero** (see
 They never go into your mod file: the app applies them on this PC in one items
 file of its own (see [Apply item changes](#apply-item-changes)).
 
-The first time, the tab is greyed under a notice that says so. Click **Turn on
+The first time, the tab is grayed under a notice that says so. Click **Turn on
 item changes** once: the notice is not shown again on this PC (**Settings →
 Show these notices again** shows it once more). A project that already has
 item changes opens without the notice and keeps them.
 
 ![The Items tab on Spirit with one item given a new icon](../images/handbook-items.png)
-*Items, Spirit: one item chosen, its game icon beside the new one, and the Item name field; above, the Apply item changes bar.*
+*Items, Spirit: one item chosen, its game icon beside the new one, and the field with its name; above, the Apply item changes bar.*
 
 ## Give an item a new icon
 
 1. On **Extras**, open **Items**.
 2. Pick a category: **Weapon**, **Vitality**, **Spirit**, **Legendary** or
    **Misc**. Or search with **Search items by new or game name…**.
-3. Click the item.
-4. Drop a PNG or JPG on the right, or click **Choose file**. A square picture
-   works best.
+3. Click the item. It opens on the left, beside the list.
+4. Drop a PNG or JPG there, or click **Choose file**. A square picture works
+   best.
 
 ## Rename an item
 
 1. Click the item.
-2. Type the new name in **Item name** (up to 32 characters).
+2. Type the new name in the field that holds the item's name (up to 32
+   characters).
 3. Press Enter or click **Save**. **Use the game's name** takes it back.
 
 Good to know:
@@ -69,6 +70,9 @@ new icon and name.
 
 > **If it goes wrong**
 >
-> - A name is refused: the message says which rule it breaks.
+> - A name is refused: the message says which rule it breaks. A seasonal item
+>   keeps the game's name; only its picture can be replaced.
+> - An item says **File not found**, **Not a picture** or **Changed by a game
+>   update**: see [When a change needs you](extras.md#when-a-change-needs-you).
 > - The guide has more in [Item icons](../MODEL_PREPARATION.md#item-icons) and
 >   [Item names](../MODEL_PREPARATION.md#item-names).

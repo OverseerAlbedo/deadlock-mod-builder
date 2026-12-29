@@ -181,8 +181,8 @@ pub fn compile_resource_forcing(
             if let Some(problem)=deadlock_model::modeldoc::diagnostic(&text){return Err(failure(format!("{problem}\n{}",tail(&text,2500))));}
             if !process.success{return Err(process.failure(compiler));}
             let errors=Regex::new(r"(?im)(?:\b[1-9]\d*\s+failed\b|^\s*(?:fatal error\b|error:|resource compile error:))").expect("constant regex");
-            if errors.is_match(&text){return Err(failure(format!("Resource compiler reported a failure for {}.\n{}",source.display(),tail(&text,2500))));}
-            if !output.is_file()||fs::metadata(output).map_err(|e|CoreError::io("Inspect compiled output",e))?.len()<16{return Err(failure(format!("Compiler produced no valid output for {}: {}",source.display(),output.display())));}
+            if errors.is_match(&text){return Err(failure(format!("Resource compiler reported a failure for {}.\n{}",safety::plain_path(source).display(),tail(&text,2500))));}
+            if !output.is_file()||fs::metadata(output).map_err(|e|CoreError::io("Inspect compiled output",e))?.len()<16{return Err(failure(format!("Compiler produced no valid output for {}: {}",safety::plain_path(source).display(),safety::plain_path(output).display())));}
             let raw=fs::read(output).map_err(|e|CoreError::io("Read compiled output",e))?;let layout=deadlock_vpk::resource_blocks(&raw).map_err(failure)?;
             if source.extension().is_some_and(|extension|extension=="vmdl")&&!layout.blocks.iter().any(|block|block.name=="DATA"){return Err(failure("Compiler output has no model DATA block."));}
             let refs=deadlock_vpk::resource_references(&raw).map_err(failure)?;
@@ -297,6 +297,39 @@ pub fn inspect_block(cli: &Path, resource: &Path, block: &str) -> Result<Command
 #[cfg(test)]
 mod path_tests {
     use super::*;
+
+    /// The compiler gets paths of up to 259 characters, without the mark: a source and its output of 258
+    /// (`content` for `game`, `_c`). Nothing longer reaches it.
+    #[cfg(windows)]
+    #[test]
+    fn the_compiler_is_handed_paths_of_up_to_259_characters() {
+        struct Asked(std::sync::Mutex<Vec<CommandSpec>>);
+        impl ToolExecutor for Asked {
+            fn run(&self, command: &CommandSpec) -> Result<ProcessResult> {
+                self.0.lock().unwrap().push(command.clone());
+                Err(failure("asked"))
+            }
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let root = safety::resolve_path(temp.path()).unwrap();
+        let compiler = root.join("resourcecompiler.exe");
+        fs::write(&compiler, b"x").unwrap();
+        let asked = Asked(Default::default());
+        let clock = TimingRecorder::new("paths");
+        let plain = |path: &Path| safety::plain_path(path).as_os_str().len();
+        let head = plain(&root.join("content/citadel_addons/dmb_0011223344556677_model/x.vmdl")) - 1;
+        let mut errors = vec![];
+        for length in [256, 259, 260] {
+            let name = "w".repeat(length - head);
+            let source = root.join(format!(r"content\citadel_addons\dmb_0011223344556677_model\{name}.vmdl"));
+            let output = root.join(format!(r"game\citadel_addons\dmb_0011223344556677_model\{name}.vmdl_c"));
+            assert_eq!((plain(&source), plain(&output)), (length, length - 1));
+            errors.push(compile_resource(&asked, &compiler, &source, &output, Some(&root), &clock, None, &CancellationToken::new()).unwrap_err().to_string());
+        }
+        let sources: Vec<usize> = asked.0.lock().unwrap().iter().map(|spec| spec.args.iter().map(|arg| arg.to_string_lossy().into_owned()).find(|arg| arg.ends_with(".vmdl")).unwrap()).map(|arg| { assert!(!arg.starts_with(r"\\?\")); arg.len() }).collect();
+        assert_eq!(sources, [256, 259]);
+        assert!(errors[2].contains("260 UTF-16 code units"), "{errors:?}");
+    }
 
     #[test]
     fn windows_cli_paths_keep_spaces_unicode_and_unc_identity() {

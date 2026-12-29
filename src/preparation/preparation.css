@@ -37,8 +37,6 @@
 .prep-inspection-details { flex: 1; min-width: 250px; font-size: 12px; color: var(--secondary); }
 .prep-workspace summary { min-height: 42px; padding: 10px 0; }
 .prep-inspection-details > summary { display: flex; align-items: center; gap: 8px; color: var(--secondary); }
-.prep-inspection-details > summary::before { content: '+'; width: 16px; font-size: 18px; color: hsl(calc(var(--hue) + 12) 10% calc(var(--shade-flip) + var(--shade-sign) * 60%)); }
-.prep-inspection-details[open] > summary::before { content: '−'; }
 .prep-inspection-details pre { overflow: auto; max-height: 360px; max-width: 100%; }
 .prep-inspection-details li { margin: 10px 0; }
 /* Bone weights without their skeleton (MissingSkeletonNotice): the field checks' warning colours. */
@@ -192,6 +190,14 @@
 .prep-weapon-stats { font-size: 12px; }
 .prep-workspace .prep-done { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 16px; align-items: center; border-color: var(--ok-border); background: var(--ok-faint); }
 .prep-workspace .prep-done p { margin: 4px 0 0; }
+.prep-file-changed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 10px; }
+.prep-file-note { margin: 0 0 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
+#prep-check-missing { margin-bottom: 16px; }
+#weapons > p + .row { margin-top: 14px; }
+/* The mark stays before the first line of a text that wraps; the button goes under it where both do not fit. */
+.prep-file-changed-text { display: flex; align-items: flex-start; gap: 8px; min-width: 0; max-width: 100%; line-height: 20px; }
+.prep-file-changed-text > svg { flex: none; margin-top: 2px; color: var(--accent-strong); }
+.prep-file-changed-line { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
 @media (max-width: 900px) { .prep-workspace .prep-done { grid-template-columns: auto minmax(0,1fr); } .prep-workspace .prep-done .row { grid-column: 1 / -1; } }
 .weapons-step { margin-bottom: 20px; }
 .weapons-step > .prep-workspace { padding-bottom: 0; }
@@ -223,3 +229,5 @@
 .prep-earlier-badge { margin-left: 6px; color: var(--warn-text); border-color: rgba(var(--warn-rgb), .45); background: rgba(var(--warn-rgb), .1); }
 .prep-earlier-lines { margin: 6px 0 0; padding-left: 20px; }
 .prep-earlier-lines li { margin: 2px 0; }
+/* A label of the gun view's toolbar never parts from its buttons. */
+.prep-weapon-view-group { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 5px; }

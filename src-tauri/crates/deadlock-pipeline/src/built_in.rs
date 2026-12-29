@@ -26,6 +26,7 @@
 use crate::carried::{body_groups, filter_keeps};
 use crate::invalid;
 use deadlock_core::{safety, text::casefold, CancellationToken, CoreError, Result};
+use deadlock_components::unread;
 use deadlock_dmx::{Dmx, Value as DValue};
 use deadlock_model::{lod_base, Analysis, Piece};
 use deadlock_resource::text::{field_edit, Document, Edit, Node};
@@ -657,7 +658,13 @@ fn find_in(document: &Document, nodes: &[(String, String, Vec<Mesh>)], graph: Op
 /// and unreadable meshes find no pieces, each with a note.
 pub fn analyze(base: &Path, text: &str, pak: Option<&Path>, compiled: Option<&[u8]>, gun_bones: &BTreeSet<String>, cancel: &CancellationToken) -> Result<(Pieces, Vec<String>)> {
     let graph = match (pak, compiled) {
-        (Some(pak), Some(compiled)) => match deadlock_vpk::Vpk::open(pak).map_err(crate::vpk_error).and_then(|archive| graph_bones(&archive, compiled, cancel)) {
+        (Some(pak), Some(compiled)) => match deadlock_vpk::Vpk::open(pak).inspect_err(|_| unread::note()).map_err(crate::vpk_error).and_then(|archive| {
+            let graph = graph_bones(&archive, compiled, cancel);
+            if archive.unread() > 0 {
+                unread::note();
+            }
+            graph
+        }) {
             Ok(graph) => Some(graph),
             Err(CoreError::Cancelled) => return Err(CoreError::Cancelled),
             Err(_) => None,
@@ -1311,6 +1318,19 @@ pub fn check_kept(compiled: &BTreeMap<String, CompiledMesh>, kept: &[KeptMesh]) 
 mod tests {
     use super::*;
     const HEADER: &str = "<!-- kv3 encoding:text:version{e21c7f3c-8a33-41c5-9977-a76d3a32aa0d} format:modeldoc29:version{3cec427c-1b0e-4d48-a90a-0436f33a6041} -->\n";
+    /// The game's package held by another program: no pieces are refused, and the read is counted.
+    #[cfg(windows)]
+    #[test]
+    fn a_package_that_cannot_be_opened_is_counted_as_unread() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let pak = dir.path().join("pak01_dir.vpk");
+        std::fs::write(&pak, b"").unwrap();
+        let _held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&pak).unwrap();
+        let since = unread::Since::now(None);
+        analyze(dir.path(), "", Some(&pak), Some(&[]), &BTreeSet::new(), &CancellationToken::new()).unwrap();
+        assert_eq!(since.count(None), 1);
+    }
     fn found(id: &str, own: &[&str], weapon: bool) -> Found {
         Found {
             piece: Piece { id: id.into(), label: id.into(), vertices: 40, faces: 30, materials: vec!["models/sample/gun.vmat".into()], weapon, gun_replaced: false, held: false, on_body: false },

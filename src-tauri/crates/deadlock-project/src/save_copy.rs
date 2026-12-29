@@ -1,6 +1,7 @@
 //! "Save as…" to another file: a copy of the project with its own project id.
 //!
-//! The copy is for the same hero, so it keeps every choice of the project. It does not share
+//! The copy is for the same hero, so it keeps every choice of the project (a linked gun project
+//! is the one exception: `leave_gun_projects` keeps the gun model choice, not the link). It does not share
 //! the project's prepared files: they live in the project's own workspace folder, which is
 //! named by its id, and every path into that folder is cleared (the prepared model, its
 //! reports and textures, the hero's extracted files), so the copy is prepared again in its own
@@ -35,6 +36,27 @@ pub fn in_project_folder(path: &str, id: &str) -> bool {
             Component::Normal(name) => name.to_str().is_some_and(|name| name.eq_ignore_ascii_case(id)),
             _ => false,
         })
+}
+
+/// Leaves behind the gun projects the copy's equipment links (`equipment.variants[].project` of a
+/// row whose model `is_gun`): they belong to the first project (Prepare model → Gun makes one
+/// beside its file, as `<name>.gun-<model>.dmb.json`, and prepares and saves over the linked
+/// one), so a copy keeping the link would change the first project's gun. The row keeps which
+/// gun model it replaces, without the link and unticked, so the copy's build neither stops on
+/// it nor uses the first project's gun; the gun is made again in the copy, as its model,
+/// ability objects and made clips are. An alternate form of another kind stays linked (nothing
+/// in the copy writes to it). Returns whether a link was left behind.
+pub fn leave_gun_projects(project: &mut Project, is_gun: impl Fn(&str) -> bool) -> bool {
+    let mut left = false;
+    let rows = project.customization.equipment.as_mut().and_then(|equipment| equipment.variants.as_mut());
+    for row in rows.into_iter().flatten() {
+        if row.project.as_deref().is_some_and(|path| !path.is_empty()) && is_gun(row.model.as_deref().unwrap_or_default()) {
+            row.project = None;
+            row.enabled = Some(false);
+            left = true;
+        }
+    }
+    left
 }
 
 /// The copy of `source` that Save as writes to another file. `original_source`: the user's own

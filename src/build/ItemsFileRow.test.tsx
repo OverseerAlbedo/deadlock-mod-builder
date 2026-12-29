@@ -4,6 +4,9 @@ import type { InstalledMod, ItemsCheck } from '../models';
 import { resetHeroTags } from './heroTagsCheck';
 import { refreshItemsFile, resetItemsFile } from './itemsFileCheck';
 import { forceItemsFile } from './itemsFileSwitch';
+import { MIRROR_KEY, setLanguage } from '../i18n';
+import { gameFileHeld, HELD_CHINESE, HELD_DETAILS, HELD_STEPS, HELD_STEPS_CHINESE } from '../extras/gameFileHeld';
+import { EFFECTS_UNREAD } from '../extras/effectTypes';
 import { forgetItemsFileCatalog } from './ItemsFileRow';
 import { setResetGap } from './resetQuestions';
 import { InstalledMods } from './InstalledMods';
@@ -18,7 +21,7 @@ const api = vi.hoisted(() => ({
 /** How many reset questions were answered (each answer is logged, after the question). */
 const answered = () => api.logResetQuestion.mock.calls.filter(call => call[2] !== 'asked').length;
 const dialog = vi.hoisted(() => ({ ask: vi.fn(), save: vi.fn() }));
-vi.mock('../api', () => ({ api }));
+vi.mock('../api', async original => ({ ...await original<typeof import('../api')>(), api }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ ask: dialog.ask, save: dialog.save, open: vi.fn() }));
 
 const ADDONS = 'G:\\Deadlock\\game\\citadel\\addons\\';
@@ -65,6 +68,49 @@ describe('Installed mods: the app’s items file', () => {
     expect(screen.getAllByText('pak99_dir.vpk')).toHaveLength(1);
     // Up to date: nothing to apply, so its Apply is not the emphasised button.
     expect(within(row).getByRole('button', { name: 'Apply item changes' })).not.toHaveClass('primary');
+  });
+
+  it('says why it could not be checked while game files cannot be read, in both languages', async () => {
+    api.checkItemsFile.mockResolvedValue({ ...CHECK, state: 'unknown', reasons: [], doubt: `${EFFECTS_UNREAD}. The app's items file was left as it is.` });
+    const row = await opened();
+    expect(within(row).getByText('Not checked')).toBeVisible();
+    const page = document.body;
+    expect(page).toHaveTextContent('The items file could not be checked: Some of the game’s files could not be read, for example because the game is being updated. The app’s items file was left as it is.');
+    expect(page).not.toHaveTextContent(/Deadlock was updated after|Up to date/);
+    await act(async () => { await setLanguage('zh-CN'); });
+    try { expect(page).toHaveTextContent(HELD_CHINESE); expect(page).not.toHaveTextContent(/could not be read|left as it is/); }
+    finally { await act(async () => { await setLanguage('en'); }); localStorage.removeItem(MIRROR_KEY); }
+  });
+
+  it('a refused Apply is a failure with what to do, also while the file is out of date', async () => {
+    api.checkItemsFile.mockResolvedValue({ ...CHECK, state: 'out_of_line', reasons: [{ kind: 'missing_or_changed' }] });
+    api.rewriteItemsFile.mockResolvedValue(`Item changes are not applied: ${EFFECTS_UNREAD}. The app's items file was left as it is.`);
+    const row = await opened();
+    fireEvent.click(within(row).getByRole('button', { name: 'Apply item changes' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The item changes are not applied yet. Some of the game’s files could not be read');
+    expect(screen.getByText(HELD_STEPS[0])).toBeVisible();
+    expect(document.querySelector('.ok-text')).toBeNull();
+    // Another reason stands as the backend gives it, after the same first sentence, without these steps.
+    api.rewriteItemsFile.mockResolvedValue('Item changes are not applied: The disk is full.');
+    await waitFor(() => expect(within(row).getByRole('button', { name: 'Apply item changes' })).toBeEnabled());
+    fireEvent.click(within(row).getByRole('button', { name: 'Apply item changes' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The item changes are not applied yet. The disk is full.'));
+    expect(screen.queryByText(HELD_STEPS[0])).toBeNull();
+  });
+
+  it('an item pack that could not be made says why and what to do, in both languages', async () => {
+    api.makeItemPack.mockRejectedValue(gameFileHeld());
+    dialog.save.mockResolvedValue('pak50_dir.vpk');
+    const row = await opened();
+    fireEvent.click(within(row).getByRole('button', { name: /^Make an item pack/ }));
+    fireEvent.click(within(await screen.findByRole('group', { name: /^Make an item pack/ })).getAllByRole('button')[0]);
+    expect(await screen.findByRole('alert')).toHaveTextContent(EFFECTS_UNREAD);
+    for (const step of HELD_STEPS) expect(screen.getByText(step)).toBeVisible();
+    expect(document.querySelector('.ok-text')).toBeNull();
+    expect(screen.getByRole('alert').parentElement).not.toHaveTextContent(HELD_DETAILS);
+    await act(async () => { await setLanguage('zh-CN'); });
+    try { expect(screen.getByRole('alert')).toHaveTextContent(HELD_CHINESE); for (const step of HELD_STEPS_CHINESE) expect(screen.getByText(step)).toBeVisible(); }
+    finally { await act(async () => { await setLanguage('en'); }); localStorage.removeItem(MIRROR_KEY); }
   });
 
   it('emphasises its Apply only while there is something to apply', async () => {
@@ -118,6 +164,19 @@ describe('Installed mods: the app’s items file', () => {
     const table = await screen.findByRole('table');
     expect(await within(within(table).getAllByRole('row')[1]).findByText('Sample Rounds')).toBeVisible();
     expect(api.itemCatalog).toHaveBeenCalledTimes(2);
+  });
+
+  it('names an item that an earlier read lacked, once Details opens again', async () => {
+    api.itemCatalog.mockResolvedValueOnce({ ...CATALOG, items: [] }).mockResolvedValueOnce({ ...CATALOG, items: [] }).mockResolvedValue(CATALOG);
+    const row = await opened();
+    const details = () => within(row).getByRole('button', { name: /Details/ });
+    fireEvent.click(details());
+    await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')[1]).toHaveTextContent('sample_rounds'));
+    await waitFor(() => expect(api.itemCatalog).toHaveBeenCalledTimes(2));
+    fireEvent.click(details());
+    await waitFor(() => expect(screen.queryByRole('table')).toBeNull());
+    fireEvent.click(details());
+    await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')[1]).toHaveTextContent('Sample Rounds'));
   });
 
   it('asks the second question with the verb for one change', async () => {

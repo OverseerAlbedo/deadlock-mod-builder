@@ -16,7 +16,7 @@ const COLORS_UNKNOWN = "The colors of this project's hero cannot be set: no enab
 
 describe('why a hero’s tags, colors or name area cannot be set', () => {
   it('are the sentences Rust writes, and the page’s own constants are among them', () => {
-    expect(missingInRust(HERO_REASONS, ['src-tauri/crates/deadlock-components/src/hero_tags.rs'])).toEqual([]);
+    expect(missingInRust(HERO_REASONS, ['src-tauri/crates/deadlock-components/src/hero_tags.rs', 'src-tauri/crates/deadlock-components/src/unread.rs'])).toEqual([]);
     for (const reason of [KEYS_NO_DEFINITIONS, KEYS_NOT_LOADED, KEYS_DISABLED, KEYS_NOT_THREE, KEYS_DIFFERENT, TEXT_MISSING, COLORS_UNKNOWN]) {
       expect(HERO_REASONS).toContain(reason);
     }

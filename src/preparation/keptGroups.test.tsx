@@ -30,6 +30,15 @@ describe('Name stems of groups', () => {
 });
 
 describe('Kept groups count and families on the Moving parts tab', () => {
+  it('lists parts named with a side after the number as one family a side, and unticks that side only', () => {
+    const spy = vi.fn();
+    const sleeve = (side: string) => Array.from({length: FAMILY_ROW_MIN}, (_, i) => group(`Sleeve${i}_0.${side}`, 'chest'));
+    const sleeves = [...sleeve('L'), ...sleeve('R')];
+    render(<PhysicsBoneChoices groups={sleeves} options={{...all, physics_roots: sleeves.map(g => g.root)}} busy={false} change={spy}/>);
+    fireEvent.click(screen.getByRole('button', {name: 'Untick all Sleeve.R groups on chest'}));
+    expect(screen.getByRole('button', {name: 'Untick all Sleeve.L groups on chest'})).toBeEnabled();
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({physics_roots: sleeve('L').map(g => g.root), reviewed: false}));
+  });
   it('counts the kept groups against the limit of automatic motion, as a warning over it that disables nothing', () => {
     const over = groups.length - MAX_KEPT_GROUPS;
     render(<Harness/>);

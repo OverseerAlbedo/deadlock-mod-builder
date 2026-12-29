@@ -61,7 +61,7 @@ describe('A file with bone weights but no skeleton',()=>{
   }
   it('repeats the note at the top of Body roles in Unrigged humanoid mode',async()=>{
     native.preparationInspect.mockResolvedValue(unrigged(gap));
-    render(<Harness/>);await check();
+    render(<Harness/>);await check();fireEvent.click(screen.getByRole('tab',{name:/Body roles/}));
     const roles=screen.getByRole('tabpanel',{name:/Body roles/});
     expect(within(roles).getByRole('note',{name:'No skeleton in this file'})).toBeVisible();
     expect(within(roles).getByLabelText('pelvis landmark X')).toBeVisible();

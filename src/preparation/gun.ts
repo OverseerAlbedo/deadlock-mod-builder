@@ -1,6 +1,6 @@
 // i18n-area: prepare
 import { t, tp } from '../i18n';
-import type { Hand, PreparationAnalysis, Shape, Vec3, WeaponCandidate, WeaponChoice, WeaponHand, WeaponReference } from './models';
+import type { Hand, PreparationAnalysis, PreparationOptions, Shape, Vec3, WeaponCandidate, WeaponChoice, WeaponHand, WeaponReference } from './models';
 
 /** How the hero carries its gun, as the Gun tab explains it. */
 /** in_body: the hero's weapon is part of its body mesh (kept beside your model; nothing to fit to). */
@@ -94,6 +94,33 @@ export function nudge(current:Adjustments,change:Nudge):Adjustments{
 /** The choice with one hand's adjustments replaced. */
 export function withAdjustments(choice:WeaponChoice,hand:Hand,values:Adjustments):WeaponChoice{
   return hand==='left'?{...choice,left:{...choice.left,...values}}:{...choice,...values};
+}
+
+/** The choice without any hand's adjustments: two choices equal in this differ at most in where and how a gun is held. */
+export function withoutAdjustments(choice:WeaponChoice|undefined):WeaponChoice{
+  return trimmed(choice??{},()=>true);
+}
+/** The choice as the conversion reads it: an adjustment at its starting value (a gun moved and moved back) is left out,
+ * the same as one never made, and so are the automatic skinning and no chosen bone. */
+export function settledChoice(choice:WeaponChoice):WeaponChoice{
+  const {skin,bone,...rest}=trimmed(choice,value=>Array.isArray(value)&&value.every(v=>v===0));
+  return {...rest,...(skin&&skin!=='auto'?{skin}:{}),...(bone?{bone}:{})};
+}
+/** The options with the automatic gun skinning, where Rigid on the main weapon bone is chosen: a gun that follows one bone by
+ * itself is prepared the same with either, which only the saved-model check knows. */
+export const withAutomaticSkin=(options:PreparationOptions):PreparationOptions|null=>options.weapon?.skin==='rigid'&&!options.weapon.bone?{...options,weapon:{...options.weapon,skin:'auto'}}:null;
+/** Leaves out both hands' adjustments that are at their starting value or that `drop` names, and a left hand with nothing left. */
+function trimmed(choice:WeaponChoice,drop:(value:unknown)=>boolean):WeaponChoice{
+  const start={flip:false,roll:0,pitch:0,yaw:0,scale:1,offset:null} as const;
+  const trim=<T extends WeaponChoice|WeaponHand>(hand:T):T=>{const rest={...hand};for(const key of Object.keys(start) as (keyof typeof start)[])if(rest[key]===start[key]||drop(rest[key]))delete rest[key];return rest;};
+  const {left,...right}=choice,other=trim(left??{});
+  return {...trim(right),...(Object.keys(other).length?{left:other}:{})};
+}
+
+/** One click of a beginner control for one hand, or for both guns at once (each in its own hand's
+ * frame). The buttons and the drag handles of the gun view both write through it. */
+export function nudgeHands(choice:WeaponChoice,hand:Hand|'both',change:Nudge):WeaponChoice{
+  return (hand==='both'?['right','left'] as Hand[]:[hand]).reduce((next,h)=>withAdjustments(next,h,nudge(adjustments(next,h),change)),choice);
 }
 
 /** Whether any hand has been moved, turned, tilted, flipped or resized. */

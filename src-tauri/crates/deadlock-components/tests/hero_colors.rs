@@ -305,6 +305,14 @@ fn hero_colors_stay_a_separate_mode_and_shared_materials_need_confirmation() {
     stale.original_sha256 = Some("0".repeat(64));
     let error = service.compile(&colors_project(vec![stale]), &output).unwrap_err().to_string();
     assert!(error.contains("changed since you chose it"), "{error}");
+    // Kept for the material as the game has it now.
+    let mut kept = black(SHARED);
+    kept.allow_shared = Some(true);
+    kept.original_sha256 = Some("0".repeat(64));
+    let error = service.compile(&colors_project(vec![kept.clone()]), &output).unwrap_err().to_string();
+    assert!(error.contains("changed since you chose it"), "{error}");
+    kept.original_sha256 = Some(receipt.materials.entries[0].original_sha256.clone());
+    assert_eq!(service.compile(&colors_project(vec![kept]), &output).unwrap().unwrap().materials.entries[0].target, receipt.materials.entries[0].target);
     let mut paused = colors_project(vec![black(BODY)]);
     paused.customization.hero_materials.as_mut().unwrap().enabled = Some(false);
     assert!(service.compile(&paused, &output).is_err(), "nothing selected for an asset-only project");

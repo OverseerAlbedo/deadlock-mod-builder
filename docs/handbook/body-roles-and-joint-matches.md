@@ -3,8 +3,9 @@
 These two tabs say where each bone of your model goes on the hero's skeleton.
 The app fills them in by itself. Most of the time you never open them.
 
-In Simple mode they show only when something needs your choice, or after you
-click **Edit matches**. In Expert mode they are always there.
+They are the boxes under **Found automatically**. In Simple mode they show only
+when something needs your choice, or after you click **Edit matches**. In Expert
+mode they are always there.
 
 ## Body roles
 
@@ -12,7 +13,7 @@ A body role is one of 17 joints every humanoid has: **Pelvis / hips**,
 **Lower spine**, **Chest**, **Neck**, **Head**, and for each side the upper
 arm, forearm, hand, thigh, shin and foot.
 
-The table has three columns:
+The table goes by body region and has three columns:
 
 - **Joint**: the body joint.
 - **Bone in your model**: the bone of your model that is this joint.
@@ -24,7 +25,7 @@ To change one:
 2. Pick another bone in **Bone in your model**.
 3. The joint's match changes with it.
 
-**Show body region** shows only **Torso & head**, **Arms & hands** or
+The boxes above the table show only **Torso & head**, **Arms & hands** or
 **Legs & feet**. A red line says when one bone has two roles.
 
 ![The Body roles tab beside the Joint check view with one joint selected](../images/handbook-body-roles.png)
@@ -39,7 +40,7 @@ Your model has more bones than the 17 body joints: fingers, twist bones,
 helpers. **Joint matches** says where each of them goes. Every bone that moves
 part of the mesh needs a target before the model can be converted.
 
-The quick ways:
+The quick ways, under **Quick fixes**:
 
 - **Follow pelvis, keep offset**: every remaining pelvis suggestion in one
   click.
@@ -48,12 +49,14 @@ The quick ways:
 
 One bone at a time:
 
-1. Pick **Needs a match** under **Show** to see only the open ones.
+1. Pick **Needs a match** above the list to see only the open ones, or type in
+   the field **Name or label**.
 2. Click a bone's name to see it in 3D.
 3. Choose its target in the list, or click **Use proposed …**.
 
-Several at once: tick the bones (or **Select filtered bones**), choose
-**Target for selected bones**, then click **Assign … to … selected bones**.
+Many bones in one go: tick the bones (or click **Select filtered bones**), pick
+a joint in **Choose a shared target…** in the row **Several at once**, then
+click **Assign … to … selected bones**.
 
 A bone that "follows" a joint moves with that joint and keeps its place. Its
 own separate movement (a cloth helper swinging, for example) is not kept.
@@ -78,8 +81,8 @@ model also refreshes them by itself before it converts.
 
 ## Mapping presets (Expert)
 
-After a check that passes, **Save mapping preset** on **Fit & review** saves
-your matches. The next time the same rig is prepared for the same hero, the app
+After a check that passes, **Save mapping preset** in the bar at the bottom
+saves your matches. The next time the same rig is prepared for the same hero, the app
 offers them by itself. A preset saved in version 0.14.6 with **Move the whole
 character up or down** and the legs on the hero's joints, a pair that can no
 longer be chosen, loads its matches; the project keeps its own **Feet on the

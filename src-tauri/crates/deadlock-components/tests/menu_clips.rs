@@ -333,12 +333,12 @@ fn the_hero_s_own_map_finds_its_prop_after_another_or_in_another_folder() {
     assert_eq!(motion::portrait_view(&stranger, hero), None, "no prop of the hero");
 }
 
-/// The view's second way through the game's folders: only when no map shows
-/// the hero's model, the map its own definition names, read beside the
-/// archive; the selection camera (which decides built bytes) keeps to the
-/// first way. A map that shows the model keeps its view.
+/// The second way through the game's folders: only when no map shows the
+/// hero's model, the map its own definition names, read beside the archive.
+/// The camera a pose is turned to and the view the hero is drawn from are
+/// always those of the same prop. A map that shows the model comes first.
 #[test]
-fn the_selection_view_falls_back_to_the_map_the_hero_s_definition_names() {
+fn the_selection_camera_and_view_fall_back_to_the_map_the_hero_s_definition_names() {
     use menu_map::{entity, resource, write_map};
     let hero = "models/heroes_wip/test/test.vmdl";
     let dir = tempfile::tempdir().unwrap();
@@ -354,13 +354,58 @@ fn the_selection_view_falls_back_to_the_map_the_hero_s_definition_names() {
     write_map(dir.path(), "testmap", &[entity("prop_dynamic", "models/heroes_wip/test/test_bird.vmdl", [400., 0., 0.], 0.), entity("prop_dynamic", "models/heroes_staging/test_v2/test.vmdl", [1., 1., 0.], 0.), camera()]);
     let view = motion::selection_view_of(&archive, hero).expect("the map the definition names");
     assert!(near(view.position, [0., 50., 60.]) && view.fov == 55., "{view:?}");
-    assert_eq!(motion::selection_camera_of(&archive, hero), None, "the camera keeps to the first way");
-    assert_eq!(motion::selection_view_of(&archive, "models/heroes_wip/other/other.vmdl"), None, "another hero's prop is not taken");
+    let turned_to = motion::selection_camera_of(&archive, hero).expect("the same camera");
+    assert!(near(turned_to, view.position), "{turned_to:?} against {view:?}");
+    let other = "models/heroes_wip/other/other.vmdl";
+    assert_eq!((motion::selection_camera_of(&archive, other), motion::selection_view_of(&archive, other)), (None, None), "another hero's prop is not taken");
     // A map that shows the model itself comes first, whatever the definition names.
     write_map(dir.path(), "aaa", &[entity("prop_dynamic", hero, [1., 1., 0.], 0.), entity("point_camera", "", [1., 31., 60.], 270.).with("FOV", "40")]);
     let first = motion::selection_view_of(&archive, hero).expect("the hero's map");
     assert!(near(first.position, [0., 30., 60.]) && first.fov == 40., "{first:?}");
-    assert!(motion::selection_camera_of(&archive, hero).is_some());
+    assert!(near(motion::selection_camera_of(&archive, hero).expect("the hero's map"), first.position));
+    // Its camera without a field of view: the turn has it, and no view is drawn from another map's.
+    std::fs::remove_file(dir.path().join("maps/ui/hero_prefabs/aaa.vpk")).unwrap();
+    write_map(dir.path(), "aaa", &[entity("prop_dynamic", hero, [1., 1., 0.], 0.), entity("point_camera", "", [1., 31., 60.], 270.)]);
+    assert!(near(motion::selection_camera_of(&archive, hero).expect("the hero's map"), [0., 30., 60.]));
+    assert_eq!(motion::selection_view_of(&archive, hero), None);
+}
+
+/// A map the hero's own definition names is one of the game's files: when it is not there, the
+/// camera and the view count it as unread. A hero without a definition, or one whose map is there
+/// and shows no hero, has no camera and nothing is counted.
+#[test]
+fn a_selection_map_the_hero_s_definition_names_is_counted_when_it_is_gone() {
+    use deadlock_components::unread::Since;
+    use menu_map::{entity, resource, write_map};
+    let hero = "models/heroes_wip/test/test.vmdl";
+    let other = "models/heroes_wip/other/other.vmdl";
+    let dir = tempfile::tempdir().unwrap();
+    let tree = dir.path().join("tree");
+    let doc = definitions(&[("hero_test", hero, Some("maps/ui/hero_prefabs/TestMap.vmap"), false), ("hero_other", other, None, false)]);
+    std::fs::create_dir_all(tree.join("scripts")).unwrap();
+    std::fs::write(tree.join("scripts/heroes.vdata_c"), resource(&doc)).unwrap();
+    let pak = dir.path().join("game_dir.vpk");
+    deadlock_vpk::write_vpk(&tree, &["scripts/heroes.vdata_c".to_string()], &pak, None, 2, &mut || Ok(())).unwrap();
+    let archive = deadlock_vpk::Vpk::open(&pak).unwrap();
+    let asked = |model: &str| {
+        let since = Since::now(Some(&archive));
+        let camera = motion::selection_camera_of(&archive, model);
+        let for_camera = since.count(Some(&archive));
+        let since = Since::now(Some(&archive));
+        let view = motion::selection_view_of(&archive, model);
+        (camera.is_some(), for_camera > 0, view.is_some(), since.count(Some(&archive)) > 0)
+    };
+    assert_eq!(asked(hero), (false, true, false, true), "no maps folder");
+    let camera = || entity("point_camera", "", [1., 51., 60.], 270.).with("FOV", "55");
+    write_map(dir.path(), "another", &[entity("prop_dynamic", other, [0.; 3], 0.), camera()]);
+    assert_eq!(asked(hero), (false, true, false, true), "only another hero's map");
+    assert_eq!(asked("models/heroes_wip/none/none.vmdl"), (false, false, false, false), "no definition");
+    write_map(dir.path(), "testmap", &[entity("prop_dynamic", hero, [1., 1., 0.], 0.), camera()]);
+    assert_eq!(asked(hero), (true, false, true, false));
+    std::fs::remove_file(dir.path().join("maps/ui/hero_prefabs/testmap.vpk")).unwrap();
+    assert_eq!(asked(hero), (false, true, false, true), "gone again");
+    write_map(dir.path(), "testmap", &[camera()]);
+    assert_eq!(asked(hero), (false, false, false, false), "a map without the hero is read, not missing");
 }
 
 /// The installed game (`DMB_PAK`): every roster hero's selection camera, as
@@ -393,6 +438,11 @@ fn the_game_s_selection_cameras_are_read_from_its_maps() {
         }
     }
     println!("{found} heroes with a selection camera; none for {missing:?}; no view for {no_view:?}");
+    let since = deadlock_components::unread::Since::now(Some(&archive));
+    for hero in deadlock_components::heroes::roster().unwrap() {
+        let _ = (motion::selection_camera_of(&archive, &hero.path), motion::selection_view_of(&archive, &hero.path));
+    }
+    assert_eq!(since.count(Some(&archive)), 0, "a map a hero's definition names is not there");
     assert!(found > 40);
     assert!(no_view.is_empty(), "every roster hero has a view: {no_view:?}");
 }

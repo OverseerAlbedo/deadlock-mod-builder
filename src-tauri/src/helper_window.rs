@@ -283,11 +283,14 @@ mod crate_rules {
         }
     }
 
-    /// The crate root says `deny`, not `forbid`, so that this one module can
-    /// talk to Win32. This keeps that exception from spreading. The search
+    /// The crate root says `deny`, not `forbid`, so that two modules can do
+    /// what needs it: this one talks to Win32, `out_of_memory` passes the
+    /// calls of the app's allocator on to the system's. This keeps those
+    /// exceptions from spreading. The search
     /// words are put together at run time so this file does not contain them.
     #[test]
-    fn only_the_helper_window_module_may_use_unsafe_code() {
+    fn only_the_helper_window_and_out_of_memory_modules_may_use_unsafe_code() {
+        const MODULES: [&str; 2] = ["helper_window", "out_of_memory"];
         let word = ["un", "safe"].concat();
         let allow = format!("allow({word}_code)");
         let deny = format!("#![deny({word}_code)]");
@@ -308,23 +311,24 @@ mod crate_rules {
                     allows.push((name.clone(), index));
                 }
                 let code = line.trim_start();
-                if name != "helper_window.rs" && !code.starts_with("//") && uses.iter().any(|use_| code.contains(use_)) {
+                if !MODULES.iter().any(|module| name == format!("{module}.rs")) && !code.starts_with("//") && uses.iter().any(|use_| code.contains(use_)) {
                     used.push(format!("{name}:{}: {code}", index + 1));
                 }
             }
         }
-        assert!(used.is_empty(), "code outside helper_window.rs uses {word}: {used:#?}");
-        assert_eq!(allows.len(), 1, "{allow} must appear exactly once, found at {allows:?}");
-        let (file, index) = &allows[0];
-        assert_eq!(file, "lib.rs", "{allow} is only allowed in lib.rs");
+        assert!(used.is_empty(), "code outside {MODULES:?} uses {word}: {used:#?}");
+        assert_eq!(allows.len(), MODULES.len(), "{allow} must appear exactly once for each of {MODULES:?}, found at {allows:?}");
+        assert!(allows.iter().all(|(file, _)| file == "lib.rs"), "{allow} is only allowed in lib.rs");
 
         let lib = std::fs::read_to_string(root.join("lib.rs")).expect("lib.rs readable");
         let lines: Vec<&str> = lib.lines().collect();
-        assert_eq!(
-            lines.get(index + 1).map(|line| line.trim()),
-            Some("pub mod helper_window;"),
-            "{allow} must sit directly above `pub mod helper_window;`"
-        );
+        for ((_, index), module) in allows.iter().zip(MODULES) {
+            assert_eq!(
+                lines.get(index + 1).map(|line| line.trim()),
+                Some(format!("pub mod {module};").as_str()),
+                "{allow} must sit directly above `pub mod {module};`"
+            );
+        }
         assert!(lines.iter().any(|line| line.trim() == deny), "lib.rs must keep {deny}");
     }
 }

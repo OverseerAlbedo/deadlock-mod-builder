@@ -25,7 +25,7 @@
 use crate::effect_colors::{LeftOut, TreeEditExt};
 use crate::effect_trees::{self, TreeFiles};
 use crate::resources::{self, ResourceKind};
-use crate::{CancellationToken, Result, fail, read, read_file, sha};
+use crate::{CancellationToken, CoreError, Result, fail, read, read_file, sha};
 use deadlock_core::{safety, text::casefold};
 use deadlock_project::effect_edit::{EffectEditRow, TreeEdit};
 use deadlock_vpk::Vpk;
@@ -380,6 +380,10 @@ pub fn verify_compiled(archive: &Vpk, receipt: &EffectEditReceipt, game: &Path, 
     Ok(())
 }
 
+/// Why the edits could not be made again as the build made them.
+fn not_again(error: CoreError, cancel: &CancellationToken) -> CoreError {
+    if error.to_string().contains(EFFECT_NOT_IN_GAME) { error } else { cancel.cancelled_or(fail(format!("{EFFECT_CHANGED}: {error}"))) }
+}
 /// The receipt against the current game: the same trees and outcomes, and
 /// every packaged file the same bytes when its edit is made again.
 pub fn verify_entries(archive: &Vpk, receipt: &EffectEditReceipt, user_files: &BTreeSet<String>, cancel: &CancellationToken) -> Result<()> {
@@ -388,9 +392,7 @@ pub fn verify_entries(archive: &Vpk, receipt: &EffectEditReceipt, user_files: &B
     }
     let rows: Vec<EffectEditRow> = receipt.trees.iter().map(|t| EffectEditRow { target: t.target.clone(), enabled: true, edit: t.edit.clone(), main: None }).collect();
     let (trees, raws, outside) = trees(archive, &receipt.hero_path, cancel)?;
-    let (outcomes, written) = plan(Some(archive), &rows, user_files, &outside, &trees, &raws, cancel).map_err(|e| {
-        if e.to_string().contains(EFFECT_NOT_IN_GAME) { e } else { fail(format!("{EFFECT_CHANGED}: {e}")) }
-    })?;
+    let (outcomes, written) = plan(Some(archive), &rows, user_files, &outside, &trees, &raws, cancel).map_err(|e| not_again(e, cancel))?;
     let again: Vec<EditedEntry> = written
         .into_iter()
         .map(|(path, (tree, bytes, original))| EditedEntry { target: path, tree, original_sha256: sha(&original), output_sha256: sha(&bytes) })
@@ -404,6 +406,18 @@ pub fn verify_entries(archive: &Vpk, receipt: &EffectEditReceipt, user_files: &B
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Making the edits again: stopped, it says so and not that an effect changed.
+    #[test]
+    fn a_check_stopped_while_the_edits_are_made_again_is_cancelled() {
+        let cancel = CancellationToken::new();
+        assert!(not_again(fail("no layer"), &cancel).to_string().contains(EFFECT_CHANGED));
+        cancel.cancel();
+        let row = EffectEditRow { target: "particles/a.vpcf_c".into(), enabled: true, edit: Default::default(), main: None };
+        let tree = TreeFiles { top: row.target.clone(), parts: vec![row.target.clone()] };
+        let trees = BTreeMap::from([(row.target.clone(), tree)]);
+        let stopped = plan(None, &[row], &BTreeSet::new(), &BTreeSet::new(), &trees, &BTreeMap::new(), &cancel).map_err(|e| not_again(e, &cancel)).unwrap_err();
+        assert!(matches!(stopped, CoreError::Cancelled), "{stopped:?}");
+    }
     use deadlock_project::effect_edit::ColorReplacement;
     use deadlock_resource::{Annotation, Kind, Value, binary, container};
 

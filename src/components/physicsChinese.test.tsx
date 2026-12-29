@@ -5,10 +5,11 @@ import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/re
 import type { Project } from '../models';
 import { inspected } from '../build/testFixtures';
 import { MIRROR_KEY, setLanguage } from '../i18n';
+import { forgetGameNames, loadGameNames } from '../i18n/gameNames';
 
 // Physics & preview driven in Chinese: tabs, chips and choices are found by their Chinese names,
 // and what the page saves (part kinds, movement choices, preset names) stays English or as typed.
-const native = vi.hoisted(() => ({physicsPresets: vi.fn(), savePhysicsPreset: vi.fn(), deletePhysicsPreset: vi.fn(), validateAssetPath: vi.fn(), motionPreview: vi.fn(), previewImage: vi.fn(), fileStamps: vi.fn(), previewCloth: vi.fn()}));
+const native = vi.hoisted(() => ({physicsPresets: vi.fn(), savePhysicsPreset: vi.fn(), deletePhysicsPreset: vi.fn(), validateAssetPath: vi.fn(), motionPreview: vi.fn(), previewImage: vi.fn(), fileStamps: vi.fn(), previewCloth: vi.fn(), gameNames: vi.fn()}));
 vi.mock('../api', () => ({api: native, basename: (s: string) => s}));
 vi.mock('@tauri-apps/plugin-dialog', () => ({open: vi.fn()}));
 vi.mock('../preview/Viewport', () => ({default: () => <div data-testid="still"/>}));
@@ -31,12 +32,22 @@ beforeEach(async () => {
   native.physicsPresets.mockResolvedValue([]);
   await act(() => setLanguage('zh-CN'));
 });
-afterEach(async () => { cleanup(); await act(() => setLanguage('en')); localStorage.removeItem(MIRROR_KEY); });
+afterEach(async () => { cleanup(); await act(() => { forgetGameNames(); return setLanguage('en'); }); localStorage.removeItem(MIRROR_KEY); });
 
 describe('Physics & preview in Chinese', () => {
+  it('shows the game\'s own name of the hero in the head\'s chip once the names arrive, and the English name in English', async () => {
+    native.gameNames.mockResolvedValue({language: 'zh-CN', heroes: {Vindicta: '复仇女'}, items: {}, missing: []});
+    render(<Harness project={{...start, original_model: 'models/heroes_staging/hornet_v3/hornet.vmdl_c'} as unknown as Project}/>);
+    const chip = () => document.querySelector('.studio-hero-chip')?.textContent;
+    expect(chip()).toBe('Vindicta');
+    await act(() => loadGameNames('zh-CN'));
+    expect(chip()).toBe('复仇女');
+    await act(() => setLanguage('en'));
+    expect(chip()).toBe('Vindicta');
+  });
   it('fine-tunes a part type by its Chinese chip and saves the tuning under the English kind', async () => {
     render(<Harness/>);
-    expect(screen.getAllByRole('tab').slice(0, 4).map(item => item.textContent)).toEqual(['物理模式 自动', '微调 全部自动', '活动部件 2 个组', '已验证的布料配置 未使用']);
+    expect(screen.getAllByRole('tab').slice(0, 4).map(item => item.textContent?.replace(/[✓●!—]$/u, ''))).toEqual(['物理模式 自动', '微调 全部自动', '活动部件 2 个组', '已验证的布料配置 未使用']);
     expect(screen.getByRole('tab', {name: '微调 全部自动'})).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(within(screen.getByRole('tablist', {name: '要微调的部件类型'})).getByRole('tab', {name: /^尾巴/}));
     fireEvent.change(screen.getByRole('slider', {name: '尾巴硬度'}), {target: {value: '40'}});

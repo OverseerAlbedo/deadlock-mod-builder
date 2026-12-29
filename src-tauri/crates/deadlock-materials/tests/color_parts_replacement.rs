@@ -89,3 +89,23 @@ fn grey_and_part_ranges_on_a_replacement_image() {
         assert!(error.contains("new color of its own"), "{error}");
     }
 }
+
+
+/// Reading the model's meshes for a part: stopped, it says so and not that
+/// the parts could not be read.
+#[test]
+fn a_part_range_stopped_while_the_meshes_are_read_is_cancelled() {
+    struct Stopped<'a>(&'a CancellationToken);
+    impl PartMeshes for Stopped<'_> {
+        fn part_meshes(&self, _: &str) -> Result<Vec<PartMesh>, String> {
+            self.0.cancel();
+            Err("Operation cancelled".into())
+        }
+    }
+    let temp = tempfile::tempdir().unwrap();
+    staged(temp.path());
+    let cancel = CancellationToken::new();
+    let row = grey_to_violet(Some(ColorPart { u: 0.3, v: 0.5 }));
+    let stopped = adjust_material_with(temp.path(), TARGET, VMAT, &row, Some(&Stopped(&cancel)), &cancel).unwrap_err();
+    assert!(matches!(stopped, deadlock_materials::Error::Core(deadlock_core::CoreError::Cancelled)), "{stopped:?}");
+}

@@ -374,6 +374,9 @@ pub fn selection(project: &Project) -> Result<Option<PathBuf>> {
         ));
     }
     let path = Path::new(source);
+    if let Err(e) = fs::metadata(path) {
+        return Err(invalid(format!("The tested cloth model cannot be opened: {}: {e}", deadlock_core::safety::plain_path(path).display())));
+    }
     if !path.is_file()
         || !path
             .extension()
@@ -393,7 +396,7 @@ pub fn read_resource(path: &Path, limit: u64, cancel: &CancellationToken) -> Res
     cancel.check()?;
     deadlock_vpk::check_unlinked_path(path, false).map_err(vpk_error)?;
     let file =
-        fs::File::open(path).map_err(|e| CoreError::io(format!("Read {}", path.display()), e))?;
+        fs::File::open(path).map_err(|e| CoreError::io(format!("Read {}", deadlock_core::safety::plain_path(path).display()), e))?;
     let metadata = file
         .metadata()
         .map_err(|e| CoreError::io("Inspect compiled resource", e))?;

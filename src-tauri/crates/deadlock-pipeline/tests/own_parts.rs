@@ -105,6 +105,11 @@ fn setup(root: &Path) -> (Settings, Project) {
     (s, p)
 }
 
+/// The materials the report names for one of the user's meshes.
+fn materials_of<'a>(report: &'a deadlock_pipeline::inspect::InspectionReport, mesh: &str) -> &'a [String] {
+    &report.dmx.meshes.iter().find(|m| m.name == mesh).unwrap().materials
+}
+
 /// The triangles of the file the build compiles for a node (its one mesh).
 fn triangles_of(path: &Path) -> u64 {
     let dmx = deadlock_dmx::Dmx::load(path).unwrap();
@@ -127,6 +132,8 @@ fn a_part_switched_off_leaves_the_model_the_build_compiles_with_the_material_onl
     assert_eq!(rows.iter().map(|r| (r.id.as_str(), r.faces)).collect::<Vec<_>>(), [("hat", 40)]);
     assert!(report.materials.contains_key(HAT), "{:?}", report.materials.keys());
     assert_eq!(report.geometry.meshes.iter().find(|m| m.name == "body").unwrap().triangles, 120);
+    assert_eq!(materials_of(&report, "body"), [CLOTH, HAT]);
+    assert_eq!(materials_of(&report, "cape"), [CLOTH], "a mesh names its own materials only");
     let original = fs::read(&p.dmx).unwrap();
     p.materials = report.materials.clone();
 
@@ -134,6 +141,7 @@ fn a_part_switched_off_leaves_the_model_the_build_compiles_with_the_material_onl
     p.own_parts = BTreeMap::from([("body".into(), BTreeMap::from([("hat".into(), false)]))]);
     let report = pipe.inspect(&mut p).unwrap();
     assert_eq!(report.own_parts["body"].len(), 1, "the rows are found on the whole model");
+    assert_eq!(materials_of(&report, "body"), [CLOTH], "a part switched off is not drawn");
     assert!(!report.materials.contains_key(HAT), "{:?}", report.materials.keys());
     assert_eq!(report.geometry.meshes.iter().find(|m| m.name == "body").unwrap().triangles, 80);
     assert_eq!(report.source_sha256, deadlock_core::safety::digest(Path::new(&p.dmx)).unwrap(), "the prepared file is the source");

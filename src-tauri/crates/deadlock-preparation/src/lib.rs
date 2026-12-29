@@ -13,7 +13,9 @@ pub mod automap;
 pub mod arm_helpers;
 pub mod leg_chains;
 pub mod blender;
+pub mod blender_answer;
 pub mod stance;
+pub mod choices;
 pub mod clip_decode;
 pub mod clip_encode;
 pub mod clip_author;
@@ -31,6 +33,7 @@ pub mod provenance;
 pub mod service;
 pub mod source;
 pub mod fbx_images;
+pub mod row_state;
 pub mod texture_names;
 pub mod secondary_bones;
 pub mod cloak_rules;
@@ -38,8 +41,10 @@ pub mod wider_detection;
 pub mod sheets;
 pub mod structure;
 pub mod weapon;
+pub mod hero_bones;
 pub mod own_arms;
 pub mod own_arms_pose;
+pub mod own_file;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(
@@ -52,6 +57,14 @@ pub enum Error {
     BlenderNotFound(String),
     #[error("{0}")]
     Validation(String),
+    /// A path that Blender could not open, refused before it is asked to.
+    #[error("{0}")]
+    TooLong(source::TooLong),
+    #[error(
+        "Blender {}.{}.{} was found, but this bridge supports {}. Newer minor versions require bridge validation.",
+        .0[0], .0[1], .0[2], deadlock_core::blender_version::SUPPORTED_DESCRIPTION
+    )]
+    UnsupportedBlender([u32; 3]),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error(transparent)]

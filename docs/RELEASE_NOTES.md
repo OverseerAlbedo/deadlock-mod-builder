@@ -1,65 +1,63 @@
-# Deadlock Mod Builder 0.16.0
+# Deadlock Mod Builder 0.17.0
 
-Menu animations can now keep playing while the hero is hovered on the selection screen, and the hero's own cloth keeps moving under a replaced menu animation. **Automatic secondary motion** moves coats, sleeves, capes and skirts more like the game's own heroes' cloth and finds more moving parts, materials keep the both-sided drawing and the transparency their file gives them, **Extras → Colors** works by pointing and clicking, the animation card is laid out again, and a project name may be written in any language.
+The pages have a new design: the 3D view on the left, a page's parts as boxes that show their current value, and the main button in a bar at the foot. The gun can be dragged into place in the 3D view, a character can be made smaller or larger, and the app now says beforehand what would stop a build: a file that is gone, a model that has to be prepared again, or an extra that the game changed.
 
 ## New
 
-- **Select screen → Menu animations → Loop while hovered**: the animation the game plays while the hero is hovered can repeat at its own speed. The mod then also carries a copy of the hero's menu file with that one clip set to repeat; build it again after a game update that changes that file.
-- **Select screen → Menu animations: Play once and Loop on a single-frame hover pose**: where the game stores the pose a hero holds while hovered as a single frame, a game animation taken for it can play once or loop at its own length, not only hold one moment.
-- **The hero's cloth keeps moving under a replaced menu animation**: in a project that keeps the hero's own model, a menu animation that moves the body no longer leaves straps, hair or coat tails behind. The mod carries a copy of the hero's own model with that one setting changed (a few megabytes); the animation's card explains it and has a switch to turn it off.
-- **Game view** in the clip player of the hero selection screen's animations: your character seen from that screen's own camera, in a 16:9 picture with the game's fade and the hero grid marked.
-- **Installed mods** says when a game update made what such a mod carries (the menu file or the hero's own model) old, so it should be built again.
-- **Settings → General → Breast motion for new models**, off by default, and a line beside the Breast motion switches that says **Chest pair found** or **No chest pair found**.
-- **Prepare model → Fit & review → Legs → Smoother hips**, marked recommended and ticked for a new model: three fixes that keep the shape of the top of the thigh by the hip when the thigh is raised. The **Legs** chip shows whether it is on. The hip helper fix also finds helper joints hung one joint below the pelvis, as many MMD models have them. **Prepared output** says which were applied and how many hip helper joints were found.
-- **Prepare model → Fit & review** suggests putting the legs on the hero's joints when the last conversion left the knees far from the hero's.
-- **Step timings → Run**: the latest run and the last 10 runs of the open project.
-- **Notes** on fully metal materials without a Metalness image (Appearance & weapons → Materials) and on shown meshes the game draws as a plain shell (Mesh mapping).
+- **Drag the gun in its 3D view**, on **Prepare model → Gun** and **Appearance & weapons → Gun**: three colored arrows move it forward, up and right. The buttons stay for fine steps.
+- **Prepare model → Fit & review → Proportions: Character size**: a number box and a slider make the whole character smaller or larger, from 80% to 125%.
+- **Explanations: Full or Short**: a box at the head of the pages chooses how much explaining text the pages show. **Short** folds explanations behind a **?**; errors, warnings and values always show.
+- **Settings → General: App volume**: how loud the app itself plays sounds, with a button that plays one of the game's voice lines to judge it by. Your mod does not change.
+- **The app says when the prepared model would stop a build**, on **Character & model** and in the project checklist of **Build & install**, with a button to the page that fixes it.
+- **Keep my replacement** after a game update: **Reload assets** marks each icon, sound, effect file, item icon, name picture and hero color whose game file the update changed, and one click keeps yours. Until now you had to remove the replacement and choose your file again.
+- **File not found**: a file of yours that was moved, renamed or deleted is marked on the pages that use it, and the mark goes when the file is back.
+- **After the PC may have run out of memory**, the next start says so.
 
 ## Changed
 
-- **Automatic secondary motion: coats, sleeves, capes and skirts move more like the game's own heroes' cloth.** Long hanging pieces swing from a pull that fades toward the hem, neighbouring columns of cloth stay together, plain cloth no longer flies out on the first frame of a jump, a long skirt's hem no longer rises and folds in a fall, new capsules keep a coat off the back and the hips, and a short solid piece on a shoulder follows the arm. Build the mod again to get it.
-- **Prepare model finds more moving parts** on bones the model's file gives no physics: an unnamed piece hanging clear of an arm or a leg, a piece with short side pieces, several chains from one joint, parts named coat or sleeve, and a drape carried by single joints side by side. **Prepare model again** to get them.
-- **A project keeps up to 1,024 moving-part groups** instead of 128.
-- **Materials drawn from both sides, and transparency from the color picture.** A material the model's file draws from both sides is drawn from both sides in the game and in the 3D views. On MMD, glTF and Blender files, transparency taken from the color picture's alpha is kept: hard edges are cut out, soft ones are drawn see-through. A material from an FBX file stays solid unless you make it see-through yourself on **Appearance & weapons → Materials**. The materials of a gun chosen from another file follow these rules too.
-- **Breast motion off keeps every breast bone still**, also a pair that comes with the rig's own physics and a part typed Breast; a pair inside another moving part moves with that part.
-- **Extras → Colors**: point at a color on the character (or on the texture), click it and choose the new color in a color square. **Recolor parts**, **Whole material** and **Tint** are tabs.
-- **Extras → Effects and Select screen → Hero tags** choose their colors in the same color square; **Exact values** keeps the sliders.
-- **The animation card** on Motion and Select screen: the three ways to replace a clip are tabs, one drop-down chooses whose animation to take, and **How it plays** is one list with a drawing for each way, also for **Make it from my animation**. The player's preview-only button reads **Repeat preview**, and the switch that blends the end of your animation into its start reads **Blend the end into the start**.
-- **A game animation that moves another way than its name says** keeps its name and adds how it moves.
-- **Save as…** to another file saves a copy of its own, which is prepared again.
-- **Physics & preview**: the two motion presets are called **Reference hair and cloth** and **Tuned Haze conversion**. **Preserve original physics** says how many of your model's kept moving parts stay still in that mode and offers **Use Automatic secondary motion**.
-- **Build & install**: the item about meshes without skin weights has its own tick, **I have reviewed the meshes without skin weights**.
-- **Deadman Danny's jetpack effects**: the burst on an air dash and a wall jump joins the group, and the effects start shown when Mesh mapping keeps his jetpack.
-- **Settings → Storage** names each project to remove with its saved file and when it was saved.
-- **More of the Chinese interface is in Chinese**: Extras → Effects, the Prepare model check list, every kind of run in Step timings, the gun fit notes, Build & install's analysis notes, the first line of more errors, and the Chinese handbook's glossary in pinyin order.
-- Wording: **Prepare model again**, **I have reviewed the detail levels**, the full page names in the texture notes, and no main menu or matchmaking screen named where the game has none.
+- **The pages are laid out anew.** Settings, choices and what a build receives are the same as before.
+  - **Prepare model**: six boxes in two groups, **You set** and **Found automatically**, beside the joint view, and small drawings for the fit choices.
+  - **Mesh mapping**: the hero's parts stand in lanes (**Needs a choice**, **Your meshes**, **Kept from** the hero, **Switched off**), each part a card with **Yours**, **Keep** and **Off**.
+  - **Physics & preview**: the three physics modes are cards. **Default** stands on **Automatic secondary motion** when your model keeps moving parts.
+  - **Build & install**: the project checklist comes first; **Installed mods** and the compiler tools are boxes of their own.
+  - **Extras**: the seven categories are boxes in two groups, those in the hero's mod and those for every hero on this PC.
+  - **Motion**, **Select screen**, **Appearance & weapons** and **Settings** follow the same plan.
+- **Extras → Objects**: the 3D view draws your object with its own pictures and colors.
+- **Mesh mapping**: the suggested mapping is one short sentence that says what it adds and where.
+- **Error messages name the file, the reason and the place.** When Blender cannot use a model, a garment, a prop or a gun, the message says why, and the button in its help opens the page and the row it is about.
+- **Analyze finds an extra that would stop the build** before the model is compiled, also with a replacement model.
+- **The side menu's ticks** say what a build would accept, and the one on **Build & install** follows the last build.
 
 ## Fixed
 
-- **A project name in Chinese or any other language** can be saved (1 to 41 characters, letters and numbers of any language).
-- **A model or an ability object from an FBX file** no longer comes out fully metal in the game: the file's plain reflection value is left out and the material's preset decides (also for a gun chosen from another FBX file). **Prepare model again** to get it; a Metalness you chose stays.
-- **A long skirt joint bent too sharply** no longer stops the build: it keeps its own turn, and the build's log names it as Physics & preview names it.
-- **A gun chosen inside the model** no longer stops the preparation with "Every polygon must have a named material slot" (issue #14).
-- **Prepare model → Shorten the shins** gives the real reason when it leaves the feet as they were (no knee or ankle joint with skin of its own found).
-- **A face layer with a TGA picture** no longer stops the build, and a face layer's build errors have their own help.
-- **A picture the 3D preview could not load** is named in plain words and stays in Notifications until dismissed, as do the short problem notices.
-- **The still 3D views** no longer tint a model by its vertex colour layer, and **Physics & preview** leaves out meshes no render node uses.
-- **Extras → Effects**: the moving preview no longer holds the game's main package file open.
-- **Extras → Build options** can be reached in a narrow window; the sidebar and Mesh mapping's view bar fit at 1280 pixels.
-- **Installed mods and Build & install**: another maker's mod in front of the hero tags file is named, Choose free slot keeps a number free for it, the list follows a rebuild of the tags file, and the last build reads installed after Validate and install. A refused install on a taken slot no longer leaves a wrong hero tags warning, installing a VPK built earlier replaces the project's own installed build as **Build mod** does, and the **Output** line no longer says "will be replaced" while Install is unticked.
-- **Prepare model**: Use my model's breast bones keeps the check list; a mapping preset saved in 0.14.6 with Move the whole character up or down and the legs on the hero's joints loads again, and Re-export corrections works for a model prepared that way; the gun items of the check list name the Gun tab's choices as they read now; Setup progress names a chosen model that is not prepared yet.
-- A hero whose own animations cannot be carried (Kelvin) has them greyed with the reason.
-- Under **How it plays**, a screen reader reads the chosen way's sentence.
-- **Dates and times** on Step timings, Settings → Storage and Build & install, and in the log, are written in the app's language, not in Windows'.
-- **Two stops have help**: a picture chosen for a material that cannot be read as a picture (Build mod), and a motion preset made for the Haze conversion chosen for another hero (Analyze project).
+- **Prepare model → Moving parts**: thumbs, fingers and toes are no longer offered as moving parts and no longer swing like cloth. **Use the detected groups** no longer loses the moving parts found since a project was saved.
+- **A choice changed after the model was prepared** is no longer forgotten: the app says what changed, and a build waits until you prepare the model again. It also says when your model file or its images changed on disk.
+- **The Model orientation** you typed stays with the project, and a lying model with a typed turn is stood upright too.
+- **A mirrored part with shape keys** is no longer turned inside out.
+- **Another hero for a project** keeps the choices about your model.
+- **Undo** works after a change that makes **Prepare model** check the model.
+- **Automatic secondary motion**: a long hair strand that ends in two equal short tips moves as hair.
+- **Automatic secondary motion on Baba**: hair, hanging pieces, long skirts, the back and shoulder pieces follow the same rules as on the other heroes.
+- **Analyze** no longer stops at a moving part's bone without length, at an ear part you unticked, at stiff shoulder pieces beside a held breast pair, or at an attached prop that no part of the hero shows yet.
+- **Select screen → Menu animations**: **Towards the camera** works for Infernus and Yamato, and stands the pose upright for a hero whom that screen places leaning. The choices of an animation can be used at once, and the card never shows the lines of the choice before.
+- **While the game is being updated**: a build, an install, **Installed mods → Update** and the item and map texture files stop and say so where some of the game's files cannot be read, and leave what is installed as it is. Lists that were read at such a moment are read again without a restart.
+- **Item changes, map texture changes and hero tags** that could not be applied are shown as a warning, no longer under a green line.
+- **Extras → Objects**: a changed file or picture of your object is noticed, and a large object with small pieces can be prepared and is drawn whole.
+- **Extras → Colors**: an open color choice stays with its own range, and the tab opens faster.
+- **Extras → Sounds**: only the newest click plays.
+- **Extras → Effects**: the game can update while the moving preview is open.
+- **Extras → Map textures**: the picture book in the hideout can be replaced again.
+- **Save as…** and **Make a copy for another hero**: the copy keeps its material choices and Physics & preview settings and makes its own gun, and a project's files are kept while another project uses them.
+- **An error on one page** no longer empties the whole window.
+- **A wrong Blender path** and **a game archive that cannot be read** are named, with a button to the field in **Settings**.
+- **A Blender file in a deeply nested folder** can be used, and a path that is too long is named.
+- **More of the Chinese interface is in Chinese**: Joint matches, the gun fit notes, the notes on Extras, and what New-user setup still needs.
 
 ## After updating the app
 
-- **A project on Automatic secondary motion that was built with an earlier version** is built again before it is installed: its moving parts are set up by the new cloth rules, so Install asks for a new build. The new cloth rules are not applied to projects on the two motion presets, **Reference hair and cloth** and **Tuned Haze conversion**: their groups, parts and movement are made by the rules as they were.
-- **Breast motion off holds the chest still.** It is what a project that never chose it has: a chest pair stays still, also one that came with the model's own physics or was typed Breast by hand. Switch **Breast motion** on for the project to move it, then Analyze and Build again (click **Prepare model again** first if the model was prepared again while it was off). A project whose only moving parts are the chest pair is asked to switch Breast motion on or to choose **Preserve original physics**.
-- **Smoother hips stays unticked in a project made with an earlier version.** If the top of a thigh loses its shape at the hip when the thigh is raised, tick it on **Prepare model → Fit & review → Legs** and click **Prepare model again**.
-- **Transparency from the color picture** is taken on MMD, glTF and Blender files, not on FBX files: a material from an FBX file stays solid unless you make it see-through yourself on **Appearance & weapons → Materials** (the **transparent** surface preset or **Opacity on top**).
-- **Prepare model again** for a model prepared with an earlier version, to get materials from an FBX file that are no longer fully metal, both-sided drawing and transparency from the color picture, and the moving parts the wider check now finds (the same for an ability object made from an FBX file).
-- **A mod with a replaced menu animation of a hero whose cloth the game holds still**, built with an earlier version, is built again before it is installed (or the cloth switch on its card turned off).
-- **A Deadman Danny mod with a replacement model, or one that keeps his jetpack**, is built again before it is installed.
-- Going back to 0.15.1: keep a copy of the project with **Save as…** first. A project whose name uses letters outside plain English is not opened by 0.15.1 or earlier.
+- **Click Prepare model again** for a model prepared with an earlier version, to get the moving parts found since the project was saved, thumbs and fingers that no longer move as cloth, and mirrored parts with shape keys on their right side.
+- **A choice you changed after the last preparation and saved without preparing** now asks for **Prepare model** before the next build. Until now the build used the model as it was.
+- **Build the mod again** to get the new movement of a long hair strand that ends in two equal short tips, and of moving parts on a model made for Baba.
+- **An animation turned Towards the camera** for Infernus or Yamato, or for a hero whom the hero selection screen places leaning, keeps its old pose in a mod built before, until you build it again. The app does not ask for that build.
+- **An object or a clip prepared by an earlier version** is used as it is, also when a picture or a .bin beside its file changed, until you choose its file again. After **Prepare model again**, a clip made from your animation may have to be made again.
+- **Going back to 0.16.0:** before you save a project with this version, keep a copy of its project file. In a project saved by this version, 0.16.0 does not find a name picture chosen as an SVG file on the project's drive; choose the picture again.

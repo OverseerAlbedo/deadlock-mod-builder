@@ -204,7 +204,7 @@ describe('The app in Chinese', () => {
     mocks.storageReport.mockResolvedValue(storage);
     mocks.storageClear.mockResolvedValue({result:{removed_bytes:1024 ** 3, removed:['x'], skipped:[]}, report:storage});
     mocks.ask.mockResolvedValue(true);
-    nav('设置'); fireEvent.click(within(screen.getByRole('navigation',{name:'设置分区'})).getByRole('button',{name:'存储'}));
+    nav('设置'); fireEvent.click(within(screen.getByRole('tablist',{name:'设置分区'})).getByRole('tab',{name:/^存储(\s|$)/}));
     fireEvent.click(screen.getByRole('button',{name:'统计存储空间'}));
     expect(await screen.findByText('当前已打开')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:'详情'}));
@@ -220,7 +220,7 @@ describe('The app in Chinese', () => {
   it('Storage: a failure keeps the backend’s message and help and names the failure in Chinese', async () => {
     await startInChinese();
     mocks.storageReport.mockRejectedValue({kind:'io', message:'The workspace could not be read', details:'access denied: C:\\Work', help:{cause:'Another program holds the folder.', steps:['Close Explorer windows on the folder.'], action:null}});
-    nav('设置'); fireEvent.click(within(screen.getByRole('navigation',{name:'设置分区'})).getByRole('button',{name:'存储'}));
+    nav('设置'); fireEvent.click(within(screen.getByRole('tablist',{name:'设置分区'})).getByRole('tab',{name:/^存储(\s|$)/}));
     fireEvent.click(screen.getByRole('button',{name:'统计存储空间'}));
     expect(await screen.findByRole('alert')).toHaveTextContent('The workspace could not be read');
     const row = await notices().findByRole('button',{name:/无法统计存储的数据/});
@@ -232,7 +232,7 @@ describe('The app in Chinese', () => {
   it('Test my setup: the failed steps are listed with the Chinese list mark and copied in English', async () => {
     await startInChinese();
     mocks.testSetup.mockResolvedValue({passed:false,steps:[{name:'Compile a test material',passed:false,detail:'The compiler did not start.'},{name:'Compile a test model',passed:false,detail:'The compiler did not start.'}]});
-    nav('设置'); fireEvent.click(within(screen.getByRole('navigation',{name:'设置分区'})).getByRole('button',{name:'文件夹与工具'}));
+    nav('设置'); fireEvent.click(within(screen.getByRole('tablist',{name:'设置分区'})).getByRole('tab',{name:/^文件夹与工具(\s|$)/}));
     fireEvent.click(screen.getByRole('button',{name:'测试我的设置'}));
     expect(await notices().findByText('未通过：Compile a test material、Compile a test model。')).toBeInTheDocument();
     fireEvent.click(notices().getByRole('button',{name:'显示完整详情'}));
@@ -243,7 +243,7 @@ describe('The app in Chinese', () => {
   it('Test my setup: the backend’s step names read in Chinese in the title, and stay English for support', async () => {
     await startInChinese();
     mocks.testSetup.mockResolvedValue({passed:false,steps:[{name:'Paths in Settings',passed:false,detail:'The compiler did not start.'},{name:'Material compiler (Community SDK)',passed:false,detail:'The compiler did not start.'}]});
-    nav('设置'); fireEvent.click(within(screen.getByRole('navigation',{name:'设置分区'})).getByRole('button',{name:'文件夹与工具'}));
+    nav('设置'); fireEvent.click(within(screen.getByRole('tablist',{name:'设置分区'})).getByRole('tab',{name:/^文件夹与工具(\s|$)/}));
     fireEvent.click(screen.getByRole('button',{name:'测试我的设置'}));
     expect(await notices().findByText('未通过：设置中的路径、材质编译器（社区 SDK）。')).toBeInTheDocument();
     fireEvent.click(notices().getByRole('button',{name:'显示完整详情'}));
@@ -255,7 +255,7 @@ describe('The app in Chinese', () => {
     await startInChinese();
     const note = 'Blender is not set: Blender, FBX, glTF and MMD models cannot be prepared until it is.';
     mocks.testSetup.mockResolvedValue({passed:true,notes:[note],steps:[{name:'Paths in Settings',passed:true,detail:`Every required path in Settings points at the right file or folder. ${note}`}]});
-    nav('设置'); fireEvent.click(within(screen.getByRole('navigation',{name:'设置分区'})).getByRole('button',{name:'文件夹与工具'}));
+    nav('设置'); fireEvent.click(within(screen.getByRole('tablist',{name:'设置分区'})).getByRole('tab',{name:/^文件夹与工具(\s|$)/}));
     fireEvent.click(screen.getByRole('button',{name:'测试我的设置'}));
     const shown = '尚未设置 Blender：设置之前无法准备 Blender、FBX、glTF 和 MMD 模型。';
     expect(await screen.findByText('设置中每个必需的路径都指向正确的文件或文件夹。' + shown)).toBeInTheDocument();
@@ -267,7 +267,7 @@ describe('The app in Chinese', () => {
     localStorage.setItem('dmb.uiMode', 'expert');
     mocks.invoke.mockImplementation(async (name: string) => name === 'validate_blender' ? {path:'C:\\Blender\\blender.exe', version:'5.2.0', launch_verified:true, conversion_certified:false} : null);
     await startInChinese();
-    nav('设置'); fireEvent.click(within(screen.getByRole('navigation',{name:'设置分区'})).getByRole('button',{name:'高级'}));
+    nav('设置'); fireEvent.click(within(screen.getByRole('tablist',{name:'设置分区'})).getByRole('tab',{name:/^高级(\s|$)/}));
     fireEvent.click(screen.getByRole('button',{name:'验证 Blender'}));
     expect(await screen.findByText('Blender 5.2.0 启动成功，其路径已保存在这台电脑上。模型转换另行验证。')).toBeInTheDocument();
     expect(mocks.invoke).toHaveBeenCalledWith('validate_blender', {executable:null});

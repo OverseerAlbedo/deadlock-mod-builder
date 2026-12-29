@@ -26,6 +26,15 @@ type Tree = Record<string, unknown>;
 const isTree = (value: unknown): value is Tree => typeof value === 'object' && value !== null;
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+/** Whether two values hold the same content, whatever the order of their keys (a key without a value is as none). What both
+ * share is not read, so projects that differ by one edit are compared quickly. */
+export function sameContent(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!isTree(a) || !isTree(b) || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && a.length !== (b as unknown as unknown[]).length) return false;
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(key => sameContent(a[key], b[key]));
+}
+
 /** The keys whose values differ between `a` and `b` (by content; equal copies do not count). */
 function changedKeys(a: Tree, b: Tree): string[] {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(key => a[key] !== b[key] && !same(a[key], b[key]));

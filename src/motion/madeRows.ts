@@ -140,8 +140,8 @@ export function needsBlender(before: ResourceReplacement | null | undefined, aft
 /** The latest start of a part at its own speed: the animation's length less the clip's (0 when the
  * animation is not longer than the clip). */
 export const latestPartStart = (actionSeconds: number, clipSeconds: number) => Math.max(0, Math.min(MAX_PART_START, actionSeconds - clipSeconds));
-/** A start position for the strip, rounded to 0.01 s and kept where the part fits. */
-export const partStart = (value: number, actionSeconds: number, clipSeconds: number) => Number(clamp(round(value, 0.01), 0, latestPartStart(actionSeconds, clipSeconds)).toFixed(2));
+/** A start position for the strip, rounded to 0.01 s and kept where the part fits (the latest one rounded down). */
+export const partStart = (value: number, actionSeconds: number, clipSeconds: number) => Number(clamp(round(value, 0.01), 0, Math.floor(latestPartStart(actionSeconds, clipSeconds) * 100 + 0.0001) / 100).toFixed(2));
 /** A loop blend length for the slider, rounded to 0.01 s, from MIN_LOOP_BLEND to the clip's length (at most MAX_LOOP_BLEND). */
 export const loopBlend = (value: number, clipSeconds: number) => Number(clamp(round(value, 0.01), MIN_LOOP_BLEND, Math.max(MIN_LOOP_BLEND, Math.min(MAX_LOOP_BLEND, clipSeconds))).toFixed(2));
 
@@ -151,8 +151,33 @@ const secs = (value: number) => t('{value} s', { value: value.toFixed(2) });
 /** "Wave · 2.00 s · 61 frames". */
 export const actionLabel = (action: ActionInfo) => `${action.name} · ${secs(action.length_seconds)} · ${tp(actionFrames(action), { one: '{count} frame', other: '{count} frames' })}`;
 
+/** The engine's own allowance when it compares the two lengths (`clip_author`). */
+const SAME_LENGTH = 1e-6;
+const shorter = (action: number, clip: number) => clip > action + SAME_LENGTH;
+/** Why "Play a part at its own speed" cannot be used: the animation is shorter than the clip. From the
+ * two lengths alone, no report is needed. Null: a part fits. Lengths that would read the same get more digits.
+ * `game`: the animation is one of the game's, not the user's. */
+export function partTooShort(action: number, clip: number, game = false): string | null {
+  if (!shorter(action, clip)) return null;
+  let digits = 2;
+  while (digits < 6 && action.toFixed(digits) === clip.toFixed(digits)) digits++;
+  const length = (value: number) => t('{value} s', { value: value.toFixed(digits) });
+  if (game) return t('This animation ({length}) is shorter than the clip it replaces ({clip}), so no part of it can fill the clip. Choose another way to play it.', { length: length(action), clip: length(clip) });
+  return t('Your animation ({length}) is shorter than this clip ({clip}), so no part of it can fill the clip. Choose another way to play it.', { length: length(action), clip: length(clip) });
+}
+
+export type Timing = Pick<MadeReport, 'stretch' | 'clip_seconds' | 'action_seconds' | 'plays_from' | 'plays_to'>;
+/** What a way of the game's length (`stretched`: the whole animation fitted, else a part from `start`)
+ * would do if it were chosen, for a report of another choice, whose clip can be as long as the
+ * animation: worked out from the lengths (`clip`: the game's). Null: the animation is too short for a part. */
+export function ifChosen<R extends Timing>(report: R, stretched: boolean, { clip: game, start }: { clip: number; start: number }): R | null {
+  const clip = game > 0 ? game : report.clip_seconds, action = report.action_seconds;
+  if (!stretched && shorter(action, clip)) return null;
+  const from = stretched ? 0 : clamp(start, 0, latestPartStart(action, clip));
+  return { ...report, clip_seconds: clip, stretch: stretched && clip > 0 ? action / clip : 1, plays_from: from, plays_to: stretched ? action : from + clip };
+}
 /** How the speed changes, in words, from the report. */
-export function speedWords(report: Pick<MadeReport, 'stretch' | 'clip_seconds' | 'action_seconds' | 'plays_from' | 'plays_to'>, stretched: boolean): string {
+export function speedWords(report: Timing, stretched: boolean): string {
   const clip = secs(report.clip_seconds);
   if (!stretched) return t('The game fixes this clip’s length at {clip}. Your animation plays at its own speed, from {from} to {to}.', { clip, from: secs(report.plays_from), to: secs(report.plays_to) });
   const s = report.stretch;
@@ -214,7 +239,7 @@ export function heldFeetLine(feet: number, hero: string): string | null {
   const amount = Math.abs(feet).toFixed(0);
   return feet > 0
     ? t('The feet end {amount} in above where {hero}’s own pose has them: the pose may look seated or floating', { amount, hero })
-    : t('The feet end {amount} in below where {hero}’s own pose has them: they may go through the floor', { amount, hero });
+    : t('The feet end {amount} in below where {hero}’s own pose has them: the pose may look too low', { amount, hero });
 }
 
 /** "Raised by 0.8 in so the feet stand on the floor" (or lowered), when the clip holds a lift. */

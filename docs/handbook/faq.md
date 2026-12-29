@@ -26,7 +26,18 @@ choice you must make. See [The app window](the-app-window.md).
 Yes, but most steps finish by themselves. **Prepare automatically** on step 2
 usually goes straight to step 3.
 
+### Where did the explanations go?
+
+**Explanations** at the top of the page is on **Short**: point at a **?** to
+read one, or choose **Full**. See
+[Explanations: Full or Short](the-app-window.md#explanations-full-or-short).
+
 ## Fitting
+
+### My character is too big or too small.
+
+With **Preserve source proportions**, set **Character size** on **Fit & review
+→ Proportions** and prepare again. See [Fit & review](fit-and-review.md).
 
 ### My character's arms or legs look wrong in game. What do I change?
 
@@ -53,7 +64,8 @@ review → Feet** and prepare again. See
 
 ### The gun points backwards.
 
-On the **Gun** tab, click **Flip direction**. See
+On the **Gun** tab, click **Flip direction**. To move the gun, drag its arrows
+in the 3D view. See
 [Prepare model: Gun](prepare-gun.md).
 
 ## Moving parts
@@ -94,6 +106,12 @@ for the name picture. **Installed mods** says when a mod needs an update. Hero
 tags, item changes and map textures are not in your mods: when Installed mods
 says their file is out of date, click **Rebuild the tags file**, **Apply item
 changes** or **Apply map texture changes** (every install writes them again too).
+
+### The build stops because a game update changed a file I replaced.
+
+Open the marked box on Extras or Select screen, compare the two and click **Keep
+my replacement**, or choose another file. See
+[When a change needs you](extras.md#when-a-change-needs-you).
 
 ### My hero tags disappeared.
 

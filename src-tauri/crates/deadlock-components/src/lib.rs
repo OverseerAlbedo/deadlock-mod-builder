@@ -42,10 +42,12 @@ pub mod object_morphs;
 pub mod object_parts;
 pub mod object_states;
 pub mod resources;
+pub mod row_names;
 pub mod service;
 pub mod shown_names;
 pub mod sound_tags;
 pub mod texture_recolor;
+pub mod unread;
 pub mod variants;
 pub mod vpk_contents;
 pub use deadlock_core::{CancellationToken, CoreError, Result};
@@ -73,7 +75,7 @@ pub fn compiled(path: &str) -> Result<String> {
 /// there, so a reference found in it is provided by the game.
 pub fn engine_archive(game: &Path) -> Option<deadlock_vpk::Vpk> {
     let core = game.parent()?.parent()?.join("core").join("pak01_dir.vpk");
-    core.is_file().then(|| deadlock_vpk::Vpk::open(&core).ok()).flatten()
+    core.is_file().then(|| deadlock_vpk::Vpk::open(&core).map_err(|_| unread::note()).ok()).flatten()
 }
 /// Whether `path` (a compiled path) is in the game archive or its engine archive.
 pub fn provided(archive: &deadlock_vpk::Vpk, engine: Option<&deadlock_vpk::Vpk>, path: &str) -> bool {
@@ -94,8 +96,12 @@ pub(crate) fn read(archive: &deadlock_vpk::Vpk, path: &str) -> Result<Vec<u8>> {
     }
     archive.read(&entry.path).map_err(fail)
 }
+/// `fail` with the user's file as the user knows it (`safety::plain_path`).
+pub(crate) fn file_fail(value: impl std::fmt::Display) -> CoreError {
+    fail(value.to_string().replace(r"\\?\UNC\", r"\\").replace(r"\\?\", ""))
+}
 pub(crate) fn read_file(path: &Path) -> Result<Vec<u8>> {
-    deadlock_vpk::check_unlinked_path(path, false).map_err(fail)?;
+    deadlock_vpk::check_unlinked_path(path, false).map_err(file_fail)?;
     if !path.is_file() || std::fs::metadata(path).map_err(fail)?.len() > MAX_RESOURCE_BYTES as u64 {
         return Err(fail(
             "Choose an existing replacement file smaller than 128 MiB.",

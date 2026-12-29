@@ -198,8 +198,9 @@ export const textureStore = new TextureStore();
 /** Bring the store up to date for these requests: stored textures whose file stamp is unchanged are
  * kept; new images, changed colour edits and changed files load again (only those). One stamp call
  * covers every path; when it fails, stored textures are kept and only missing ones load. A path
- * with no stamp (missing or unreadable) loads again so its error is shown. Null when superseded. */
-export async function refreshTextures(project: string, requests: TextureRequest[], decode: DecodeTexture = decodeTexture, stale: () => boolean = () => false, store: TextureStore = textureStore): Promise<LoadedTextures | null> {
+ * with no stamp (missing or unreadable) loads again so its error is shown. Null when superseded.
+ * `tell` false: failures are only in the answer (Notifications would lead to the character's materials). */
+export async function refreshTextures(project: string, requests: TextureRequest[], decode: DecodeTexture = decodeTexture, stale: () => boolean = () => false, store: TextureStore = textureStore, tell = true): Promise<LoadedTextures | null> {
   store.use(project);
   const epoch = store.epoch;
   let stamps: Stamp[] | null = null;
@@ -220,7 +221,7 @@ export async function refreshTextures(project: string, requests: TextureRequest[
   }
   if (stale() || epoch !== store.epoch) return null;
   store.retain(new Set(requests.map(requestKey)));
-  if (failures.length) failureListeners.forEach(listener => listener(failures));
+  if (tell && failures.length) failureListeners.forEach(listener => listener(failures));
   return {textures, failures};
 }
 

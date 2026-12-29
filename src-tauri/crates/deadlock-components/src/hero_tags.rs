@@ -316,7 +316,7 @@ fn read_text(path: &Path) -> Result<Vec<u8>> {
     if std::fs::metadata(path).map_err(fail)?.len() > MAX_FILE_BYTES {
         return Err(fail(format!("{NOT_CARRIED}: {} is larger than 4 MiB.", path.display())));
     }
-    std::fs::read(path).map_err(fail)
+    crate::unread::read(path).map_err(fail)
 }
 /// The game's English heroes text of a folder, read (`TEXT_MISSING` without one that holds tokens).
 pub fn english(folder: &Path) -> Result<NamesFile> {

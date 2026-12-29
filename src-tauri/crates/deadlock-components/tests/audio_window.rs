@@ -114,7 +114,8 @@ fn unedited_digest() -> String {
                 json["entries"][0]["source"] = serde_json::Value::Null;
                 format!("{}|{}", resource_fingerprint(&fs::read(game.join(RIFLE)).unwrap()), json)
             }
-            Err(e) => format!("error: {e}"),
+            // Without the row's name in front of the reason.
+            Err(e) => format!("error: {e}").replace(&format!("Sound {RIFLE}: "), ""),
         };
         parts.push(format!("stage {case} {volume:?} {fit:?}: {text}"));
     }

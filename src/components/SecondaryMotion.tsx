@@ -14,6 +14,7 @@ import { partReasonSentence } from './partReasons';
 import { limitHold } from './travelLimits';
 import { api } from '../api';
 import { carrierOf, forParts, leftOutOf, withBone, type PartBones } from './partBones';
+import { Explain, useExplanations } from '../studio/Explanations';
 /** Part types most models have, offered before an Analyze names this model's own. */
 const COMMON_KINDS:TuningKind[]=['hair','streamer','tail','ear','cloth','long_skirt','accessory'];
 /** A part kind as one word (Analyze's kinds and the part type choice), shown in lower case in English. */
@@ -189,18 +190,20 @@ export function earGroups(project:Project,report:ProjectInspection|null):string[
   const analyzed=report&&'dmx' in report?report.secondary_motion?.parts??[]:[];
   return preparedMotionRoots(project).filter(root=>(earNamed(root)&&!rigidNamed(root))||kinds[root]==='ear'||analyzed.some(p=>p.root===root&&p.kind==='ear'));
 }
-const earsOn=(project:Project,ears:string[])=>ears.some(root=>project.customization.secondary_motion?.part_kinds?.[root]!=='rigid');
-/** Ear motion on (the default) or off. Off holds the ears still on the head (part type Rigid); on returns them to automatic ear motion. */
+/** Ear motion on (the default) or off. Off holds the ears still on the head (part type Rigid); on returns them to automatic ear motion.
+ * As Breast, Butt and Charm: on only while every ear part is ticked and moving (`allMoving`), so with an ear unticked the switch
+ * reads Off and its click (On) ticks the ears again; Off writes Rigid only for ticked ears (Analyze refuses a part type on an
+ * unticked group). */
 export function EarMotion({project,update,disabled,report}:{project:Project;update:Update;disabled:boolean;report:ProjectInspection|null}){
   const t=useT();
   const cfg=project.customization.secondary_motion??{};
   const ears=earGroups(project,report);
   if(!ears.length)return null;
-  const on=earsOn(project,ears);
+  const on=allMoving(project,ears);
   function toggle(enabled:boolean){
-    const kinds={...cfg.part_kinds};
-    for(const root of ears){if(enabled)delete kinds[root];else kinds[root]='rigid';}
-    update({part_kinds:kinds});
+    const kinds={...cfg.part_kinds},selected=selectedRoots(project);
+    for(const root of ears){if(enabled)delete kinds[root];else if(selected.includes(root))kinds[root]='rigid';}
+    update({part_kinds:kinds,...(cfg.roots&&enabled?{roots:[...new Set([...cfg.roots,...ears])]}:{})});
   }
   return <div className="breast-motion-control">
     <MotionSwitch label={t('Ear motion')} checked={on} disabled={disabled} onChange={toggle}/>
@@ -215,7 +218,7 @@ function switchInfo(kind:TuningKind,project:Project,report:ProjectInspection|nul
   if(kind==='breast'){const s=breastState(project,report);return {label:m('Breast motion'),bones:s.groups.length>0,off:s.groups.length?!s.on:s.carrying.length?false:!s.wanted};}
   if(kind==='butt'){const s=buttState(project,report);if(!s.groups.length&&!s.wanted&&!s.carrying.length)return null;return {label:m('Butt motion'),bones:s.groups.length>0,off:s.groups.length?!s.on:s.carrying.length?false:!s.wanted};}
   if(kind==='charm'){const charms=charmGroups(project,report);return charms.length?{label:m('Gun charm motion'),bones:true,off:!allMoving(project,charms)}:null;}
-  if(kind==='ear'){const ears=earGroups(project,report);return ears.length?{label:m('Ear motion'),bones:true,off:!earsOn(project,ears)}:null;}
+  if(kind==='ear'){const ears=earGroups(project,report);return ears.length?{label:m('Ear motion'),bones:true,off:!allMoving(project,ears)}:null;}
   return null;
 }
 /** The chips: every part type, always, in the order of the labels (a type's values are kept for a
@@ -249,7 +252,7 @@ export function fineTuneChip(project:Project,report:ProjectInspection|null,chose
 
 /** Part-type chips (a tab list: arrow keys, Home and End move between them) and the panel of the chosen type.
  * `chosen`/`choose`: the chip, held by the page so labels on the character can pick it and it survives a tab switch. */
-function FineTune({project,update,disabled,report,preparation,openPreparation,chosen:held,choose,counts=null}:{project:Project;update:Update;disabled:boolean;report:ProjectInspection|null;preparation?:(values:Record<string,JsonValue>)=>void;openPreparation?:()=>void;chosen?:TuningKind|null;choose?:(kind:TuningKind)=>void;/** Parts per type from the last Analyze (the chips' numbers), or null before one recorded any. */counts?:Map<string,number>|null}){
+function FineTune({project,update,disabled,report,preparation,openPreparation,chosen:held,choose,counts=null,explain=null}:{/** In Short, the sliders' "?" at the end of the type's heading line. */explain?:ReactNode;project:Project;update:Update;disabled:boolean;report:ProjectInspection|null;preparation?:(values:Record<string,JsonValue>)=>void;openPreparation?:()=>void;chosen?:TuningKind|null;choose?:(kind:TuningKind)=>void;/** Parts per type from the last Analyze (the chips' numbers), or null before one recorded any. */counts?:Map<string,number>|null}){
   const t=useT();
   const cfg=project.customization.secondary_motion??{};
   const {kinds,switches}=partChips(project,report);
@@ -259,14 +262,18 @@ function FineTune({project,update,disabled,report,preparation,openPreparation,ch
   const id=useId();
   const changed=(kind:TuningKind)=>changedCount(cfg.tuning?.[kind]);
   const active=fineTuneChip(project,report,chosen,counts);
+  // After an Analyze the boxes show in two rows, the types the model has first; the list keeps the labels'
+  // order (CSS order places the boxes) and the arrow keys go in the shown order.
+  const present=counts?kinds.filter(kind=>(counts.get(kind)??0)>0):[],absent=kinds.filter(kind=>!present.includes(kind));
+  const order=[...present,...absent],split=present.length>0&&absent.length>0;
   if(!active)return null;
   function move(event:KeyboardEvent<HTMLDivElement>){
-    const at=kinds.indexOf(active!);
-    const next=({ArrowRight:at+1,ArrowDown:at+1,ArrowLeft:at-1,ArrowUp:at-1,Home:0,End:kinds.length-1} as Record<string,number>)[event.key];
+    const at=order.indexOf(active!);
+    const next=({ArrowRight:at+1,ArrowDown:at+1,ArrowLeft:at-1,ArrowUp:at-1,Home:0,End:order.length-1} as Record<string,number>)[event.key];
     if(next===undefined)return;
     event.preventDefault();
     event.stopPropagation();
-    const kind=kinds[(next+kinds.length)%kinds.length];
+    const kind=order[(next+order.length)%order.length];
     setChosen(kind);tabs.current.get(kind)?.focus();
   }
   const info=switches.get(active),count=changed(active),label=kindName(active);
@@ -276,17 +283,18 @@ function FineTune({project,update,disabled,report,preparation,openPreparation,ch
   const props={project,update,disabled,report};
   const control:ReactNode=active==='breast'?<BreastMotion {...props} preparation={preparation} openPreparation={openPreparation}/>:active==='butt'?<ButtMotion {...props} preparation={preparation} openPreparation={openPreparation}/>:active==='charm'?<CharmMotion {...props}/>:active==='ear'?<EarMotion {...props}/>:active==='sheet'?<p className="hint">{t('Cloth made of many bones side by side. Neighbouring bones are linked, so each sheet hangs from where it is fixed and swings as one piece.')}</p>:null;
   return <>
-    <div className="tune-chips" role="tablist" aria-label={t('Part types to fine-tune')} onKeyDown={move}>
+    <div className={`tune-chips physics-types${split?' split':''}`} role="tablist" aria-label={t('Part types to fine-tune')} onKeyDown={move}>
+      {split&&<><span className="physics-types-label" aria-hidden="true" style={{order:0}}>{t('In your model')}</span><span className="physics-types-label later" aria-hidden="true" style={{order:present.length+1}}>{t('Not in your model: values kept for any model that has them')}</span></>}
       {kinds.map(kind=>{const n=changed(kind),off=switches.get(kind)?.off,parts=counts?.get(kind)??0;
         // The name in one piece: a browser puts a space before the hidden count's comma otherwise.
         const name=`${kindName(kind)}${off?` ${t('Off')}`:''}${n>0?tp(n,{other:', {count} changed'}):''}${parts>0?tp(parts,{one:', {count} part in your model',other:', {count} parts in your model'}):''}`;
         return <button key={kind} type="button" role="tab" aria-label={name} id={`${id}-${kind}`} aria-selected={kind===active} aria-controls={`${id}-panel`} tabIndex={kind===active?0:-1}
-        ref={element=>{if(element)tabs.current.set(kind,element);else tabs.current.delete(kind);}} className={`tune-chip ${off?'off':''} ${n?'changed':''} ${counts&&!parts?'absent':''}`} onClick={()=>setChosen(kind)}>
+        ref={element=>{if(element)tabs.current.set(kind,element);else tabs.current.delete(kind);}} className={`tune-chip physics-type ${off===undefined?'':off?'switch off':'switch on'} ${n?'changed':''} ${counts&&!parts?'absent':''}`} style={split?{order:order.indexOf(kind)+(parts?1:2)}:undefined} onClick={()=>setChosen(kind)}>
         {n>0&&<span className="tune-dot" aria-hidden="true"/>}<span>{kindName(kind)}</span>{off&&<>{' '}<small>{t('Off')}</small></>}{parts>0&&<span className="tune-chip-count" aria-hidden="true">{parts}</span>}{n>0&&<span className="sr-only">{tp(n,{other:', {count} changed'})}</span>}
       </button>;})}
     </div>
     <div className="tune-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${active}`}>
-      <div className="tune-panel-head"><h3>{label}</h3>{count>0&&<span className="tune-count">{tp(count,{one:'{count} changed',other:'{count} changed'})}</span>}{count>0&&<button type="button" className="tertiary compact" disabled={disabled} onClick={()=>update({tuning:withTuning(cfg.tuning,active,null)})}>{t('Reset {kind}',{kind:label.toLowerCase()})}</button>}</div>
+      <div className="tune-panel-head"><h3>{label}</h3>{count>0&&<span className="tune-count">{tp(count,{one:'{count} changed',other:'{count} changed'})}</span>}{explain}{count>0&&<button type="button" className="tertiary compact" disabled={disabled} onClick={()=>update({tuning:withTuning(cfg.tuning,active,null)})}>{t('Reset {kind}',{kind:label.toLowerCase()})}</button>}</div>
       {counts&&!(counts.get(active)??0)&&!info?.bones&&<p className="hint tune-absent">{t('Your model had no {kind} at the last Analyze. These values are kept for any model that has them.',{kind:label.toLowerCase()})}</p>}
       {control}
       {(!info||info.bones)&&<TuningSliders kind={active} cfg={cfg} update={update} disabled={disabled||Boolean(info?.off)}/>}
@@ -387,16 +395,20 @@ export function MotionFineTune({chosen,choose,previewHint,lastReport=null,...pro
   const {project,update,disabled,preparation,openPreparation,referencePresets=true}=props;
   const {roots,refPreset,nothingDetected,presetHint,fineTune,rep}=motionState(props);
   const counts=partCounts(lastReport??rep);
+  const short=useExplanations()[0]==='short';
+  // In Short every "?" ends the line it explains: the types' one ends the heading's line, the sliders' one the type's heading.
+  const typesHint=<Explain label={t('Fine-tune movement')}><p className="hint tune-common">{counts?t('The number is how many parts of that type your model had at the last Analyze. Types without a number are not in it; their values are kept for any model that has them.'):t('Every part type is listed. After the next Analyze, each type your model has shows how many parts it has.')}</p></Explain>;
+  const slidersHint=<Explain><p className="hint">{t('Each slider starts at the automatic value. The change applies to every part of that type at the next Analyze and Build; a part\'s own Movement choice on the Moving parts tab is applied first.')}</p></Explain>;
   return <div className="motion-studio-controls">
-    <h3 className="motion-studio-label">{t('Fine-tune movement')}</h3>
+    {short&&fineTune?<div className="motion-studio-label-line"><h3 className="motion-studio-label">{t('Fine-tune movement')}</h3>{typesHint}</div>:<h3 className="motion-studio-label">{t('Fine-tune movement')}</h3>}
     {refPreset&&<>{!referencePresets&&<p className="hint">{t('This copy of the app was built without the reference presets. Choose Automatic; Analyze stops with that message otherwise.')}</p>}<p className="hint">{presetHint}</p><p className="hint">{t('The fine-tune sliders, the motion switches and the Moving parts tab apply to the Automatic preset only.')}</p></>}
     {roots.length===0&&<p role="status" className="motion-empty">{emptyText(nothingDetected)}</p>}
     {!refPreset&&roots.length===0&&<><BreastMotion project={project} update={update} preparation={preparation} openPreparation={openPreparation} disabled={disabled} report={rep}/><ButtMotion project={project} update={update} preparation={preparation} openPreparation={openPreparation} disabled={disabled} report={rep}/></>}
     {fineTune&&<>
-      <p className="hint tune-common">{counts?t('The number is how many parts of that type your model had at the last Analyze. Types without a number are not in it; their values are kept for any model that has them.'):t('Every part type is listed. After the next Analyze, each type your model has shows how many parts it has.')}</p>
+      {!short&&typesHint}
       {previewHint}
-      <FineTune project={project} update={update} disabled={disabled} report={rep} preparation={preparation} openPreparation={openPreparation} chosen={chosen} choose={choose} counts={counts}/>
-      <p className="hint">{t('Each slider starts at the automatic value. The change applies to every part of that type at the next Analyze and Build; a part\'s own Movement choice on the Moving parts tab is applied first.')}</p>
+      <FineTune project={project} update={update} disabled={disabled} report={rep} preparation={preparation} openPreparation={openPreparation} chosen={chosen} choose={choose} counts={counts} explain={short?slidersHint:null}/>
+      {!short&&slidersHint}
     </>}
   </div>;
 }
@@ -444,6 +456,8 @@ function BoneTicks({root,part,cfg,update,disabled}:{root:string;part:PartBones|n
 export function MovingParts({highlight,previewHint,loadBones=api.movingPartBones,lastReport=null,...props}:MotionProps&{highlight?:{kind:string;at:number}|null;/** The last model report while it is for this prepared model, also after a change made it stale: a part's detected
  * type and its reason still show from it (a bone ticked out, a slider moved). */lastReport?:ProjectInspection|null;/** The line about the preview (PreviewHint), above the list. */previewHint?:ReactNode;/** Reads the bones of each kept part from the saved preparation (`api.movingPartBones`). */loadBones?:(project:Project)=>Promise<PartBones[]>}){
   const t=useT();
+  // In Short the list's "?" ends the card's heading line (Physics & preview passes it there).
+  const short=useExplanations()[0]==='short';
   const {project,update,disabled}=props;
   const {cfg,roots,selected,refPreset,checked,nothingDetected,fineTune}=motionState(props);
   const [filter,setFilter]=useState<Filter>('all');
@@ -492,7 +506,7 @@ export function MovingParts({highlight,previewHint,loadBones=api.movingPartBones
   const hairMotion=checked?.hair_motion,longSkirt=checked?.long_skirt;
   if(!fineTune)return <div className="moving-parts"><p className="hint">{refPreset?t('The Moving parts tab applies to the Automatic preset only.'):nothingDetected?t('Nothing to list: your model’s rig has no hair, cloth or tail bones that can move.'):t('Nothing to list yet: the prepared model keeps no moving parts. See the Fine-tune tab for what to do.')}</p></div>;
   return <div className="moving-parts">
-    <p className="studio-card-sub">{t('Choose which parts move and how. The app picks a type and a movement for each part; change one when it guessed wrong.')}</p>
+    {!short&&<Explain><p className="studio-card-sub">{t('Choose which parts move and how. The app picks a type and a movement for each part; change one when it guessed wrong.')}</p></Explain>}
     {previewHint}
     {longStill&&<p className="hint moving-parts-still-note" role="status">{tp(stillRoots.length,{one:'{count} part is not simulated: it is typed Rigid, so it follows its bone without moving. Change its part type in its row to make it move.',other:'{count} parts are not simulated: they are typed Rigid, so they follow their bones without moving. Change a part type in its row to make that part move.'})}</p>}
     <div className="moving-parts-filter">
@@ -519,10 +533,14 @@ export function MovingParts({highlight,previewHint,loadBones=api.movingPartBones
     {hairMotion&&hairMotion.custom_profile_groups.length>0&&<div className="moving-parts-note"><p role="status">{tp(hairMotion.custom_profile_groups.length,{one:'Custom movement overrides: {count} hair group. These retain your chosen settings instead of automatic length adjustment.',other:'Custom movement overrides: {count} hair groups. These retain your chosen settings instead of automatic length adjustment.'})}</p><button type="button" disabled={disabled} onClick={()=>update({profiles:Object.fromEntries(Object.entries(cfg.profiles??{}).filter(([root])=>!hairMotion.custom_profile_groups.includes(root)))})}>{t('Use automatic hair movement')}</button></div>}
     {hairMotion&&hairMotion.review_groups.length>0&&<p role="status" className="moving-parts-note">{tp(hairMotion.review_groups.length,{one:'Shared hair movement could not be verified for {count} group. Review those hair bones on this tab.',other:'Shared hair movement could not be verified for {count} groups. Review those hair bones on this tab.'})}</p>}
     {springs.length>0&&<div className="source-springs moving-parts-note"><label className="checkbox checkbox-line"><input type="checkbox" checked={cfg.use_source_springs===true} disabled={disabled} onChange={event=>update({use_source_springs:event.target.checked})}/>{tp(springs.length,{one:'Start from your model\'s own {source} spring settings ({count} part)',other:'Start from your model\'s own {source} spring settings ({count} parts)'},{source:springSource})}</label>
-      <p className="hint">{t('Off: the builder\'s own values (used for every model so far). On: those parts start from the stiffness, damping and gravity your model came with; the sliders then adjust from there. Applies at the next Analyze and Build.')}</p></div>}
+      <Explain><p className="hint">{t('Off: the builder\'s own values (used for every model so far). On: those parts start from the stiffness, damping and gravity your model came with; the sliders then adjust from there. Applies at the next Analyze and Build.')}</p></Explain></div>}
     {longSkirt?.stability?.seams?.length?<p role="status" className="moving-parts-note">{t('Connected coat and skirt panels receive separation limits. Intentional openings are kept.')}</p>:null}
   </div>;
 }
+
+/** Where a text's last piece starts: its last word, or its last two characters when it is written without spaces. The
+ * piece is kept on one line with the "?" after it, so the "?" never starts a line of its own. */
+export function lastPiece(text:string):number{const at=text.lastIndexOf(' ')+1;return at>0&&text.length-at<=20?at:Math.max(0,text.length-2);}
 
 /** What the last Analyze recorded for the moving parts, and the mode's notes (the Physics mode tab). */
 export function MotionStatus(props:MotionProps){
@@ -533,6 +551,11 @@ export function MotionStatus(props:MotionProps){
   const hairMotion=checked?.hair_motion,longSkirt=checked?.long_skirt;
   const detected=checked?.parts?t('Detected: {parts}.',{parts:Object.entries(checked.parts.reduce<Record<string,number>>((counts,p)=>({...counts,[p.kind]:(counts[p.kind]??0)+1}),{})).map(([kind,n])=>tp(n,{other:'{count} {kind}'},{kind:partKindWord(kind)})).join(' · ')}):'';
   const reviewNote=checked?.parts?.some(p=>p.review_recommended)?t('Some parts need review; check their type and twist protection on the Moving parts tab.'):'';
+  // In Short the mode's "?" ends the last line above it.
+  const short=useExplanations()[0]==='short';
+  const modeHint=<Explain>{expert&&!refPreset&&<p className="hint">{presetHint}</p>}
+    <p className="hint">{sentences(t('This mode replaces the original hero’s cloth simulation. Skeleton, animations and rigid-body physics are retained.'),refPreset?t('Body collision for the new moving parts is not added.'):t('Body colliders on the legs, arms, hips, neck and head (those your rig allows, measured by Analyze) keep the new moving parts out of the body.'))}</p></Explain>;
+  const aboutText=t('The movement preview swings what Analyze recorded; nothing is analyzed when this page opens.'),aboutEnd=lastPiece(aboutText);
   return <div className="motion-studio-foot">
     <h4>{t('What the last Analyze recorded')}</h4>
     {checked?<div className="studio-cards motion-status-grid">
@@ -544,8 +567,8 @@ export function MotionStatus(props:MotionProps){
       {hairMotion&&(hairMotion.jump_protected_groups?.length??0)>0&&<p role="status">{tp(hairMotion.jump_protected_groups!.length,{one:'Hair jump protection: stretch resistance and height limits for {count} group.',other:'Hair jump protection: stretch resistance and height limits for {count} groups.'})}</p>}
       {longSkirt&&<p role="status">{tp(longSkirt.groups.length,{one:'Long-skirt support: {count} group with mesh-verified panel connections, stretch resistance and bounded movement.',other:'Long-skirt support: {count} groups with mesh-verified panel connections, stretch resistance and bounded movement.'})}</p>}
     </div>:stoppedBeforeMovingParts(rep,props.project)?<p className="studio-note">{t(STOPPED_BEFORE_MOVING_PARTS)}</p>:<p className="studio-note">{t('Nothing recorded for this version of the project yet: Analyze checks the moving parts (Analyze and continue on step 4, Mesh mapping).')}</p>}
-    <p className="studio-note">{t('The movement preview swings what Analyze recorded; nothing is analyzed when this page opens.')}</p>
-    {expert&&!refPreset&&<p className="hint">{presetHint}</p>}
-    <p className="hint">{sentences(t('This mode replaces the original hero’s cloth simulation. Skeleton, animations and rigid-body physics are retained.'),refPreset?t('Body collision for the new moving parts is not added.'):t('Body colliders on the legs, arms, hips, neck and head (those your rig allows, measured by Analyze) keep the new moving parts out of the body.'))}</p>
+    <div className="motion-mode-about"><span className="motion-mode-about-label">{t('About this mode')}</span>
+    <p className="studio-note">{short?<>{aboutText.slice(0,aboutEnd)}<span className="note-end">{aboutText.slice(aboutEnd)} {modeHint}</span></>:aboutText}</p>
+    {!short&&modeHint}</div>
   </div>;
 }

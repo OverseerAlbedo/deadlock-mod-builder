@@ -14,6 +14,7 @@ import { doorChoice, withDoorChoice, withDoorFit, type ReloadDoorShow } from "..
 import { acceptedSource, cleanFit, percentOf, turned, unturned, withScale, withSize, type TurnAxis } from "./objectRows";
 import { OBJECT_SCALE_MAX, OBJECT_SCALE_MIN, OBJECT_SOURCE_SUFFIXES, OBJECT_UNSUPPORTED_FILE } from "./objectTypes";
 import type { Operate } from "./Objects";
+import { rowFailed, useAskedRow } from "../askedRow";
 
 export const DOOR_PREPARE_FAILED = m("Your object file could not be prepared");
 const CHOICES: [ReloadDoorShow, string][] = [["left_out", m("Left out")], ["game_door", m("The game's door")], ["own", m("Your own object")]];
@@ -24,8 +25,11 @@ const HINTS: Record<ReloadDoorShow, string> = {
 };
 const TURNS: [TurnAxis, string][] = [["roll", m("⟲ Roll 90°")], ["tip", m("⤒ Tip up 90°")], ["turn", m("⟳ Turn round 90°")]];
 
-export function ReloadDoorCard({ project, update, busy, run, fail }: {
+const DOOR_ROW = "Reload door";
+export function ReloadDoorCard({ project, update, busy, run, fail, shown = true }: {
   project: Project;
+  /** The tab it is on is open. */
+  shown?: boolean;
   update: (project: Project) => void;
   busy: boolean;
   run: Operate;
@@ -41,6 +45,9 @@ export function ReloadDoorCard({ project, update, busy, run, fail }: {
   const choose = (next: ReloadDoorShow) => { if (next !== show) update(withDoorChoice(project, undefined, next)); };
   const setFit = (next: typeof fit) => update(withDoorFit(project, next));
 
+  // The help of its failure leads to this card.
+  useAskedRow(shown ? DOOR_ROW : null, ".objects-door", () => true);
+
   async function chooseFile() {
     setPickError("");
     let picked: string | string[] | null = null;
@@ -55,7 +62,7 @@ export function ReloadDoorCard({ project, update, busy, run, fail }: {
     if (!acceptedSource(path)) { setPickError(OBJECT_UNSUPPORTED_FILE); return; }
     const next = withDoorChoice(project, undefined, "own", path);
     update(next);
-    await run(DOOR_PREPARE_FAILED, () => api.prepareReloadDoor(next, path), true);
+    await run(DOOR_PREPARE_FAILED, () => api.prepareReloadDoor(next, path).catch((error: unknown) => { rowFailed(DOOR_ROW, "", error); throw error; }), true);
   }
 
   return (

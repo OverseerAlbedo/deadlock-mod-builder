@@ -98,6 +98,10 @@ pub struct AnimationReceipt {
     /// when it cannot take the settings. Absent for every other build.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub models: Vec<crate::menu_cloth::ModelEntry>,
+    /// The clips asked to be turned towards the camera and written without that turn, each with why
+    /// (`hero_clips::unturned`). For the notes of the check and the build; not kept in the file.
+    #[serde(skip)]
+    pub unturned: Vec<String>,
 }
 fn field<'a>(v: &'a Value, key: &str) -> Result<&'a Value> {
     v.get(key)
@@ -711,7 +715,7 @@ fn authored(archive: &Vpk, expected: &str, source: &Path, raw: &[u8], cancel: &C
         Ok((doc, span, animation))
     })())?;
     record(&mut step, "animation", (|| {
-        let dmx = deadlock_dmx::Dmx::parse_with_cancel(animation.clone(), cancel).map_err(fail)?;
+        let dmx = deadlock_dmx::Dmx::parse_with_cancel(animation.clone(), cancel).map_err(|e| cancel.cancelled_or(fail(e)))?;
         if !dmx.elements.iter().any(|e| e.kind == "DmeChannelsClip") {
             return Err(fail(
                 "The referenced DMX contains no animation clip; export an animation, not only a mesh.",
@@ -774,7 +778,7 @@ fn authored(archive: &Vpk, expected: &str, source: &Path, raw: &[u8], cancel: &C
 
 /// The message the build gives for a replacement file that is neither a
 /// compiled nor an authored clip.
-pub const UNSUPPORTED_SOURCE: &str = "Animation replacement needs a compiled .vnmclip_c or authored .vnmclip with animation DMX; the file was not packaged. An animation in a Blender, FBX or glTF file is made into a clip with Make it from my animation on the Motion page.";
+pub const UNSUPPORTED_SOURCE: &str = "Animation replacement needs a compiled .vnmclip_c or authored .vnmclip with animation DMX; the file was not packaged. An animation in a Blender, FBX or glTF file is made into a clip with Make it from my animation where the clip is listed: on the Motion page, or on the Select screen page for an animation of a menu screen.";
 
 /// The skeletons the hero's model names (a clip of the hero uses one).
 fn model_skeletons(archive: &Vpk, model: &str) -> Result<BTreeSet<String>> {
@@ -1116,15 +1120,23 @@ pub fn hover_loop_graphs(archive: &Vpk, model: &str, loops: &[String], cancel: &
     Ok(out)
 }
 
-/// Where the hero selection screen's camera stands in the hero's own space
-/// (inches; x forward, y left, z up from the hero's origin), read from the
-/// DATA of a selection map's entity lump: the first `point_camera`, against
-/// the first `prop_dynamic` whose model is a hero's, when that model is
-/// `model` (case-blind, with or without `_c`). The prop's yaw is undone; its
-/// small tilts are not. None for another hero's map, a map without a camera
-/// or a lump the reader does not understand.
-pub fn selection_camera(ents_data: &Value, model: &str) -> Option<[f64; 3]> {
-    let wanted = casefold(model.trim_end_matches("_c"));
+/// A hero's prop and the camera of a selection map, as its entity lump has them.
+struct Placed {
+    /// The prop's model, casefolded and without `_c`, its place, its angles (pitch, yaw, roll) and its size.
+    model: String,
+    origin: [f64; 3],
+    angles: [f64; 3],
+    size: [f64; 3],
+    /// The camera's place, its angles, and its field of view, nearest and farthest distance.
+    eye: [f64; 3],
+    eye_angles: Option<[f64; 3]>,
+    lens: [Option<f64>; 3],
+}
+
+/// The first hero prop (`prop_dynamic` of a `models/heroes…` model) whose casefolded model
+/// `accept` takes and the first `point_camera` of a selection map's entity lump. None without
+/// both, or for a lump the reader does not understand.
+fn placed(ents_data: &Value, accept: impl Fn(&str) -> bool) -> Option<Placed> {
     let (mut prop, mut camera) = (None, None);
     for entity in ents_data.get("m_entityKeyValues")?.array().ok()? {
         let Some(values) = entity.get("keyValues3Data").and_then(|k| k.get("values")) else { continue };
@@ -1137,27 +1149,108 @@ pub fn selection_camera(ents_data: &Value, model: &str) -> Option<[f64; 3]> {
             };
             parts.try_into().ok()
         };
+        let one = |key: &str| -> Option<f64> {
+            let value = values.get(key)?;
+            value.number().ok().or_else(|| value.integer().ok().map(|i| i as f64)).or_else(|| value.string().ok()?.trim().parse().ok())
+        };
         match text("classname") {
-            "prop_dynamic" if prop.is_none() && casefold(text("model")).starts_with("models/heroes") => prop = Some((casefold(text("model").trim_end_matches("_c")), three("origin")?, three("angles")?)),
-            "point_camera" if camera.is_none() => camera = Some(three("origin")?),
+            "prop_dynamic" if prop.is_none() && casefold(text("model")).starts_with("models/heroes") => {
+                let model = casefold(text("model").trim_end_matches("_c"));
+                if accept(&model) {
+                    let size = three("scales").filter(|s| s.iter().all(|x| x.is_finite() && *x > 1e-6)).unwrap_or([1.; 3]);
+                    prop = Some((model, three("origin")?, three("angles")?, size));
+                }
+            }
+            "point_camera" if camera.is_none() => camera = Some((three("origin")?, three("angles"), [one("FOV"), one("ZNear"), one("ZFar")])),
             _ => {}
         }
     }
-    let ((found, origin, angles), camera) = (prop?, camera?);
-    if found != wanted {
-        return None;
-    }
-    let (dx, dy) = (camera[0] - origin[0], camera[1] - origin[1]);
-    let (sin, cos) = (-angles[1]).to_radians().sin_cos();
-    Some([cos * dx - sin * dy, sin * dx + cos * dy, camera[2] - origin[2]])
+    let ((model, origin, angles, size), (eye, eye_angles, lens)) = (prop?, camera?);
+    Some(Placed { model, origin, angles, size, eye, eye_angles, lens })
 }
 
-/// The hero selection camera of `model` (`selection_camera`), from the
-/// selection maps the game keeps beside its archive
-/// (`maps/ui/hero_prefabs/<name>.vpk`), whatever the map's name. None when
-/// no map there shows this hero; a map that cannot be read is passed over.
+/// `placed` in any selection map: its first hero prop, when that is `model` (case-blind, with or
+/// without `_c`). None for another hero's map.
+fn placed_first(ents_data: &Value, model: &str) -> Option<Placed> {
+    let wanted = casefold(model.trim_end_matches("_c"));
+    placed(ents_data, |_| true).filter(|p| p.model == wanted)
+}
+
+/// `placed` in the map the hero's own definition names (`portrait_map`), where the hero's prop need
+/// not be the map's first: the first hero prop of `model` (case-blind, with or without `_c`), else
+/// the first of the same file name in another folder (a versioned one).
+fn placed_in_own(ents_data: &Value, model: &str) -> Option<Placed> {
+    let wanted = casefold(model.trim_end_matches("_c"));
+    let file = |m: &str| m.rsplit('/').next().unwrap_or(m).to_owned();
+    placed(ents_data, |found| found == wanted).or_else(|| placed(ents_data, |found| file(found) == file(&wanted)))
+}
+
+/// The one way to a hero's prop and camera, for the turn towards the camera (`selection_camera_of`)
+/// and for drawing the hero as the screen frames it (`selection_view_of`): the selection maps the
+/// game keeps beside its archive (`maps/ui/hero_prefabs/<name>.vpk`), whatever the map's name
+/// (`placed_first`); when none of them shows the model, the map the hero's own definition names
+/// (`placed_in_own`): a hero whose map shows another prop first or a model in another folder. A map
+/// that cannot be read is passed over and counted as unread, like the hero's own map when it is not
+/// there (`own_map`).
+fn placed_of(archive: &Vpk, model: &str) -> Option<Placed> {
+    in_selection_maps(archive, |lump| placed_first(lump, model)).or_else(|| {
+        let map = own_map(archive, model)?;
+        in_selection_map(&map, |lump| placed_in_own(lump, model))
+    })
+}
+
+/// Where the hero selection screen's camera stands in the hero's own space
+/// (inches; x forward, y left, z up from the hero's origin). The prop's yaw
+/// is undone; its small tilts are not.
+fn camera_place(p: &Placed) -> [f64; 3] {
+    let (dx, dy) = (p.eye[0] - p.origin[0], p.eye[1] - p.origin[1]);
+    let (sin, cos) = (-p.angles[1]).to_radians().sin_cos();
+    [cos * dx - sin * dy, sin * dx + cos * dy, p.eye[2] - p.origin[2]]
+}
+
+/// A hero whom the selection map tilts by no more than this many degrees counts as upright.
+pub const UPRIGHT_LIMIT: f64 = 5.;
+/// How the selection map leans the prop: its pitch and roll as one turn of the hero's own space
+/// (its yaw left out, as in `camera_place`). None for a prop that stands upright or nearly so
+/// (`UPRIGHT_LIMIT`).
+fn prop_lean(p: &Placed) -> Option<[f64; 4]> {
+    let [pitch, _, roll] = p.angles.map(f64::to_radians);
+    if (pitch.cos() * roll.cos()).clamp(-1., 1.).acos().to_degrees() <= UPRIGHT_LIMIT {
+        return None;
+    }
+    let ((sp, cp), (sr, cr)) = ((pitch / 2.).sin_cos(), (roll / 2.).sin_cos());
+    // The roll about the hero's forward first, then the pitch.
+    Some([cp * sr, sp * cr, -sp * sr, cp * cr])
+}
+
+/// The camera's place (`camera_place`) from the DATA of a selection map's
+/// entity lump, when its first hero prop is `model` (`placed_first`).
+pub fn selection_camera(ents_data: &Value, model: &str) -> Option<[f64; 3]> {
+    placed_first(ents_data, model).as_ref().map(camera_place)
+}
+
+/// The place of the hero selection camera of `model`, found as `placed_of` finds it. None when the
+/// game has none for this hero.
 pub fn selection_camera_of(archive: &Vpk, model: &str) -> Option<[f64; 3]> {
-    in_selection_maps(archive, |lump| selection_camera(lump, model))
+    placed_of(archive, model).as_ref().map(camera_place)
+}
+
+/// `selection_camera_of` and how the map leans the hero (`prop_lean`).
+pub fn selection_stand_of(archive: &Vpk, model: &str) -> Option<([f64; 3], Option<[f64; 4]>)> {
+    placed_of(archive, model).as_ref().map(|p| (camera_place(p), prop_lean(p)))
+}
+
+/// The selection map the hero's own definition names (`portrait_map`). One that is not among the
+/// maps beside the game archive is a game file that could not be read, and counted.
+fn own_map(archive: &Vpk, model: &str) -> Option<PathBuf> {
+    let key = ["scripts/heroes.vdata_c", "scripts/heroes.vdata"].into_iter().find(|k| archive.entries.contains_key(*k))?;
+    let definitions = crate::icon_catalog::definition(&read(archive, key).ok()?).ok()?;
+    let stem = casefold(&portrait_map(&definitions, model)?);
+    let map = selection_maps(archive).unwrap_or_default().into_iter().find(|p| p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| casefold(s) == stem));
+    if map.is_none() {
+        crate::unread::note();
+    }
+    map
 }
 
 /// The first answer `read` gives for the entity lump of a selection map kept
@@ -1171,19 +1264,23 @@ fn in_selection_maps<T>(archive: &Vpk, read: impl Fn(&Value) -> Option<T>) -> Op
 /// The selection map archives kept beside the game archive (`maps/ui/hero_prefabs/*.vpk`).
 fn selection_maps(archive: &Vpk) -> Option<Vec<PathBuf>> {
     let folder = archive.path.parent()?.join("maps").join("ui").join("hero_prefabs");
-    Some(std::fs::read_dir(folder).ok()?.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("vpk"))).collect())
+    Some(std::fs::read_dir(folder).map_err(crate::unread::noted).ok()?.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("vpk"))).collect())
 }
 
 /// The first answer `read` gives for an entity lump of the selection map at `path`.
 fn in_selection_map<T>(path: &Path, read: impl Fn(&Value) -> Option<T>) -> Option<T> {
-    let map = Vpk::open(path).ok()?;
-    map.entries.keys().filter(|k| casefold(k).ends_with("/entities/default_ents.vents_c")).find_map(|key| {
+    let map = crate::unread::open_beside(path)?;
+    let found = map.entries.keys().filter(|k| casefold(k).ends_with("/entities/default_ents.vents_c")).find_map(|key| {
         let raw = map.read(key).ok()?;
         let layout = resource_blocks(&raw).ok()?;
         let data = layout.blocks.iter().find(|b| b.name == "DATA")?;
         let root = binary::decode(raw.get(data.offset..data.offset + data.size)?).ok()?.root;
         read(&root)
-    })
+    });
+    if map.unread() > 0 {
+        crate::unread::note();
+    }
+    found
 }
 
 /// The selection map an enabled hero definition loading `model` names
@@ -1231,84 +1328,38 @@ fn placement_axes(angles: [f64; 3]) -> [[f64; 3]; 3] {
     [[cp * cy, cp * sy, -sp], [sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, sr * cp], [cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp]]
 }
 
-/// The whole camera of a selection map's entity lump for `model`
-/// (`SelectionView`): the same prop and camera as `selection_camera`, with
-/// the camera's angles, field of view and drawing distances, seen from the
-/// prop's own space. None as there, and for a camera without a usable field
-/// of view.
-pub fn selection_view(ents_data: &Value, model: &str) -> Option<SelectionView> {
-    let wanted = casefold(model.trim_end_matches("_c"));
-    view_of_prop(ents_data, |_| true).filter(|(found, _)| *found == wanted).map(|(_, view)| view)
-}
-
-/// `selection_view` in the map the hero's own definition names
-/// (`portrait_map`), where the hero's prop need not be the map's first: the
-/// first hero prop of `model` (case-blind, with or without `_c`), else the
-/// first of the same file name in another folder (a versioned one).
-pub fn portrait_view(ents_data: &Value, model: &str) -> Option<SelectionView> {
-    let wanted = casefold(model.trim_end_matches("_c"));
-    let file = |m: &str| m.rsplit('/').next().unwrap_or(m).to_owned();
-    view_of_prop(ents_data, |found| found == wanted).or_else(|| view_of_prop(ents_data, |found| file(found) == file(&wanted))).map(|(_, view)| view)
-}
-
-/// The camera of an entity lump seen from the first hero prop (`prop_dynamic`
-/// of a `models/heroes…` model) whose casefolded model `accept` takes, with
-/// that model.
-fn view_of_prop(ents_data: &Value, accept: impl Fn(&str) -> bool) -> Option<(String, SelectionView)> {
-    type Placed = ([f64; 3], [f64; 3]);
-    let (mut prop, mut camera): (Option<(String, Placed, [f64; 3])>, Option<(Placed, [Option<f64>; 3])>) = (None, None);
-    for entity in ents_data.get("m_entityKeyValues")?.array().ok()? {
-        let Some(values) = entity.get("keyValues3Data").and_then(|k| k.get("values")) else { continue };
-        let text = |key: &str| values.get(key).and_then(|v| v.string().ok()).unwrap_or("");
-        // Kept as text or as numbers.
-        let three = |key: &str| -> Option<[f64; 3]> {
-            let parts: Vec<f64> = match values.get(key)?.array() {
-                Ok(items) => items.iter().map(|x| x.number().ok()).collect::<Option<_>>()?,
-                Err(_) => text(key).split_whitespace().map(|t| t.parse().ok()).collect::<Option<_>>()?,
-            };
-            parts.try_into().ok()
-        };
-        let one = |key: &str| -> Option<f64> {
-            let value = values.get(key)?;
-            value.number().ok().or_else(|| value.integer().ok().map(|i| i as f64)).or_else(|| value.string().ok()?.trim().parse().ok())
-        };
-        match text("classname") {
-            "prop_dynamic" if prop.is_none() && casefold(text("model")).starts_with("models/heroes") && accept(&casefold(text("model").trim_end_matches("_c"))) => {
-                let size = three("scales").filter(|s| s.iter().all(|x| x.is_finite() && *x > 1e-6)).unwrap_or([1.; 3]);
-                prop = Some((casefold(text("model").trim_end_matches("_c")), (three("origin")?, three("angles")?), size));
-            }
-            "point_camera" if camera.is_none() => camera = Some(((three("origin")?, three("angles")?), [one("FOV"), one("ZNear"), one("ZFar")])),
-            _ => {}
-        }
-    }
-    let ((found, (origin, angles), size), ((eye, eye_angles), [fov, near, far])) = (prop?, camera?);
+/// The whole camera (`SelectionView`) seen from the prop's own space, with its angles, field of view
+/// and drawing distances. None for a camera without a usable field of view.
+fn whole_view(p: &Placed) -> Option<SelectionView> {
+    let [fov, near, far] = p.lens;
     let fov = fov.filter(|f| f.is_finite() && *f > 1. && *f < 170.)?;
-    let axes = placement_axes(angles);
+    let axes = placement_axes(p.angles);
     // A world direction in the prop's own axes, its size taken out.
-    let own = |v: [f64; 3]| -> [f64; 3] { std::array::from_fn(|i| (0..3).map(|k| v[k] * axes[i][k]).sum::<f64>() / size[i]) };
+    let own = |v: [f64; 3]| -> [f64; 3] { std::array::from_fn(|i| (0..3).map(|k| v[k] * axes[i][k]).sum::<f64>() / p.size[i]) };
     let unit = |v: [f64; 3]| -> Option<[f64; 3]> {
         let length = v.iter().map(|x| x * x).sum::<f64>().sqrt();
         (length > 1e-9).then(|| v.map(|x| x / length))
     };
-    let eye_axes = placement_axes(eye_angles);
-    let near = near.filter(|n| n.is_finite() && *n > 0.).unwrap_or(4.) / size[0];
-    let far = far.filter(|f| f.is_finite() && *f > 0.).unwrap_or(10_000.) / size[0];
-    Some((found, SelectionView { position: own(std::array::from_fn(|i| eye[i] - origin[i])), forward: unit(own(eye_axes[0]))?, up: unit(own(eye_axes[2]))?, fov, near, far: far.max(near + 1.) }))
+    let eye_axes = placement_axes(p.eye_angles?);
+    let near = near.filter(|n| n.is_finite() && *n > 0.).unwrap_or(4.) / p.size[0];
+    let far = far.filter(|f| f.is_finite() && *f > 0.).unwrap_or(10_000.) / p.size[0];
+    Some(SelectionView { position: own(std::array::from_fn(|i| p.eye[i] - p.origin[i])), forward: unit(own(eye_axes[0]))?, up: unit(own(eye_axes[2]))?, fov, near, far: far.max(near + 1.) })
 }
 
-/// The hero selection view of `model` (`selection_view`), from the maps
-/// `selection_camera_of` reads. When none of them shows the model, the map
-/// the hero's own definition names (`portrait_map`, `portrait_view`): a hero
-/// whose map shows another prop first or a model in another folder.
-/// `selection_camera_of` keeps to the first way only.
+/// The whole camera (`whole_view`) of the prop and camera `selection_camera` takes.
+pub fn selection_view(ents_data: &Value, model: &str) -> Option<SelectionView> {
+    whole_view(&placed_first(ents_data, model)?)
+}
+
+/// `selection_view` in the map the hero's own definition names (`placed_in_own`).
+pub fn portrait_view(ents_data: &Value, model: &str) -> Option<SelectionView> {
+    whole_view(&placed_in_own(ents_data, model)?)
+}
+
+/// The hero selection view of `model`, of the prop and camera `selection_camera_of` takes
+/// (`placed_of`).
 pub fn selection_view_of(archive: &Vpk, model: &str) -> Option<SelectionView> {
-    in_selection_maps(archive, |lump| selection_view(lump, model)).or_else(|| {
-        let key = ["scripts/heroes.vdata_c", "scripts/heroes.vdata"].into_iter().find(|k| archive.entries.contains_key(*k))?;
-        let definitions = crate::icon_catalog::definition(&read(archive, key).ok()?).ok()?;
-        let stem = casefold(&portrait_map(&definitions, model)?);
-        let map = selection_maps(archive)?.into_iter().find(|p| p.file_stem().and_then(|s| s.to_str()).is_some_and(|s| casefold(s) == stem))?;
-        in_selection_map(&map, |lump| portrait_view(lump, model))
-    })
+    whole_view(&placed_of(archive, model)?)
 }
 
 /// How the game plays a menu-screen clip.
@@ -1678,100 +1729,104 @@ pub fn stage_with(
     if selected.is_empty() {
         return Ok(receipt);
     }
-    let candidates: BTreeMap<_, _> = discover(archive, model, cancel, |_| {})?
-        .into_iter()
-        .map(|row| (casefold(&row.target), row))
-        .collect();
+    let lists = crate::hero_clips::Lists::default();
+    let own = lists.of(archive, model, cancel)?;
+    let candidates: BTreeMap<_, _> = own.iter().map(|clip| (casefold(&clip.row.target), &clip.row)).collect();
     let mut seen = BTreeSet::new();
     let mut prepared = vec![];
     for item in selected {
         cancel.check()?;
         let requested = safety::relative_asset(item.target.as_deref().unwrap_or_default())?;
-        let row = candidates.get(&casefold(&requested)).ok_or_else(|| {
-            fail(format!(
-                "Choose an animation belonging to the selected hero: {requested}"
-            ))
-        })?;
-        let target = row.target.clone();
-        if !seen.insert(casefold(&target)) {
-            return Err(fail("Two animation replacements target the same clip."));
-        }
-        if let Some(taken) = &item.taken {
-            // Taken from another hero: authored from the game's files, no Blender.
-            let authored = crate::hero_clips::author_row(archive, model, &target, taken, cancel)?;
-            let entry = AnimationEntry {
+        let mut one = || -> Result<()> {
+            let row = candidates.get(&casefold(&requested)).ok_or_else(|| {
+                fail(format!(
+                    "Choose an animation belonging to the selected hero: {requested}"
+                ))
+            })?;
+            let target = row.target.clone();
+            if !seen.insert(casefold(&target)) {
+                return Err(fail("Two animation replacements target the same clip."));
+            }
+            if let Some(taken) = &item.taken {
+                // Taken from another hero: authored from the game's files, no Blender.
+                let authored = crate::hero_clips::author_listed(archive, model, &target, taken, &lists, cancel)?;
+                receipt.unturned.extend(crate::hero_clips::unturned(&target, &authored.report));
+                let entry = AnimationEntry {
+                    target: target.clone(),
+                    source: PathBuf::from(&taken.clip),
+                    source_sha256: authored.entry.source_clip_sha256.clone(),
+                    original_sha256: sha(&authored.original),
+                    output_sha256: Some(sha(&authored.bytes)),
+                    status: "verified".into(),
+                    made: None,
+                    taken: Some(authored.entry),
+                    face: None,
+                };
+                prepared.push((entry, authored.bytes, None));
+                return Ok(());
+            }
+            if item.made.is_some() {
+                // Made from an animation: authored from its packet, no Blender.
+                let inputs = made.ok_or_else(|| fail(deadlock_preparation::clip_making::NOT_MADE))?;
+                let authored = crate::made_clips::author_row(archive, model, &target, item, inputs, cancel)?;
+                let entry = AnimationEntry {
+                    target: target.clone(),
+                    source: PathBuf::from(&authored.stamp.source),
+                    source_sha256: authored.stamp.source_sha256.clone(),
+                    original_sha256: sha(&authored.original),
+                    output_sha256: Some(sha(&authored.bytes)),
+                    status: "verified".into(),
+                    made: Some(crate::made_clips::entry(&authored, deadlock_preparation::clip_making::SWITCHES)),
+                    taken: None,
+                    face: None,
+                };
+                prepared.push((entry, authored.bytes, None));
+                return Ok(());
+            }
+            let source = safety::resolve_path(Path::new(item.source.as_deref().unwrap_or_default()))?;
+            let raw = read_file(&source)?;
+            let original = read(archive, &target)?;
+            let mut entry = AnimationEntry {
                 target: target.clone(),
-                source: PathBuf::from(&taken.clip),
-                source_sha256: authored.entry.source_clip_sha256.clone(),
-                original_sha256: sha(&authored.original),
-                output_sha256: Some(sha(&authored.bytes)),
-                status: "verified".into(),
+                source: source.clone(),
+                source_sha256: sha(&raw),
+                original_sha256: sha(&original),
+                output_sha256: None,
+                status: "awaiting_native_compile".into(),
                 made: None,
-                taken: Some(authored.entry),
-                face: None,
-            };
-            prepared.push((entry, authored.bytes, None));
-            continue;
-        }
-        if item.made.is_some() {
-            // Made from an animation: authored from its packet, no Blender.
-            let inputs = made.ok_or_else(|| fail(deadlock_preparation::clip_making::NOT_MADE))?;
-            let authored = crate::made_clips::author_row(archive, model, &target, item, inputs, cancel)?;
-            let entry = AnimationEntry {
-                target: target.clone(),
-                source: PathBuf::from(&authored.stamp.source),
-                source_sha256: authored.stamp.source_sha256.clone(),
-                original_sha256: sha(&authored.original),
-                output_sha256: Some(sha(&authored.bytes)),
-                status: "verified".into(),
-                made: Some(crate::made_clips::entry(&authored, deadlock_preparation::clip_making::SWITCHES)),
                 taken: None,
                 face: None,
             };
-            prepared.push((entry, authored.bytes, None));
-            continue;
-        }
-        let source = safety::resolve_path(Path::new(item.source.as_deref().unwrap_or_default()))?;
-        let raw = read_file(&source)?;
-        let original = read(archive, &target)?;
-        let mut entry = AnimationEntry {
-            target: target.clone(),
-            source: source.clone(),
-            source_sha256: sha(&raw),
-            original_sha256: sha(&original),
-            output_sha256: None,
-            status: "awaiting_native_compile".into(),
-            made: None,
-            taken: None,
-            face: None,
+            let ext = source
+                .extension()
+                .and_then(|v| v.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if ext == "vnmclip_c" {
+                let audit = validate_clip(&original, &raw, cancel)?;
+                entry.output_sha256 = Some(audit.output_sha256);
+                entry.status = "verified".into();
+                prepared.push((entry, raw, None));
+            } else if ext == "vnmclip" {
+                let Authored { doc, field, animation } = authored(archive, &row.summary.skeleton, &source, &raw, cancel, |_, _| {})?;
+                let target = format!(
+                    "models/_dmb_custom/animations/{}.dmx",
+                    &sha(&animation)[..24]
+                );
+                let text = doc
+                    .apply(&[Edit {
+                        start: field.0,
+                        end: field.1,
+                        replacement: serde_json::to_string(&target).map_err(fail)?,
+                    }])
+                    .map_err(fail)?;
+                prepared.push((entry, text.into_bytes(), Some((target, animation))));
+            } else {
+                return Err(fail(UNSUPPORTED_SOURCE));
+            }
+            Ok(())
         };
-        let ext = source
-            .extension()
-            .and_then(|v| v.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if ext == "vnmclip_c" {
-            let audit = validate_clip(&original, &raw, cancel)?;
-            entry.output_sha256 = Some(audit.output_sha256);
-            entry.status = "verified".into();
-            prepared.push((entry, raw, None));
-        } else if ext == "vnmclip" {
-            let Authored { doc, field, animation } = authored(archive, &row.summary.skeleton, &source, &raw, cancel, |_, _| {})?;
-            let target = format!(
-                "models/_dmb_custom/animations/{}.dmx",
-                &sha(&animation)[..24]
-            );
-            let text = doc
-                .apply(&[Edit {
-                    start: field.0,
-                    end: field.1,
-                    replacement: serde_json::to_string(&target).map_err(fail)?,
-                }])
-                .map_err(fail)?;
-            prepared.push((entry, text.into_bytes(), Some((target, animation))));
-        } else {
-            return Err(fail(UNSUPPORTED_SOURCE));
-        }
+        one().map_err(|e| crate::row_names::of_row(crate::row_names::ANIMATION, &requested, e))?;
     }
     for (entry, raw, dependency) in prepared {
         cancel.check()?;
@@ -1810,10 +1865,10 @@ pub fn stage_with(
 /// when a row repeats.
 pub fn hover_loops(archive: &Vpk, model: &str, entries: &[AnimationEntry], cancel: &CancellationToken) -> Result<Vec<String>> {
     use deadlock_project::taken_clip::TakenWay;
-    let mut out = vec![];
+    let (mut out, lists) = (vec![], crate::hero_clips::Lists::default());
     for entry in entries {
         let way = entry.taken.as_ref().and_then(|kept| kept.taken.way).or_else(|| entry.made.as_ref().and_then(|kept| kept.made.way));
-        if way == Some(TakenWay::Loop) && crate::hero_clips::menu_places(archive, model, &entry.target, cancel)?.contains(&MenuPlace::Hover) {
+        if way == Some(TakenWay::Loop) && lists.menu_places(archive, model, &entry.target, cancel)?.contains(&MenuPlace::Hover) {
             out.push(entry.target.clone());
         }
     }
@@ -1830,10 +1885,11 @@ pub fn verify_graphs(archive: &Vpk, model: &str, receipt: &AnimationReceipt, gam
     if !repeats && receipt.graphs.is_empty() {
         return Ok(());
     }
+    let changed = || cancel.cancelled_or(fail(HOVER_LOOP_CHANGED));
     let loops = hover_loops(archive, model, &receipt.replacements, cancel)?;
-    let expected = hover_loop_graphs(archive, model, &loops, cancel).map_err(|_| fail(HOVER_LOOP_CHANGED))?;
+    let expected = hover_loop_graphs(archive, model, &loops, cancel).map_err(|_| changed())?;
     if expected.len() != receipt.graphs.len() {
-        return Err(fail(HOVER_LOOP_CHANGED));
+        return Err(changed());
     }
     for ((entry, bytes), kept) in expected.iter().zip(&receipt.graphs) {
         cancel.check()?;
@@ -1950,7 +2006,7 @@ pub fn verify_models(archive: &Vpk, model: &str, receipt: &AnimationReceipt, kee
         return Ok(());
     }
     let wanted = receipt.carry_model && keeps_model && crate::hero_clips::taken_switches().menu_cloth_model;
-    let expected = carried_model(archive, model, &receipt.replacements, wanted, cancel).map_err(|_| fail(MODEL_CHANGED))?;
+    let expected = carried_model(archive, model, &receipt.replacements, wanted, cancel).map_err(|_| cancel.cancelled_or(fail(MODEL_CHANGED)))?;
     match (expected, receipt.models.as_slice()) {
         (None, []) if wanted => Ok(()),
         (Some((entry, bytes)), [kept]) if entry == *kept && read_file(&safety::inside(game, &kept.target)?)? == bytes => Ok(()),

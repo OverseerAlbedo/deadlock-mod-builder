@@ -1,0 +1,125 @@
+/* Mesh mapping in the studio design: the suggestion on top, the parts as cards (a state chip, the
+   Action as three choice cards, the meshes as tick chips, the lists under a part), the filter chips
+   and the search box, Detail levels at the foot, the Show column and "Worth a look" by the view.
+   Every rule starts at .mapping-step (only this page's root carries it); theme tokens only. */
+
+/* The right column's boxes, each on a surface of its own (a theme backdrop shows through the page). */
+.mapping-step .mapping-side > section, .mapping-step .mapping-apply { padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface-secondary); }
+.mapping-step .mapping-side h2 { font-size: 16px; }
+.mapping-step .mapping-side > section > h2:first-child { margin: 0 0 8px; }
+
+/* The suggestion: its button and sentence on one line, what it does folded under them. */
+.mapping-step .mapping-apply { display: grid; gap: 4px; justify-items: stretch; }
+.mapping-step .mapping-apply-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.mapping-step .mapping-apply-line > button { flex: none; }
+.mapping-step .mapping-apply-text { flex: 1 1 260px; min-width: 0; display: grid; gap: 4px; }
+.mapping-step .mapping-apply .disclosure { margin: 6px 0 0; border-top: 1px solid var(--border-subtle); border-bottom: 0; }
+.mapping-step .mapping-apply .disclosure > summary { padding: 9px 4px 4px; font-size: 13px; font-weight: 600; }
+.mapping-step .mapping-apply .disclosure[open] > summary { border-bottom: 0; }
+.mapping-step .mapping-apply .disclosure-content { padding: 6px 4px 4px 20px; display: grid; gap: 6px; }
+.mapping-step .mapping-apply .disclosure-content p { margin: 0; }
+
+/* The door and the start box: their button boxed, under the sentence. */
+.mapping-step .mapping-door, .mapping-step .mapping-start { display: grid; gap: 8px; justify-items: start; }
+.mapping-step .mapping-door p, .mapping-step .mapping-start p { margin: 0; }
+
+/* Parts of <hero>: title and explanation, then the filter chips and the search box. */
+.mapping-step .mapping-parts-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-bottom: 10px; }
+.mapping-step .mapping-parts-head h2 { margin: 0; }
+.mapping-step .mapping-parts-head .hint { margin: 0; font-size: 12.5px; }
+.mapping-step .mapping-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.mapping-step .mapping-filter .studio-chips { margin: 0; }
+.studio-workspace .mapping-step .mapping-find { flex: 1 1 180px; min-width: 0; min-height: 32px; padding: 4px 11px; border-radius: 8px; font-size: 12.5px; }
+.mapping-step .mapping-none { margin: 4px 2px; }
+
+/* The cards. The list is its own size container: a part that shows no list under it lies on one
+   line when the list is wide (name, meshes, the three choices). */
+.mapping-step .mapping-cards { container: mapping-cards / inline-size; display: grid; gap: 9px; min-width: 0; }
+.mapping-step .mapping-card { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "action" "meshes" "under"; gap: 9px; min-width: 0; padding: 11px 14px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface); }
+.mapping-step .mapping-card:hover { border-color: var(--border); }
+.mapping-step .mapping-card.needs { border-color: rgba(var(--warn-rgb), .5); background: linear-gradient(rgba(var(--warn-rgb), .07), rgba(var(--warn-rgb), .07)), var(--surface); }
+.mapping-step .mapping-card.lower { border-style: dashed; }
+.mapping-step .mapping-card.marked { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.mapping-step .mapping-card-head { grid-area: head; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.mapping-step .mapping-card-head > small { margin-left: -6px; }
+.mapping-step .mapping-card-name { font-size: 14.5px; font-weight: 650; overflow-wrap: anywhere; }
+.mapping-step .mapping-card-head .mapping-swatch { width: 8px; height: 8px; border-radius: 50%; }
+.mapping-step .mapping-card-action { grid-area: action; min-width: 0; }
+.mapping-step .mapping-card-meshes { grid-area: meshes; min-width: 0; font-size: 12.5px; }
+.mapping-step .mapping-card-under { grid-area: under; display: grid; gap: 8px; min-width: 0; }
+@container mapping-cards (min-width: 1060px) {
+  .mapping-step .mapping-card.compact { grid-template-columns: minmax(140px, 220px) minmax(0, 1fr) minmax(700px, 1.3fr); grid-template-areas: "head meshes action"; align-items: center; gap: 9px 16px; padding-block: 8px; }
+}
+
+/* A mesh as a tick chip: the real tick box lies over the chip (it keeps its name and its keys);
+   "+" while the part does not show the mesh, "✓" while it does. */
+.mapping-step .mapping-mesh-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.mapping-step .mapping-mesh-chip { position: relative; display: inline-flex; align-items: center; min-height: 30px; padding: 3px 11px; border: 1px dashed var(--border); border-radius: 7px; background: var(--surface-secondary); color: var(--secondary); font-size: 12.5px; cursor: pointer; }
+.studio-workspace .mapping-step .mapping-mesh-chip input[type=checkbox] { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
+.mapping-step .mapping-mesh-chip > span { display: inline-flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
+.mapping-step .mapping-mesh-chip > span::before { content: '+'; color: var(--secondary); font-weight: 700; }
+.mapping-step .mapping-mesh-chip:hover { border-color: var(--accent-soft-border); color: var(--text); }
+.mapping-step .mapping-mesh-chip:has(input:checked) { border-style: solid; border-color: var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.mapping-step .mapping-mesh-chip:has(input:checked) > span::before { content: '✓'; color: var(--accent-strong); }
+.mapping-step .mapping-mesh-chip:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mapping-step .mapping-mesh-chip:has(input:disabled) { cursor: default; opacity: .6; }
+
+/* The lists under a part (your model's separate parts, the hero's own pieces): a dashed box with
+   the switches as small boxes. */
+.mapping-step .mapping-card .mapping-pieces { min-width: 0; padding: 8px 12px; border: 1px dashed var(--border); border-radius: 9px; background: var(--surface-secondary); }
+.mapping-step .mapping-card .mapping-pieces-head { margin: 0; font-size: 12.8px; }
+.mapping-step .mapping-card details[open] > .mapping-pieces-head { margin-bottom: 8px; }
+.mapping-step .mapping-card .mapping-piece-list { grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 6px; }
+.mapping-step .mapping-card div.mapping-pieces > .mapping-pieces-head { margin-bottom: 8px; }
+.mapping-step .mapping-card .mapping-piece { min-width: 0; padding: 3px 9px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface); font-size: 12.5px; }
+
+/* Detail levels at the foot: the strategy and the tick on one line where they fit. */
+.mapping-step .mapping-levels-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.mapping-step .mapping-levels-line h2 { margin: 0; }
+.studio-workspace .mapping-step .mapping-levels-line .field { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; max-width: none; }
+.studio-workspace .mapping-step .mapping-levels-line .field label { margin: 0; }
+.mapping-step .mapping-levels-line .field select { width: auto; min-width: 0; max-width: 100%; }
+.mapping-step .mapping-levels-line .checkbox-line { margin: 0; }
+.mapping-step .mapping-levels .hint { margin: 8px 0 0; font-size: 12.5px; }
+
+/* The view: the Show column holds the switched-off tick and what the colours mean, with counts. */
+.mapping-step .studio-viewer-show .mapping-legend { display: grid; gap: 6px; margin: 0; font-size: 12px; }
+.mapping-step .studio-viewer-show .mapping-legend li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mapping-step .studio-viewer-show .mapping-legend .mapping-count { margin-left: auto; }
+/* What the colours mean starts under a line, as the legend of every Show column does. */
+.mapping-step .mapping-legend-label { margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+
+/* Worth a look, under the view: the notes to read before going on; never folded. */
+.mapping-step .mapping-worth { margin-top: 14px; padding: 12px 16px; border: 1px solid rgba(var(--warn-rgb), .45); border-radius: 12px; background: linear-gradient(rgba(var(--warn-rgb), .06), rgba(var(--warn-rgb), .06)), var(--surface-secondary); }
+.mapping-step .mapping-worth h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 14px; }
+.mapping-step .mapping-worth-mark { color: var(--warn-text); font-weight: 800; }
+.mapping-step .mapping-worth p { margin: 0; font-size: 13px; color: var(--text); }
+
+/* The head's card (where the list comes from) and the bar at the page's foot. */
+.mapping-step .mapping-source { color: var(--secondary); font-size: 12.5px; line-height: 1.5; }
+.mapping-step > .studio-action-bar { margin-top: 18px; }
+.mapping-step .studio-action-text .mapping-status::before { display: none; }
+.mapping-step .studio-action-text .mapping-status { color: inherit; font-size: inherit; white-space: normal; }
+
+/* A narrow view: the Show column lies under the stage; the tick and the colours each take a whole line. */
+.mapping-step .studio-viewer-show-list > * { grid-column: 1 / -1; }
+@container studio-viewer (max-width: 560px) {
+  .mapping-step .studio-viewer-show .mapping-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .mapping-step .studio-viewer-show .mapping-legend .mapping-count { margin-left: 0; }
+  .mapping-step .mapping-legend-label { flex: 1 1 100%; margin-top: 4px; padding-top: 8px; }
+}
+
+/* In game, kept as the list of names that light and find their parts: a group's name and its names on one line. */
+.mapping-step .mapping-ingame .mapping-group { grid-template-columns: minmax(150px, max-content) minmax(0, 1fr); align-items: start; gap: 6px 12px; padding: 6px 0; }
+.mapping-step .mapping-ingame .mapping-group-head { min-height: 28px; }
+.mapping-step .mapping-ingame .mapping-chips { grid-column: 2; padding-left: 0; }
+.mapping-step .mapping-ingame .mapping-group > button { grid-column: 2; margin-left: 0; }
+.mapping-step .mapping-ingame h2 { margin-bottom: 4px; }
+.studio-workspace .mapping-step .mapping-ingame .mapping-group > button { justify-self: start; max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.mapping-step .mapping-ingame .mapping-group.missing .mapping-group-head strong { color: var(--problem-text); }
+
+
+/* The view stays in sight under the page's top edge while the long list of cards scrolls beside it (the window's
+   height caps the square, so the view fits). Only a window too short for the view itself lets it scroll with the page.
+   The bar at the foot comes after the grid, so the view never covers it. */
+@media (max-height: 780px) { .mapping-step .mapping-view-slot { position: static; } }

@@ -146,6 +146,7 @@
   },
   "Reset all…": "全部重置…",
   "Reset all effects": "重置全部特效",
+  "Remove your changes from the one effect you changed? It keeps the game's colors and sizes. Files you replaced stay.": "要移除你更改过的那个特效的更改吗？它将恢复原版的颜色和大小。你替换的文件会保留。",
   "#|Remove your changes from all {count} effects? They keep the game's colors and sizes. Files you replaced stay.": {
     "other": "要移除全部 {count} 个特效的更改吗？它们将恢复原版的颜色和大小。你替换的文件会保留。"
   },
@@ -347,5 +348,9 @@
   "#| ({count} outside the hero's folders are left out)": {
     "other": "（{count} 个英雄文件夹之外的部件已排除）"
   },
-  "other game data": "游戏的其他数据"
+  "other game data": "游戏的其他数据",
+  "The game's files changed while the preview was open, so the preview was started again.": "预览打开期间游戏文件发生了变化，因此预览已重新启动。",
+  "The game's files may have been changing, for example during an update. Read them again when the update is done.": "游戏文件可能正在变化，例如正在更新。请在更新完成后重新读取。",
+  "The game's files are changing, so the preview cannot read them yet. Try again when the game has finished updating.": "游戏文件正在变化，预览暂时无法读取。请在游戏更新完成后重试。",
+  "{sentence}.": "{sentence}。"
 }

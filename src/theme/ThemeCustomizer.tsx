@@ -2,7 +2,7 @@
 /** Settings → Appearance: the theme chooser (built in, new and yours) and the theme
  * editor: three base colors (or every token under Advanced), a color picker
  * with a hex field for each, and a live preview of the whole interface. */
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { BrandMark } from '../components/BrandMark';
 import { Switch } from '../components/Switch';
 import { isHex } from './colors';
@@ -14,6 +14,7 @@ import type { ViewBackdrop } from './viewLook';
 import type { Settings } from '../models';
 import { T } from '../i18n/T';
 import { sentences } from '../build/words';
+import { Explain, useExplanations } from '../studio/Explanations';
 
 /** A theme's name as shown: a built-in theme's name is translated, a custom theme's is the user's own.
  * The English name stays the value everywhere else (ids, the name check, saved presets). */
@@ -64,15 +65,17 @@ function ThemeEffects({theme, controls, disabled}: {theme: Theme; controls?: The
   return <div className="theme-effects" role="group" aria-label={t('Theme effects')}>
     <div className="settings-row theme-effects-row"><div>
       <Switch label={t('Effect')} value={Boolean(choices?.effect)} onChange={value => save({theme_effect: value})} disabled={off}/>
-      <p className="hint">{pattern ? t('The theme’s pattern, drawn faintly behind the pages: {pattern}.', {pattern: t(pattern.short).toLowerCase()}) : t('The pattern of the new themes: lines, dots or grain.')}</p>
+      <Explain label={t('Effect')}><p className="hint">{pattern ? t('The theme’s pattern, drawn faintly behind the pages: {pattern}.', {pattern: t(pattern.short).toLowerCase()}) : t('The pattern of the new themes: lines, dots or grain.')}</p></Explain>
     </div><span className="segmented theme-effect-strength" role="radiogroup" aria-label={t('Strength')}>{STRENGTHS.map(value => <button key={value} type="button" role="radio" aria-checked={choices?.strength === value} disabled={off || !choices?.effect} onClick={() => save({theme_effect_strength: value})}>{tc('effect strength', STRENGTH_NAMES[value])}</button>)}</span></div>
     <div className="settings-row"><div>
       <Switch label={t('Let the effect move slowly')} value={Boolean(choices?.motion) && !reduced} onChange={value => save({theme_effect_motion: value})} disabled={off || !choices?.effect || reduced}/>
-      <p className="hint">{reduced ? t('Windows asks for less motion (Animation effects is off), so the effect stands still. Turn Animation effects on in Windows to let it move.') : t('A slow drift. It stops while a build runs and while the window is hidden.')}</p>
+      {reduced
+        ? <p className="hint">{t('Windows asks for less motion (Animation effects is off), so the effect stands still. Turn Animation effects on in Windows to let it move.')}</p>
+        : <Explain label={t('Let the effect move slowly')}><p className="hint">{t('A slow drift. It stops while a build runs and while the window is hidden.')}</p></Explain>}
     </div></div>
     <div className="settings-row"><div>
       <Switch label={t('Gradient behind the page')} value={Boolean(choices?.gradient)} onChange={value => save({theme_gradient: value})} disabled={off}/>
-      <p className="hint">{t('The theme’s gradient faintly behind the pages.')}</p>
+      <Explain label={t('Gradient behind the page')}><p className="hint">{t('The theme’s gradient faintly behind the pages.')}</p></Explain>
     </div></div>
     <p className="theme-effects-note"><span aria-hidden="true">ⓘ </span><strong>{views}</strong>{rest}</p>
   </div>;
@@ -85,15 +88,19 @@ function ViewBackdropRow({controls, disabled}: {controls?: ThemeEffectControls; 
   return <div className="theme-effects theme-view-backdrop-row">
     <div className="settings-row theme-effects-row"><div>
       <strong>{t('3D view backdrop')}</strong>
-      <p className="hint">{t('Follow the theme shows the 3D views dark in a dark theme and light in a light one. The Light backdrop button in each 3D view switches every view at once.')}</p>
+      <Explain label={t('3D view backdrop')}><p className="hint">{t('Follow the theme shows the 3D views dark in a dark theme and light in a light one. The Light backdrop button in each 3D view switches every view at once.')}</p></Explain>
     </div><span className="segmented theme-view-backdrop" role="radiogroup" aria-label={t('3D view backdrop')}>{VIEW_BACKDROPS.map(([value, label]) => <button key={value || 'theme'} type="button" role="radio" aria-checked={(controls?.view ?? '') === value} disabled={off} onClick={() => save({view_backdrop: value})}>{t(label)}</button>)}</span></div>
   </div>;
 }
 
 /** Settings → Appearance: the current theme, a filter (All, Dark, Light, Yours) with a search,
  * and the theme cards in groups (built in, new, yours); custom cards can be edited or deleted. */
-export function ThemeChooser({active, customs, disabled, onChoose, onEdit, onDelete, onCustomize, effects}: {active: string; customs: ThemePreset[]; disabled: boolean; onChoose: (id: string) => void; onEdit: (preset: ThemePreset) => void; onDelete: (id: string) => void; onCustomize: () => void; effects?: ThemeEffectControls}) {
+export function ThemeChooser({active, customs, disabled, onChoose, onEdit, onDelete, onCustomize, effects, columns = false, aside, foot}: {active: string; customs: ThemePreset[]; disabled: boolean; onChoose: (id: string) => void; onEdit: (preset: ThemePreset) => void; onDelete: (id: string) => void; onCustomize: () => void; effects?: ThemeEffectControls;
+  /** Two columns (Settings' studio page): the current theme, its effects, the 3D view backdrop and `aside` at the left, the gallery and `foot` at the right. */
+  columns?: boolean; aside?: ReactNode; foot?: ReactNode}) {
   const t = useT();
+  // Short: the gallery's explanation is a "?" that ends the gallery's toolbar line (never a line of its own).
+  const shortFoot = useExplanations()[0] === 'short';
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const themes = allThemes(customs);
@@ -117,14 +124,17 @@ export function ThemeChooser({active, customs, disabled, onChoose, onEdit, onDel
   const customize = <button type="button" className="theme-card theme-card-new" disabled={disabled} onClick={onCustomize}>{t('+ Customize…')}</button>;
   // Group names are read in their own context: “New” is a new theme here, not “create new”.
   const groups: [string, Theme[]][] = [[mc('theme group', 'Built in'), shown.filter(theme => !theme.custom && theme.number === undefined)], [mc('theme group', 'New'), shown.filter(theme => theme.number !== undefined)], [mc('theme group', 'Yours'), shown.filter(theme => theme.custom)]];
-  return <div className="theme-chooser">
+  const side = <>
     <CurrentTheme theme={themeById(active, customs)}/>
     <ThemeEffects theme={themeById(active, customs)} controls={effects} disabled={disabled}/>
     <ViewBackdropRow controls={effects} disabled={disabled}/>
+    {aside}
+  </>;
+  const gallery = <>
     <div className="theme-chooser-tools">
       <span className="segmented theme-filter" role="radiogroup" aria-label={t('Show')}>{FILTERS.map(([id, label]) => <button key={id} type="button" role="radio" aria-checked={filter === id} onClick={() => setFilter(id)}>{t(label)} <span className="muted">{counts[id]}</span></button>)}</span>
       <input type="search" className="theme-search" value={query} placeholder={t('Search themes')} aria-label={t('Search themes')} onChange={event => setQuery(event.target.value)}/>
-      <span className="muted theme-chooser-count" role="status">{tp(counts.all, {other: '{shown} of {count} themes'}, {shown: shown.length})}</span>
+      <span className="muted theme-chooser-count" role="status">{tp(counts.all, {other: '{shown} of {count} themes'}, {shown: shown.length})}</span>{shortFoot && foot}
     </div>
     {filter === 'all' && !words
       ? groups.filter(([, items]) => items.length > 0).map(([label, items], index, list) => <div key={label} className="theme-group">
@@ -133,7 +143,11 @@ export function ThemeChooser({active, customs, disabled, onChoose, onEdit, onDel
         </div>)
       : <div className="theme-cards" role="list" aria-label={t('Themes')}>{shown.map(card)}{customize}</div>}
     {!shown.length && <p className="hint">{t('No theme matches.')}</p>}
-  </div>;
+    {!shortFoot && foot}
+  </>;
+  return columns
+    ? <div className="theme-chooser theme-chooser-columns"><div className="theme-chooser-side">{side}</div><div className="theme-chooser-gallery">{gallery}</div></div>
+    : <div className="theme-chooser">{side}{gallery}</div>;
 }
 
 /** A color: the picker and the hex code side by side; the hex applies once it is valid. */

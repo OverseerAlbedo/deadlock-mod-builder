@@ -9,7 +9,7 @@ mod stable;
 mod writer;
 
 pub use envelope::{resource_blocks, resource_id, resource_references, ResourceBlock, ResourceLayout};
-pub use reader::{Entry, Model, Vpk};
+pub use reader::{check_head, Entry, Model, Vpk};
 pub use snapshot::{
     create_snapshot, publish_directory, remove_snapshot, SnapshotOptions, SnapshotReceipt,
 };
@@ -41,7 +41,8 @@ impl Error {
     }
     pub(crate) fn io(path: impl Into<std::path::PathBuf>, source: std::io::Error) -> Self {
         Self::Io {
-            path: path.into(),
+            // As the user knows it: the path is only shown.
+            path: deadlock_core::safety::plain_path(&path.into()),
             source,
         }
     }

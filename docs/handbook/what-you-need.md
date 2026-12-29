@@ -63,8 +63,10 @@ This is the one step you must finish. The page lists what to do, in order:
 Every path field checks itself. Green means right. Red says what is wrong and
 often offers the right path with a **Use …** button.
 
-Setup is finished when nothing is red. Then click **Continue to first project**
-to go on with the guide, or **Done for now** to start on your own.
+Setup is finished when nothing is red. Only a red Blender path does not hold it
+up, but you need Blender for Blender, FBX, glTF and MMD models. Then click
+**Continue to first project** to go on with the guide, or **Done for now** to
+start on your own.
 
 ### 3 to 5. Your first mod (optional)
 

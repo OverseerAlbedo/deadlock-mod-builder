@@ -6,11 +6,11 @@ the hero's own animations. On it you can look at every clip of the hero, play it
 on your prepared character, and replace a clip in one of three ways: with a
 compiled clip file, with a clip the app makes from your own animation, or with
 an animation already in the game: another hero's move, or another of this hero's
-own animations. The three buttons under **Replace this clip** choose the way:
+own animations. The three tabs of a clip's card choose the way:
 **A compiled clip file**, **Make it from my animation** or **A game animation**.
 
 ![The Motion page with a clip playing on the character](images/motion.png)
-*Motion: the hero's clips in groups on the left, the selected clip playing on your character.*
+*Motion: the selected clip playing on your character, the hero's clips in groups, and the card of the selected clip.*
 
 Opening the page, selecting a clip or switching a view never changes your
 project. The animations of the hero's menu screens (the hero hovered and
@@ -31,7 +31,7 @@ animation graph of the hero names are folded at the end of their group.
 
 The **Clip player** plays the selected clip on your prepared character, so
 prepare the model first (step 2); the list, replacing and the checks work
-without it. Click **Show my character** to load it. The bar above the view
+without it. Click **Show my character** to load it. The bar over the view
 chooses **The game's clip**, **Your clip** (**Your animation** for one made
 from your animation, **Yours** for a game animation) or **Both**,
 where yours plays in full and the game's clip is a see-through figure in step.
@@ -40,7 +40,7 @@ Under the view are Play and Pause, the speeds 1×, ½× and ¼×, the time bar
 simulated here; [Physics & preview](MODEL_PREPARATION.md#movement-preview) shows
 them moving.
 
-**About this clip**, a folded line at the end of the card, gives its length and frames, bone tracks, events, whether it
+**About this clip**, a folded line on the card, gives its length and frames, bone tracks, events, whether it
 is an additive layer (the game plays it over another pose) and whether it ends
 where it starts.
 
@@ -90,7 +90,7 @@ height; **Height of your pose** chooses **Head where** the hero's is or **Feet
 where** the hero's are, and **Higher or lower** moves it up to 48 in either way
 (a menu scene may have the hero stand on something). With **Only the bones my
 animation moves** and an animation that does not move the hips, the body stays
-where the hero's is: the height rows are greyed and say why. These choices
+where the hero's is: the height rows are grayed and say why. These choices
 shape it:
 
 - **How it plays:** one list, as for a game animation: **Fit it to this
@@ -139,10 +139,10 @@ Blender nor a prepared model; only the player needs your prepared character to
 show the result.
 
 1. Select the clip and choose **A game animation**.
-2. **Animation**, the first drop-down: choose whose animation to take, this
+2. Under **Animation**, the first button opens the list of heroes: choose whose animation to take, this
    hero's **own** (the first entry) or another hero. Heroes whose body cannot
-   be carried over to this hero are greyed out with the reason.
-3. The second drop-down: choose one of that hero's animations. The same move is listed
+   be carried over to this hero are grayed out with the reason.
+3. The second button opens that hero's animations: choose one. The same move is listed
    first (**Same move**, suggested first), then similar moves, the same group
    and the others; animations that cannot be used are at the end with the
    reason. This hero's own animations are listed by kind (menu screens,
@@ -199,7 +199,8 @@ file. A bar under the chosen way shows the whole animation, the game's own
 length and the held moment. A game animation held, played once or looped while
 the hero is hovered can also be turned **Towards the camera** under **Turn**,
 so its chest faces the camera of the hero selection screen; **What you get**
-says by how much it was turned.
+says by how much it was turned. For a hero whom that screen's map places leaning
+by more than 5 degrees, the turn also stands the pose upright.
 
 Some clips cannot be taken: additive clips (a lean or a layer the game adds on
 top of other clips), and clips the game stores as a single pose (other than the
@@ -228,15 +229,15 @@ the build says so; choose another one on the Motion page.
 
 ## Select screen
 
-![The Select screen page with its numbered drawing and the menu animations](images/select-screen.png)
-*Select screen: the numbered drawing of the hero select screen, the list of its parts, and the hero's menu pose playing on your character.*
+![The Select screen page with its numbered drawing, its five boxes and the menu animations](images/select-screen.png)
+*Select screen: the small drawing of the hero select screen in the head, the five parts as numbered boxes, and the hero's menu pose playing on your character.*
 
 The **Select screen** page (in the sidebar under More customization, in Simple
 and Expert mode) gathers what a mod can change on the game's hero select
-screen. At the top is a small drawing of that screen with its parts numbered:
+screen. In its head is a small drawing of that screen with its parts numbered:
 **1** the hero in the scene, **2** the roster picture, **3** the name picture,
-**4** the hero tags and **5** the ability pictures. Selecting a part in the list beside the drawing, in the
-drawing itself, or by using its card below lights its box. Opening the page or
+**4** the hero tags and **5** the ability pictures. The five boxes under the head
+carry the same numbers; click a box, or the part in the drawing, to open it. Opening the page or
 selecting a part never changes your project.
 
 - **Menu animations** lists the clips the game's menu animation graph plays for
@@ -252,9 +253,9 @@ selecting a part never changes your project.
 - **Name picture** is the lettering of the hero's name. Replace it with your own
   SVG file: it is written on its own page (moved so that the page starts at
   0 0) for every language of the game. The game fits the page into the name's
-  area, keeping its shape and centring it: a wide, flat picture is drawn wide
+  area, keeping its shape and centering it: a wide, flat picture is drawn wide
   and low, a tall one narrow, and only the page's shape counts, not its
-  numbers. When the SVG is made only of paths and basic shapes, with colours
+  numbers. When the SVG is made only of paths and basic shapes, with colors
   and strokes set on the elements themselves, the page is cropped to the
   shapes, so the name is drawn as large as the area allows. Otherwise (a style
   sheet, classes or `style` attributes, transforms, filters, markers, text, or
@@ -266,7 +267,7 @@ selecting a part never changes your project.
   is refused. No scripts, no links to other files, no animation; at most 2 MB.
   You can choose a PNG instead: the app traces its lettering (by transparency
   when at least a tenth of the picture is transparent, otherwise by brightness)
-  into plain paths in one colour, the lettering's own, and keeps that SVG in its
+  into plain paths in one color, the lettering's own, and keeps that SVG in its
   own folder, so the PNG can change or move afterwards. A PNG over 4096 pixels
   on its longer side is traced at that size, with a notice; one over 64
   megapixels or 512 MiB is refused.
@@ -282,11 +283,11 @@ selecting a part never changes your project.
 
   For Fit and As drawn, **Size** (from 30 %; past 100 % the hero's name area
   grows with the picture, in its shape, up to the largest area the game's box
-  holds, and the **Name area** card below makes the area larger or moves it)
+  holds, and **Name area** below makes the area larger or moves it)
   and **Place**
-  (nine points: a corner, the middle of a side or the centre) draw the picture
+  (nine points: a corner, the middle of a side or the center) draw the picture
   smaller or move it inside the area; Fill and Stretch always cover the whole
-  area, so these are greyed out for them. When a picture is drawn smaller or
+  area, so these are grayed out for them. When a picture is drawn smaller or
   placed to a side, shapes that reach beyond your page's edge can become
   visible, because the page gets larger than your own. The area is the hero's
   own (the game gives some heroes a taller one), read from the game's files for
@@ -297,7 +298,7 @@ selecting a part never changes your project.
   cannot measure (one with text, a style sheet, classes, `style` attributes,
   transforms, filters, masks, markers, patterns, reused shapes (`use`) or a
   drawing program's own data) is drawn as it is, with its own margins, whatever
-  way is saved: Fit, Fill and Stretch are greyed out, and Size and Place still
+  way is saved: Fit, Fill and Stretch are grayed out, and Size and Place still
   work. To use them, turn text into shapes, apply the transforms and save as
   plain SVG in your drawing program. Fill, Stretch, a smaller size and a place
   change only your own picture: every other mod and the game's own names stay
@@ -310,7 +311,7 @@ selecting a part never changes your project.
   the app writes at every install (for the same hero, the mod installed last
   wins); a mod from elsewhere that changes the hero text does not show its text
   while that file is installed. After a game update, or whenever the file is
-  out of date, this card and Installed mods offer **Rebuild the tags file**. Under **Colors**, **Tag background**, **Tag words** and
+  out of date, this part and Installed mods offer **Rebuild the tags file**. Under **Colors**, **Tag background**, **Tag words** and
   **Ability icons** each take a color of your own (the game's is shown beside
   it; **Game color** puts it back); the same shared file carries them, and a
   notice says when the words may be hard to read on the background.

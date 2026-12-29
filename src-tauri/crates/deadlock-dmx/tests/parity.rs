@@ -171,6 +171,40 @@ fn duplicate_meshes_fail_summary_and_bad_polygons_fail_geometry() {
 }
 
 #[test]
+fn a_mesh_names_the_materials_of_its_face_sets_in_their_order_each_once() {
+    let source = Dmx::load(&fixture("split-v9.dmx")).unwrap();
+    let mesh = source.elements.iter().position(|e| e.kind == "DmeMesh").unwrap();
+    let sets = source.integer_values(source.elements[mesh].get("faceSets").unwrap()).unwrap();
+    let list = |values: &[i32]| [values.len() as i32].iter().chain(values).flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let materials = |edits: Vec<((usize, &str), Vec<u8>)>| {
+        let mut changes = Rewrite::default();
+        for ((element, name), bytes) in edits {
+            changes.attributes.insert((element, name.to_owned()), bytes);
+        }
+        let changed = Dmx::parse(source.rewrite_binary9(&changes).unwrap()).unwrap();
+        changed.summary().unwrap().meshes.remove(0).materials
+    };
+    let (a, b) = ("models/a.vmat", "models/b.vmat");
+    assert_eq!(materials(vec![]), [a, b]);
+    // The order of the face sets, not of the names; a material used twice stands once.
+    assert_eq!(materials(vec![((mesh, "faceSets"), list(&[sets[1], sets[0], sets[1]]))]), [b, a]);
+    // A face set without faces draws nothing, and a reference may lead nowhere.
+    assert_eq!(materials(vec![((sets[0] as usize, "faces"), list(&[]))]), [b]);
+    assert_eq!(materials(vec![((mesh, "faceSets"), list(&[-1, sets[0]]))]), [a]);
+    // Without a material, the face set's own name.
+    let own = source.elements[sets[0] as usize].name.clone();
+    assert_eq!(materials(vec![((sets[0] as usize, "material"), (-1_i32).to_le_bytes().to_vec())]), [own.as_str(), b]);
+
+    // Backslashes become slashes, as in the model's own list.
+    let mut raw = source.bytes().to_vec();
+    let at = raw.windows(a.len()).position(|w| w == a.as_bytes()).unwrap();
+    raw[at + "models".len()] = b'\\';
+    let summary = Dmx::parse(raw).unwrap().summary().unwrap();
+    assert_eq!(summary.meshes[0].materials, [a, b]);
+    assert_eq!(summary.materials, [a, b]);
+}
+
+#[test]
 fn unicode_path_load_uses_native_paths() {
     let folder = std::env::temp_dir().join(format!("dmb-dmx-{}-衣装", std::process::id()));
     fs::create_dir_all(&folder).unwrap();

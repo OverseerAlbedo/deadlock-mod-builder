@@ -5,8 +5,11 @@ import { nameList } from '../../build/words';
 import { Check } from '../../components/CustomizationPages';
 import { NumberField } from '../../components/MaterialEditor';
 import type { Project } from '../../models';
-import type { FaceReach, PreparationAnalysis, PreparationOptions } from '../models';
+import { nextSentence, type FaceReach, type PreparationAnalysis, type PreparationOptions } from '../models';
+import { eyesAwayBySize, eyesSizeLine } from '../characterSize';
 import { BETA, BETA_NOTE, EYES, JAW, closedDegrees, eyesAway, faceChoices, lipsCheck, type LipsCheck, faceMotion, movesHero, withMotion, faceReport, faceRows, heroBone, heroFace, REASONS, rowState, type Blink, type FacePart, type FaceReport, type FaceRows, type MeasuredPart, type RowState } from '../faceInGame';
+import { Explain, useExplanations } from '../../studio/Explanations';
+import { EndMark } from './ExplainedLine';
 
 /** The rows in use: the eyes and the blink are not, while the last conversion put the model's eyes
  * too far from the hero's (`eyesAway`; the saved choice stays). */
@@ -149,11 +152,13 @@ export function FacePanel({hero,project,options,analysis,busy,change,changeAmoun
   // own animations, or the app). Where nothing moves it, the row says the mouth stays as it is.
   const jawMoved=moving&&rows.jaw&&motion.jaw_degrees!=null;
   const chin=rows.jaw&&lips.state==='apart'&&!(mouthShape&&mouthOffered)&&(jawState==='works'||jawState==='unmeasured'||jawMoved);
-  const away=eyesAway(reach),awayText=away?awayLine(away,hero):'';
+  const away=eyesAway(reach),bySize=eyesAwayBySize(reach),awayText=away?bySize?nextSentence(awayLine(away,hero),eyesSizeLine(bySize)):awayLine(away,hero):'';
+  const short=useExplanations()[0]==='short';
+  const about=<p className="studio-note prep-fit-sub">{t('What can move on your model’s face during a match. The expression under Shape keys is the face it starts from. Changing this needs a new conversion.')}</p>;
   return <div className="prep-face">
-    <h4 className="prep-fit-heading">{t('Face in the game')} <span className="studio-badge" data-beta="">{t(BETA)}</span></h4>
+    <div className="prep-fit-heading-line"><h4 className="prep-fit-heading">{t('Face in the game')} <span className="studio-badge" data-beta="">{t(BETA)}</span></h4><EndMark label={t('Face in the game')}>{about}</EndMark></div>
     <p className="prep-fit-note">{t(BETA_NOTE)}</p>
-    <p className="studio-note prep-fit-sub">{t('What can move on your model’s face during a match. The expression under Shape keys is the face it starts from. Changing this needs a new conversion.')}</p>
+    {!short&&about}
     {whole&&<p className="prep-fit-alert" role="alert">{t(REASONS[whole])}</p>}
     {moving&&<p className="hint">{t('On {hero} the app can also move the face in {hero}’s own animations: the eyes, the mouth and the blink. While moving, the face moves less than standing still, because most of {hero}’s movement animations are too short for a calm movement, and a blink can show as half a blink. A mod that replaces {hero}’s animations cannot be used together with this. The mod grows by about 3 MB.',{hero})}</p>}
     <section className="prep-face-row" aria-label={t('Mouth')}>
@@ -194,7 +199,7 @@ export function FacePanel({hero,project,options,analysis,busy,change,changeAmoun
     </section>
     {morphs>0&&<section className="prep-face-row" aria-label={t('Shape keys during a match')}>
       <div className="prep-face-title"><strong>{t('Shape keys during a match')}</strong><span className="studio-badge quiet">{t('Stays as the expression')}</span></div>
-      <p className="hint">{t('No file of the game moves a shape key during a match: no animation, voice line or hit drives one. Your shape keys stay as the expression chosen under Shape keys.')}</p>
+      <Explain label={t('Shape keys during a match')}><p className="hint">{t('No file of the game moves a shape key during a match: no animation, voice line or hit drives one. Your shape keys stay as the expression chosen under Shape keys.')}</p></Explain>
     </section>}
   </div>;
 }

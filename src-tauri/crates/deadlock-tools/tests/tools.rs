@@ -25,6 +25,43 @@ fn setup(root: &Path) {
     .unwrap();
     safety::atomic_write(&root.join("game/citadel/gameinfo.gi"), b"GameInfo{}").unwrap();
 }
+/// `resolve_path` marks a path that is there for Windows' long spelling; the user never typed that mark.
+#[test]
+fn a_missing_tool_file_is_named_without_the_mark_of_long_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let shown = |s: &Settings| toolchain::select(s, true).unwrap_err().to_string();
+    let marked = fs::canonicalize(dir.path()).unwrap();
+    let mut said = vec![];
+    // No compiler, then no game configuration.
+    for root in [dir.path(), marked.as_path()] {
+        let s = settings(root);
+        said.push(shown(&s));
+        safety::atomic_write(&dir.path().join("game/bin_cs2/win64/resourcecompiler.exe"), b"fixture executable").unwrap();
+        said.push(shown(&s));
+        fs::remove_dir_all(dir.path().join("game")).unwrap();
+    }
+    // A toolset inside the chosen folder.
+    let inner = dir.path().join("toolset");
+    safety::atomic_write(&inner.join("game/bin/win64/resourcecompiler.exe"), b"fixture executable").unwrap();
+    safety::atomic_write(&inner.join("game/csgo/gameinfo.gi"), b"GameInfo{}").unwrap();
+    let mut s = Settings::default();
+    (s.cswin, s.model_backend) = (dir.path().display().to_string(), "cswin".into());
+    said.push(shown(&s));
+    // The path fields of Settings, for a path that was saved with the mark.
+    s.cswin = marked.display().to_string();
+    let check = deadlock_tools::setup_checks::field_checks(&s).into_iter().find(|check| check.field == "cswin").unwrap();
+    assert!(check.message.contains("The toolset itself is "), "{check:?}");
+    said.extend([check.message, check.fix.unwrap()]);
+    // A path in the toolset that is too long for the compiler (`compile_resource`, `detect_target`).
+    let long = safety::inside(&marked, &format!("{}/{}.vmat", "d".repeat(150), "e".repeat(120))).unwrap();
+    said.push(safety::require_windows_native_path(&long).unwrap_err().to_string());
+    said.push(deadlock_core::CoreError::PathEscape(long).to_string());
+    assert!(said[0].contains("Model compiler is missing: ") && said[1].contains("Model game configuration is missing: ") && said[4].contains("The toolset itself is "), "{said:#?}");
+    for text in &said {
+        assert!(!text.contains(r"\\?\") && (!cfg!(windows) || !text.contains("/")), "{text}");
+    }
+    assert_eq!(said[0], said[2]);
+}
 #[test]
 fn tool_selection_requires_coherent_root_and_configuration() {
     let dir = tempfile::tempdir().unwrap();

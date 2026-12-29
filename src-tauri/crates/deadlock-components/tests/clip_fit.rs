@@ -131,7 +131,7 @@ fn an_authored_clip_runs_the_checks_the_build_runs_before_compiling() {
     assert!(report.fits, "{:?}", report);
     let statuses: Vec<_> = report.checks.iter().map(|c| c.status.as_str()).collect();
     assert_eq!(statuses, ["pass", "pass", "pass", "pass", "pass", "after_compile", "after_compile", "after_compile", "after_compile"]);
-    // Another skeleton: the build's own message, later steps not run.
+    // Another skeleton: the build's own reason, later steps not run.
     let dir = tempfile::tempdir().unwrap();
     fs::copy(fixture("animation.dmx"), dir.path().join("animation.dmx")).unwrap();
     let clip = dir.path().join("other.vnmclip");
@@ -150,7 +150,9 @@ fn an_authored_clip_runs_the_checks_the_build_runs_before_compiling() {
         true,
     )
     .unwrap_err();
-    assert_eq!(report.reason, Some(motion::said(&staged)));
+    let staged = motion::said(&staged);
+    let (kind, name, reason) = deadlock_components::row_names::split(&staged).unwrap();
+    assert_eq!((kind, name, report.reason.as_deref()), ("Animation", TARGET, Some(reason)));
     // A DMX that is missing fails the first check.
     let lone = dir.path().join("lone.vnmclip");
     fs::write(&lone, "{ m_sourceFilename = \"none.dmx\" m_animationSkeletonName = \"animation/test/hero.vnmskel\" }").unwrap();
@@ -180,4 +182,15 @@ fn event_marks_use_the_tag_word_and_the_clip_fraction() {
     assert_eq!(words, [("sound", "Footstep"), ("sound", "Movement"), ("game", "Melee attack"), ("foot", "Foot")]);
     assert!((marks[0].at - 0.25).abs() < 1e-6);
     assert_eq!(marks[3].at, 1.0);
+}
+
+/// Checking an authored clip's animation: stopped, it says so and gives no
+/// report of a file that does not fit.
+#[test]
+fn an_authored_clip_stopped_while_it_is_checked_is_cancelled() {
+    let archive = Vpk::open(fixture("components_dir.vpk")).unwrap();
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let stopped = motion::authored_fit(&archive, "", &fixture("action.vnmclip"), &cancel).err();
+    assert!(matches!(stopped, Some(deadlock_components::CoreError::Cancelled)), "{stopped:?}");
 }

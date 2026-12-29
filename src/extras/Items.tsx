@@ -9,12 +9,17 @@ import { api } from "../api";
 import { m, t, tp, useLanguage, useT } from "../i18n";
 import { T } from "../i18n/T";
 import { shownItem, useGameNames } from "../i18n/gameNames";
-import { nameList } from "../build/words";
+import { nameList, sentences } from "../build/words";
+import { showUnreadNote } from "./unreadNotes";
 import { changeCustomization } from "../components/customization";
+import { ListFailure, NotReadAnew } from "./ListFailure";
 import { ExtraIcon } from "./Icons";
 import { ReplacementEditor } from "./ExtrasPage";
-import { previewError, useExtraMedia, useVisible } from "./media";
-import { replacementStatus, type AssetItem } from "./models";
+import { useExtraMedia, useVisible } from "./media";
+import { FILE_GONE, isFileGone } from "./goneFiles";
+import { isCalled, useAskedRow } from "../askedRow";
+import { attentionOf, changedByGame, keepReplacements, replacementStatus, type AssetItem } from "./models";
+import { GameChangedList } from "./GameChanged";
 import { usePictureChecks } from "./pictureChecks";
 import {
   ITEM_CATEGORIES,
@@ -24,6 +29,7 @@ import {
   filterItems,
   itemAssets,
   itemGroups,
+  categoryOf,
   itemOf,
   placeText,
   souls,
@@ -54,7 +60,7 @@ import "./items.css";
 
 const NO_ROWS: ResourceReplacement[] = [];
 const NO_NAMES: ItemNameRow[] = [];
-export const MISSING_NAMES_TITLE = m("Saved names for items the game no longer has");
+export const MISSING_NAMES_TITLE = m("Saved names the app cannot apply");
 export const UNLISTED_NAMES_TITLE = m("Saved names for items this list does not show");
 const fold = (value: string) => value.toLowerCase();
 const newIcons = (n: number) => tp(n, { one: "{count} new icon", other: "{count} new icons" });
@@ -87,7 +93,7 @@ function otherNames(entry: ItemIcon): string[] {
 /** The reach badge of an item picture ("Every hero", from the reach table). */
 const ITEM_ICONS_BADGE = kindBadge("item_icons");
 /** Under a picture the game's names file names no item for (Misc), once the names were read. */
-export const NO_ITEM_NAME_NOTE = m("This picture has no item name in the shop, so only its picture can be replaced.");
+export const NO_ITEM_NAME_NOTE = m("There is no name here that the app can change, so only the picture can be replaced.");
 
 // The catalog of this session, kept across tab switches (the app keeps it per
 // game archive too, so a new read after Reload assets is cheap).
@@ -104,6 +110,14 @@ export function forgetItemCatalog() {
 export function keptItemCount() {
   return kept ? kept.items.filter((i) => i.category !== "misc" && !i.switched_off).length : null;
 }
+/** Reads the game's items before the tab is opened (the app keeps them per game archive; it takes no operation lease). */
+export const readItems = () => Promise.resolve().then(() => api.itemCatalog(false)).then((value) => { kept = value; });
+/** What the tab's box says first of the saved item icons (`attentionOf`): before the items are read, only a file that is gone. */
+export const itemsAttention = (project: Project): string | null => {
+  const rows = project.customization.item_icons ?? NO_ROWS, active = Boolean(project.customization.enabled);
+  if (kept) return attentionOf(itemAssets(kept, rows), active);
+  return active && rows.some((row) => row.enabled !== false && isFileGone(row.source)) ? FILE_GONE : null;
+};
 
 export interface ItemsProps {
   project: Project;
@@ -157,6 +171,8 @@ function ItemTile({
   const name = renamed === null ? game : t("{name}, renamed from {game}", { name: renamed, game });
   const tip = renamed === null ? game : t("{name} · renamed · in the game: {game}", { name: renamed, game });
   const withAlso = others ? t("{text} · also {names}", { text: tip, names: others }) : tip;
+  // The dot's word: why a saved icon is not simply replaced.
+  const withState = item.row && status !== "Replaced" ? t("{text} · {reason}", { text: withAlso, reason: statusWord(status) }) : withAlso;
   return (
     <div role="listitem" ref={ref}>
       <button
@@ -165,7 +181,7 @@ function ItemTile({
         data-category={entry?.category ?? "misc"}
         aria-pressed={selected}
         aria-label={tileLabel(name, off, item.row ? status : null)}
-        title={off ? t("{text} · {reason}", { text: withAlso, reason: t(SWITCHED_OFF_REASON) }) : withAlso}
+        title={off ? t("{text} · {reason}", { text: withState, reason: t(SWITCHED_OFF_REASON) }) : withState}
         onClick={choose}
       >
         <span className={`items-picture ${loading ? "loading" : ""}`}>
@@ -242,7 +258,7 @@ function GroupRow({
 export function Items({ project, update, disabled, canLoad, openSetup, revision, loaded, expert = false, waiting = "" }: ItemsProps) {
   const [catalog, setCatalog] = useState<ItemCatalog | null>(kept),
     [loading, setLoading] = useState(false),
-    [error, setError] = useState(""),
+    [error, setError] = useState<unknown>(null),
     [category, setCategory] = useState<ItemCategory>("weapon"),
     [query, setQuery] = useState(""),
     [replacedOnly, setReplacedOnly] = useState(false),
@@ -281,7 +297,7 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
   const changedCount = useMemo(() => items.filter((i) => i.row || renamedOf(i) !== null).length, [items, renamedOf]);
   // Whether the game's names file names an item record (only then can it be renamed).
   const gameHas = (token: string) => Boolean(names?.found && Object.prototype.hasOwnProperty.call(names.names, fold(token)));
-  // Saved names the game does not have now, and names the game has that no tile here carries.
+  // Saved names the game's names file does not have now (gone, or a seasonal item, named elsewhere), and names the game has that no tile here carries.
   const shownTokens = useMemo(() => new Set(items.map(nameToken).filter((token): token is string => token !== null).map(fold)), [items]);
   const missingNames = names?.found ? nameRows.filter((r) => !gameHas(r.item)) : [];
   const unlistedNames = names?.found && catalog ? nameRows.filter((r) => gameHas(r.item) && !shownTokens.has(fold(r.item))) : [];
@@ -296,6 +312,7 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
     [shown, searching, openCategory, binding, language],
   );
   const selection = items.find((i) => i.key === selected) ?? null;
+  const gameChanged = changedByGame(items, active);
   // The items file (only while it is switched on): the notice, Apply item changes, what is applied.
   const itemsOn = itemsFileOn();
   const acceptedReach = useAcceptedNotices();
@@ -311,7 +328,7 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
 
   function load(reload: boolean) {
     setLoading(true);
-    setError("");
+    setError(null);
     void api
       .itemCatalog(reload)
       .then((value) => {
@@ -319,7 +336,7 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
         setCatalog(value);
         loadedRef.current?.();
       })
-      .catch((e) => setError(previewError(e)))
+      .catch((e: unknown) => setError(e ?? ""))
       .finally(() => setLoading(false));
     // The game's item names, asked only here (the tab is open): renaming and the list of
     // saved names the game no longer has. Without them nothing can be renamed.
@@ -415,8 +432,37 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
     setQuery("");
   }
 
+  // A failure's help leads to the item icon its message names.
+  useAskedRow(catalog ? "Item icon" : null, ".items-tile.selected", (name) => {
+    const found = items.find((i) => isCalled(i.row, i.index, name));
+    if (!found) return false;
+    chooseCategory(categoryOf(found));
+    setReplacedOnly(false);
+    setBinding(null);
+    setSelected(found.key);
+    return true;
+  });
+
   const entry = selection ? itemOf(selection) : null;
   const selectionToken = selection ? nameToken(selection) : null;
+  // Under the notice nothing can be used: a game not chosen yet and a list that failed are then said above it.
+  const opened = !itemsOn || acceptedReach.includes("every-hero") || held;
+  const failure = (alone = false) => <ListFailure title={t("The game’s items could not be read")} error={error} loading={loading} again={() => load(true)} openSetup={openSetup} alone={alone} />;
+  const connect = (alone = false) => (
+    <div className={alone ? "extra-empty alone" : "extra-empty"}>
+      <div className="extra-empty-symbol">
+        <ExtraIcon name="image" size={32} />
+      </div>
+      <h3>{t("Connect your game to get started")}</h3>
+      <p>{t("Choose the original game VPK in Settings, then return here to see the game’s items.")}</p>
+      {openSetup && (
+        <button className="extra-primary" onClick={openSetup}>
+          {t("Open Settings")}
+          <ExtraIcon name="arrow" size={16} />
+        </button>
+      )}
+    </div>
+  );
   const layout = (
     <>
       <section className="extras-library items-library" aria-label={t("Item icons")}>
@@ -526,36 +572,18 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
             </button>
           </div>
         )}
+        <GameChangedList count={gameChanged.length} disabled={disabled} keep={() => changeRows(keepReplacements(current(), gameChanged), false)} />
         <div id="items-groups" className="items-groups" aria-live="polite">
           {!canLoad && !catalog ? (
-            <div className="extra-empty">
-              <div className="extra-empty-symbol">
-                <ExtraIcon name="image" size={32} />
-              </div>
-              <h3>{t("Connect your game to get started")}</h3>
-              <p>{t("Choose the original game VPK in Settings, then return here to see the game’s items.")}</p>
-              {openSetup && (
-                <button className="extra-primary" onClick={openSetup}>
-                  {t("Open Settings")}
-                  <ExtraIcon name="arrow" size={16} />
-                </button>
-              )}
-            </div>
+            opened && connect()
           ) : loading && !catalog ? (
             <div className="extra-empty">
               <span className="extra-spinner" />
               <h3>{t("Reading the game’s items")}</h3>
               <p>{t("Item names, tiers and prices come from your game’s own files.")}</p>
             </div>
-          ) : error && !catalog ? (
-            <div className="extra-empty">
-              <ExtraIcon name="warning" size={32} />
-              <h3>{t("The game’s items could not be read")}</h3>
-              <p>{error}</p>
-              <button className="extra-primary" disabled={loading} onClick={() => load(true)}>
-                {t("Try again")}
-              </button>
-            </div>
+          ) : error !== null && !catalog ? (
+            opened && failure()
           ) : groups.length === 0 ? (
             <div className="extra-empty">
               <ExtraIcon name={searching ? "search" : "image"} size={32} />
@@ -605,11 +633,7 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
               ))}
             </>
           )}
-          {error && catalog && (
-            <p className="extra-error" role="alert">
-              {error}
-            </p>
-          )}
+          {error !== null && catalog && <NotReadAnew error={error} loading={loading} again={() => load(true)} openSetup={openSetup} />}
         </div>
         {[
           [MISSING_NAMES_TITLE, missingNames],
@@ -641,7 +665,7 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
         {catalog?.warnings.length ? (
           <div className="extras-library-footer">
             <ExtraIcon name="warning" size={15} />
-            <span>{catalog.warnings.join(" ")}</span>
+            <span>{sentences(...catalog.warnings.map(showUnreadNote))}</span>
           </div>
         ) : null}
       </section>
@@ -754,15 +778,14 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
   // While the items file is off the page is as it always was.
   if (!itemsOn)
     return (
-      <div id="extras-panel" role="tabpanel" aria-labelledby="extras-tab-items" className="extras-layout items-layout">
-        {layout}
+      <div id="extras-panel" role="tabpanel" aria-labelledby="extras-tab-items" className="items-studio">
+        <div className="extras-layout items-layout">{layout}</div>
       </div>
     );
   // On: the notice before the first change (accepted once on this PC; a project with item changes counts as
   // accepted), then Apply item changes above the items.
-  const opened = acceptedReach.includes("every-hero") || held;
   return (
-    <div id="extras-panel" role="tabpanel" aria-labelledby="extras-tab-items" className="items-file-panel">
+    <div id="extras-panel" role="tabpanel" aria-labelledby="extras-tab-items" className="items-file-panel items-studio">
       {opened && itemsState?.older_build && (
         <p className="items-older-build" role="note">
           {t(OLDER_BUILD, { file: itemsState.older_build })}
@@ -770,6 +793,7 @@ export function Items({ project, update, disabled, canLoad, openSetup, revision,
       )}
       {opened && <ItemsApplyBar project={project} disabled={disabled} catalog={catalog} state={itemsState} refresh={refreshItemsState} waiting={waiting} />}
       {opened && <ItemsFileNotice busy={disabled} line={false} />}
+      {!opened && !catalog && (!canLoad ? connect(true) : error !== null && failure(true))}
       <ReachNotice
         kind="every-hero"
         items

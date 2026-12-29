@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { setLanguage } from "../i18n";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StudioModeProvider } from "../studio/Explanations";
+import { MIRROR_KEY, setLanguage } from "../i18n";
+import { EFFECTS_UNREAD } from "./effectTypes";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MapCheck, MapPictureList, Project } from "../models";
 import type { ComponentCatalog } from "../components/AssetCatalog";
@@ -8,14 +10,16 @@ import { ExtrasWorkspace } from "./ExtrasPage";
 import { forceMapTextures } from "../build/mapTexturesSwitch";
 import { resetMapTexturesFile } from "../build/mapTexturesCheck";
 import { forgetMapPictureList } from "../build/MapTexturesRow";
-import { forgetMapThumbnails, packedThumbnails } from "./MapTextures";
+import { forgetMapThumbnails, forgetMapYours, packedThumbnails } from "./MapTextures";
+import { ARCHIVE, archiveUnread, expectBeside, FAILURES } from "../components/archiveUnread";
+import { forgetGoneFiles } from "./goneFiles";
 import { forgetReachNotices, NOTICES_ACCEPTED } from "../components/reachNotices";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
 
 const native = vi.hoisted(() => ({
   validateAssetPath: vi.fn(), previewExtra: vi.fn(), itemCatalog: vi.fn(), checkItemsFile: vi.fn(), projectItemsState: vi.fn(),
   mapPictureList: vi.fn(), mapSheetThumbnails: vi.fn(), mapPicturePreview: vi.fn(), previewSource: vi.fn(),
-  checkMapTexturesFile: vi.fn(), projectMapTexturesState: vi.fn(), applyProjectMapTextures: vi.fn(), mapSourceSize: vi.fn(), rewriteMapTexturesFile: vi.fn(),
+  checkMapTexturesFile: vi.fn(), projectMapTexturesState: vi.fn(), applyProjectMapTextures: vi.fn(), mapSourceSize: vi.fn(), rewriteMapTexturesFile: vi.fn(), fileStamps: vi.fn(), filesGone: vi.fn(),
 }));
 vi.mock("../api", async (original) => ({ ...(await original<typeof import("../api")>()), api: native }));
 const dialog = vi.hoisted(() => ({ openFor: vi.fn() }));
@@ -63,12 +67,14 @@ const accept = () => fireEvent.click(within(notice()!).getByRole("button", { nam
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.removeItem(NOTICES_ACCEPTED);
-  forgetReachNotices(); resetMapTexturesFile(); forgetMapPictureList(); forgetMapThumbnails();
+  forgetReachNotices(); resetMapTexturesFile(); forgetMapPictureList(); forgetMapThumbnails(); forgetMapYours(); forgetGoneFiles();
   forceMapTextures(true);
   latest = null;
   native.mapPictureList.mockResolvedValue(LIST);
   native.mapSheetThumbnails.mockResolvedValue(new ArrayBuffer(0));
   native.mapPicturePreview.mockResolvedValue(new ArrayBuffer(0));
+  native.fileStamps.mockImplementation(async (paths: string[]) => paths.map(() => ({ len: 10, modified_ms: 1000 })));
+  native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => false));
   native.previewSource.mockResolvedValue(new ArrayBuffer(0));
   native.checkMapTexturesFile.mockResolvedValue(CHECK);
   native.projectMapTexturesState.mockResolvedValue({ applied: [], taken_back: [], not_applied: 0 });
@@ -81,6 +87,24 @@ describe("Extras → Map textures", () => {
     render(<Harness start={base} />);
     expect(screen.queryByRole("tab", { name: /^Map textures/ })).toBeNull();
     expect(native.mapPictureList).not.toHaveBeenCalled();
+  });
+
+  it("locks and frees a sheet that a game update changed when the tab opens again, and shows the last list until then", async () => {
+    const again = async (list: MapPictureList | Error) => {
+      cleanup();
+      let answer = () => {};
+      native.mapPictureList.mockReset().mockReturnValue(new Promise((resolve, reject) => { answer = () => list instanceof Error ? reject(list) : resolve(structuredClone(list)); }));
+      await openMaps(base);
+      return async () => { await act(async () => answer()); };
+    };
+    const replace = () => within(screen.getByText("Large portrait").closest("li")!).getByRole("button", { name: "Replace…" });
+    await openMaps(base); accept(); await screen.findByText("Large portrait");
+    expect(replace()).toBeEnabled();
+    let come = await again({ ...LIST, states: { [PORTRAIT]: { state: "locked", reason: "The game changed this sheet." } } } as MapPictureList);
+    expect(replace()).toBeEnabled();
+    await come(); expect(replace()).toBeDisabled();
+    come = await again(new Error("held")); await come(); expect(replace()).toBeDisabled();
+    come = await again(LIST); await come(); expect(replace()).toBeEnabled();
   });
 
   it("greys the pictures under the notice until it is accepted once on this PC; Expert names the files", async () => {
@@ -124,6 +148,17 @@ describe("Extras → Map textures", () => {
     await openMaps(base);
     await waitFor(() => expect(native.mapSheetThumbnails).toHaveBeenCalledTimes(3));
     expect(native.mapSheetThumbnails.mock.calls.map(c => c[0])).toEqual([PORTRAIT, POSTERS, BADGES]);
+  });
+
+  it("asks again for the pictures of a sheet that could not be read when the tab opens next, and only for those", async () => {
+    native.mapSheetThumbnails.mockImplementation(async (texture: string) => { if (texture === POSTERS) throw new Error("held"); return new ArrayBuffer(0); });
+    await openMaps(base);
+    await waitFor(() => expect(native.mapSheetThumbnails).toHaveBeenCalledTimes(3));
+    await act(async () => { await new Promise(done => setTimeout(done, 0)); });
+    cleanup(); native.mapSheetThumbnails.mockClear();
+    await openMaps(base);
+    await waitFor(() => expect(native.mapSheetThumbnails).toHaveBeenCalledTimes(1));
+    expect(native.mapSheetThumbnails.mock.calls[0][0]).toBe(POSTERS);
   });
 
   it("reads the packed thumbnails answer", () => {
@@ -209,6 +244,128 @@ describe("Extras → Map textures", () => {
       const row = within(list).getByText("Theater poster 2 of 8").closest("li")!;
       await waitFor(() => expect(row.querySelector(".map-thumb.yours img")).not.toBeNull());
     } finally { URL.createObjectURL = keep; }
+  });
+
+  describe("a picture painted again in another program", () => {
+    const SOURCE = "C:\\art\\again.png";
+    const keep = URL.createObjectURL;
+    let made = 0;
+    beforeEach(() => { made = 0; URL.createObjectURL = vi.fn(() => `blob:${++made}`) as unknown as typeof URL.createObjectURL; native.mapPicturePreview.mockImplementation(async (_id, source) => (source ? new Uint8Array([1]).buffer : new ArrayBuffer(0))); });
+    afterEach(() => { URL.createObjectURL = keep; });
+    const thumb = () => within(screen.getByRole("region", { name: "Map pictures" })).getByText("Theater poster 2 of 8").closest("li")!.querySelector(".map-thumb.yours img")?.getAttribute("src");
+    const panel = () => [...screen.getByRole("complementary", { name: "Map picture" }).querySelectorAll("img")].map(img => img.getAttribute("src"));
+    const reads = () => native.mapPicturePreview.mock.calls.filter(call => call[1] === SOURCE).length;
+    const back = () => act(async () => { window.dispatchEvent(new Event("focus")); await new Promise(done => setTimeout(done, 20)); });
+    async function opened() {
+      await openMaps(withRows([{ picture: "sample_posters/2", source: SOURCE }]));
+      await screen.findByRole("region", { name: "Map pictures" });
+      await waitFor(() => expect(thumb()).toBeTruthy());
+    }
+    const paint = () => native.fileStamps.mockImplementation(async (paths: string[]) => paths.map(() => ({ len: 11, modified_ms: 2000 })));
+
+    it("is read again when the window comes back, in the list and in the open panel; the old one stays until then", async () => {
+      native.mapSourceSize.mockResolvedValue([600, 800]);
+      await opened();
+      fireEvent.click(within(screen.getByRole("region", { name: "Map pictures" })).getByText("Theater poster 2 of 8"));
+      await waitFor(() => expect(panel()).toContain(thumb()));
+      const old = thumb(), before = reads();
+      await back();
+      expect(reads()).toBe(before);
+      paint();
+      native.mapSourceSize.mockResolvedValue([1200, 500]);
+      let answer: (png: ArrayBuffer) => void = () => undefined;
+      native.mapPicturePreview.mockImplementation((_id, source) => (source ? new Promise(done => { answer = done; }) : Promise.resolve(new ArrayBuffer(0))));
+      native.projectMapTexturesState.mockResolvedValue({ applied: [], taken_back: [], not_applied: 1 });
+      await back();
+      expect(thumb()).toBe(old);
+      expect(panel()).toContain(old);
+      await act(async () => { answer(new Uint8Array([2]).buffer); await Promise.resolve(); });
+      await waitFor(() => expect(thumb()).not.toBe(old));
+      expect(panel()).toContain(thumb());
+      expect(await within(screen.getByRole("complementary", { name: "Map picture" })).findByText(/1200 × 500/)).toBeInTheDocument();
+      // The painted picture is not the applied one any more.
+      expect(await screen.findByText(/1 change not applied yet/)).toBeInTheDocument();
+      const after = reads();
+      await back();
+      expect(reads()).toBe(after);
+    });
+
+    it("keeps the old one when it cannot be read now, and asks for it at the next return", async () => {
+      await opened();
+      const old = thumb();
+      paint();
+      native.mapPicturePreview.mockRejectedValue({ kind: "io", message: "locked", details: "" });
+      await back();
+      expect(thumb()).toBe(old);
+      native.mapPicturePreview.mockImplementation(async (_id, source) => (source ? new Uint8Array([3]).buffer : new ArrayBuffer(0)));
+      await back();
+      await waitFor(() => expect(thumb()).not.toBe(old));
+    });
+
+    it("is read again when the tab opens next", async () => {
+      await opened();
+      const old = thumb();
+      paint();
+      cleanup();
+      await opened();
+      await waitFor(() => expect(thumb()).not.toBe(old));
+    });
+  });
+
+  it("says on the row, its box and in the panel that your picture's file is gone, and draws it again when it is back", async () => {
+    const keep = URL.createObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:yours") as unknown as typeof URL.createObjectURL;
+    try {
+      let gone = true;
+      const [poster, other] = ["C:\\art\\poster.png", "C:\\art\\other.png"];
+      native.filesGone.mockImplementation(async (paths: string[]) => paths.map((path) => gone && path === poster));
+      native.mapPicturePreview.mockImplementation(async (_id, source) => { if (source === poster && gone) throw { message: "not there" }; return source ? new Uint8Array([1]).buffer : new ArrayBuffer(0); });
+      await openMaps(withRows([{ picture: "sample_posters/2", source: poster }, { picture: "sample_posters/1", source: other }]));
+      const list = await screen.findByRole("region", { name: "Map pictures" });
+      const row = (name: string) => within(list).getByText(name).closest("li")!;
+      const box = () => screen.getByRole("tab", { name: /^Map textures/ });
+      await waitFor(() => expect(row("Theater poster 2 of 8")).toHaveTextContent("File not found"));
+      expect(row("Theater poster 1 of 8")).not.toHaveTextContent("File not found");
+      expect(box()).toHaveClass("attention");
+      expect(box()).toHaveAttribute("title", "File not found");
+      expect(native.filesGone).toHaveBeenCalledWith([poster, other]);
+      fireEvent.click(within(list).getByText("Theater poster 2 of 8"));
+      const panel = within(screen.getByRole("complementary", { name: "Map picture" }));
+      const sentence = "Your file is not where it was: it was moved, renamed or deleted. Put it back, or click Replace… and choose it where it is now.";
+      expect(panel.getByText(sentence)).toBeVisible();
+      expect(panel.getByRole("button", { name: "Replace…" })).toBeEnabled();
+      gone = false;
+      const states = native.projectMapTexturesState.mock.calls.length;
+      fireEvent.focus(window);
+      await waitFor(() => expect(row("Theater poster 2 of 8")).not.toHaveTextContent("File not found"));
+      expect(box()).toHaveClass("changed");
+      expect(panel.queryByText(sentence)).toBeNull();
+      await waitFor(() => expect(row("Theater poster 2 of 8").querySelector(".map-thumb.yours img")).not.toBeNull());
+      await waitFor(() => expect(document.querySelectorAll(".map-pair img")).toHaveLength(1));
+      // What is not applied is counted again with the file there.
+      expect(native.projectMapTexturesState.mock.calls.length).toBeGreaterThan(states);
+    } finally { URL.createObjectURL = keep; }
+  });
+
+  it("takes the word off when the same file, put back, is chosen again", async () => {
+    const poster = "C:\\art\\poster.png";
+    native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => true));
+    dialog.openFor.mockResolvedValue(poster);
+    await openMaps(withRows([{ picture: "sample_posters/2", source: poster }]));
+    const list = await screen.findByRole("region", { name: "Map pictures" });
+    const row = within(list).getByText("Theater poster 2 of 8").closest("li")!;
+    await waitFor(() => expect(row).toHaveTextContent("File not found"));
+    fireEvent.click(within(row).getByRole("button", { name: "Replace…" }));
+    await waitFor(() => expect(row).not.toHaveTextContent("File not found"));
+  });
+
+  it("says nothing of a file that is gone for a map picture no build would use", async () => {
+    native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => true));
+    await openMaps(withRows([{ picture: "sample_posters/2", source: "C:\\art\\poster.png", enabled: false }]));
+    await screen.findByText("Theater poster 2 of 8");
+    await waitFor(() => expect(native.filesGone).toHaveBeenCalled());
+    expect(document.body).not.toHaveTextContent("File not found");
+    expect(screen.getByRole("tab", { name: /^Map textures/ })).not.toHaveClass("attention");
   });
 
   it("keeps the note of an entry in a quiet box of its own, outside the row's button", async () => {
@@ -310,9 +467,129 @@ describe("Extras → Map textures", () => {
     await waitFor(() => expect(native.rewriteMapTexturesFile).toHaveBeenCalledTimes(1));
   });
 
+  it("says that the file was not written while game files cannot be read, with what to do, and nothing that reads as a success", async () => {
+    const doubt = `${EFFECTS_UNREAD}. The app's map textures file was left as it is.`;
+    const stale: MapCheck = { ...CHECK, state: "out_of_line", reasons: [{ kind: "game_updated", sheets: [POSTERS] }], file: "pak98_dir.vpk" };
+    native.checkMapTexturesFile.mockResolvedValue(stale);
+    native.applyProjectMapTextures.mockResolvedValue(`Map texture changes are not applied: ${doubt}`);
+    native.projectMapTexturesState.mockResolvedValue({ applied: [], taken_back: [], not_applied: 1 });
+    await openMaps(withRows([{ picture: "sample_posters/2", source: "a.png" }]));
+    expect(await screen.findByText("The map textures file is out of date")).toBeInTheDocument();
+    native.checkMapTexturesFile.mockResolvedValue({ ...stale, state: "unknown", reasons: [], doubt });
+    // The changes are in the app's record already: nothing is left to count, and nothing is in the file.
+    native.projectMapTexturesState.mockResolvedValue({ applied: ["sample_posters/2"], taken_back: [], not_applied: 0 });
+    fireEvent.click(within(screen.getByRole("group", { name: "Apply map texture changes" })).getByRole("button", { name: "Apply map texture changes" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The map texture changes are not applied yet. Some of the game’s files could not be read, for example because the game is being updated. The app’s map textures file was left as it is.");
+    const panel = document.querySelector("#extras-panel")!;
+    expect(panel).toHaveTextContent("Wait until Steam has finished updating the game.");
+    await waitFor(() => expect(screen.queryByText("The map textures file is out of date")).toBeNull());
+    expect(panel).not.toHaveTextContent(/Every map texture change of this project is applied|Deadlock was updated and changed/);
+    expect(document.querySelector(".ok-text")).toBeNull();
+    await act(async () => { await setLanguage("zh-CN"); });
+    try { expect(panel).toHaveTextContent("无法读取游戏的某些文件，例如因为游戏正在更新"); expect(panel).not.toHaveTextContent(/could not be read|left as it is|Steam has finished/); }
+    finally { await act(async () => { await setLanguage("en"); }); localStorage.removeItem(MIRROR_KEY); }
+  });
+
   it("warns above the list when the file would pass 250 MB", async () => {
     native.mapPictureList.mockResolvedValue({ ...LIST, sizes: { [POSTERS]: 200 * MB, [PORTRAIT]: 90 * MB, [BADGES]: 1 } });
     await openMaps(withRows([{ picture: "sample_posters/2", source: "a.png" }, { picture: "sample_portrait/1", source: "b.png" }]));
     expect(await screen.findByText("Large: the map textures file would be about 290 MB after applying (2 changed sheets and pictures). It takes that much room in the addons folder, and a map texture pack is as large. More pictures on a sheet you already changed add nothing.")).toBeVisible();
+  });
+});
+
+describe("Extras → Map textures in the studio look", () => {
+  afterEach(() => localStorage.removeItem("dmb.explanations"));
+  const SENTENCE = "Writes the app’s map textures file again from the map texture changes of all your projects. No hero mod is built again.";
+  async function openIn(level: "full" | "short") {
+    localStorage.setItem("dmb.explanations", level);
+    localStorage.setItem(NOTICES_ACCEPTED, JSON.stringify(["every-match"]));
+    render(<StudioModeProvider expert><Harness start={base} expert /></StudioModeProvider>);
+    fireEvent.click(screen.getByRole("tab", { name: /^Map textures/ }));
+    await waitFor(() => expect(native.mapPictureList).toHaveBeenCalled());
+    return screen.findByRole("group", { name: "Apply map texture changes" });
+  }
+  it("carries its own root class, so its look reaches no other tab", async () => {
+    await openIn("full");
+    expect(document.querySelector("#extras-panel")).toHaveClass("maps-studio");
+  });
+  it("shows the bar's explanation in Full and folds it behind a ? in Short; the state line always shows", async () => {
+    const full = await openIn("full");
+    expect(within(full).getByText(SENTENCE, { exact: false })).toBeVisible();
+    cleanup();
+    const short = await openIn("short");
+    expect(within(short).queryByText(SENTENCE, { exact: false })).toBeNull();
+    fireEvent.click(within(short).getByRole("button", { name: "Explanation" }));
+    expect(screen.getByRole("note")).toHaveTextContent(SENTENCE);
+    expect(within(short).getByRole("status")).toBeInTheDocument();
+  });
+});
+
+describe("A list of map pictures that cannot be read", () => {
+  const TITLE = "The list of map pictures could not be read", READING = "Reading the list of map pictures…";
+  async function open(start: Project) {
+    const openSetup = vi.fn();
+    render(<ExtrasWorkspace project={start} update={vi.fn()} disabled={false} catalog={heroCatalog} canDiscover discover={vi.fn()} fail={vi.fn()} openSetup={openSetup} />);
+    fireEvent.click(screen.getByRole("tab", { name: /^Map textures/ }));
+    return { openSetup, place: (await screen.findByText(TITLE)).parentElement! };
+  }
+  it.each(FAILURES)("says why, with Try again, and Settings beside it where the help %s", async (_, page, there) => {
+    native.mapPictureList.mockRejectedValue(archiveUnread(page));
+    const { openSetup, place } = await open(withRows([{ picture: "sample_posters/2", source: "a.png" }]));
+    expect(screen.getByRole("region", { name: "Map pictures" })).toContainElement(place);
+    expect(place).toHaveTextContent(ARCHIVE);
+    expect(screen.queryByText(READING)).toBeNull();
+    const button = expectBeside(place, there);
+    if (button) { fireEvent.click(button); expect(openSetup).toHaveBeenCalledTimes(1); }
+    native.mapPictureList.mockResolvedValue(LIST);
+    fireEvent.click(within(place).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Large portrait")).toBeInTheDocument();
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(native.mapPictureList).toHaveBeenLastCalledWith(true);
+  });
+  it("is said above the notice before that is accepted, with buttons that can be used, and in its list after", async () => {
+    native.mapPictureList.mockRejectedValue(archiveUnread());
+    const { openSetup, place } = await open(base);
+    expect(place.closest("[inert]")).toBeNull();
+    fireEvent.click(expectBeside(place, true)!);
+    expect(openSetup).toHaveBeenCalledTimes(1);
+    accept();
+    expect(screen.getByRole("region", { name: "Map pictures" })).toContainElement(screen.getByText(TITLE));
+  });
+  it("says above the notice that no game is chosen, with the way to Settings", async () => {
+    const message = "Choose the current Deadlock pak01_dir.vpk in Settings to see the map pictures";
+    native.mapPictureList.mockRejectedValue({ ...archiveUnread(), message });
+    const { openSetup, place } = await open(base);
+    expect(place).toHaveTextContent(message);
+    expect(place.closest("[inert]")).toBeNull();
+    fireEvent.click(expectBeside(place, true)!);
+    expect(openSetup).toHaveBeenCalledTimes(1);
+  });
+  it.each(FAILURES)("keeps the list read earlier and says under it why it could not be read anew, where the help %s", async (_, page, there) => {
+    const start = withRows([{ picture: "sample_posters/2", source: "a.png" }]);
+    await openMaps(start); await screen.findByText("Large portrait"); cleanup();
+    native.mapPictureList.mockRejectedValue(archiveUnread(page));
+    const openSetup = vi.fn();
+    render(<ExtrasWorkspace project={start} update={vi.fn()} disabled={false} catalog={heroCatalog} canDiscover discover={vi.fn()} fail={vi.fn()} openSetup={openSetup} />);
+    fireEvent.click(screen.getByRole("tab", { name: /^Map textures/ }));
+    const line = await screen.findByRole("alert"), last = screen.getByText("Large portrait");
+    expect(line).toHaveTextContent(ARCHIVE);
+    expect(screen.queryByText(TITLE)).toBeNull();
+    expect(last.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const button = expectBeside(line, there);
+    if (button) { fireEvent.click(button); expect(openSetup).toHaveBeenCalledTimes(1); }
+    native.mapPictureList.mockResolvedValue(LIST);
+    fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(native.mapPictureList).toHaveBeenLastCalledWith(true));
+    await act(async () => {});
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Large portrait")).toBeInTheDocument();
+  });
+  it("is in the interface language", async () => {
+    native.mapPictureList.mockRejectedValue(archiveUnread());
+    const { place } = await open(withRows([{ picture: "sample_posters/2", source: "a.png" }]));
+    await act(async () => { await setLanguage("zh-CN"); });
+    try { expect(place.isConnected).toBe(true); expect(place).toHaveTextContent("无法读取地图图片列表"); expect(within(place).getAllByRole("button").map((b) => b.textContent)).toEqual(["重试", "打开“设置”"]); }
+    finally { await act(async () => { await setLanguage("en"); }); localStorage.removeItem(MIRROR_KEY); }
   });
 });

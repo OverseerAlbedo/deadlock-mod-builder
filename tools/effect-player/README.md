@@ -21,7 +21,7 @@ dotnet build -c Release -r win-x64 --property:RestoreLockedMode=true
 ```text
 Dmb.EffectPlayer.exe serve --pak <game>/citadel/pak01_dir.vpk
     [--size 640x480] [--fps 30] [--quality 80] [--msaa 4]
-    [--background 0b0c10] [--exposure <stops>] [--verbose]
+    [--background 0b0c10] [--exposure <stops>] [--cache <folder>] [--verbose]
 ```
 
 The process makes its hidden window and OpenGL context once, sends `ready`, then reads one JSON
@@ -42,18 +42,31 @@ only and never mounts the addons folder, so installed mods do not show. Game fil
 
 Each `_dir.vpk` is read into memory when it is mounted and its file closed at once, so a game update
 can replace it while the helper runs (`PackageRelease.cs`). A numbered chunk file (`pak01_NNN.vpk`)
-stays open from the first time the helper reads from it until the helper exits: the library keeps
-it open without delete sharing (others may write it, not rename, replace or delete it) and hands out
-memory-mapped views of it that would end if it were closed. A game update that replaces such a file
-can wait for the helper; the app stops the helper when its effects page is left or the project
-closes.
+is open only while a file is copied out of it: the library, which would hold it open and hand out
+memory-mapped views of it, gets the copy. No game file is held between two loads, and an effect that
+is loaded plays from its copies whatever happens to the game's files.
+
+`--cache` names a folder for one file of the helper's own (`game-files-<process id>.tmp`,
+`CopyFile.cs`) that holds the copies of 64 KB and more, each once; the library gets mapped views of
+it, so Windows keeps in memory only what is in use. The file takes at most 4 GB and half of the free
+space; past that, without `--cache`, and when the file cannot be made, copies stay in the helper's
+memory, which grows by them. Windows removes the file when the helper ends, however it ends, and the
+helper removes the ones a loss of power left in the folder.
+
+**When the game's files change.** The directories read at the start name places in the chunk files as
+they were then. Every copy is checked against the length and checksum its directory gives. When a
+chunk file is missing, too short or holds other bytes, that file counts as not found, `load`,
+`overlay` and `compare` are refused from then on with the code `gameFilesChanged`, and the caller
+starts the helper again, which reads the directories anew. What was playing goes on until then,
+except after a `load`, which unloads it first. When the playing effect itself asks for such a file
+later on, the helper ends with a fatal `error` of the same code.
 
 ### Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | 0 | `quit`, or stdin closed |
-| 1 | could not start, or stopped on an internal error (an `error` status with `fatal: true` comes first) |
+| 1 | could not start, stopped on an internal error, or the playing effect needed a game file that has changed (an `error` status with `fatal: true` comes first; its `code` says which) |
 | 2 | bad command line |
 | 3 | OpenGL 4.6 is not available. Before any frame, one `error` status with `"code": "opengl"` and a one-sentence `message` is sent, and the same sentence is written to stderr. The caller should fall back to a preview without the player. |
 
@@ -141,7 +154,8 @@ Each command gets exactly one reply:
 {"type":"reply","id":8,"command":"load","ok":false,"error":"The effect particles/x.vpcf_c was not found in the game files or the overlay.","generation":12,"elapsedMs":0.6}
 ```
 
-`error` is one plain sentence. Unknown fields are ignored. Commands are handled in order; all
+`error` is one plain sentence. A refusal that starting the helper again puts right also has a `code`,
+`gameFilesChanged` (see "The game files"). Unknown fields are ignored. Commands are handled in order; all
 commands that have arrived are handled before the next frame is drawn.
 
 | Command | Fields | What it does |
@@ -162,7 +176,7 @@ commands that have arrived are handled before the next frame is drawn.
 | `zoom` | `steps` (wheel steps, may be fractional) | Each step moves 15 % closer; negative steps move away. |
 | `fps` | `value` (1 to 240) | Frame rate. |
 | `quality` | `value` (10 to 100) | JPEG quality. |
-| `stats` | `collect` (bool, default false: collect managed garbage first) | Reply `stats`: frames sent and dropped, bytes, working set, private and managed memory in MB, CPU seconds, current settings, and `stages` (see below). |
+| `stats` | `collect` (bool, default false: collect managed garbage first) | Reply `stats`: frames sent and dropped, bytes, working set, private and managed memory in MB, `copiesMB` in the file of `--cache`, CPU seconds, current settings, and `stages` (see below). |
 | `quit` | | Exits with code 0. |
 
 **`stats.stages`** (optional; counted since the previous `stats` command, which resets them):
@@ -181,7 +195,7 @@ frames the effect again for the new shape. After `orbit` or `zoom` the view is k
 | `ready` | once, after the context is made | `protocol` (1), `version`, `library`, `gl` (`vendor`, `renderer`, `version`), `startMs`, `settings` |
 | `reply` | once per command | see above |
 | `finished` | looping is off and the effect has ended | `generation` |
-| `error` | the helper cannot go on (then it exits) | `fatal: true`, `code` (`opengl`, `start`, `internal`), `message` |
+| `error` | the helper cannot go on (then it exits) | `fatal: true`, `code` (`opengl`, `start`, `internal`, `gameFilesChanged`), `message` |
 
 **`loaded`** (in the replies to `load`, `overlay` and `compare`):
 
@@ -211,14 +225,14 @@ caller may overwrite or delete it as soon as the reply has arrived (a VPK split 
 chunk files is the exception: it is read from disk and kept open until it is replaced).
 
 Replacing the overlay, loading the same effect again, switching compare and clearing the overlay
-do not make the process grow: private memory settles after the first few dozen and then moves up
-and down by about 20 MB. What grows is the cache below: every effect loaded for the first time
-adds its materials, textures, models and shaders, which stay for the life of the process. The
-growth comes in steps, large for the first effects and for effects with big textures (the first
-ten of a hero's effects can add 400 MB; a hundred different effects took the process from about
-225 MB to about 920 MB), and loading effects already loaded adds nothing. `stats` reports
-`privateMB`, so a caller that keeps one helper open for a long session can start a new one when
-it has grown too large.
+do not make the process grow. What grows is the cache below: every effect loaded for the first time
+adds its materials, textures, models and shaders, which stay for the life of the process, and their
+copies in the file of `--cache`. The growth comes in steps, large for the first effects and for
+effects with big textures. With `--cache`, private memory is about 600 MB after the first effect,
+about 875 MB after the fifth and about 1,010 MB after the eleventh, with 1,280 MB in the file;
+loading the first effect again adds about 10 MB and nothing to the file.
+`stats` reports `privateMB` and `copiesMB`, so a caller that keeps one helper open for a long
+session can start a new one when it has grown too large.
 
 Materials, textures, models and shaders are cached by name for the life of the process and shared
 by both versions. The overlay is meant for particle files (`.vpcf_c`): a material or texture in an
@@ -359,6 +373,7 @@ effect-player fields --pak <pak01_dir.vpk> [--prefix particles/] --class <C_OP_.
 effect-player models --pak <pak01_dir.vpk> (--effect <path> | --prefix <particles/...>) [--overlay <vpk>]
 effect-player compare --pak <pak01_dir.vpk> --overlay <vpk> [--verbose]
 effect-player image-stats --out <folder of frames> [--background 0b0c10]
+effect-player self-check --out <folder>
 ```
 
 Exit codes as for `serve`, plus 4: effect not found.
@@ -381,6 +396,10 @@ Exit codes as for `serve`, plus 4: effect not found.
 - `compare`: the parsed data of every particle system in an overlay against the game's copy.
 - `image-stats`: per frame, the pixels that differ from the background, their summed brightness,
   brightness-weighted mean hue and the colour of the brightest 2 %.
+- `self-check`: makes a small package in the folder and checks how files are copied out of it: the
+  package's files can be replaced meanwhile, the copy stays whole, is made once and is gone at the
+  end, and a changed, shorter or missing chunk file is refused and never read as other bytes. Needs
+  neither the game nor OpenGL.
 
 ## How a frame is made
 
@@ -396,7 +415,7 @@ Exit codes as for `serve`, plus 4: effect not found.
   output equals the requested sRGB colour is searched for per channel (with the effect hidden)
   and cached per colour and brightness.
 - **Loader** (`EffectLoader.cs`): the overlay is the loader's current package; the game's packages
-  are search packages. Every file the loader resolves is recorded with the package it came from.
+  are search packages, and their files are copied out before the library reads them. Every file the loader resolves is recorded with the package it came from.
 
 ## Publishing
 
@@ -411,7 +430,7 @@ pwsh -NoProfile -File scripts/publish-effect-player.ps1    # DMB_DOTNET = a dotn
 It runs `dotnet publish tools/effect-player/EffectPlayer.csproj -c Release -r win-x64
 -p:RestoreLockedMode=true`, checks that the output is the single file and nothing else, that
 what went into it matches `licenses/effect-player/DEPENDENCIES.json`, and that it starts
-(`--version`, a usage error, `image-stats` of a small PNG), then stages it at
+(`--version`, a usage error, `image-stats` of a small PNG) and passes its `self-check`, then stages it at
 `resources/native/effect-player/win-x64/Dmb.EffectPlayer.exe` (a build output, git-ignored).
 `scripts/build-windows.ps1` runs it before the app build.
 

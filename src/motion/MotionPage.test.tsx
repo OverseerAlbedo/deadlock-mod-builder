@@ -2,15 +2,23 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project, ResourceReplacement } from '../models';
+import { ARCHIVE, archiveUnread, expectBeside, FAILURES } from '../components/archiveUnread';
+import { SettingsDoor } from '../components/OpenSettings';
 import type { AnimationEntry, ComponentCatalog } from '../components/AssetCatalog';
 import type { PreviewScene } from '../preview/packet';
 import type { FitReport } from './motionTypes';
 import { MotionPage } from './MotionPage';
+import { askHeroAnswersAgain } from '../selectscreen/heroAnswers';
+import { MIRROR_KEY, setLanguage } from '../i18n';
+import { EFFECTS_UNREAD } from '../extras/effectTypes';
+import { gameFileHeld, HELD_CHINESE, HELD_DETAILS } from '../extras/gameFileHeld';
 import { forgetClipPackets } from './ClipPlayer';
+import { askRow } from '../askedRow';
+import { forgetGoneFiles } from '../extras/goneFiles';
 import { AUTHORED_UNTRIED, authoredSource } from './ClipCard';
 import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 
-const native = vi.hoisted(() => ({ motionCatalog: vi.fn(), clipFit: vi.fn(), clipPreview: vi.fn(), validateAssetPath: vi.fn() }));
+const native = vi.hoisted(() => ({ motionCatalog: vi.fn(), clipFit: vi.fn(), clipPreview: vi.fn(), validateAssetPath: vi.fn(), filesGone: vi.fn() }));
 vi.mock('../api', async original => ({ ...await original<typeof import('../api')>(), api: native }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
 const probe = vi.hoisted(() => ({ mounts: 0, unmounts: 0, mains: [] as string[] }));
@@ -65,7 +73,7 @@ async function open(ui: ReactElement) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks(); forgetClipPackets(); probe.mounts = 0; probe.unmounts = 0; probe.mains = [];
+  vi.clearAllMocks(); forgetGoneFiles(); forgetClipPackets(); probe.mounts = 0; probe.unmounts = 0; probe.mains = [];
   native.validateAssetPath.mockImplementation(async (path: string) => path);
   native.motionCatalog.mockImplementation(async () => ({ hero_path: catalog.hero_path, animations: catalog.animations }));
   native.clipFit.mockResolvedValue(fits());
@@ -95,6 +103,24 @@ describe('Motion page list', () => {
     fireEvent.click(within(list()).getByRole('button', { name: 'Replaced 1' }));
     expect(within(list()).getAllByRole('button', { name: /frames/ }).map(b => b.textContent)).toEqual([expect.stringContaining('Reload idle')]);
   });
+  it('counts the rows under a heading, also those no animation graph names, while it is searched', async () => {
+    await open(<Page initial={withRows([])}/>);
+    fireEvent.change(within(list()).getByRole('searchbox', { name: 'Search animations' }), { target: { value: 'walk' } });
+    expect(rowButton(/Walk old/)).toBeInTheDocument();
+    fireEvent.change(within(list()).getByRole('searchbox', { name: 'Search animations' }), { target: { value: 'a' } });
+    const groups = [...list().querySelectorAll('.clip-group')];
+    expect(groups.length).toBeGreaterThan(1);
+    for (const group of groups) expect(group.querySelector('h4')!.textContent!.split(' · ')[1]).toBe(String(group.querySelectorAll('.clip-row').length));
+    expect(within(within(list()).getByRole('group', { name: 'Groups' })).getByRole('button', { name: /^Movement/ })).toHaveTextContent('Movement 4');
+  });
+  it('chooses the animation a failure names, also one no animation graph names, whatever the list was showing', async () => {
+    await open(<Page initial={withRows([{ enabled: true, source: 'C:/art/own.vnmclip_c', target: target('run_s'), allow_shared: false }, { enabled: true, source: 'C:/art/own.vnmclip_c', target: target('walk_old'), allow_shared: false }])}/>);
+    fireEvent.change(within(list()).getByRole('searchbox', { name: 'Search animations' }), { target: { value: 'reload' } });
+    for (const [name, words] of [['walk_old', 'Walk old'], ['run_s', 'Run, backward']]) {
+      act(() => askRow(`Animation ${target(name)}: This game asset changed.`));
+      await waitFor(() => expect(list().querySelector('.clip-row.selected')).toHaveTextContent(words));
+    }
+  });
   it('brings a row the page chose into view inside its own list, never the page, and keeps the focus', async () => {
     const spies = [
       vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) { return { top: this.classList.contains('clip-row') ? 400 : 0 } as DOMRect; }),
@@ -116,6 +142,49 @@ describe('Motion page list', () => {
       expect(document.activeElement).toBe(search);
       expect(page).not.toHaveBeenCalled();
     } finally { spies.forEach(s => s.mockRestore()); page.mockRestore(); }
+  });
+  it('keeps the chosen row in sight while the list box changes size, until the list is scrolled by hand after the choice', async () => {
+    const watchers: (() => void)[] = [];
+    const Before = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class { constructor(callback: () => void) { watchers.push(callback); } observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+    const spies = [
+      // A row's place moves with its list's scroll, as on screen.
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) { return { top: this.classList.contains('clip-row') ? 400 - ((this.closest('.clip-rows') as HTMLElement | null)?.scrollTop ?? 0) : 0 } as DOMRect; }),
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100),
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(40),
+    ];
+    const resized = () => act(() => watchers.forEach(w => w()));
+    try {
+      await open(<Page initial={withRows([{ enabled: true, source: 'C:\\clips\\mine.vnmclip_c', target: target('reload_idle'), allow_shared: false }])}/>);
+      const box = () => rowButton(/Reload idle/).closest('.clip-rows') as HTMLElement;
+      await waitFor(() => expect(box().scrollTop).toBe(340));
+      // The browser moving the box (it grew, or settled above the bar) is not the user's scrolling.
+      box().scrollTop = 0;
+      fireEvent.scroll(box());
+      resized();
+      expect(box().scrollTop).toBe(340);
+      // Scrolled by hand, then a clip chosen: from that choice a size change brings the chosen clip back.
+      fireEvent.wheel(box());
+      box().scrollTop = 600;
+      fireEvent.click(rowButton(/Aim idle/));
+      expect(box().scrollTop).toBe(600);
+      resized();
+      expect(box().scrollTop).toBe(400);
+      // The window's own size change follows as well (the layout where the foot bar does not stick).
+      box().scrollTop = 0;
+      act(() => { window.dispatchEvent(new Event('resize')); });
+      expect(box().scrollTop).toBe(340);
+      // Scrolled by hand after the choice (wheel, scroll keys, the scroll bar): a new size leaves the list where the user put it.
+      for (const scroll of [() => fireEvent.wheel(box()), () => fireEvent.keyDown(rowButton(/Aim idle/), { key: 'PageDown' }), () => fireEvent.pointerDown(box())]) {
+        fireEvent.click(rowButton(/Reload idle/));
+        resized();
+        scroll();
+        box().scrollTop = 120;
+        resized();
+        act(() => { window.dispatchEvent(new Event('resize')); });
+        expect(box().scrollTop).toBe(120);
+      }
+    } finally { spies.forEach(s => s.mockRestore()); globalThis.ResizeObserver = Before; }
   });
   it('folds the clips no animation graph names, and always shows a clip with a saved row', async () => {
     await open(<Page initial={withRows([{ enabled: true, source: 'C:\\clips\\walk.vnmclip_c', target: target('walk_old'), allow_shared: false }])}/>);
@@ -173,6 +242,67 @@ describe('Motion page opening', () => {
     fireEvent.click(within(list()).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(list().querySelector('.clip-row')).not.toBeNull());
     expect(native.motionCatalog).toHaveBeenLastCalledWith(expect.anything(), true);
+  });
+  it('says the backend’s reason in the interface language, without its details', async () => {
+    native.motionCatalog.mockRejectedValue(gameFileHeld());
+    render(<Page initial={withRows([])}/>);
+    expect(await within(list()).findByText(`The hero’s animation list could not be read: ${EFFECTS_UNREAD}`)).toBeInTheDocument();
+    expect(within(list()).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(HELD_DETAILS);
+    await act(() => setLanguage('zh-CN'));
+    try { expect(document.body).toHaveTextContent(HELD_CHINESE); expect(document.body).not.toHaveTextContent(EFFECTS_UNREAD); expect(document.body).not.toHaveTextContent(HELD_DETAILS); }
+    finally { await act(() => setLanguage('en')); localStorage.removeItem(MIRROR_KEY); }
+  });
+  it('says why a clip’s file could not be checked, and why the clip could not be played, without the path of the game’s file', async () => {
+    native.clipFit.mockRejectedValue(gameFileHeld());
+    native.clipPreview.mockRejectedValue(gameFileHeld());
+    render(<Page initial={{ ...withRows([{ enabled: true, source: 'C:\\clips\\back.vnmclip_c', target: target('run_s'), allow_shared: false }]), dmx: 'C:\\work\\prepared.dmx' }} preview={scene}/>);
+    await waitFor(() => expect(list().querySelector('.clip-row')).not.toBeNull());
+    fireEvent.click([...list().querySelectorAll<HTMLElement>('.clip-row')].find(e => e.textContent!.includes('run_s'))!);
+    expect(await screen.findByText(`The fit could not be checked here: ${EFFECTS_UNREAD} The build checks it again.`)).toBeInTheDocument();
+    expect(await screen.findByText(`This clip could not be played here: ${EFFECTS_UNREAD}`)).toBeInTheDocument();
+    await act(() => setLanguage('zh-CN'));
+    try { expect(document.body).not.toHaveTextContent(EFFECTS_UNREAD); expect(document.body).not.toHaveTextContent(HELD_DETAILS); }
+    finally { await act(() => setLanguage('en')); localStorage.removeItem(MIRROR_KEY); }
+  });
+  it('a list that is not complete is read again when the hero’s assets were, with the selected clip kept, and a complete one is not', async () => {
+    const list0 = await native.motionCatalog();
+    native.motionCatalog.mockClear();
+    native.motionCatalog.mockResolvedValueOnce({ ...list0, unread: 2 }).mockResolvedValue({ ...list0, unread: 0 });
+    render(<Page initial={withRows([])}/>);
+    await waitFor(() => expect(list().querySelector('.clip-row')).not.toBeNull());
+    act(() => askHeroAnswersAgain());
+    expect(list().querySelector('.clip-row')).not.toBeNull();
+    await waitFor(() => expect(native.motionCatalog).toHaveBeenCalledTimes(2));
+    expect(native.motionCatalog).toHaveBeenLastCalledWith(expect.anything(), false);
+    await act(async () => { await Promise.resolve(); });
+    act(() => askHeroAnswersAgain());
+    await act(async () => { await Promise.resolve(); });
+    expect(native.motionCatalog).toHaveBeenCalledTimes(2);
+  });
+  it('a check of a clip file that failed is made again when the clip is selected next', async () => {
+    native.clipFit.mockRejectedValueOnce({ message: 'The clip could not be read' });
+    render(<Page initial={withRows([{ enabled: true, source: 'C:\\clips\\back.vnmclip_c', target: target('run_s'), allow_shared: false }])}/>);
+    await waitFor(() => expect(list().querySelector('.clip-row')).not.toBeNull());
+    const row = (label: string) => [...list().querySelectorAll<HTMLElement>('.clip-row')].find(e => e.textContent!.includes(label))!;
+    fireEvent.click(row('run_s'));
+    expect(await screen.findByText(/The fit could not be checked here: The clip could not be read/)).toBeInTheDocument();
+    const other = [...list().querySelectorAll<HTMLElement>('.clip-row')].find(e => !e.textContent!.includes('run_s'))!;
+    fireEvent.click(other);
+    fireEvent.click(row('run_s'));
+    await waitFor(() => expect(native.clipFit).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText(/The fit could not be checked here/)).toBeNull());
+  });
+  it('with no hero chosen reads no list, shows no groups and says to choose the hero first in the list and the view, as Select screen does', () => {
+    render(<Page initial={{ ...withRows([]), original_model: '', hero_name: '' } as Project}/>);
+    expect(native.motionCatalog).not.toHaveBeenCalled();
+    expect(within(list()).getByText('Choose the hero your mod replaces in Character & model first.')).toBeInTheDocument();
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+    expect(screen.queryByText('The hero')).toBeNull();
+    // The view says the same, and the list shows no groups.
+    expect(screen.getAllByText('Choose the hero your mod replaces in Character & model first.')).toHaveLength(2);
+    expect(screen.queryByText(/Prepare your model first/)).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Groups' })).toBeNull();
   });
   it('loads no clip until the character is shown, and says what is missing without a prepared model', async () => {
     await open(<Page initial={{ ...withRows([]), dmx: '' }}/>);
@@ -260,10 +390,25 @@ describe('Top bar', () => {
     expect(screen.getByText('Original movement')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Switch all replacements off' })).not.toBeInTheDocument();
   });
+  it('Cancel and Escape close the confirmation and give the focus back to its button', async () => {
+    await open(<Page initial={withRows(rows)}/>);
+    const button = screen.getByRole('button', { name: 'Remove all replacements…' });
+    fireEvent.click(button);
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(button).toHaveFocus();
+    expect(saved().customization.animations).toHaveLength(2);
+  });
   it('removes all replacements only after a confirmation', async () => {
     await open(<Page initial={withRows(rows)}/>);
     fireEvent.click(screen.getByRole('button', { name: 'Remove all replacements…' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Remove all replacements' });
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(dialog).toHaveTextContent('Remove all 2 saved clip replacements?');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(saved().customization.animations).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Remove all replacements…' }));
@@ -316,6 +461,79 @@ describe('Clip player', () => {
     expect(probe.mounts).toBe(1);
     expect(probe.unmounts).toBe(0);
   });
+  it('reads the user’s file again when the window comes back: another clip shows in the same view, the same one or a failure changes nothing', async () => {
+    let name = 'first', fails = false;
+    native.clipPreview.mockImplementation(async (_p: Project, path: string, which: string) => { if (which === 'game') return packet(path.split('/').pop()!.replace('.vnmclip_c', '')); if (fails) throw new Error('in use'); return packet(name); });
+    await open(<Page initial={withRows([{ enabled: true, source: 'C:\\clips\\a.vnmclip_c', target: target('run_n') }, { enabled: true, source: 'C:\\clips\\b.vnmclip_c', target: target('run_s') }])} preview={scene}/>);
+    const view = () => screen.getByTestId('clip-view'), yours = () => native.clipPreview.mock.calls.filter(call => call[2] === 'yours').map(call => call[3]);
+    const back = async () => { await act(async () => { window.dispatchEvent(new Event('focus')); }); };
+    await screen.findByTestId('clip-view');
+    // The game's clip alone reads no file of the user.
+    await back(); expect(yours()).toEqual([]);
+    fireEvent.click(within(screen.getByRole('region', { name: 'Clip player' })).getByRole('button', { name: 'Your clip' }));
+    await waitFor(() => expect(view()).toHaveTextContent('first')); expect(yours()).toHaveLength(1);
+    const checks = native.clipFit.mock.calls.length, drawn = probe.mains.length;
+    await back(); expect(yours()).toHaveLength(2); expect(view()).toHaveTextContent('first'); expect(native.clipFit).toHaveBeenCalledTimes(checks + 1); expect(new Set(probe.mains.slice(drawn))).toEqual(new Set(probe.mains.length > drawn ? ['first'] : []));
+    fails = true; native.clipFit.mockRejectedValueOnce(new Error('in use')); await back(); expect(yours()).toHaveLength(3); expect(view()).toHaveTextContent('first'); expect(screen.getByRole('region', { name: 'Clip player' })).not.toHaveTextContent('could not be played');
+    fails = false; name = 'second'; native.clipFit.mockResolvedValue(fits({ fits: false, checks: [{ id: 'length', label: 'Another length', status: 'fail' }] })); await back();
+    expect(view()).toHaveTextContent('second'); expect(await screen.findByText('Another length')).toBeInTheDocument();
+    // A clip that was not on screen is read again when it is chosen next.
+    fireEvent.click(rowButton(/Run, backward/)); await waitFor(() => expect(yours()).toHaveLength(5)); fireEvent.click(rowButton(/Run, forward/)); await waitFor(() => expect(view()).toHaveTextContent('second')); expect(yours()).toHaveLength(5);
+    fireEvent.click(rowButton(/Run, backward/)); await back(); name = 'third'; fireEvent.click(rowButton(/Run, forward/)); await waitFor(() => expect(view()).toHaveTextContent('third'));
+    expect([probe.mounts, probe.unmounts]).toEqual([1, 0]);
+  });
+  it.each(['Your clip', 'Both'])('says File not found for %s while your clip’s file is gone, plays the game’s, and plays yours by itself when it is back', async name => {
+    let gone = true;
+    native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => gone));
+    native.clipPreview.mockImplementation(async (_p: Project, _t: string, which: string) => { if (which === 'game') return packet('the game’s'); if (gone) throw { message: 'Unsupported replacement file' }; return packet('mine'); });
+    await open(<Page initial={withRows([{ enabled: true, source: 'C:\\clips\\a.vnmclip_c', target: target('run_n') }])} preview={scene}/>);
+    const player = screen.getByRole('region', { name: 'Clip player' }), view = () => screen.getByTestId('clip-view');
+    const asked = () => native.clipPreview.mock.calls.filter(call => call[2] === 'yours').length;
+    const back = async () => { await act(async () => { window.dispatchEvent(new Event('focus')); }); };
+    await screen.findByTestId('clip-view');
+    // The game's clip is not in question.
+    expect(player).not.toHaveTextContent('could not be played');
+    fireEvent.click(within(player).getByRole('button', { name }));
+    const said = 'Your clip is not shown: its file was not found.';
+    expect(await within(player).findByText(said)).toBeInTheDocument();
+    expect(player).not.toHaveTextContent('Unsupported replacement file');
+    expect(player).not.toHaveTextContent('could not be played');
+    expect(within(player).getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+    expect(view()).toHaveTextContent('the game’s');
+    // The game's clip is to be seen: the reason is one line between the player's head and the view, not a cover over it.
+    const line = within(player).getByText(said);
+    expect(player.querySelector('.clip-overlay')).toBeNull();
+    expect(line.previousElementSibling).toHaveClass('studio-view-bar');
+    expect(line.nextElementSibling).toHaveClass('studio-view-stage');
+    expect(line).toHaveClass('attention');
+    expect(asked()).toBe(0);
+    gone = false; await back();
+    await waitFor(() => expect(view()).toHaveTextContent('mine'));
+    expect(player).not.toHaveTextContent('is not shown');
+    expect(asked()).toBe(1);
+    // It goes while it is played.
+    gone = true; await back();
+    await waitFor(() => expect(view()).toHaveTextContent('the game’s'));
+    expect(player).toHaveTextContent(said);
+    expect(player.querySelector('.clip-overlay')).toBeNull();
+    try { await act(() => setLanguage('zh-CN')); expect(player).toHaveTextContent('未显示你的动画片段：找不到它的文件。'); }
+    finally { await act(() => setLanguage('en')); localStorage.removeItem(MIRROR_KEY); }
+    expect([probe.mounts, probe.unmounts]).toEqual([1, 0]);
+  });
+  it('keeps the cover with the reason where nothing plays: a file that cannot be used, and the game’s clip not read while yours is gone', async () => {
+    native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => false));
+    native.clipPreview.mockImplementation(async (_p: Project, path: string, which: string) => { if (which === 'game' && path === target('run_n')) return packet('the game’s'); throw { message: which === 'game' ? 'The clip is in use' : 'Unsupported replacement file' }; });
+    await open(<Page initial={withRows([{ enabled: true, source: 'C:\\clips\\a.vnmclip_c', target: target('run_n') }, { enabled: true, source: 'C:\\clips\\b.vnmclip_c', target: target('run_s') }])} preview={scene}/>);
+    const player = screen.getByRole('region', { name: 'Clip player' });
+    await screen.findByTestId('clip-view');
+    fireEvent.click(within(player).getByRole('button', { name: 'Your clip' }));
+    await waitFor(() => expect(player.querySelector('.clip-overlay')).toHaveTextContent('Unsupported replacement file'));
+    native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => true));
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(player.querySelector('.clip-overlay')).toBeNull());
+    fireEvent.click(rowButton(/Run, backward/));
+    await waitFor(() => expect(player.querySelector('.clip-overlay')).toHaveTextContent('The clip is in use'));
+  });
   it('offers Your clip and Both only with a replacement, and states an additive clip and a cut', async () => {
     native.clipPreview.mockResolvedValue(packet('aim_idle', 12, { additive: true, over: 'stand_idle', blend_may_differ: true, cut: true, clip_frames: 2000 }));
     await open(<Page initial={withRows([])} preview={scene}/>);
@@ -338,4 +556,12 @@ describe('Replacements compiled at build', () => {
     expect(authoredSource('')).toBe(false);
     expect(authoredSource(undefined)).toBe(false);
   });
+});
+
+it.each(FAILURES)('the list that failed offers Settings beside Try again where the help %s', async (_, page, there) => {
+  native.motionCatalog.mockRejectedValue(archiveUnread(page));
+  const go = vi.fn();
+  render(<SettingsDoor value={go}><Page initial={withRows([])}/></SettingsDoor>);
+  const line = await within(list()).findByText(`The hero’s animation list could not be read: ${ARCHIVE}`), button = expectBeside(line.parentElement!, there);
+  if (button) { fireEvent.click(button); expect(go).toHaveBeenCalledTimes(1); }
 });

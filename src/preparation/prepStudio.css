@@ -4,6 +4,10 @@
    panels keep .prep-workspace's sizes), so the studio rules that live under .studio-workspace are
    repeated here under .prep-studio. */
 .prep-studio { container: prep-studio / inline-size; margin: 0 0 20px; }
+/* The colour of the selected weighted bone, as its marker in the view and the legend have it. */
+.prep-studio { --prep-bone: hsl(from #ff71d7 h s calc(var(--shade-flip-n) + var(--shade-sign) * l)); }
+/* The page's boxes stand on the page itself: no frame round them. */
+.prep-workspace.prep-workspace > .studio-frame.prep-studio { padding: 0; border: 0; border-radius: 0; background: none; }
 .prep-studio .studio-topbar { margin-bottom: 10px; }
 .prep-studio .studio-topbar-title { font-size: 14px; }
 .prep-workspace .prep-studio .studio-barmenu-button { min-height: 32px; padding: 4px 10px; font-size: 12.5px; gap: 6px; }
@@ -16,7 +20,11 @@
 /* Before a check: the model file card, open. */
 .prep-studio .prep-source-card { margin-bottom: 12px; }
 .prep-source .path-control { margin: 10px 0 0; max-width: none; }
-.prep-source .prep-source-gun { margin-top: 12px; }
+.prep-source .prep-source-gun { position: relative; margin-top: 12px; }
+/* Short: the "?" right after the field's label: the label's own text, not drawn, takes its width before it. */
+.prep-source .prep-source-gun > .prep-label-mark:has(> .studio-explain) { position: absolute; top: -1px; left: 0; display: flex; align-items: center; gap: 8px; pointer-events: none; }
+.prep-source .prep-source-gun > .prep-label-mark:has(> .studio-explain)::before { content: attr(data-label) / ''; visibility: hidden; white-space: nowrap; }
+.prep-source .prep-source-gun > .prep-label-mark > .studio-explain { pointer-events: auto; }
 .prep-source .prep-source-gun .hint { margin: 4px 0 0; font-size: 12px; }
 .prep-source .disclosure { margin: 12px 0 0; border: 0; }
 .prep-source .disclosure > summary { padding: 8px 0; font-size: 12.5px; color: var(--secondary); }
@@ -45,21 +53,158 @@
 .prep-notes-panel .prep-inspection-details li { margin: 8px 0; }
 .prep-mode-panel .hint { margin: 6px 0 0; font-size: 12px; }
 
-/* Tabs: the studio strip, sized like the studio pages. */
-.prep-studio .studio-tabs { margin-bottom: 12px; }
-.prep-workspace .prep-studio .studio-tabs .studio-tab { min-height: 40px; padding: 9px 14px; justify-content: flex-start; border-radius: 0; }
-.prep-workspace .prep-studio .studio-tabs .studio-tab:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+/* The places are the shared row of boxes (src/studio/StudioPlaces.tsx); here only what the page puts
+   in the found group's summary box (Simple mode with everything matched): the line and Edit matches. */
+.prep-studio .studio-place-summary .prep-matched { flex: 1 1 180px; margin: 0; padding: 0; border: 0; background: none; font-size: 12.5px; }
+.prep-workspace .studio-place-summary .prep-place-edit { min-height: 32px; padding: 4px 12px; font-size: 12.5px; }
 .prep-review-workspace { scroll-margin-top: 16px; }
 
-/* The view on the left, the panels on the right; stacked when the frame is narrow. */
-.prep-studio .prep-studio-grid { display: grid; gap: 14px; align-items: start; grid-template-columns: minmax(0, 1fr) clamp(420px, 46%, 820px); }
+/* The view on the left, the panels on the right; stacked when the frame is narrow. The view column
+   grows to 960 px first; the card is about as tall as it is wide (the 3D view takes the width less the
+   card's own bars), never taller than the window allows. */
+/* The square Joint check view: its side is the view column less the Show column; the column is never
+   wider than the window's height allows (`--prep-canvas-cap`: about 630 px at 1440 high, so the view and
+   its dock fit on the first screen, 380 px at 820, at least 300 px). */
+.prep-studio { --prep-canvas-cap: max(300px, min(calc(100dvh - 370px), calc(40dvh + 55px))); }
+/* The view column: about 42 % of the frame wide, at most 960 px. */
+.prep-studio .prep-studio-grid { display: grid; gap: 14px 24px; align-items: start; grid-template-columns: minmax(0, min(960px, max(calc(var(--prep-canvas-cap) + 192px), 43cqi))) minmax(420px, 1fr); }
+.prep-studio .prep-studio-panels { container: prep-panels / inline-size; }
 .prep-studio-view, .prep-studio-panels, .prep-panel { min-width: 0; }
-.prep-studio .prep-studio-view { position: sticky; top: 0; z-index: 1; }
-.prep-studio .prep-view .viewport { height: clamp(360px, 56dvh, 640px); }
-.prep-studio .prep-view .prep-preview-empty { min-height: clamp(340px, 50dvh, 560px); border: 0; border-radius: 0; }
+/* The view stays in sight while a long panel scrolls only where the whole view fits in the window. */
+.prep-studio .prep-studio-view { container: prep-view / inline-size; }
+@media (min-width: 1700px) and (min-height: 1000px) { .prep-studio .prep-studio-view { position: sticky; top: 0; z-index: 1; } }
+.prep-studio .prep-view .viewport { height: clamp(320px, calc(100cqi - 58px), max(320px, calc(100dvh - 150px - var(--prep-foot-h)))); }
+.prep-studio .prep-view .prep-preview-empty { min-height: clamp(320px, calc(100cqi - 58px), max(320px, calc(100dvh - 150px - var(--prep-foot-h)))); border: 0; border-radius: 0; }
+/* An empty box's words and button stand in its middle, in a low window near its top. Where the bar stays at the window's foot they go no lower than
+   keeps the button above the bar with the page at its top; the rest of the box's room is then under them. */
+.prep-studio .prep-view .prep-preview-empty::before, .prep-studio .prep-view .prep-preview-empty::after { content: ''; flex: 1 1 0; }
+.prep-studio .prep-view .prep-preview-empty::before { max-height: 70px; }
+@media (min-height: 1000px) { .prep-studio .prep-view .prep-preview-empty::before { max-height: max(0px, calc(100dvh - var(--prep-foot-h) - var(--prep-empty-over))); } }
+/* What stands over and under that room: the page's head, which takes more lines in a narrow frame, the view's bar, the
+   words and the button. */
+.prep-studio { --prep-empty-over: 850px; }
+@container prep-studio (max-width: 1300px) { .prep-studio .prep-view { --prep-empty-over: 910px; } }
 .prep-studio .prep-view .preview-shell { max-width: none; }
-.prep-studio .prep-view .preview-shell > :not(.viewport):not(.viewport-toolbar) { margin-left: 12px; margin-right: 12px; }
+.prep-studio .prep-view .preview-shell > :not(.viewport):not(.viewport-toolbar):not(.mapping-mid):not(.studio-viewer) { margin-left: 12px; margin-right: 12px; }
 .prep-studio .prep-view .preview-shell > :last-child { margin-bottom: 12px; }
+
+/* The Joint check view: the selection lines, the 3D view with the Show column at its right edge,
+   Try a movement docked at its foot, then the notes. */
+.prep-studio .mapping-preview { display: flex; flex-direction: column; }
+/* The lines of the open place (the selected role or bone, what it moves) in a strip of fixed height,
+   one line each (the whole line in its tooltip), so the view never moves when a line appears. Places
+   that have no such lines draw no strip. */
+.prep-studio .mapping-head { display: grid; grid-template-rows: auto auto; align-content: start; gap: 2px; padding: 7px 0; font-size: 12.5px; color: var(--secondary); }
+.prep-studio .mapping-head p { margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prep-studio .mapping-head .mapping-selection strong { color: var(--text); }
+.prep-studio .mapping-head .mapping-lit { margin: 2px 0 0; padding: 3px 10px; }
+/* The open place's lines (the selected role, the lit bone) stand in a strip at the top of the view's box, above
+ the stage: the box stays the same on every place; the stage under the strip is that much lower. */
+.prep-studio .viewport > .mapping-head { position: absolute; top: 0; left: 0; right: 0; z-index: 2; box-sizing: border-box; max-height: 58px; margin: 0; padding: 6px 12px; overflow: hidden; border-bottom: 1px solid var(--border-subtle); background: color-mix(in srgb, var(--surface) 72%, transparent); pointer-events: none; }
+.prep-studio .viewport > .mapping-head:empty { display: none; }
+.prep-studio .viewport > .mapping-head p { width: fit-content; max-width: 100%; pointer-events: auto; }
+/* The view's box: the stage beside the Show column, a little lower
+   than wide (about 6 to 5), the same box for Your model, Joint check and Result. */
+/* Worked out on the view column itself, so a stage inside a nested container gets the same height. */
+@property --prep-stage-h { syntax: "<length>"; inherits: true; initial-value: 240px; }
+.prep-studio .prep-view { --prep-show-w: 190px; --prep-stage-h: max(240px, calc((100cqi - var(--prep-show-w) - 2px) * .84)); }
+.prep-studio .mapping-mid { display: grid; grid-template-columns: minmax(0, 1fr) var(--prep-show-w); min-width: 0; border-bottom: 1px solid var(--border-subtle); }
+.prep-studio .prep-view .mapping-preview .viewport { height: var(--prep-stage-h); border: 0; border-radius: 0; }
+.prep-workspace .prep-studio .mapping-tools .mapping-legend-toggle { display: none; }
+.mapping-tools { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 12px; border-left: 1px solid var(--border-subtle); background: var(--surface-secondary); }
+.mapping-tools-show { display: grid; gap: 6px; }
+.mapping-tools-label { font-size: 10.5px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--secondary); }
+.prep-workspace .mapping-tools .checkbox-line { min-height: 30px; margin: 0; padding: 3px 4px; gap: 8px; border: 0; background: none; font-size: 12.5px; color: var(--text); }
+.prep-workspace .mapping-tools .checkbox-line:has(input:checked) { background: none; color: var(--text); }
+.prep-workspace .mapping-tools input[type=checkbox] { width: 16px; height: 16px; }
+.prep-workspace .mapping-tools .mapping-tools-reset { width: 100%; min-height: 32px; padding: 4px 10px; font-size: 12.5px; }
+.prep-studio .mapping-legend { display: grid; gap: 6px; margin: 0; padding: 12px 0 0; border-top: 1px solid var(--border-subtle); list-style: none; font-size: 12px; color: var(--secondary); }
+.prep-studio .mapping-legend li { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.prep-studio .mapping-legend i { flex: none; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 1px var(--border); transform: translateY(1px); }
+.prep-studio .mapping-tools .mapping-tools-hint { display: grid; gap: 2px; margin: auto 0 0; font-size: 11.5px; line-height: 1.5; color: var(--secondary); }
+.prep-studio .mapping-preview > .mapping-missing { margin-top: 8px; margin-bottom: 0; font-size: 12.5px; color: var(--warn-text); }
+
+/* Try a movement: one card at the view's foot; the six movements as tiles, the joint, the angle and
+   the axis under them, the automatic checks at its right. */
+.prep-studio .mapping-dock { display: grid; grid-template-columns: minmax(0, 1fr) 236px; margin-top: 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+.mapping-dock-moves { display: grid; gap: 10px; min-width: 0; padding: 12px 14px 13px; }
+.mapping-dock-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.mapping-dock-head strong { font-size: 13px; }
+.mapping-dock-status { min-width: 0; color: var(--secondary); font-size: 12px; overflow-wrap: anywhere; }
+.prep-studio .mapping-dock .mapping-probes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.prep-workspace .prep-studio .mapping-dock .mapping-probe { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; min-width: 0; min-height: 0; padding: 7px 4px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-secondary); color: var(--secondary); font-size: 12px; line-height: 1.25; }
+.prep-workspace .prep-studio .mapping-dock .mapping-probe:hover:not(:disabled) { border-color: var(--accent-soft-border); color: var(--text); }
+.prep-workspace .prep-studio .mapping-dock .mapping-probe[aria-pressed=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.mapping-probe > span { max-width: 100%; overflow-wrap: anywhere; }
+.mapping-figure .moved { stroke: var(--accent-strong); }
+.mapping-probe[aria-pressed=true] .mapping-figure { color: var(--accent); }
+.mapping-dock-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 18px; min-width: 0; }
+.mapping-joint-pick { display: grid; gap: 4px; flex: 1 1 200px; min-width: 0; max-width: 320px; }
+.mapping-joint-pick label, .mapping-scrub-top, .mapping-axis > span { display: grid; gap: 4px; font-size: 11px; font-weight: 600; letter-spacing: .4px; color: var(--secondary); }
+.prep-workspace .mapping-joint-pick select { width: 100%; min-height: 34px; padding: 4px 9px; font-size: 12.5px; }
+.prep-studio .mapping-joint-pick .hint { margin: 0; font-size: 11.5px; }
+.prep-studio .mapping-dock .mapping-angle { display: flex; flex: 2 1 280px; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; min-width: 0; margin: 0; }
+.prep-studio .mapping-dock .mapping-scrub { display: grid; flex: 1 1 200px; gap: 4px; min-width: 0; }
+.mapping-scrub-top { display: flex; align-items: center; justify-content: space-between; }
+.mapping-scrub-top output { padding: 0 7px; border: 1px solid var(--accent-soft-border); border-radius: 6px; background: var(--accent-soft); color: var(--accent-strong); font-size: 12px; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+/* The angle's track: tenths marked, the middle (0°) marked, the angle filled from the middle to the
+   thumb. The fill is placed on the thumb's travel (the 14 px thumb's centre runs from 7 px to the width
+   less 7 px), from the shares `angleFill` gives. */
+.mapping-scrub-bar { position: relative; display: block; height: 24px; border: 1px solid var(--border-subtle); border-radius: 8px; background: linear-gradient(var(--secondary), var(--secondary)) 50% 50% / 2px 14px no-repeat, repeating-linear-gradient(90deg, var(--border-subtle) 0 1px, transparent 1px 10%), var(--surface-secondary); }
+.mapping-scrub-fill { position: absolute; top: 50%; left: calc(7px + var(--fill-start, .5) * (100% - 14px)); width: calc(var(--fill-width, 0) * (100% - 14px)); height: 10px; transform: translateY(-50%); background: var(--accent-soft-border); pointer-events: none; }
+.prep-workspace .mapping-scrub-bar input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; appearance: none; cursor: ew-resize; }
+.mapping-scrub-bar input[type=range]::-webkit-slider-runnable-track { height: 100%; background: transparent; }
+.mapping-scrub-bar input[type=range]::-webkit-slider-thumb { appearance: none; width: 14px; height: 26px; margin-top: -2px; border: 2px solid var(--surface); border-radius: 5px; background: var(--accent-strong); box-shadow: 0 2px 6px rgb(0 0 0 / .35); }
+.mapping-scrub-bar input[type=range]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mapping-scrub-bar input[type=range]:disabled { cursor: default; opacity: .6; }
+.mapping-scrub-ends { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--secondary); font-variant-numeric: tabular-nums; }
+.mapping-axis { display: grid; gap: 4px; }
+.mapping-axis > div { display: flex; gap: 5px; }
+.prep-workspace .mapping-axis button { width: 30px; min-height: 30px; height: 30px; padding: 0; border: 1px solid var(--border); border-radius: 50%; background: var(--surface-secondary); color: var(--secondary); font-size: 12px; font-weight: 700; }
+.prep-workspace .mapping-axis button[aria-checked=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.prep-studio .mapping-dock .mapping-checks { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 12px 14px 13px; border: 0; border-left: 1px solid var(--border); border-radius: 0 14px 14px 0; background: var(--surface-secondary); font-size: 12.5px; }
+.mapping-checks > strong { font-size: 13px; }
+.prep-studio .mapping-checks p { margin: 0; }
+.mapping-checks-sum { display: flex; align-items: center; gap: 9px; color: var(--ok-text, var(--ok)); line-height: 1.4; }
+.mapping-checks-sum i { flex: none; display: inline-grid; place-items: center; width: 30px; height: 30px; border: 2.5px solid currentColor; border-radius: 50%; font-style: normal; font-weight: 800; }
+.mapping-checks-sum.review { color: var(--warn-text); }
+.prep-workspace .prep-studio .mapping-checks > button { width: 100%; min-height: 32px; margin: auto 0 0; padding: 4px 10px; font-size: 12.5px; }
+.mapping-checks-table { width: 100%; }
+.mapping-checks-table > summary { display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 32px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; cursor: pointer; }
+.mapping-checks-table > summary:hover { border-color: var(--accent-soft-border); }
+.mapping-checks-table[open] > summary { margin-bottom: 6px; }
+.prep-workspace .mapping-checks-table td button { min-height: 28px; padding: 2px 8px; font-size: 12px; }
+.prep-studio .mapping-notes { display: grid; gap: 6px; margin-top: 8px; }
+.prep-studio .mapping-notes .hint, .prep-studio .mapping-notes p { margin: 0; font-size: 11.8px; line-height: 1.5; }
+/* A narrow view: the checks under the movements, three tiles a row, the Show column under the 3D view. */
+@container prep-view (max-width: 760px) {
+  .prep-studio .mapping-dock { grid-template-columns: minmax(0, 1fr); }
+  .prep-studio .mapping-dock .mapping-checks { border-left: 0; border-top: 1px solid var(--border); border-radius: 0 0 14px 14px; }
+  .prep-workspace .prep-studio .mapping-checks > button { margin-top: 0; }
+}
+/* A narrower view (the normal window): the Show column stays at the canvas's right edge, narrower, the
+   colour legend folded behind Colors. */
+@container prep-view (max-width: 700px) {
+  .prep-studio .prep-view { --prep-show-w: 140px; }
+  .prep-studio .mapping-tools { gap: 10px; padding: 10px 8px; }
+  .prep-workspace .mapping-tools .checkbox-line { font-size: 12px; gap: 6px; padding: 3px 2px; }
+  .prep-workspace .prep-studio .mapping-tools .mapping-legend-toggle { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 30px; padding: 3px 8px; font-size: 12px; }
+  .prep-studio .mapping-legend:not(.open) { display: none; }
+  .prep-studio .mapping-legend { padding-top: 0; border-top: 0; font-size: 11.5px; }
+}
+@container prep-view (max-width: 560px) {
+  .prep-studio .mapping-dock .mapping-probes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* A very narrow view: the Show column goes under the canvas. */
+@container prep-view (max-width: 400px) {
+  .prep-studio .mapping-mid { grid-template-columns: minmax(0, 1fr); }
+  .mapping-tools { flex-direction: row; flex-wrap: wrap; border-left: 0; border-top: 1px solid var(--border-subtle); }
+  .mapping-tools-show { flex: 1 1 100%; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  .mapping-tools-label { grid-column: 1 / -1; }
+  .prep-studio .mapping-legend { flex: 1 1 100%; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .prep-studio .mapping-tools .mapping-tools-hint { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+  .prep-studio .prep-view .mapping-preview .viewport { height: max(240px, calc(100cqi - 2px)); }
+}
 .prep-view-title { font-size: 13.5px; }
 .prep-workspace .prep-studio .studio-view-bar button { min-height: 28px; padding: 3px 10px; font-size: 12px; }
 .prep-studio .prep-view-switch { display: inline-flex; flex-wrap: nowrap; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
@@ -69,7 +214,7 @@
 .prep-studio .prep-panel > .section { min-height: 0; margin-bottom: 0; }
 @container prep-studio (max-width: 960px) {
   .prep-studio .prep-studio-grid { grid-template-columns: minmax(0, 1fr); }
-  .prep-studio .prep-studio-view { position: static; }
+  .prep-studio .prep-studio-view { position: static; max-width: calc(var(--prep-canvas-cap) + 192px); }
   .prep-studio .prep-view .viewport { height: clamp(320px, 48dvh, 520px); }
   .prep-studio .prep-view .prep-preview-empty { min-height: 300px; }
 }
@@ -77,7 +222,12 @@
 /* Fit & review */
 .prep-fit { display: grid; gap: 12px; }
 .prep-fit .studio-card + .studio-card { margin-top: 0; }
-.prep-fit-intro { margin: 0 0 10px; }
+.prep-fit-places { display: flex; align-items: center; gap: 8px; }
+.prep-fit-places > .studio-places-box { flex: 1; }
+.prep-fit-places > .studio-explain { flex: none; margin-bottom: 8px; }
+/* Where the boxes take more than one row, the "?" has no row to end. */
+@container prep-panels (max-width: 690px) { .prep-studio .prep-fit-places > .studio-explain { display: none; } }
+.prep-fit-intro { margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border-subtle); font-size: 12px; }
 .prep-fit .prep-fit-heading { margin: 6px 0 2px; font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--text); }
 /* .prep-workspace gives every input 42px; a card's radio stays small. */
 .prep-workspace .studio-option input[type=radio] { min-height: 0; height: 17px; }
@@ -120,16 +270,55 @@
 .prep-studio .prep-check-results li { border-top-color: rgba(var(--warn-rgb), .3); padding-top: 10px; margin-top: 10px; }
 .prep-studio .prep-check-results li strong { text-transform: none; font-size: 12px; color: var(--warn-text); }
 .prep-studio .prep-check-results button { background: var(--surface); border-color: var(--border); color: var(--text); }
-.prep-studio .prep-output { margin: 14px 0 0; padding: 14px 16px; border: 1px solid var(--ok-border); border-radius: 10px; background: var(--ok-faint); }
-.prep-studio .prep-output .section-heading { margin-bottom: 8px; padding-bottom: 8px; }
-.prep-studio .prep-output .section-heading h2 { font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--secondary); }
-.prep-studio .prep-output-ready { color: var(--ok-text); margin-bottom: 8px; }
+/* A check without anything to fix: the tick on a disc, what the line is about at its right end. */
+.prep-studio .prep-check-results.passed .prep-check-heading { gap: 10px; }
+.prep-check-tick { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-text); }
+.prep-studio .prep-check-results.passed .prep-check-heading h2 { min-width: 0; color: var(--text); }
+/* The caption at the end of the line: plain text, like the small headings, not a control. */
+.prep-check-heading > small { margin-left: auto; color: var(--secondary); cursor: default; user-select: none; font-size: 10.5px; font-weight: 500; letter-spacing: 1.2px; text-transform: uppercase; }
+:root:lang(zh) .prep-check-heading > small { letter-spacing: 0; font-size: 12px; }
+.prep-studio .prep-output { margin: 14px 0 0; padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-secondary); }
+.prep-studio .prep-output > .section-heading { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+.prep-studio .prep-output > .section-heading h2 { font-size: 17px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text); }
+:root:lang(zh) .prep-workspace .prep-studio .prep-output > .section-heading h2 { font-size: 17px; }
+.prep-studio .prep-output-ready { color: var(--text); margin-bottom: 8px; }
+.prep-studio .prep-output-ready > svg { flex: none; color: var(--ok); }
+.prep-studio .prep-output-ready.earlier > svg, .prep-workspace .prep-done-changed > svg { color: var(--accent-strong); }
+.prep-workspace .prep-done-changed.prep-done-changed { border-color: var(--border); background: var(--surface); }
+/* The one action of the card that leads on: the dark green of a chosen box, with its frame. */
+.prep-workspace .prep-studio .prep-output-actions > button.prep-primary { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.prep-workspace .prep-studio .prep-output-actions > button.prep-primary:hover:not(:disabled) { border-color: var(--accent-strong); background: var(--accent-panel); }
 .prep-studio .prep-output-actions { margin: 10px 0 4px; gap: 8px; }
 
-/* The bottom bar ends the page (static) at every size: sticky, it covered the end of the panels
-   (Save mapping preset, the last role rows) while scrolling, at 1920×1080 as on Physics at 1280×820. */
-.prep-studio > .studio-action-bar { position: static; }
+/* The bottom bar is the kit's bar at the foot: in windows at least 1000 px tall it stays at the
+   bottom of the page's scroll area (the main action always on the screen) and the scroll area carries
+   its height as `--studio-foot-h`, kept free under the views; lower, it ends the page. */
+.prep-studio { --prep-foot-h: var(--studio-foot-h, 0px); }
 .prep-workspace .prep-studio .studio-action-bar button { min-height: 38px; }
+/* A text that needs two lines there shares its words between them. */
+.prep-studio .studio-action-text p { text-wrap: balance; }
+/* Where the bar stays at the window's foot, its ground goes on two pixels under it: at a display scale such as 150 % the
+   bar can be drawn one device pixel short of the scroll area's end, and the page behind would show in that row. */
+@media (min-height: 1000px) {
+  .prep-workspace .prep-studio > .studio-action-bar.at-foot.at-foot { box-shadow: 0 2px 0 var(--surface-secondary), 0 2px 0 var(--surface), 0 -8px 18px rgb(0 0 0 / .22); }
+}
+/* The last conversion's measured line at the bar's left, a rule between it and the bar's state. */
+.prep-studio .studio-action-lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; flex: 1 1 360px; min-width: 0; padding-right: 16px; border-right: 1px solid var(--border); }
+.prep-bar-label { font-size: 10.5px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--secondary); white-space: nowrap; }
+.prep-studio .studio-action-lead .prep-fit-measured { flex: 1 1 240px; min-width: 0; margin: 0; font-size: 12.5px; }
+@container prep-studio (max-width: 980px) { .prep-studio .studio-action-lead { flex-basis: 100%; padding: 0 0 8px; border-right: 0; border-bottom: 1px solid var(--border-subtle); } }
+
+/* Every action on this page is a box: the quiet and tertiary buttons and the drop-downs' lines. */
+.prep-workspace button.tertiary, .prep-workspace button.prep-quiet { border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.prep-workspace button.tertiary:hover:not(:disabled), .prep-workspace button.prep-quiet:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); color: var(--text); }
+.prep-workspace .prep-studio details:not(.studio-options-fold):not(.mapping-checks-table) > summary { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 12px; border: 1px solid var(--border-subtle); border-radius: 9px; cursor: pointer; }
+.prep-workspace .prep-studio details:not(.studio-options-fold):not(.mapping-checks-table) > summary:hover { border-color: var(--border); background: var(--hover); }
+.prep-workspace .prep-studio details[open]:not(.studio-options-fold):not(.mapping-checks-table) > summary { margin-bottom: 6px; }
+/* Every fold of the page has the mark of the kit's folds (studioChoices.css "Less used"), before its text; Show checked
+   movements, a centred button, has it after its text. The lines are flex boxes, so the browser draws no mark of its own. */
+.prep-studio details:not(.studio-options-fold):not(.mapping-checks-table) > summary::before, .prep-studio .mapping-checks-table > summary::after { content: '▸' / ''; flex: none; width: 10px; color: var(--secondary); font-size: 11px; line-height: 1; }
+.prep-studio details[open]:not(.studio-options-fold):not(.mapping-checks-table) > summary::before, .prep-studio .mapping-checks-table[open] > summary::after { content: '▾' / ''; }
+.prep-studio details > summary::-webkit-details-marker { display: none; }
 
 /* Part 2: Body roles, Moving parts, Joint matches and Gun in the frame. */
 .prep-view-hint { color: var(--secondary); font-size: 12px; }
@@ -138,6 +327,51 @@
    only: it stays mounted with whatever it loaded). */
 .prep-studio .prep-studio-grid:has(#prep-panel-weapon:not([hidden]) .prep-gun-fitcol) { grid-template-columns: minmax(0, 1fr); }
 .prep-studio .prep-studio-grid:has(#prep-panel-weapon:not([hidden]) .prep-gun-fitcol) > .prep-studio-view { display: none; }
+/* The gun's own view and settings stand as the page's two columns: the same edges and the same gap as on the other
+   tabs, the settings as tall as the view, the room that is left at its foot. */
+@container prep-gun (min-width: 1100px) {
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .prep-gun-grid { grid-template-columns: minmax(0, min(960px, max(calc(var(--prep-canvas-cap) + 192px), 43cqi))) minmax(420px, 1fr); column-gap: 24px; align-items: stretch; }
+  .prep-studio #prep-panel-weapon .prep-gun.with-fit .prep-gun-fitcol { align-self: start; }
+}
+/* Without a fit preview (the hero's gun is part of the body, or is kept) the page's view stands beside the gun's
+   settings: the settings card reaches down as far as the view, as the cards of the other tabs do. While nothing is
+   loaded in the view, its empty box is as tall as the settings (at least its content). */
+@container prep-studio (min-width: 961px) {
+  .prep-studio .prep-studio-grid:has(#prep-panel-weapon:not([hidden])):not(:has(#prep-panel-weapon .prep-gun-fitcol)) :is(#prep-panel-weapon, .prep-gun) { display: grid; flex: 1 0 auto; }
+  .prep-studio .prep-studio-grid:has(#prep-panel-weapon:not([hidden])):not(:has(#prep-panel-weapon .prep-gun-fitcol)) .prep-gun-grid { align-items: stretch; }
+  .prep-studio .prep-studio-grid:has(#prep-panel-weapon:not([hidden])):not(:has(#prep-panel-weapon .prep-gun-fitcol)):has(.prep-studio-view .prep-preview-empty) > .prep-studio-view { display: grid; align-self: stretch; }
+  .prep-studio .prep-studio-grid:has(#prep-panel-weapon:not([hidden])):not(:has(#prep-panel-weapon .prep-gun-fitcol)):has(.prep-studio-view .prep-preview-empty) .prep-view { display: grid; grid-template-rows: auto minmax(380px, 1fr) auto; }
+  .prep-studio .prep-studio-grid:has(#prep-panel-weapon:not([hidden])):not(:has(#prep-panel-weapon .prep-gun-fitcol)):has(.prep-studio-view .prep-preview-empty) .prep-view .studio-view-stage { display: grid; min-height: 0; }
+  .prep-studio .prep-studio-grid:has(#prep-panel-weapon:not([hidden])):not(:has(#prep-panel-weapon .prep-gun-fitcol)):has(.prep-studio-view .prep-preview-empty) .prep-view .prep-preview-empty { min-height: 0; }
+}
+/* Wide settings: the gun file and the advanced settings side by side, then the exact numbers over the whole width (two
+   guns side by side), the parts and the notes under them, each as tall as its content. */
+@container prep-gun-settings (min-width: 840px) {
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .gun-columns.two { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .gun-columns.two > .gun-column { display: contents; }
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .gun-columns.two .gun-column > * { grid-column: 1 / -1; }
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .gun-columns.two > .gun-column:first-child > * { grid-column: 1; }
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .gun-columns.two .gun-column > .prep-gun-parts:is(:has(+ .prep-gun-parts), .prep-gun-parts + .prep-gun-parts) { grid-column: auto; }
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .gun-columns.two > .gun-column:first-child > .prep-advanced { grid-column: 2; grid-row: 1 / span 2; }
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .gun-columns.two > .gun-column:first-child > .prep-gun-file:nth-last-child(2) { grid-row: 1 / span 2; }
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .gun-exact-section { display: grid; gap: 6px 24px; }
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .gun-exact-section > .prep-section-heading { grid-column: 1 / -1; }
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .gun-exact-section:has(> .gun-exact + .gun-exact) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .gun-exact + .gun-exact { margin-top: 0; padding-top: 0; border-top: 0; }
+}
+
+/* Under 1000 px the advanced settings are the wider ones, so the longest choice of a select shows whole. */
+@container prep-gun-settings (min-width: 840px) and (max-width: 999px) {
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .gun-columns.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); column-gap: 16px; }
+}
+
+/* A wide page: where the settings are longer than the view (the bar at the foot takes room from it, or there are notes or
+   two guns), the 3D view takes the difference, so that both columns end together. */
+@container prep-gun (min-width: 2060px) {
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .prep-gun-fitcol { align-self: stretch; }
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit :is(.prep-gun-fitcol, .studio-viewer-stage, .studio-view-stage) { display: flex; flex-direction: column; }
+  .prep-studio #prep-panel-weapon .prep-gun.gun-studio.with-fit .prep-gun-fitcol :is(.prep-gun-view, .gun-viewer, .studio-viewer-mid, .studio-view-stage, .prep-weapon-viewport, .prep-weapon-canvas) { flex: 1 0 auto; }
+}
 
 /* Chips (pressed buttons) */
 .prep-chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 6px; }
@@ -172,13 +406,18 @@
 .prep-physics-card > .studio-note { margin-top: 10px; }
 
 /* Joint matches */
-.prep-quickfixes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+/* The two quick fixes as boxes side by side, each with its own sentence and what it applies to; the text about both
+   under them, on a wide panel at their right. */
+.prep-quickfixes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.prep-quickfixes > .studio-note { grid-column: 1 / -1; margin: 0; font-size: 12px; }
 .prep-workspace .prep-quickfix { display: grid; justify-content: stretch; justify-items: start; align-content: start; gap: 4px; min-height: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text); text-align: left; }
 .prep-workspace .prep-quickfix:hover:not(:disabled) { border-color: var(--accent); background: var(--hover); }
 .prep-workspace .prep-quickfix:disabled { opacity: .6; }
 .prep-quickfix strong { font-size: 13px; }
 .prep-quickfix small { color: var(--secondary); font-size: 12px; font-weight: 400; }
 .prep-quickfix-apply { margin-top: 4px; padding: 2px 10px; border: 1px solid var(--border); border-radius: 7px; font-size: 12px; font-weight: 600; }
+/* Nothing to apply: a plain quiet line, not the look of a button. */
+.prep-quickfix:disabled .prep-quickfix-apply { padding: 0; border: 0; }
 .prep-quickfix:not(:disabled) .prep-quickfix-apply { border-color: var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-strong); }
 .prep-groups-note { font-size: 12px; }
 .prep-proposal-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
@@ -199,16 +438,26 @@
 .prep-workspace .prep-match-filters select, .prep-workspace .prep-match-filters input { width: 100%; min-height: 34px; padding: 4px 9px; font-size: 12.5px; }
 .prep-bulk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 9px; font-size: 12.5px; }
 .prep-bulk-row .studio-note { margin: 0; }
-.prep-bulk-row > p.studio-note { flex: 1 1 100%; font-size: 11.5px; }
+.prep-studio .prep-bulk-help { margin: 0 0 6px; font-size: 11.5px; }
+.prep-bulk-row:has(+ .prep-bulk-help) { margin-bottom: 4px; }
 .prep-bulk-assign { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .prep-workspace .prep-bulk-assign select { min-height: 32px; padding: 3px 8px; font-size: 12.5px; max-width: 220px; }
 .prep-match-list { display: grid; gap: 6px; }
 .prep-match-row { display: grid; grid-template-columns: auto minmax(0, .8fr) minmax(0, 1.6fr); gap: 10px; align-items: start; padding: 8px 10px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); scroll-margin: 60px; }
-.prep-match-row.selected { border-color: var(--accent); background: var(--accent-soft); }
+.prep-match-row.selected { border-color: var(--prep-bone); background: color-mix(in srgb, var(--prep-bone) 14%, transparent); }
 .prep-workspace .prep-match-row input[type=checkbox] { width: 18px; height: 18px; margin-top: 4px; }
 .prep-match-name { display: grid; gap: 2px; min-width: 0; }
 .prep-workspace .prep-match-bone { min-height: 0; padding: 2px 0; justify-content: flex-start; border: 0; background: transparent; color: var(--text); font-weight: 650; font-size: 13px; text-align: left; overflow-wrap: anywhere; }
-.prep-match-row.selected .prep-match-bone { color: var(--accent-strong); }
+.prep-workspace .prep-match-row.selected .prep-match-bone { color: color-mix(in srgb, var(--prep-bone) 55%, var(--text)); }
+/* The bone's label in the view, while Joint matches is open. */
+.prep-studio .prep-studio-grid:has(#prep-panel-mapping:not([hidden])) .prep-studio-view .model-labels .model-label[aria-pressed=true] { border-color: var(--prep-bone); background: color-mix(in srgb, var(--prep-bone) 10%, var(--surface)); color: color-mix(in srgb, var(--prep-bone) 40%, var(--text)); }
+.prep-studio .prep-studio-grid:has(#prep-panel-mapping:not([hidden])) .prep-studio-view .model-labels .model-label[aria-pressed=true] small { color: var(--secondary); }
+/* In a small view the label is two short lines, so it has room between its joint and the view's edge. */
+.prep-studio .prep-studio-grid:has(#prep-panel-mapping:not([hidden])) .prep-studio-view .model-labels .model-label { max-width: calc(100% - 8px); }
+.prep-studio .prep-studio-grid:has(#prep-panel-mapping:not([hidden])) .prep-studio-view .model-labels .model-label > span { overflow: hidden; text-overflow: ellipsis; }
+@container prep-view (max-width: 640px) {
+  .prep-studio .prep-studio-grid:has(#prep-panel-mapping:not([hidden])) .prep-studio-view .model-labels .model-label { flex-direction: column; align-items: center; gap: 0; border-radius: 12px; line-height: 1.35; }
+}
 .prep-match-name small { color: var(--secondary); font-size: 11.5px; overflow-wrap: anywhere; }
 .prep-match-target { display: grid; gap: 4px; min-width: 0; }
 .prep-match-target .studio-note { margin: 0; font-size: 11.5px; }
@@ -216,11 +465,11 @@
 .prep-workspace .prep-match-controls select { flex: 1 1 160px; min-width: 0; min-height: 32px; padding: 3px 8px; font-size: 12.5px; }
 .prep-workspace .prep-match-controls select.needs { border-color: rgba(var(--warn-rgb), .6); }
 .prep-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: 12.5px; }
-.prep-pager-size { margin: 0 0 0 auto; }
+.prep-pager-size { margin: 0; }
 @container prep-studio (max-width: 1500px) { .prep-match-row { grid-template-columns: auto minmax(0, 1fr); } .prep-match-target { grid-column: 2; } }
 
 /* The Joint check view: the lit line (the view pink of the selected weighted bone) */
-.prep-studio .mapping-lit { margin: 6px 12px 0; padding: 6px 10px; border-left: 3px solid hsl(from #ff71d7 h s calc(var(--shade-flip-n) + var(--shade-sign) * l)); border-radius: 4px; background: var(--surface); font-size: 12.5px; }
+.prep-studio .mapping-lit { margin: 6px 12px 0; padding: 6px 10px; border-left: 3px solid var(--prep-bone); border-radius: 4px; background: var(--surface); font-size: 12.5px; }
 .prep-studio .mapping-lit.none { border-left-color: var(--warn-text); color: var(--warn-text); }
 /* Fit & review → Face in the game (Beta): one row per part, its switch and its state. */
 .prep-face-row { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
@@ -236,3 +485,364 @@
 .prep-fit-hip-details > summary { cursor: pointer; min-height: 30px; display: flex; align-items: center; font-size: 12.5px; color: var(--secondary); }
 .prep-fit-hip-details[open] > summary { margin-bottom: 4px; }
 .prep-fit-hip-fix .checkbox-line { margin-bottom: 2px; }
+
+/* The bar's measured line: "measured after the fit" after it. */
+.prep-bar-note { color: var(--secondary); font-size: 11.5px; white-space: nowrap; }
+/* The bar's lead in lines of whole pixels, also at 150 % display scale: a bar whose height is a part of a pixel over a
+   whole one is drawn a pixel short, and the page behind shows under its lower edge. */
+.prep-studio .studio-action-lead :is(.prep-bar-label, .prep-fit-measured, .prep-bar-note) { line-height: 18px; }
+/* What Prepare model confirms: Save mapping preset alone (no result yet) sits at the card's foot left. */
+.prep-confirm-actions .prep-preset-button:only-child { margin-left: 0; }
+/* The small boxes' values (Fit & review's groups) wrap to a second line, then end with an ellipsis, as the
+   large boxes do by themselves; the whole value is in the tooltip (FitPanel passes `title`). */
+.prep-studio .studio-places.small .studio-place-value { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow: hidden; overflow-wrap: break-word; }
+/* Moving parts: the kept bones and kept groups lines at the page's row gap (the room for the over-limit
+   line is kept only while it shows). */
+.prep-studio .prep-kept-count:not(.over) { min-height: 0; margin-bottom: 4px; padding-top: 3px; padding-bottom: 3px; }
+.prep-studio .prep-kept-count.prep-kept-groups { margin-top: 0; }
+/* Body roles in a narrow panel: the joint's name on its own line, the two bones under it (your model's bone names, the
+   longer ones, get the wider part). */
+@container prep-panels (max-width: 620px) {
+  .prep-workspace .prep-studio table.prep-role-table, .prep-studio .prep-role-table thead, .prep-studio .prep-role-table tbody { display: block; }
+  .prep-studio .prep-role-table tr { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 4px 8px; }
+  .prep-studio .prep-role-table thead tr { padding: 0 9px; }
+  .prep-workspace .prep-studio .prep-role-table thead th { width: auto; padding: 4px 0 2px; }
+  .prep-studio .prep-role-table thead th:first-child { display: none; }
+  .prep-studio .prep-role-table tbody tr:not(.prep-role-group) { margin: 0 0 6px; padding: 4px 8px 8px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); cursor: pointer; }
+  .prep-studio .prep-role-table tbody tr.selected-role { border-color: var(--accent); background: var(--accent-soft); }
+  .prep-studio .prep-role-table tbody tr > td { padding: 0; border: 0; border-radius: 0; background: none; }
+  .prep-studio .prep-role-table tbody tr > td:first-child { grid-column: 1 / -1; }
+  .prep-studio .prep-role-table tbody tr.prep-role-group { display: block; margin: 0 0 6px; }
+  .prep-studio .prep-role-table tbody tr.prep-role-group > th { display: block; width: auto; }
+  .prep-studio .prep-role-table tbody tr > td:nth-child(3) { padding-left: 14px; }
+  .prep-studio .prep-role-table tbody tr > td:nth-child(3)::before { left: -3px; }
+}
+/* Fit & review: the knees' suggestion is the card's only content (no rule above it). */
+.prep-studio .prep-last-conversion .prep-check-suggestion { margin-top: 0; padding-top: 0; border-top: 0; }
+/* The page head: the title at the left; at the right the file card
+   (the model file, Checked, its counts and Reopen the last preparation on one line, the four menus under
+   them) beside the Explanations box, both as high as each other. */
+.prep-workspace > .prep-heading { align-items: stretch; }
+.prep-workspace > .prep-heading > div:first-child { align-self: center; }
+.prep-workspace > .prep-heading .prep-heading-end { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 10px 14px; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.prep-workspace > .prep-heading .prep-head-card { display: flex; flex: 0 1 auto; min-width: 0; }
+.prep-workspace > .prep-heading .prep-head-card .studio-topbar { flex-direction: column; align-items: flex-start; justify-content: center; gap: 10px; margin: 0; padding: 13px 18px; border: 1px solid var(--border); border-radius: 12px; }
+.prep-workspace > .prep-heading .prep-head-card .studio-topbar-id { flex: none; }
+.prep-workspace > .prep-heading .prep-head-card .studio-topbar-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.prep-workspace > .prep-heading .prep-head-card .studio-topbar-tools { justify-content: flex-start; }
+.prep-workspace .prep-heading .prep-reopen { min-height: 28px; padding: 3px 10px; font-size: 12.5px; }
+.prep-workspace > .prep-heading .prep-heading-end > .studio-explanations { align-self: stretch; align-content: center; padding: 12px 16px; border-color: var(--border); border-radius: 12px; }
+/* Smaller windows: the title on its own line, the file card and Explanations side by side under it. */
+@media (max-width: 1599px) {
+  .prep-workspace > .prep-heading { flex-wrap: wrap; }
+  .prep-workspace > .prep-heading .prep-heading-end { flex: 1 1 100%; justify-content: flex-start; }
+  .prep-workspace > .prep-heading .prep-head-card { flex: 1 1 0; }
+  .prep-workspace > .prep-heading .prep-head-card .studio-topbar { flex: 1 1 auto; }
+}
+/* The open menu's panel, under the head (the card's menus open it). */
+.prep-studio > .prep-topbar-panel { margin-bottom: 12px; }
+/* Prepared output's notes: Worth a look whole, What was done folded with its count. */
+.prep-studio .prep-output .prep-output-notes { display: grid; gap: 10px; margin: 10px 0 0; padding-top: 12px; border-top: 1px solid var(--border-subtle); font-size: 12.5px; }
+.prep-studio .prep-output .prep-output-notes ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+/* Short: a "?" sits at the end of the line it explains, never alone on a line of its own (these rules
+   apply only while the "?" is drawn). */
+.prep-line-mark { display: flex; align-items: center; gap: 8px; }
+.prep-line-mark > .studio-explain { flex: none; }
+.prep-end-mark { white-space: nowrap; font-size: 12.5px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.prep-studio .prep-confirmations .prep-end-mark { margin-left: 4px; }
+/* The open group's heading, then the "?" of the groups. */
+.prep-fit-heading-line { display: flex; align-items: center; gap: 4px; margin: 6px 0 2px; }
+.prep-fit .prep-fit-heading-line > .prep-fit-heading { margin: 0; }
+.prep-fit-arms-head { display: flex; align-items: center; gap: 4px; }
+/* Smoother hips: beside its tick row. */
+.prep-studio .prep-fit-hips:has(> .studio-explain) { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+.prep-studio .prep-fit-hips:has(> .studio-explain) > * { flex: 1 1 100%; }
+.prep-studio .prep-fit-hips:has(> .studio-explain) > .prep-fit-hips-main { flex: 1 1 0; min-width: 0; }
+.prep-studio .prep-fit-hips:has(> .studio-explain) > .studio-explain { flex: none; }
+/* Test preserved joint: beside its menu. */
+.prep-studio .mapping-joint-pick:has(> .studio-explain) { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+.prep-studio .mapping-joint-pick > .studio-explain { align-self: end; margin-bottom: 6px; }
+/* Save mapping preset: after the buttons. */
+.prep-studio .prep-confirmations:has(> .studio-explain) { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+.prep-studio .prep-confirmations:has(> .studio-explain) > * { flex: 1 1 100%; }
+.prep-studio .prep-confirmations:has(> .studio-explain) > .prep-confirm-actions { flex: 1 1 0; min-width: 0; }
+.prep-studio .prep-confirmations:has(> .studio-explain) > .studio-explain { flex: none; margin-top: 10px; }
+/* The view's head is as high on every place: the hint beside the view's name ("click a label…") takes
+   only the room left on the line and is cut there, so it never pushes the view's tabs onto a second line. */
+.prep-studio .prep-view .studio-view-bar > .prep-view-hint { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The Result view (in the studio viewer frame, its Show column inside the right edge) and Your model on
+   Shape keys: the same square as the Joint check view, so the view does not change size between them. */
+.prep-studio .prep-view .view-framed .viewport { height: var(--prep-stage-h); border: 0; border-radius: 0; }
+/* Shape keys: the view takes the whole column, a little lower than wide;
+   its top-left corner is where the other views start. */
+.prep-studio .prep-view .shape-keys-view > .viewport { box-sizing: border-box; width: 100%; height: max(240px, calc(100cqi * .94)); margin: 0; border: 0; border-radius: 0; }
+
+/* The view's head: "3D view" before the view's name; the Show column's second label over the colours. */
+.prep-studio .prep-view .prep-view-kind { font-size: 13.5px; font-weight: 600; color: var(--text); margin-right: 2px; }
+.prep-studio .mapping-tools .mapping-legend-label { margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+@container prep-view (max-width: 700px) { .prep-workspace .prep-studio .mapping-tools .mapping-legend-label { display: none; } }
+/* Your model in the same frame as Joint check and Result: the Show column at the stage's right edge, the
+   source animation, Inspect mesh and the notes under the view in the dock's place. */
+.prep-studio .prep-view .gltf-framed > .studio-viewer { margin: 0; border-bottom: 1px solid var(--border-subtle); }
+.prep-studio .prep-view .gltf-framed > .gltf-dock { display: grid; gap: 10px; margin: 12px; }
+.prep-studio .prep-view .gltf-framed > .gltf-dock > * { margin: 0; }
+.prep-studio .prep-view .gltf-framed .animation-toolbar { padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-secondary); }
+/* Moving parts: the switches are boxed cards in two columns (a switch
+   that is on tinted green, one with a notice amber), the kept counts on one line, the detected groups a
+   boxed list whose kept rows are tinted green. */
+.prep-studio .prep-physics-card .prep-switches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 4px 0 0; }
+.prep-studio .prep-physics-card .prep-switch-row { align-items: start; gap: 12px; margin: 0; padding: 15px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-secondary); }
+.prep-studio .prep-physics-card .prep-switch-row.on { border-color: var(--accent-soft-border, var(--accent)); background: var(--accent-panel, var(--accent-soft)); }
+.prep-studio .prep-physics-card .prep-switch-row:has(.chest-pair-notice) { border-color: rgba(var(--warn-rgb), .42); background: linear-gradient(180deg, rgba(var(--warn-rgb), .12), var(--surface-secondary)); }
+.prep-studio .prep-physics-card .prep-switch-row .prep-switch-text > label { font-weight: 600; font-size: 14px; }
+.prep-studio .prep-physics-card .prep-switch-row .prep-switch-hint { margin-top: 6px; font-size: 12.6px; line-height: 1.5; }
+.prep-studio .prep-physics-card .prep-physics-groups { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; column-gap: 22px; margin-top: 18px; }
+.prep-studio .prep-physics-card .prep-physics-groups > * { grid-column: 1 / -1; }
+.prep-studio .prep-physics-card .prep-physics-groups > .prep-kept-count { grid-column: auto; grid-row: 2; margin: 8px 0 10px; padding: 0; }
+.prep-studio .prep-physics-card .prep-physics-groups > .prep-kept-count.prep-kept-groups { grid-column: 2; }
+.prep-studio .prep-physics-card .prep-physics-groups > .prep-group-list { grid-row: 3; }
+.prep-studio .prep-physics-card .prep-group-list { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 12px; background: color-mix(in srgb, var(--surface) 60%, transparent); }
+.prep-studio .prep-physics-card .prep-group-row { margin: 0; padding: 12px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-secondary); }
+.prep-studio .prep-physics-card .prep-group-row.kept { border-color: var(--accent-soft-border, var(--accent)); background: var(--accent-panel, var(--accent-soft)); }
+@container prep-panels (max-width: 620px) { .prep-studio .prep-physics-card .prep-switches { grid-template-columns: minmax(0, 1fr); } }
+/* The framed views (Your model, Result) follow the Joint check view at every size: the same Show column
+   width at the stage's right edge, the same stage box; under the stage only in a very narrow view. */
+.prep-studio .prep-view .view-framed > .studio-viewer { margin: 0; }
+.prep-studio .prep-view .view-framed .studio-viewer-mid.with-show { grid-template-columns: minmax(0, 1fr) var(--prep-show-w); }
+.prep-studio .prep-view .view-framed .studio-viewer-show { flex-direction: column; flex-wrap: nowrap; border-top: 0; border-left: 1px solid var(--border-subtle); }
+.prep-studio .prep-view .view-framed .studio-viewer-show > * { flex: none; }
+@container prep-view (max-width: 700px) { .prep-studio .prep-view .view-framed .studio-viewer-show { gap: 10px; padding: 10px 8px; } }
+@container prep-view (max-width: 400px) {
+  .prep-studio .prep-view .view-framed .studio-viewer-mid.with-show { grid-template-columns: minmax(0, 1fr); }
+  .prep-studio .prep-view .view-framed .studio-viewer-show { flex-direction: row; flex-wrap: wrap; border-left: 0; border-top: 1px solid var(--border-subtle); }
+  .prep-studio .prep-view .view-framed .viewport { height: max(240px, calc(100cqi - 2px)); }
+}
+/* Short: a card's "?" (its intro folded) ends the card's title line instead of standing alone under it. */
+.prep-studio .prep-tab-card > .studio-card-head:has(+ .studio-explain) { display: inline-flex; vertical-align: middle; max-width: calc(100% - 34px); }
+.prep-studio .prep-tab-card > .studio-card-head + .studio-explain { display: inline-flex; vertical-align: middle; margin-left: 8px; }
+/* The place's card reaches down as far as the view column, its title a little larger. */
+@container prep-studio (min-width: 961px) {
+  .prep-studio .prep-studio-grid { align-items: stretch; }
+  .prep-studio .prep-studio-grid > .prep-studio-view { align-self: start; }
+  .prep-studio .prep-studio-panels { display: flex; flex-direction: column; }
+  .prep-studio .prep-studio-panels > .prep-panel:not([hidden]):has(> .prep-tab-card:only-child) { display: flex; flex-direction: column; flex: 1 0 auto; }
+  .prep-studio .prep-studio-panels > .prep-panel > .prep-tab-card:only-child { flex: 1 0 auto; }
+}
+.prep-studio .prep-tab-card-title { font-size: 17px; }
+/* Fit & review: one card (the five groups, the open group, then What
+   Prepare model confirms under a rule with its buttons at the right), reaching down as far as the view;
+   Smoother hips a plain tick with its sentence under it; Hip details a fold row. */
+@container prep-studio (min-width: 961px) {
+  .prep-studio .prep-studio-panels > .prep-panel:not([hidden]):has(> .prep-fit:only-child) { display: flex; flex-direction: column; flex: 1 0 auto; }
+  .prep-studio .prep-studio-panels > .prep-panel > .prep-fit:only-child { flex: 1 0 auto; }
+}
+.prep-studio .prep-fit { display: flex; flex-direction: column; gap: 0; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-secondary); }
+.prep-studio .prep-fit > .studio-card { margin: 0; border: 0; border-radius: 0; background: transparent; }
+.prep-studio .prep-fit > .studio-card + .studio-card { margin: 0 16px; padding: 14px 0; border-top: 1px solid var(--border-subtle); }
+.prep-studio .prep-fit > .prep-confirmations:has(> .prep-confirm-actions) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; align-items: center; }
+.prep-studio .prep-fit > .prep-confirmations:has(> .prep-confirm-actions) > * { grid-column: 1; }
+.prep-studio .prep-fit > .prep-confirmations > .prep-confirm-actions { grid-column: 2; grid-row: 1 / span 3; margin: 0; }
+.prep-studio .prep-confirmations .studio-card-head h3 { font-size: 14px; }
+/* A narrow panel: the buttons under the text, so it keeps the whole width. */
+@container prep-panels (max-width: 700px) {
+  .prep-studio .prep-fit > .prep-confirmations:has(> .prep-confirm-actions) { grid-template-columns: minmax(0, 1fr); }
+  .prep-studio .prep-fit > .prep-confirmations > .prep-confirm-actions { grid-column: 1; grid-row: auto; margin-top: 10px; }
+}
+.prep-workspace .prep-studio .prep-fit .prep-fit-hips-main { border: 0; background: none; padding: 0; min-height: 0; }
+.prep-studio .prep-fit .prep-fit-hips > .hint { margin: 2px 0 8px 28px; }
+.prep-studio .prep-fit .prep-fit-hip-details { margin-top: 4px; border: 1px solid var(--border-subtle); border-radius: 10px; padding: 0 14px; }
+.prep-studio .prep-fit .prep-fit-hip-details > summary { min-height: 38px; font-size: 13px; color: var(--text); }
+.prep-studio .prep-fit .prep-fit-hip-details[open] { padding-bottom: 8px; }
+/* Short: each hip detail's "?" ends its tick's line. */
+.prep-studio .prep-fit-hip-fix:has(> .studio-explain) { display: flex; align-items: center; gap: 8px; }
+.prep-studio .prep-fit-hip-fix:has(> .studio-explain) > .checkbox-line { flex: 0 1 auto; min-width: 0; margin-bottom: 0; }
+/* Proportions: the two Arms choices side by side as boxed cards. */
+.prep-studio .prep-fit .prep-fit-arms-rows { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.prep-studio .prep-fit .prep-fit-arm-row { padding: 12px 16px; border-color: var(--border); border-radius: 10px; background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.prep-studio .prep-fit .prep-fit-arm-row.selected { border-color: var(--accent-soft-border); background: var(--surface); }
+/* Character size: a card under the Model fitting cards. The marks stand under the slider's own places: its thumb
+   (16 px) stays inside the bar, so a value's place is counted between the middles of its two end places. */
+.prep-studio .prep-fit .prep-fit-size { margin: 10px 0 0; padding: 12px 16px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); }
+.prep-fit-size-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.prep-fit-size-name { display: flex; align-items: center; min-width: 0; font-size: 13.5px; }
+.prep-studio .prep-fit-size-name > .prep-end-mark { margin-left: 4px; }
+.prep-fit-size-box { flex: none; display: inline-flex; align-items: center; padding: 0 8px 0 2px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-secondary); font-size: 13px; font-weight: 600; }
+.prep-fit-size-box:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.prep-workspace .prep-studio .prep-fit-size-box input[type=number] { width: 44px; min-height: 28px; padding: 0 2px 0 6px; border: 0; outline: 0; box-shadow: none; background: none; color: var(--text); font: inherit; text-align: right; font-variant-numeric: tabular-nums; appearance: textfield; }
+.prep-fit-size-box input::-webkit-inner-spin-button, .prep-fit-size-box input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.prep-workspace .prep-studio .prep-fit-size > input[type=range] { display: block; width: 100%; min-height: 0; height: 16px; margin: 8px 0; padding: 0; accent-color: var(--accent); }
+.prep-fit-size-marks { position: relative; height: 16px; color: var(--secondary); font-size: 11.5px; line-height: 16px; }
+.prep-fit-size-marks > span { position: absolute; left: 0; }
+.prep-fit-size-marks > span:nth-child(2) { left: calc(8px + (100% - 16px) * 20 / 45); transform: translateX(-50%); }
+.prep-fit-size-marks > span:nth-child(3) { left: auto; right: 0; }
+.prep-studio .prep-fit .prep-fit-size-line { margin: 6px 0 0; color: var(--secondary); font-size: 12.5px; line-height: 1.5; }
+.prep-studio .prep-fit .prep-fit-size .prep-check-suggestion { margin-top: 10px; padding-top: 10px; }
+.prep-fit-size.off :is(.prep-fit-size-name, .prep-fit-size-box, .prep-fit-size-marks) { opacity: .6; }
+
+/* Fit & review's ticks: a plain tick and its title, the sentence under it
+   indented to the title; Maximum skin influences on one line with its hint; Face in the game's rows boxed,
+   each with its state at the right and its sentence inside the box; the Beta note plain amber text. */
+.prep-workspace .prep-studio .prep-fit .prep-fit-switches > .checkbox-line,
+.prep-workspace .prep-studio .prep-fit .prep-face-title > .checkbox-line { min-height: 0; margin: 6px 0 0; padding: 0; border: 0; background: none; font-weight: 600; font-size: 13.5px; }
+.prep-studio .prep-fit .prep-fit-switches > .checkbox-line + .hint { margin: 2px 0 8px 28px; }
+.prep-studio .prep-fit .prep-line-mark > .number-field { display: flex; align-items: center; gap: 12px; margin: 6px 0; }
+.prep-studio .prep-fit .prep-line-mark > .number-field input { width: 44px; min-height: 30px; padding: 2px 6px; text-align: center; }
+.prep-studio .prep-fit .prep-fit-switches:has(> .number-field) { display: grid; grid-template-columns: auto auto minmax(0, 1fr); column-gap: 14px; align-items: center; }
+.prep-studio .prep-fit .prep-fit-switches:has(> .number-field) > * { grid-column: 1 / -1; }
+.prep-studio .prep-fit .prep-fit-switches > .number-field { grid-column: 1 / 3; display: flex; align-items: center; gap: 12px; margin: 6px 0; }
+.prep-studio .prep-fit .prep-fit-switches > .number-field input { width: 44px; min-height: 30px; padding: 2px 6px; text-align: center; }
+.prep-studio .prep-fit .prep-fit-switches > .number-field + .hint { grid-column: 3; margin: 0; }
+.prep-studio .prep-fit .prep-face > .prep-fit-note { margin: 4px 0 0; padding: 0; border: 0; background: none; color: var(--warn-text); font-size: 12.8px; }
+.prep-studio .prep-fit .prep-face-row { margin: 10px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.prep-studio .prep-fit .prep-face-row .prep-face-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.prep-workspace .prep-studio .prep-fit .prep-face-title > .checkbox-line { margin: 0; }
+.prep-studio .prep-fit .prep-face-row > .hint { margin: 6px 0 0; }
+/* Body roles: plain rows, the region labels between them, a dot of the
+   side's marker colour before each joint, the bone fields with an arrow from your model's bone to the hero's. */
+.prep-workspace .prep-studio table.prep-role-table { border-spacing: 0 4px; }
+.prep-workspace .prep-studio .prep-role-table tr.prep-role-group th { background: none; padding: 10px 0 2px; border-bottom: 1px solid var(--border-subtle); color: var(--secondary); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; text-align: left; }
+.prep-studio .prep-role-table td { padding: 2px 8px; border-color: transparent; background: none; }
+.prep-studio .prep-role-table td:first-child { padding-left: 0; }
+.prep-studio .prep-role-table td:nth-child(3) { position: relative; padding-left: 34px; }
+.prep-studio .prep-role-table td:nth-child(3)::before { content: "→"; position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--secondary); }
+.prep-studio .prep-role-table tr.selected-role td { background: none; border-color: transparent; }
+.prep-studio .prep-role-table tr.selected-role td:first-child { border-left: 3px solid var(--accent); border-radius: 6px; background: var(--accent-soft); }
+.prep-studio .prep-role-table tr.selected-role select { border-color: var(--accent-soft-border); background: var(--accent-soft); }
+.prep-workspace .prep-studio .prep-role-name { min-height: 30px; gap: 10px; padding: 2px 8px; }
+.prep-role-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; }
+.prep-workspace .prep-studio .prep-role-table select { min-height: 30px; text-overflow: ellipsis; }
+@container prep-studio (max-width: 960px) { .prep-studio .prep-role-table td:nth-child(3) { padding-left: 0; } .prep-studio .prep-role-table td:nth-child(3)::before { content: none; } }
+
+/* Joint matches: the two quick fixes and the text about both in one row,
+   the bones in two columns of plain rows on a wide panel. */
+@container prep-panels (min-width: 900px) {
+  .prep-quickfixes { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.25fr); }
+  .prep-quickfixes:not(:has(> .studio-note)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prep-quickfixes > .studio-note { grid-column: auto; align-self: center; }
+  .prep-quickfixes { margin-bottom: 6px; }
+  .prep-workspace .prep-quickfix { gap: 2px; padding: 8px 12px; }
+  .prep-quickfix .prep-quickfix-apply { margin-top: 0; padding-block: 0; }
+  .prep-studio .prep-mapping-card .prep-match-filters { margin: 8px 0 6px; }
+  .prep-studio .prep-mapping-card .prep-bulk-row { padding-block: 6px; }
+  .prep-studio .prep-mapping-card .prep-pager { margin-top: 8px; }
+  .prep-studio .prep-match-list { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 18px; row-gap: 0; padding: 6px 10px; border: 1px solid var(--border-subtle); border-radius: 10px; }
+  .prep-studio .prep-match-row { border: 0; border-radius: 6px; }
+  .prep-studio .prep-match-row:not(.selected) { background: none; }
+  .prep-studio .prep-match-row.selected { box-shadow: inset 3px 0 0 var(--prep-bone); }
+}
+
+/* Short: each "?" sits on the line of what it explains. */
+.prep-studio .prep-fit .prep-fit-switches:has(> .studio-explain) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; }
+.prep-studio .prep-fit .prep-fit-switches:has(> .studio-explain) > * { grid-column: 1 / -1; }
+.prep-studio .prep-fit .prep-fit-switches:has(> .studio-explain) > .checkbox-line:has(+ .studio-explain) { grid-column: 1; }
+.prep-studio .prep-fit .prep-fit-switches:has(> .studio-explain) > .studio-explain { grid-column: 2; justify-self: start; }
+.prep-studio .prep-fit .prep-face-row:has(> .studio-explain) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: center; }
+.prep-studio .prep-fit .prep-face-row:has(> .studio-explain) > :not(.prep-face-title, .studio-explain) { grid-column: 1 / -1; }
+.prep-studio .prep-fit .prep-fit-hip-details > summary { display: flex; width: 100%; box-sizing: border-box; gap: 10px; margin: 0; padding: 0; border: 0; background: none; }
+.prep-fit-hip-count { margin-left: auto; color: var(--secondary); font-size: 12px; font-weight: 500; }
+
+/* The small drawing of each Fit & review choice, at the card's right; theme colours, so it reads in every theme. */
+.prep-fit .studio-option:has(> .studio-option-extra > .prep-fit-pic) { position: relative; padding-right: 136px; min-height: 104px; }
+.prep-fit .studio-option-extra:has(> .prep-fit-pic:only-child) { display: contents; }
+.prep-fit .studio-option-extra > .prep-fit-pic { position: absolute; top: 10px; right: 12px; width: 110px; height: 84px; padding: 0; border-radius: 8px; background: var(--elevated, var(--surface)); }
+/* The card's "?" beside its small figure, which would lie over it at the corner. */
+.prep-studio .prep-fit .studio-option:has(> .studio-option-extra > .prep-fit-pic) > .studio-option-explain { right: 128px; }
+.prep-fit-pic .part { fill: color-mix(in srgb, var(--secondary) 28%, var(--surface)); stroke: var(--secondary); stroke-width: 1.2; stroke-linejoin: round; }
+.prep-fit-pic .hero { stroke: var(--accent); stroke-width: 1.6; stroke-dasharray: 3 2; fill: none; }
+.prep-fit-pic .joint { fill: var(--accent); }
+.prep-fit-pic .joint.off { fill: var(--warn-text); }
+.prep-fit-pic .floor { stroke: var(--accent); stroke-width: 1.4; stroke-dasharray: 4 3; }
+.prep-fit-pic .arrow { stroke: var(--warn-text); stroke-width: 1.2; fill: none; }
+@container prep-panels (max-width: 520px) {
+  .prep-fit .studio-option:has(> .studio-option-extra > .prep-fit-pic) { padding-right: 96px; min-height: 76px; }
+  .prep-fit .studio-option-extra > .prep-fit-pic { width: 76px; height: 58px; }
+  .prep-studio .prep-fit .studio-option:has(> .studio-option-extra > .prep-fit-pic) > .studio-option-explain { right: 94px; }
+}
+/* The two arms choices inside a card: on a wide panel they end left of the figure; on a narrower one they take the card's
+   whole width, under the figure. */
+@container prep-panels (max-width: 700px) {
+  .prep-fit .studio-option:has(> .studio-option-extra > .prep-fit-pic) > .studio-option-extra:has(> .prep-fit-arms) { margin-right: -124px; }
+  .prep-studio .prep-fit .studio-option:has(> .studio-option-extra > .prep-fit-arms) > .studio-option-main { min-height: 64px; }
+}
+@container prep-panels (max-width: 520px) { .prep-fit .studio-option:has(> .studio-option-extra > .prep-fit-pic) > .studio-option-extra:has(> .prep-fit-arms) { margin-right: -84px; } .prep-studio .prep-fit .studio-option:has(> .studio-option-extra > .prep-fit-arms) > .studio-option-main { min-height: 38px; } }
+
+/* Joint matches, wide: every bone one line of about 30 px (tick box; name and group; the target in a
+   fixed column at the right; "Kept as an independent bone" in the target's place); a following bone's note close
+   under it across the whole cell. In these two columns the short reason is not on the row: it is in the target's
+   hover text and read by screen readers (one column under 900 px shows it under the name). The bone's name is never
+   cut while the cell holds it: the group gives way first with an ellipsis (whole in its hover text); only a cell
+   narrower than the name cuts the name, with an ellipsis and its hover text. */
+@container prep-panels (min-width: 900px) {
+  .prep-studio .prep-match-list { align-items: start; padding: 4px 10px; }
+  .prep-studio .prep-match-row { grid-template-columns: auto minmax(0, 1fr) minmax(150px, 190px); column-gap: 10px; row-gap: 0; align-items: center; min-height: 30px; padding: 1px 6px; }
+  .prep-workspace .prep-studio .prep-match-row input[type=checkbox] { margin-top: 0; }
+  .prep-studio .prep-match-name { display: flex; align-items: center; height: 26px; min-width: 0; overflow: hidden; }
+  .prep-studio .prep-match-label { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0; height: 26px; }
+  .prep-studio .prep-match-label > * { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prep-studio .prep-match-label > .prep-match-bone { display: block; flex: none; max-width: 100%; }
+  .prep-studio .prep-match-label > small { flex: 0 1 auto; overflow-wrap: normal; }
+  .prep-studio .prep-match-name > .prep-match-reason { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .prep-studio .prep-match-target { display: contents; }
+  .prep-studio .prep-match-controls { grid-column: 3; grid-row: 1; }
+  .prep-workspace .prep-studio .prep-match-controls select { flex: 1 1 100%; min-height: 28px; padding-block: 2px; }
+  .prep-studio .prep-match-target > .prep-match-note { grid-column: 2 / -1; grid-row: 2; margin: -2px 0 3px; line-height: 1.3; }
+  .prep-studio .prep-match-target > p.studio-note { grid-column: 3; grid-row: 1; margin: 0; font-style: italic; }
+  .prep-studio .prep-match-row.kept input[type=checkbox] { visibility: hidden; }
+}
+.prep-match-label { display: contents; }
+.prep-match-name > .prep-match-reason { margin: 0; font-size: 11.5px; }
+.prep-studio .prep-mapping-card > .prep-match-intro { display: inline; margin: 0 .35em 0 0; }
+.prep-studio .prep-mapping-card > .prep-match-intro + :not(.prep-match-intro) { margin-top: 10px; }
+
+/* Prepared output: a head row (the title and the ready line at the left, the prepared files and the actions at
+   the right), the opened files, a rule, then the notes: on a wide card the first box at the left, the others at the
+   right; under them their counts and the sum. */
+.prep-studio .prep-output-boxes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: start; }
+.prep-studio .prep-output-boxes > div { display: grid; gap: 8px; min-width: 0; }
+@container prep-studio (min-width: 1100px) { .prep-studio .prep-output-boxes:has(> div + div) { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; } }
+.prep-studio .prep-output-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; color: var(--secondary); font-size: 12px; }
+.prep-studio .prep-output-sum > i { font-style: normal; }
+.prep-studio .prep-output-count { padding: 2px 9px; border: 1px solid var(--border-subtle); border-radius: 7px; }
+.prep-studio .prep-output-count strong { color: var(--text); }
+.prep-studio .prep-output > .section-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.prep-studio .prep-output > .section-heading > h2 { margin: 0; }
+.prep-studio .prep-output > .section-heading > .prep-output-ready { margin: 0; gap: 8px; }
+.prep-studio .prep-output > .section-heading > .prep-output-ready > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.prep-studio .prep-output > .section-heading > .prep-output-ready p { margin: 0; color: var(--secondary); }
+.prep-studio .prep-output-head-end { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.prep-studio .prep-output-head-end > .prep-output-actions { margin: 0; }
+/* The frame of the card's plain boxes (the files' fold, Materials, What was done): one line, clear against the card in every theme. */
+.prep-studio .prep-output { --prep-output-line: color-mix(in srgb, var(--secondary) 45%, transparent); }
+.prep-workspace .prep-studio .prep-output-head-end.prep-output-head-end > details.prep-output-files > summary { display: inline-flex; align-items: center; min-height: 34px; margin: 0; padding: 0 12px; border: 1px solid var(--prep-output-line); border-radius: 8px; }
+/* The files while their fold is open: a row under the head, side by side where there is room; one under the other in a narrow card. */
+.prep-studio .prep-output .prep-output-files-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 20px; margin: 10px 0 0; padding: 10px 14px; border: 1px solid var(--prep-output-line); border-radius: 10px; background: var(--surface); }
+.prep-studio .prep-output-files-list dt { margin-bottom: 4px; font-size: 12px; }
+@container prep-studio (max-width: 900px) { .prep-studio .prep-output .prep-output-files-list { grid-template-columns: minmax(0, 1fr); } }
+.prep-studio .prep-output > .hint { margin: 8px 0 0; }
+/* The notes' boxes: a head row (the title, its count, at the right end a quiet remark), then the notes. */
+.prep-studio .prep-output .prep-output-box { border: 1px solid var(--prep-output-line); border-radius: 10px; }
+.prep-studio .prep-output .prep-output-look { border-color: rgba(var(--warn-rgb), .4); background: rgba(var(--warn-rgb), .06); }
+.prep-studio .prep-output .prep-output-box summary { display: flex; width: 100%; box-sizing: border-box; align-items: center; gap: 8px; min-height: 0; margin: 0; padding: 9px 12px; border: 0; background: none; cursor: pointer; font-weight: 600; }
+.prep-studio .prep-output .prep-output-look summary { color: var(--warn-text); }
+.prep-studio .prep-output .prep-output-box details[open] > summary, .prep-studio .prep-output details.prep-output-box[open] > summary { border-bottom: 1px solid var(--border-subtle); }
+.prep-studio .prep-output .prep-output-doubled { margin-left: auto; color: var(--secondary); font-size: 12px; font-weight: 400; }
+.prep-studio .prep-output .prep-output-box ul { padding: 8px 12px 10px 48px; }
+.prep-studio .prep-output .prep-output-look ul { list-style: none; padding-left: 12px; }
+.prep-studio .prep-output .prep-output-look li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 4px; }
+.prep-studio .prep-output .prep-output-look li > i { color: var(--warn-text); font-style: normal; font-weight: 800; }
+.prep-studio .prep-output .prep-output-material-row { padding: 8px 12px 10px; }
+.prep-studio .prep-output .prep-output-material-row > p { margin: 0 0 6px; }
+.prep-studio .prep-output .prep-output-material-list { border: 1px solid var(--border-subtle); border-radius: 8px; }
+.prep-studio .prep-output .prep-output-material-list > summary { padding: 6px 10px; font-weight: 500; }
+.prep-studio .prep-output .prep-output-material-list > summary > small { min-width: 0; margin-left: auto; overflow: hidden; color: var(--secondary); white-space: nowrap; text-overflow: ellipsis; font-weight: 400; }
+.prep-studio .prep-output .prep-output-material-list[open] > summary > small { display: none; }
+.prep-studio .prep-output .prep-output-material-list > p { margin: 0; padding: 6px 10px 8px; color: var(--secondary); }
+/* The strip takes the height of its lines; the stage and its labels share the row under it. */
+.prep-studio .viewport:has(> .mapping-head:not(:empty)) { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+.prep-studio .viewport:has(> .mapping-head:not(:empty)) > :not(.mapping-head) { grid-area: 2 / 1; min-height: 0; }
+/* The selected role, the selected bone under it, and the lit line at the right of the last one, or under it where both do
+   not fit side by side. One line and two take the same height, so the stage stays as it is when a bone is selected. */
+.prep-studio .viewport > .mapping-head:not(:empty) { position: relative; grid-area: 1 / 1; display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 0 14px; min-height: 40px; padding-top: 0; padding-bottom: 0; max-height: none; background: var(--surface); pointer-events: auto; }
+.prep-studio .viewport > .mapping-head:not(:empty) > p { flex: 0 1 auto; line-height: 18px; }
+.prep-studio .viewport > .mapping-head:has(> .mapping-bone) > .mapping-selection:first-child { flex: 0 0 100%; }
+.prep-studio .viewport > .mapping-head:not(:empty) > .mapping-lit { margin: 0 0 0 auto; padding: 0 8px; }

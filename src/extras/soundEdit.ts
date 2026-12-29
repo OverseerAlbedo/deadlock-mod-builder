@@ -110,6 +110,9 @@ export function stripEdit(row: ResourceReplacement): ResourceReplacement {
  * on every variation, with every rule of "Replace all" (view only, compiled
  * files, the game format, the shared choice, the 128-row limit). An edit
  * longer than a shorter variation is held to it by the build, never refused.
+ * A variation with Include in build off gets the file and the part like the
+ * others and stays off (as "Replace all" keeps it off), so no row is left with
+ * the new file and the old file's start, volume or fades.
  */
 export function replaceAllWithPart(
   saved: ResourceReplacement[],
@@ -123,11 +126,24 @@ export function replaceAllWithPart(
   const targets = new Set(result.set.map((item) => item.entry.target.toLowerCase()));
   const values = Object.fromEntries(EDIT_KEYS.filter((key) => typeof edit[key] === "number").map((key) => [key, edit[key]]));
   const rows = result.rows.map((row) =>
-    targets.has((row.target ?? "").toLowerCase()) && row.enabled !== false && row.source === source
+    targets.has((row.target ?? "").toLowerCase()) && row.source === source
       ? { ...withEdit(stripEdit(row), values), ...(volumePercent === undefined ? {} : { volume_percent: volumePercent }) }
       : row,
   );
   return { ...result, rows };
+}
+
+/** The loudest sample (0…1) of each of `bins` equal parts of a decoded sound, over its channels. */
+export function peaksOf(decoded: AudioBuffer, bins: number): number[] {
+  const values = new Array<number>(bins).fill(0);
+  for (let c = 0; c < decoded.numberOfChannels; c++) {
+    const samples = decoded.getChannelData(c);
+    for (let i = 0; i < bins; i++) {
+      const from = Math.floor((i * samples.length) / bins), to = Math.floor(((i + 1) * samples.length) / bins);
+      for (let n = from; n < to; n++) values[i] = Math.max(values[i], Math.abs(samples[n]));
+    }
+  }
+  return values;
 }
 
 /** The message of a superseded request (Rust `sound_edit::SUPERSEDED`). */

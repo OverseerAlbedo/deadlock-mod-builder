@@ -11,6 +11,7 @@ its shape-key place keeps its weights. Off unless chosen (`face_blink_shape`
 with the face following the hero and the blink on); nothing here runs then.
 """
 import numpy as np
+from refusals import Refused
 
 POLICY='blink-from-shape-key-v1'
 # The hero's upper eyelid bones per side, the first the hero has (face.rs HERO_BONES).
@@ -47,7 +48,7 @@ def capture(meshes,name,cannot=CANNOT,way_out=WAY_OUT):
             moved=np.empty(count*3);base=np.empty(count*3)
             key.data.foreach_get('co',moved);key.relative_key.data.foreach_get('co',base)
             return {'shape':name,'mesh':obj.name,'moves':(moved-base).reshape(-1,3)}
-    raise ValueError(cannot+name+': your model has no such shape key.'+way_out)
+    raise Refused(cannot+name+': your model has no such shape key.'+way_out)
 
 
 def turn(axis,degrees):
@@ -77,18 +78,18 @@ def add(weights,points,blend,captured,to_world,unit_scale,target_matrices,degree
     """The skin rows with the lid shares added, and the receipt."""
     moves=captured['moves']
     if len(moves)!=len(points):
-        raise ValueError(CANNOT+captured['shape']+': the mesh has a different number of points than the shape key'
+        raise Refused(CANNOT+captured['shape']+': the mesh has a different number of points than the shape key'
                          ' (a modifier changes it).'+WAY_OUT)
     lids=[next((n for n in names if n in target_matrices),None) for names in LIDS]
-    if None in lids:raise ValueError(CANNOT+captured['shape']+': the hero has no upper eyelid bones of its own.'+WAY_OUT)
+    if None in lids:raise Refused(CANNOT+captured['shape']+': the hero has no upper eyelid bones of its own.'+WAY_OUT)
     world=(moves@np.asarray(to_world,dtype=float).T)*unit_scale
     hero=np.einsum('vij,vj->vi',np.asarray(blend)[:,:3,:3],world)
     pivots=[np.asarray(target_matrices[n].translation,dtype=float) for n in lids]
     if np.linalg.norm(pivots[0]-pivots[1])<1e-6:
-        raise ValueError(CANNOT+captured['shape']+': the hero\'s eyelid bones are in one place.'+WAY_OUT)
+        raise Refused(CANNOT+captured['shape']+': the hero\'s eyelid bones are in one place.'+WAY_OUT)
     w,side,arc,moving=shares(np.asarray(points,dtype=float),hero,pivots,degrees)
     if not (w>0).any():
-        raise ValueError(CANNOT+captured['shape']+': it does not close the eyes (no point it moves comes nearer'
+        raise Refused(CANNOT+captured['shape']+': it does not close the eyes (no point it moves comes nearer'
                          ' when the eyelids turn down).'+WAY_OUT)
     out=list(weights)
     for v in np.flatnonzero(w>0):
@@ -124,13 +125,19 @@ def eye_sums(sums,weights,points):
     return sums
 
 
-def reach(sums,target_matrices):
-    """The farther side: its distance and height (up +) from the hero's eye bone, or None without eye points."""
-    sides=[]
+def reach(sums,target_matrices,sized=None):
+    """The farther side: its distance and height (up +) from the hero's eye bone, or None without eye points.
+    `sized` (worker.sized_record, only with a Character size that is not the automatic one): the record then
+    also says how far the farther side would sit at the automatic size (None: not measured)."""
+    sides=[];automatic=[]
     for name in EYES:
         if name not in sums or sums[name][1]==0 or name not in target_matrices:continue
         offset=sums[name][0]/sums[name][1]-np.asarray(target_matrices[name].translation,dtype=float)
         sides.append((float(np.linalg.norm(offset)),float(offset[2]),name,sums[name][1]))
+        if sized and sized.get('offset_inches') is not None:
+            at=sums[name][0]/sums[name][1]/(sized['percent']/100.)+np.asarray(sized['offset_inches'],dtype=float)
+            automatic.append(float(np.linalg.norm(at-np.asarray(target_matrices[name].translation,dtype=float))))
     if not sides:return None
     far=max(sides)
-    return {'policy':REACH_POLICY,'eyes_inches':round(far[0],2),'up_inches':round(far[1],2),'side':far[2],'points':int(sum(s[3] for s in sides))}
+    return {'policy':REACH_POLICY,'eyes_inches':round(far[0],2),'up_inches':round(far[1],2),'side':far[2],'points':int(sum(s[3] for s in sides)),
+            **({'character_size':sized['percent'],'eyes_inches_at_100':round(max(automatic),2) if automatic else None} if sized else {})}

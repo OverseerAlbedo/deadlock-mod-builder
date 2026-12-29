@@ -32,6 +32,8 @@ pub struct Autosave {
 pub struct Recovery {
     /// The last session ended without closing the app (crash, power loss …).
     pub unclean: bool,
+    /// A failed request for memory was its last sign of life (`out_of_memory.rs`).
+    pub memory_refused: bool,
     /// The newest autosave of each project, newest first.
     pub autosaves: Vec<Autosave>,
 }
@@ -68,7 +70,8 @@ impl Application {
     fn autosave_root(&self) -> PathBuf {
         self.state_directory.join("autosave")
     }
-    fn session_marker(&self) -> PathBuf {
+    /// There while the app runs: the time of the start, then a line for each failed allocation.
+    pub fn session_marker(&self) -> PathBuf {
         self.state_directory.join("session-open")
     }
     fn unclean_marker(&self) -> PathBuf {
@@ -82,14 +85,21 @@ impl Application {
         let marker = self.session_marker();
         if marker.is_file() {
             let _ = fs::rename(&marker, self.unclean_marker());
+            if let Some(bytes) = self.lost_allocation() {
+                let _ = self.append_log("warning", &format!("The last session ended after an allocation of {bytes} bytes failed."));
+            }
         }
-        let _ = fs::write(&marker, now_ms().to_string());
+        let _ = fs::write(&marker, format!("{}\n", now_ms()));
         for entry in fs::read_dir(self.autosave_root()).into_iter().flatten().filter_map(|e| e.ok()) {
             let newest = files(&entry.path()).last().map(|(stamp, _)| *stamp);
             if newest.is_none_or(|stamp| now_ms().saturating_sub(stamp) > MAX_AGE.as_millis() as u64) {
                 let _ = fs::remove_dir_all(entry.path());
             }
         }
+    }
+    /// The size of the failed allocation that was the last sign of life of the session `unclean_marker` is left of.
+    fn lost_allocation(&self) -> Option<u64> {
+        crate::out_of_memory::last_failed(&fs::read_to_string(self.unclean_marker()).ok()?)
     }
     /// When the app closes normally.
     pub fn end_session(&self) {
@@ -117,6 +127,7 @@ impl Application {
         } else {
             deadlock_core::safety::write_json(&file, document)?;
         }
+        crate::out_of_memory::still_running();
         let saved = files(&folder);
         for (_, old) in &saved[..saved.len().saturating_sub(KEEP)] {
             let _ = fs::remove_file(old);
@@ -161,7 +172,7 @@ impl Application {
             });
         }
         autosaves.sort_by(|a, b| b.saved_ms.cmp(&a.saved_ms));
-        Recovery { unclean: self.unclean_marker().is_file(), autosaves }
+        Recovery { unclean: self.unclean_marker().is_file(), memory_refused: self.lost_allocation().is_some_and(crate::out_of_memory::believed), autosaves }
     }
     /// The recovery question was answered (restored or declined).
     pub fn dismiss_recovery(&self) {

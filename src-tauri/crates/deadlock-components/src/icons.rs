@@ -898,13 +898,14 @@ fn picture(path: &Path, target: Option<&str>, cancel: &CancellationToken) -> Res
 pub fn readable_picture(path: &Path, target: &str, cancel: &CancellationToken) -> Result<ImageInfo> {
     picture(path, Some(target), cancel)
 }
-/// Every enabled picture row (icons and item icons) whose file is set is read as
-/// a picture, so Analyze names a file the build could not use before it starts.
-pub fn check_pictures(rows: &[&ResourceReplacement], cancel: &CancellationToken) -> Result<()> {
-    for row in rows.iter().filter(|r| r.enabled.unwrap_or(true)) {
+/// Every enabled picture row of one kind (`row_names`: icons, item icons) whose file is set is read as
+/// a picture, so Analyze names a row and file the build could not use before it starts.
+pub fn check_pictures(kind: &str, rows: &[ResourceReplacement], cancel: &CancellationToken) -> Result<()> {
+    for (index, row) in rows.iter().enumerate().filter(|(_, r)| r.enabled.unwrap_or(true)) {
         cancel.check()?;
         let Some(source) = row.source.as_deref().filter(|s| !s.trim().is_empty()) else { continue };
-        readable_picture(Path::new(source), row.target.as_deref().unwrap_or_default(), cancel)?;
+        readable_picture(Path::new(source), row.target.as_deref().unwrap_or_default(), cancel)
+            .map_err(|e| crate::row_names::of_picture(kind, &crate::row_names::replacement(row, index), e))?;
     }
     Ok(())
 }
@@ -1275,7 +1276,7 @@ pub fn discover_with_warnings(
             Err(deadlock_core::CoreError::Cancelled) => {
                 return Err(deadlock_core::CoreError::Cancelled);
             }
-            Err(e) => item.reason = e.to_string(),
+            Err(e) => item.reason = crate::unread::note_of("{}", &e),
         };
         result.push(item);
     }
@@ -1360,15 +1361,21 @@ fn inside(root: &Path, path: &str) -> Result<PathBuf> {
 }
 /// What staging says when a row's target is not allowed or its game image changed.
 pub struct StageWords {
+    /// The row's kind (`row_names`).
+    pub kind: &'static str,
     pub outside: &'static str,
     pub changed: &'static str,
 }
 pub const HERO_WORDS: StageWords = StageWords {
+    kind: crate::row_names::ICON,
     outside: "Choose an image discovered for the selected hero in the current game VPK",
-    changed: "The game image changed after selection. Find this hero's images again.",
+    changed: "The game image changed after selection (a game update). Open Extras, click Reload assets, then click Keep my replacement, or remove it.",
 };
+/// `HERO_WORDS.changed` for a picture that is changed on the Select screen page.
+pub const SELECT_SCREEN_CHANGED: &str = "The game image changed after selection (a game update). Click Reload assets in Extras, then Keep my replacement on the Select screen page, or choose your picture again.";
 /// Item icons (`item_icons`): the game's item pictures, the same for every hero.
 pub const ITEM_WORDS: StageWords = StageWords {
+    kind: crate::row_names::ITEM_ICON,
     outside: crate::item_icons::NOT_AN_ITEM_ICON,
     changed: crate::item_icons::ITEM_ICON_CHANGED,
 };
@@ -1389,7 +1396,29 @@ pub fn stage(
                 .collect::<std::collections::BTreeMap<_,_>>(),
         )
     };
-    stage_allowed(archive, replacements, content, allowed, &HERO_WORDS, cancel)
+    stage_allowed(archive, replacements, content, allowed, &HERO_WORDS, cancel).map_err(|e| of_select_screen(archive, original_model, replacements, e, cancel))
+}
+/// A refusal that names one of `rows` which is changed on the Select screen page, with that kind in
+/// front of it: the hero's roster picture or the picture of one of its abilities, as the game's
+/// definitions name them (`icon_catalog::select_screen_pictures`). Any other error stays as it is.
+pub fn of_select_screen(archive: &Vpk, original_model: &str, rows: &[ResourceReplacement], error: deadlock_core::CoreError, cancel: &CancellationToken) -> deadlock_core::CoreError {
+    use crate::icon_catalog::SelectScreenPicture;
+    let deadlock_core::CoreError::Integrity(text) = error else { return error };
+    let said = casefold(&text);
+    let mut named = rows.iter().filter_map(|r| r.target.as_deref()).filter(|t| !t.trim().is_empty() && said.contains(&casefold(t))).peekable();
+    if named.peek().is_none() || crate::unread::is_file_text(&text) {
+        return fail(text);
+    }
+    let marks = crate::icon_catalog::discover(archive, original_model, cancel).map(|c| c.select_screen).unwrap_or_default();
+    let found = named.find_map(|target| match marks.get(&casefold(target))? {
+        SelectScreenPicture::Roster => Some((crate::row_names::ROSTER, target)),
+        SelectScreenPicture::Ability => Some((crate::row_names::ABILITY, target)),
+        SelectScreenPicture::Name => None,
+    });
+    let Some((kind, target)) = found else { return fail(text) };
+    let reason = crate::row_names::split(&text).map_or(text.as_str(), |(_, _, reason)| reason);
+    let reason = if reason == HERO_WORDS.changed { SELECT_SCREEN_CHANGED } else { reason };
+    fail(format!("{kind} {target}: {reason}"))
 }
 /// `stage` with the allowed targets given (casefolded target → whether it is
 /// shared and needs `allow_shared`); `None` allows any Panorama image.
@@ -1406,94 +1435,99 @@ pub fn stage_allowed(
     for replacement in replacements.iter().filter(|r| r.enabled.unwrap_or(true)) {
         cancel.check()?;
         let target = safety::relative_asset(replacement.target.as_deref().unwrap_or_default())?;
-        let key = casefold(&target);
-        if !seen.insert(key.clone()) {
-            return Err(fail(format!(
-                "Two image replacements target the same game image: {target}"
-            )));
-        }
-        if !key.starts_with("panorama/images/")
-            || !key.ends_with(".vtex_c")
-            || !archive.entries.contains_key(&key)
-            || allowed.as_ref().is_some_and(|a| !a.contains_key(&key))
-        {
-            return Err(fail(format!("{}: {target}", words.outside)));
-        }
-        if allowed.as_ref().and_then(|a|a.get(&key)).copied().unwrap_or(false) && !replacement.allow_shared.unwrap_or(false) {
-            return Err(fail("This icon is shared. Enable Include this shared replacement before building."));
-        }
-        let target = archive.entries[&key].path.clone();
-        let original = read(archive, &target)?;
-        let original_sha256 = sha(&original);
-        if replacement
-            .original_sha256
-            .as_ref()
-            .is_some_and(|s| !s.is_empty() && *s != original_sha256)
-        {
-            return Err(fail(words.changed));
-        }
-        let meta = texture_metadata(&original)?;
-        let method = method(&meta, &original, cancel)?.to_owned();
-        let source = Path::new(replacement.source.as_deref().unwrap_or_default());
-        let source_info = readable_picture(source, &target, cancel)?;
-        let raw = read_file(source)?;
-        if sha(&raw) != source_info.sha256 {
-            return Err(fail(
-                "The icon changed while being imported. Drop it again.",
-            ));
-        }
-        let fit = replacement.fit.as_deref().unwrap_or("contain");
-        let (png, _) = resize_png(
-            &raw,
-            meta.display_width as u32,
-            meta.display_height as u32,
-            fit,
-            cancel,
-        )?;
-        let tag = &sha(target.as_bytes())[..16];
-        let image_rel = format!("panorama/images/dmb_sources/{tag}.png");
-        safety::atomic_write(&inside(content, &image_rel)?, &png)?;
-        let mut item = IconEntry {
-            target: target.clone(),
-            method: method.clone(),
-            source: source_info.source.clone(),
-            source_sha256: source_info.sha256.clone(),
-            source_image: source_info,
-            prepared_image: image_rel.clone(),
-            prepared_sha256: sha(&png),
-            fit: fit.into(),
-            original_sha256,
-            original_metadata: meta.clone(),
-            allow_shared: replacement.allow_shared.unwrap_or(false),
-            source_vtex: String::new(),
-            prepared_resource: None,
-            prepared_resource_sha256: None,
-            descriptor_sha256: None,
-            compiled_sha256: None,
-            metadata_verified: false,
-        };
-        if ["embedded_png", "panorama_texture"].contains(&method.as_str()) {
-            let compiled = if method == "panorama_texture" {
-                texture_write::build(&original, &png, cancel)?
-            } else {
-                let mut compiled = original[..meta.payload_offset].to_vec();
-                compiled.extend(&png);
-                compiled
+        let named = target.clone();
+        let mut one = || -> Result<()> {
+            let key = casefold(&target);
+            if !seen.insert(key.clone()) {
+                return Err(fail(format!(
+                    "Two image replacements target the same game image: {target}"
+                )));
+            }
+            if !key.starts_with("panorama/images/")
+                || !key.ends_with(".vtex_c")
+                || !archive.entries.contains_key(&key)
+                || allowed.as_ref().is_some_and(|a| !a.contains_key(&key))
+            {
+                return Err(fail(format!("{}: {target}", words.outside)));
+            }
+            if allowed.as_ref().and_then(|a|a.get(&key)).copied().unwrap_or(false) && !replacement.allow_shared.unwrap_or(false) {
+                return Err(fail("This icon is shared. Enable Include this shared replacement before building."));
+            }
+            let target = archive.entries[&key].path.clone();
+            let original = read(archive, &target)?;
+            let original_sha256 = sha(&original);
+            if replacement
+                .original_sha256
+                .as_ref()
+                .is_some_and(|s| !s.is_empty() && *s != original_sha256)
+            {
+                return Err(fail(words.changed));
+            }
+            let meta = texture_metadata(&original)?;
+            let method = method(&meta, &original, cancel)?.to_owned();
+            let source = Path::new(replacement.source.as_deref().unwrap_or_default());
+            let source_info = readable_picture(source, &target, cancel).map_err(|e| crate::row_names::of_picture(words.kind, &named, e))?;
+            let raw = read_file(source)?;
+            if sha(&raw) != source_info.sha256 {
+                return Err(fail(
+                    "The icon changed while being imported. Drop it again.",
+                ));
+            }
+            let fit = replacement.fit.as_deref().unwrap_or("contain");
+            let (png, _) = resize_png(
+                &raw,
+                meta.display_width as u32,
+                meta.display_height as u32,
+                fit,
+                cancel,
+            )?;
+            let tag = &sha(target.as_bytes())[..16];
+            let image_rel = format!("panorama/images/dmb_sources/{tag}.png");
+            safety::atomic_write(&inside(content, &image_rel)?, &png)?;
+            let mut item = IconEntry {
+                target: target.clone(),
+                method: method.clone(),
+                source: source_info.source.clone(),
+                source_sha256: source_info.sha256.clone(),
+                source_image: source_info,
+                prepared_image: image_rel.clone(),
+                prepared_sha256: sha(&png),
+                fit: fit.into(),
+                original_sha256,
+                original_metadata: meta.clone(),
+                allow_shared: replacement.allow_shared.unwrap_or(false),
+                source_vtex: String::new(),
+                prepared_resource: None,
+                prepared_resource_sha256: None,
+                descriptor_sha256: None,
+                compiled_sha256: None,
+                metadata_verified: false,
             };
-            let prepared = format!("panorama/images/dmb_sources/{tag}.vtex_c");
-            safety::atomic_write(&inside(content, &prepared)?, &compiled)?;
-            item.prepared_resource = Some(prepared);
-            item.prepared_resource_sha256 = Some(sha(&compiled));
-        } else {
-            item.source_vtex = target.strip_suffix("_c").unwrap_or(&target).into();
-            let descriptor = texture_source(&image_rel, &meta)?;
-            safety::atomic_write(&inside(content, &item.source_vtex)?, descriptor.as_bytes())?;
-            item.descriptor_sha256 = Some(sha(descriptor.as_bytes()));
-        }
-        if safety::digest_with_cancel(source, cancel)? != item.source_sha256 {
-            return Err(fail("Source icon changed during preparation."));
-        }
-        entries.push(item);
+            if ["embedded_png", "panorama_texture"].contains(&method.as_str()) {
+                let compiled = if method == "panorama_texture" {
+                    texture_write::build(&original, &png, cancel)?
+                } else {
+                    let mut compiled = original[..meta.payload_offset].to_vec();
+                    compiled.extend(&png);
+                    compiled
+                };
+                let prepared = format!("panorama/images/dmb_sources/{tag}.vtex_c");
+                safety::atomic_write(&inside(content, &prepared)?, &compiled)?;
+                item.prepared_resource = Some(prepared);
+                item.prepared_resource_sha256 = Some(sha(&compiled));
+            } else {
+                item.source_vtex = target.strip_suffix("_c").unwrap_or(&target).into();
+                let descriptor = texture_source(&image_rel, &meta)?;
+                safety::atomic_write(&inside(content, &item.source_vtex)?, descriptor.as_bytes())?;
+                item.descriptor_sha256 = Some(sha(descriptor.as_bytes()));
+            }
+            if safety::digest_with_cancel(source, cancel)? != item.source_sha256 {
+                return Err(fail("Source icon changed during preparation."));
+            }
+            entries.push(item);
+            Ok(())
+        };
+        one().map_err(|e| crate::row_names::of_row(words.kind, &named, e))?;
     }
     Ok(IconReceipt {
         version: 1,

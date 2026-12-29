@@ -3,6 +3,7 @@
 // mod_update.rs and vpk_contents.rs). Nothing here decides a hero or a kind:
 // those come from the backend's path rules. The words come in the interface
 // language and are only drawn (the search also reads the hero column as shown).
+import { EFFECTS_UNREAD } from '../extras/effectTypes';
 import type { InstalledMod, TagsCheck, VpkContents, VpkKind } from '../models';
 import { m, t, tc, tp } from '../i18n';
 import { heroMatches, shownHero } from '../i18n/gameNames';
@@ -225,10 +226,17 @@ export function sharedText(mod: InstalledMod): string | null {
   return tp(shared.length, { one: 'Changes some of the same game files as {count} other files', other: 'Changes some of the same game files as {count} other files' });
 }
 
+/** The part of the note about hero models that could not be read (backend `mod_update`), and its words here. */
+const UNREAD_NOTE = `${EFFECTS_UNREAD}, so its hero models were not all compared with the game's.`;
+export const unreadText = () => t('Some of the game’s files could not be read, for example because the game is being updated, so its hero models were not all compared with the game’s.');
+export const noteText = (mod: InstalledMod) => mod.unread ? mod.note.replace(UNREAD_NOTE, unreadText) : mod.note;
+
 export type StateTone = 'ready' | 'attention' | 'error' | 'neutral';
 export function stateOf(mod: InstalledMod): { label: string; tone: StateTone } {
   if (mod.unreadable) return { label: t('Could not be read'), tone: 'error' };
   if (noteOnly(mod)) return { label: '', tone: 'neutral' };
+  // One known to need an update still does; else nothing is known.
+  if (mod.unread && mod.status !== 'needs_update') return { label: t('Could not be checked'), tone: 'attention' };
   switch (mod.status) {
     case 'up_to_date': return { label: t('Up to date'), tone: 'ready' };
     case 'needs_update': return { label: t('Needs an update for the current game'), tone: 'attention' };

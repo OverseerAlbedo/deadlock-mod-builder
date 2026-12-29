@@ -12,7 +12,7 @@ Other players see the game's own pictures. Map textures never go into a mod
 file: the app applies them on this PC in one map textures file of its own (see
 [Apply map texture changes](#apply-map-texture-changes)).
 
-The first time, the tab is greyed under a notice that says so. Click **Turn on
+The first time, the tab is grayed under a notice that says so. Click **Turn on
 map texture changes** once: the notice is not shown again on this PC
 (**Settings → Show these notices again** shows it once more). A project that
 already has map texture changes opens without the notice and keeps them.
@@ -20,10 +20,10 @@ already has map texture changes opens without the notice and keeps them.
 ## Replace a map picture
 
 1. On **Extras**, open **Map textures**.
-2. Pick a group with the chips: **All**, **Changed only**, **Hideout
-   pictures** or **Match map**. Or search with **Search pictures, rooms or
+2. Pick a group with the buttons above the list: **All**, **Hideout
+   pictures**, **Match map** or **Changed only**. Or search with **Search pictures, rooms or
    districts…**.
-3. Click the entry. The panel on the right shows the game's picture, the
+3. Click the entry. The panel on the left shows the game's picture, the
    frame's shape and where it hangs.
 4. Click **Replace…** and choose a PNG or JPEG picture.
 5. Choose how your picture fills the frame: **Fit** (all of it shows, with
@@ -76,6 +76,10 @@ default…** and **Make a map texture pack…** to give the changes away (see
 >
 > - The map textures file is missing, changed or out of date: Installed mods
 >   says so, and **Apply map texture changes** writes it again.
-> - After a game update that changes a picture sheet, the app leaves that sheet
->   out of its file and its entries are locked; they show the game's own
->   pictures until a version of the app knows the new sheet.
+> - A game update changed a picture sheet: a notice says so. When the app knows
+>   the new sheet, **Apply map texture changes** paints your pictures on it
+>   again. A sheet the app does not know yet is left out of the file and its
+>   entries are locked: its pictures show the game's own until a version of the
+>   app knows it.
+> - An entry says **File not found**: your picture was moved, renamed or
+>   deleted. Put it back or choose it again.

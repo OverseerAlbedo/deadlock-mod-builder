@@ -1,3 +1,5 @@
+#[path = "../../deadlock-preparation/tests/staged_imports/mod.rs"]
+mod staged_imports;
 use deadlock_core::process::{CommandSpec, ProcessResult, ToolExecutor};
 use deadlock_core::{CancellationToken, CoreError, TimingRecorder};
 use deadlock_preview::gltf::{load_packet, load_source_packet};
@@ -362,6 +364,10 @@ impl ToolExecutor for FixtureBlender {
         ] {
             assert!(spec.args.iter().any(|a| a == flag));
         }
+        // Every module of ours that the exporter and its helpers import is staged with them.
+        let script = Path::new(spec.args.iter().find(|a| a.to_string_lossy().ends_with(".py")).unwrap());
+        let modules = Path::new(env!("CARGO_MANIFEST_DIR")).join("../deadlock-preparation/resources/blender");
+        assert_eq!(staged_imports::missing(&staged_imports::staged(script.parent().unwrap()), &modules), [""; 0]);
         let job: Value =
             serde_json::from_slice(&fs::read(Path::new(spec.args.last().unwrap())).unwrap())
                 .unwrap();
@@ -607,6 +613,48 @@ fn a_texture_of_8192_by_8192_is_shown_and_a_larger_one_is_refused() {
         .unwrap_err()
         .to_string();
     assert!(error.contains("Preview texture exceeds 64 megapixels"), "{error}");
+}
+/// Blender itself runs the exporter and writes the scene of a .blend and an
+/// .fbx that it makes here.
+#[test]
+#[ignore = "needs DMB_BLENDER (blender.exe)"]
+fn blender_previews_a_blend_and_an_fbx() {
+    let blender = PathBuf::from(std::env::var("DMB_BLENDER").expect("DMB_BLENDER"));
+    struct Run;
+    impl ToolExecutor for Run {
+        fn run(&self, spec: &CommandSpec) -> deadlock_core::Result<ProcessResult> {
+            let done = std::process::Command::new(&spec.program).args(&spec.args).output().unwrap();
+            assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+            let none = PathBuf::new();
+            Ok(ProcessResult {
+                command_id: "real".into(),
+                code: Some(0),
+                success: true,
+                stdout_path: none.clone(),
+                stderr_path: none.clone(),
+                receipt_path: none,
+                elapsed_ns: 1,
+                stdout_bytes: 0,
+                stderr_bytes: 0,
+                dropped_live_events: 0,
+            })
+        }
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let make = temp.path().join("make.py");
+    fs::write(&make, "import bpy, sys\nblend, fbx = sys.argv[-2:]\nbpy.ops.wm.save_as_mainfile(filepath=blend)\nbpy.ops.export_scene.fbx(filepath=fbx)\n").unwrap();
+    let models = [temp.path().join("cube.blend"), temp.path().join("cube.fbx")];
+    let made = std::process::Command::new(&blender)
+        .args(["--background", "--factory-startup", "--python-exit-code", "1", "--python"])
+        .arg(&make).arg("--").args(&models).output().unwrap();
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    for model in models {
+        let bytes = load_source_packet(&model, &blender, temp.path(), &Run, &CancellationToken::default(), &TimingRecorder::new("real")).unwrap();
+        let (meta, glb) = parts(&bytes);
+        println!("{}: {} mesh, {} bytes of scene", model.file_name().unwrap().to_str().unwrap(), meta["mesh_count"], glb.len());
+        assert_eq!(meta["mesh_count"], 1, "{meta}");
+        assert_eq!(glb_json(glb)["asset"]["version"], "2.0");
+    }
 }
 /// A real export (for example from Blender) in `DMB_GLTF_PREVIEW`, read
 /// through the preview reader; prints what it found.

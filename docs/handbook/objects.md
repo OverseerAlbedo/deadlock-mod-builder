@@ -10,6 +10,8 @@ it moves and what it hits stay the game's.
 ## Replace an object
 
 1. On **Extras**, open **Objects**. The hero's objects are read from the game.
+   The 3D view is on the left and the list beside it; the details of the chosen
+   object are on the right, or below them in a narrower window.
 2. Click an object in the list. Its kind is under its name, for example
    "Simple object" or "Animated object".
 3. Click **Show this object** to see it in 3D.
@@ -32,7 +34,7 @@ For an animated object, choose **How your model moves**:
 - **By parts**: each separate object of your file follows a moving part. Pick
   which in **Follows**.
 
-Play the object's animation with **Play** and the **Time** slider.
+Play the object's animation with **Play** and the time slider beside it.
 
 ## Doorman's reload door
 
@@ -68,6 +70,11 @@ from it, also after a change by hand.
   changes for them too.
 - Plain shapes many heroes share are never listed.
 - **Include in build** pauses one object.
+- An object's row can ask for you. **Prepare again**: your file, or a picture it
+  uses, changed since the app prepared it; click **Prepare it again** in the
+  details. **File not found**: your file, or a file it needs, was moved, renamed
+  or deleted; put it back or click **Change file…**. **Needs attention**: the
+  details give the reason.
 
 > **If it goes wrong**
 >

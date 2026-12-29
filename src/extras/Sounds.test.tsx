@@ -246,7 +246,7 @@ describe("Extras → Sounds", () => {
     const start = { ...initial, customization: { ...initial.customization, audio: [{ enabled: true, target: soundCatalog[6].target, silence: true }] } } as Project;
     render(<ExtrasWorkspace project={start} update={vi.fn()} disabled={false} catalog={catalog} fail={vi.fn()} reviewBuild={vi.fn()} />);
     expect(screen.getByText("1 change")).toBeVisible();
-    expect(screen.getByRole("tab", { name: /Sounds/ }).querySelector("i[title='Contains replacements']")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Sounds/ }).querySelector(".studio-place-value[title='Contains replacements']")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Build & install/ })).toBeEnabled();
     cleanup();
     openSounds(start);

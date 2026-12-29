@@ -6,7 +6,7 @@ import type { EarlierLegWay, PreparationAnalysis } from './models';
 import type { Project } from '../models';
 import sourceFixture from '../../src-tauri/crates/deadlock-preparation/tests/fixtures/reference.json';
 import projectFixture from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
-const native=vi.hoisted(()=>({preparationEarlierLegWay:vi.fn(),preparationInspect:vi.fn(),preparationResume:vi.fn(),preparationSuggest:vi.fn(),preparationReview:vi.fn(),preparationConvert:vi.fn(),preparationAccept:vi.fn(),preparationSaveMappingPreset:vi.fn(),preparationWeaponPreview:vi.fn(),validateAssetPath:vi.fn()}));
+const native=vi.hoisted(()=>({preparationHandoffCheck:vi.fn(),preparationEarlierLegWay:vi.fn(),preparationInspect:vi.fn(),preparationResume:vi.fn(),preparationSuggest:vi.fn(),preparationReview:vi.fn(),preparationConvert:vi.fn(),preparationAccept:vi.fn(),preparationSaveMappingPreset:vi.fn(),preparationWeaponPreview:vi.fn(),validateAssetPath:vi.fn()}));
 vi.mock('../api',async original=>({...await original<typeof import('../api')>(),api:native}));
 import { earlierLines, useEarlierVersion } from './earlierVersion';
 
@@ -69,6 +69,37 @@ describe('A model prepared with an earlier version of the app',()=>{
     expect(next).toHaveBeenCalledOnce();
     await waitFor(()=>expect(screen.queryByTitle('dot')).toBeNull());
     expect(screen.queryByRole('status',{name:'Your model was prepared with an earlier version of the app.'})).toBeNull();
+  });
+  it('is one card with the reason where the build refuses the model too, and its button resolves both',async()=>{
+    live();const says={value:'The moving-part choices changed since this model was prepared. Open Prepare model and click Prepare model again before building.'};
+    native.preparationHandoffCheck.mockImplementation(async(project:Project)=>project.preparation_report===output.report?{state:'passes'}:{state:'refused',error:{kind:'validation',message:says.value,details:says.value}});
+    native.preparationResume.mockImplementation(async(project:Project)=>({analysis,result:{...output,dmx:project.dmx,report:project.preparation_report}}));
+    const view=render(<Live next={vi.fn()}/>);
+    const card=(await screen.findByText('Your choices changed since this model was prepared')).closest('section')!;
+    expect(document.querySelectorAll('.prep-done')).toHaveLength(1);expect(card.querySelector('.prep-earlier-badge')).toHaveTextContent('Earlier version');
+    expect(card.querySelector('.hint')!.textContent).toBe('The moving parts changed. An earlier version of the app made it, so the new one also gets the improvements since then.');
+    expect(card).not.toHaveTextContent(/still works|Continue|Keep it as it is/);
+    // With the preparation open the bar says both, and no card offers to continue.
+    fireEvent.click(screen.getByRole('button',{name:'Change the preparation'}));
+    await vi.waitFor(()=>expect(document.querySelector('.studio-action-bar')).toHaveTextContent('An earlier version of the app made it'));
+    expect(document.querySelector('.prep-done')).toBeNull();expect(screen.queryByRole('button',{name:/Continue/})).toBeNull();
+    fireEvent.click(document.querySelector<HTMLElement>('.studio-action-bar .prep-primary')!);
+    await waitFor(()=>expect(native.preparationAccept).toHaveBeenCalledOnce());await waitFor(()=>expect(screen.queryByTitle('dot')).toBeNull());
+    view.unmount();cleanup();
+    // Another reason: the reason and the earlier version, in two sentences.
+    live();says.value='The hero changed since this model was checked and prepared. On Prepare model, click Load and check only (under Model file & orientation), then click Prepare model.';
+    render(<Live/>);const other=(await screen.findByText('This model has to be prepared again')).closest('section')!;
+    expect(other.querySelector('.hint')!.textContent).toBe('The hero changed since this model was prepared. An earlier version of the app made it, so the new one also gets the improvements since then.');
+    expect(other.querySelector('.prep-primary')).toHaveTextContent('Prepare automatically');
+  });
+  it('tells on its card too that the user\'s own model file has changed since',async()=>{
+    live();native.preparationHandoffCheck.mockResolvedValue({state:'passes',own_model_file_changed:'D:\\models\\hero.blend'});render(<Live/>);
+    const line=await screen.findByText('Your model file hero.blend has changed since this model was prepared.');expect(line.closest('section')).toHaveClass('prep-earlier');
+    expect(document.querySelectorAll('.prep-done')).toHaveLength(1);expect([...line.closest('section')!.querySelectorAll('button')].map(button=>button.textContent)).toContain('Load and check only');
+  });
+  it('tells there of changed images the same way',async()=>{
+    live();native.preparationHandoffCheck.mockResolvedValue({state:'passes',own_images_changed:{files:['D:\\models\\tex\\hood.png'],count:1}});render(<Live/>);
+    const line=await screen.findByText('1 image file of your model has changed since this model was prepared: hood.png.');expect(line.closest('section')).toHaveClass('prep-earlier');expect([...line.closest('section')!.querySelectorAll('button')].map(button=>button.textContent)).toContain('Load and check only');
   });
   it('keeps the card and the dot when the preparation stops at a question or fails',async()=>{
     live();native.preparationReview.mockResolvedValue([{tab:'Mapping',message:'Map weighted source bone mixamorig:Hips.'}]);

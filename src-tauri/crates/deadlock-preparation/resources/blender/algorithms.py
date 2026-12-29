@@ -6,6 +6,7 @@ Coordinates passed to these functions are world-space, Z-up.
 import re
 import math
 import numpy as np
+from refusals import Refused
 
 ALIASES = {
  'pelvis': ('hips','pelvis','hip'), 'spine': ('spine','spine1','spine01','abdomen','abdomenlower','waist'),
@@ -142,36 +143,36 @@ def normalize_weights(rows, mapping, targets, limit=4):
 def estimate_landmarks(vertices):
     p=np.array(vertices,dtype=float)
     if p.ndim!=2 or p.shape[1]!=3 or len(p)<30 or not np.isfinite(p).all():
-        raise ValueError('Unsupported: too little valid humanoid geometry.')
+        raise Refused('Unsupported: too little valid humanoid geometry.')
     lo,hi=p.min(axis=0),p.max(axis=0);size=hi-lo;h=size[2]
     if h<=0 or not .22<size[0]/h<1.6 or size[1]/h>.65:
-        raise ValueError('Unsupported: expected an upright conventional T/A-pose humanoid. Review orientation.')
+        raise Refused('Unsupported: expected an upright conventional T/A-pose humanoid. Review orientation.')
     center=(lo+hi)*.5
     q=(p-center)/h;z=(p[:,2]-lo[2])/h
     head=p[z>.88];legs=p[(z>.12)&(z<.4)]
     if len(head)<3 or len(legs)<6 or np.ptp(head[:,0])>.4*h:
-        raise ValueError('Unsupported: cannot isolate one head and two legs.')
+        raise Refused('Unsupported: cannot isolate one head and two legs.')
     # Two separated occupied leg intervals, not a single arbitrary box/column.
     x=np.sort(legs[:,0]);gaps=np.diff(x);gap=int(np.argmax(gaps))
     if gaps[gap]<h*.025 or not 1<gap<len(x)-3:
-        raise ValueError('Unsupported: two separated legs were not identified.')
+        raise Refused('Unsupported: two separated legs were not identified.')
     landmarks={'pelvis':[center[0],center[1],lo[2]+.51*h], 'spine':[center[0],center[1],lo[2]+.61*h],
                'chest':[center[0],center[1],lo[2]+.73*h], 'neck':[center[0],center[1],lo[2]+.85*h],
                'head':np.mean(head,axis=0).tolist()}
     for side,sign in [('L',1),('R',-1)]:
         arm=p[(sign*(p[:,0]-center[0])>.19*h)&(z>.48)&(z<.86)]
         leg=legs[sign*(legs[:,0]-center[0])>0]
-        if len(arm)<3 or len(leg)<3:raise ValueError('Unsupported: missing arm or leg on '+side)
+        if len(arm)<3 or len(leg)<3:raise Refused('Unsupported: missing arm or leg on '+side)
         wrist=arm[np.argmax(sign*(arm[:,0]-center[0]))]
         shoulder=np.array([center[0]+sign*.14*h,center[1],lo[2]+.77*h])
-        if abs(wrist[0]-shoulder[0])<h*.13:raise ValueError('Needs review: arms must be separated from the torso.')
+        if abs(wrist[0]-shoulder[0])<h*.13:raise Refused('Needs review: arms must be separated from the torso.')
         hip=np.array([np.mean(leg[:,0]),center[1],lo[2]+.50*h])
         ankle=np.array([np.mean(leg[:,0]),center[1],lo[2]+.07*h])
         for role,point in [('upperarm',shoulder),('forearm',(shoulder+wrist)/2),('hand',wrist),
                            ('thigh',hip),('shin',(hip+ankle)/2),('foot',ankle)]:
             landmarks[role+'_'+side]=point.tolist()
     left=sum(q[:,0]>.04);right=sum(q[:,0]<-.04)
-    if min(left,right)/max(left,right)<.55:raise ValueError('Unsupported: strong asymmetry or multiple characters; review in Blender.')
+    if min(left,right)/max(left,right)<.55:raise Refused('Unsupported: strong asymmetry or multiple characters; review in Blender.')
     return {'landmarks':landmarks,'bounds':[lo.tolist(),hi.tolist()], 'status':'Needs Review',
             'explanation':'Cross-section estimates for upright T/A poses. Confirm every landmark in Blender; no automatic anatomical certainty.'}
 

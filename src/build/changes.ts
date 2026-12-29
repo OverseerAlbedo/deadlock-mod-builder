@@ -20,9 +20,9 @@ const TOP: Record<string, string> = {
   source_overlay: m('Source overlay'), material_mapping: m('Material mapping'), material_remap: m('Material mapping'), skeleton_reference: m('Skeleton reference'),
 };
 const PREPARATION: Record<string, string> = {
-  fit_mode: m('Model fitting'), fit_arm_joints: m('Model fitting'), fit_own_arms: m('Model fitting'), fit_finger_curl: m('Finger bend'), fit_finger_joints: m('Finger joints'), fit_foot_turn: m('Foot direction'), fit_floor: m('Feet on the floor'), fit_leg_joints: m('Leg joints'),
+  fit_mode: m('Model fitting'), fit_arm_joints: m('Model fitting'), fit_own_arms: m('Model fitting'), fit_finger_curl: m('Finger bend'), fit_finger_joints: m('Finger joints'), fit_foot_turn: m('Foot direction'), fit_floor: m('Feet on the floor'), fit_leg_joints: m('Leg joints'), fit_character_size: m('Character size'),
   fit_hip_helpers: m('Smoother hips'), fit_hip_blend: m('Smoother hips'), fit_hip_push: m('Smoother hips'), arm_skinning: m('Arm skinning'),
-  weapon: m('Gun choice'), weapon_source: m('Gun file'), physics_roots: m('Moving parts kept'), physics_kinds: m('Moving part types'),
+  source_rotation: m('Model orientation'), weapon: m('Gun choice'), weapon_source: m('Gun file'), physics_roots: m('Moving parts kept'), physics_kinds: m('Moving part types'),
   breast_motion: m('Breast bones'), butt_motion: m('Butt bones'), mapping: m('Joint matches'), mapping_anchors: m('Joint matches'),
   source_roles: m('Joint matches'), target_roles: m('Joint matches'), scene: m('Scene objects'), shape_key_mode: m('Shape keys'),
 };
@@ -98,6 +98,12 @@ export function changesSince(before: Project, now: Project): string[] {
 
 export function loadBuildRecord(id: string): BuildRecord | null {
   try { const raw = localStorage.getItem(key(id)); return raw ? JSON.parse(raw) as BuildRecord : null; } catch { return null; }
+}
+/** Whether the last build of this project made a VPK of it as it is now, in this session or an earlier one: what the
+ * page's "Nothing changed." says. Null when no build is kept. */
+export function builtAsItIs(project: Project): boolean | null {
+  const record = loadBuildRecord(project.id);
+  return record && record.project.build_vpk && !changesSince(record.project, project).length;
 }
 export function saveBuildRecord(project: Project, time = new Date().toISOString()) {
   try { localStorage.setItem(key(project.id), JSON.stringify({ time, project } satisfies BuildRecord)); } catch { /* Browser storage can be unavailable; the list is a convenience. */ }

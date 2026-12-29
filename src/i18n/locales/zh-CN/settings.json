@@ -511,5 +511,15 @@
   "Show these notices again": "重新显示这些提示",
   "The notices before changes for all your mods were accepted on this PC.": "对你所有模组生效的更改之前的提示已在这台电脑上接受。",
   "The notices before changes for every hero and for all your mods were accepted on this PC.": "对所有英雄和所有模组生效的更改之前的提示已在这台电脑上接受。",
-  "The notice before changes for every hero was accepted on this PC.": "对所有英雄生效的更改之前的提示已在这台电脑上接受。"
+  "The notice before changes for every hero was accepted on this PC.": "对所有英雄生效的更改之前的提示已在这台电脑上接受。",
+  "App volume": "应用音量",
+  "Only how loud this app plays sounds, such as a sound you listen to in Extras → Sounds. The sounds of your mod keep their own loudness, and the game is not changed.": "只调节本应用播放声音的音量，例如在“附加内容 → 声音”中试听的声音。你的模组中的声音保持各自的响度，游戏本身不受影响。",
+  "To hear a voice line from the game, set the Deadlock game archive in Settings → Folders and tools.": "要试听游戏中的一句语音，请在“设置 → 文件夹与工具”中设置 Deadlock 游戏资源包。",
+  "The voice line could not be read from the game. Check the Deadlock game archive in Settings → Folders and tools.": "无法从游戏中读取这句语音。请检查“设置 → 文件夹与工具”中的 Deadlock 游戏资源包。",
+  "Play a voice line": "播放一句语音",
+  "Stop": "停止",
+  "Every build needs these": "每次构建都需要",
+  "Needed to prepare Blender, FBX, glTF and MMD models": "准备 Blender、FBX、glTF 和 MMD 模型时需要",
+  "Defaults for new work": "新工作的默认值",
+  "The same choice as the Explanations box in each page’s head: Full or Short. Errors, warnings and notes always show.": "与每个页面标题处的“说明”框是同一个选择：完整或简短。错误、警告和提示始终显示。"
 }

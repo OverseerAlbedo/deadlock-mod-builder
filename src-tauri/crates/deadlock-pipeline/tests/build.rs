@@ -465,6 +465,38 @@ fn existing_package_rejects_new_current_game_even_when_skeleton_and_cloth_match(
     );
     assert_eq!(fs::read(target(&s, &p)).unwrap(), b"PREVIOUS ADDON");
 }
+/// An install reads the archive of the Deadlock installation, whatever the field of the game archive holds; the message names that one.
+#[test]
+fn an_install_names_the_archive_of_the_installation_when_it_cannot_be_read() {
+    for same in [true, false] {
+        let temp = tempfile::tempdir().unwrap();
+        let (mut s, mut p) = setup(temp.path());
+        p.install = false;
+        let installed = PathBuf::from(&s.pak);
+        if !same {
+            let other = temp.path().join("other/pak01_dir.vpk");
+            write(&other, fs::read(&installed).unwrap());
+            s.pak = other.display().to_string();
+        }
+        let token = CancellationToken::new();
+        let clock = TimingRecorder::new("unreadable-installation");
+        let runner = CompilerAndReader::new(temp.path(), &s, &p, &token);
+        let reader = reader();
+        let service = service(&s, &runner, &token, &clock, &reader);
+        let output = service.build(&mut p, false, false).unwrap().vpk.unwrap();
+        write(&installed, b"this is no archive, only a text");
+        let error = service.install(&mut p, &output, true).unwrap_err().to_string();
+        assert!(error.contains("Could not read the game's own archive in the Deadlock installation\n") && error.contains("Not a supported VPK v1/v2 archive."), "{same}: {error}");
+        assert!(!target(&s, &p).exists());
+        if !same {
+            // The other way round the field's archive is the one that cannot be read, and an install does not need it.
+            fs::copy(&s.pak, &installed).unwrap();
+            write(Path::new(&s.pak), b"this is no archive, only a text");
+            service.install(&mut p, &output, true).unwrap();
+            assert!(target(&s, &p).is_file());
+        }
+    }
+}
 #[test]
 fn corrupt_package_cannot_replace_existing_addon() {
     let temp = tempfile::tempdir().unwrap();
@@ -561,4 +593,123 @@ fn source_only_diagnostic_compile_checks_ag2_without_publishing() {
         .unwrap()
         .join("output/pak18_dir.vpk")
         .exists());
+}
+/// The project as one the app prepared with the gun choice `weapon`: its model file with the conversion's record.
+fn prepared_with_gun(root: &Path, p: &mut Project, weapon: serde_json::Value) {
+    let options = serde_json::json!({"weapon": weapon});
+    let record = serde_json::json!({
+        "status": "ok", "meshes": [], "materials": {}, "warnings": [], "blend": "", "target": [],
+        "rest_alignment": {"policy": deadlock_preparation::service::REST_POLICY},
+        "weapon": {"policy": deadlock_preparation::weapon::POLICY, "meshes": ["cape"], "objects": weapon["objects"], "action": "replace", "skin": "rigid"},
+        "export_validation": {"target_scale_audit": {
+            "policy": deadlock_skeleton::transforms::SCALE_POLICY, "bone_count": 0, "local_scale_tolerance": 0.0, "world_scale_tolerance": 0.0,
+            "world_joint_tolerance_mm": 0.0, "max_local_scale_delta": 0.0, "max_world_scale_delta": 0.0, "max_world_joint_delta_mm": 0.0,
+            "max_omitted_scale_world_joint_drift_mm": 0.0, "max_omitted_scale_world_scale_drift": 0.0, "approximated_bones": 0, "scaled_bones": 0,
+            "bones": [], "original_skeleton_modified": false, "exact_scale_preservation": true, "world_inverse_bind_consistent": true, "native_compiler_validated": false}},
+        "target_model": p.original_model, "target_sha256": "", "analysis_path": "../analysis.json", "options": options,
+        "dmx_sha256": safety::digest(Path::new(&p.dmx)).unwrap(),
+        "blender_operation_completed": true, "native_compiler_validated": false, "in_game_validated": false, "clothing_selection": null,
+    });
+    let report = root.join("prepared/preparation-report.json");
+    write(&report, serde_json::to_vec(&record).unwrap());
+    p.preparation_report = report.display().to_string();
+    p.preparation_options = serde_json::from_value(options).unwrap();
+    p.model_input_mode = deadlock_project::ModelInputMode::RiggedHumanoid;
+}
+/// An attached prop that no part of the hero shows: Analyze finishes and names its mesh, so that Mesh mapping can show it,
+/// and the build says which mesh it waits for.
+#[test]
+fn an_attached_prop_no_part_shows_waits_for_the_mapping_and_stops_the_build() {
+    let temp = tempfile::tempdir().unwrap();
+    let (s, mut p) = setup(temp.path());
+    prepared_with_gun(temp.path(), &mut p, serde_json::json!({"enabled": true, "action": "replace", "objects": ["Gun_A"]}));
+    let file = temp.path().join("hat.glb");
+    write(&file, b"a hat");
+    let prop = serde_json::json!({"enabled": true, "source": file, "bone": "root", "translation": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": 1.0});
+    let mut recorded = prop.clone();
+    recorded["source_files"] = serde_json::json!([{"relative": "", "sha256": safety::digest(&file).unwrap()}]);
+    let mut record: serde_json::Value = serde_json::from_slice(&fs::read(&p.preparation_report).unwrap()).unwrap();
+    record["geometry_customization"] = serde_json::json!({"props": [{"selection": recorded, "source": "", "source_sha256": "", "analysis": {
+        "armatures": 0, "bones": [], "vertices": 0, "bounds": [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]], "meshes": [], "morphs": [], "weighted_bones": [],
+        "suggested_mode": "rigged_humanoid", "humanoid": null}}], "face": null});
+    record["attached_prop_meshes"] = serde_json::json!(["cape"]);
+    write(Path::new(&p.preparation_report), serde_json::to_vec(&record).unwrap());
+    p.customization = serde_json::from_value(serde_json::json!({"enabled": true, "equipment": {"enabled": true, "props": [prop]}})).unwrap();
+    let token = CancellationToken::new();
+    let clock = TimingRecorder::new("prop-mapping");
+    let runner = CompilerAndReader::new(temp.path(), &s, &p, &token);
+    let reader = reader();
+    let service = service(&s, &runner, &token, &clock, &reader);
+    let shown = service.model.inspect(&mut p.clone()).unwrap();
+    assert_eq!((shown.attached_props, shown.attached_props_left_out), (vec!["cape".to_owned()], vec![]));
+    p.meshes.insert("cape".into(), MeshMapping::One("@keep".into()));
+    let left_out = service.model.inspect(&mut p.clone()).unwrap();
+    assert_eq!((left_out.attached_props_left_out, left_out.needs_review), (vec!["cape".to_owned()], true));
+    let refusal = service.build(&mut p, false, false).unwrap_err().to_string();
+    assert!(refusal.ends_with("Map prepared attached prop mesh before building: cape"), "{refusal}");
+    assert_eq!(runner.models.load(Ordering::SeqCst), 0, "nothing is compiled");
+}
+/// Every file under `root` with its SHA-256.
+fn files_of(root: &Path) -> BTreeMap<PathBuf, String> {
+    let (mut found, mut folders) = (BTreeMap::new(), vec![root.to_path_buf()]);
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() { folders.push(path); } else { found.insert(path.clone(), safety::digest(&path).unwrap()); }
+        }
+    }
+    found
+}
+#[test]
+fn a_build_stops_before_any_work_when_the_gun_changed_after_the_model_was_prepared() {
+    let temp = tempfile::tempdir().unwrap();
+    let (s, mut p) = setup(temp.path());
+    prepared_with_gun(temp.path(), &mut p, serde_json::json!({"enabled": true, "action": "replace", "objects": ["Gun_A"], "offset": [1, 0, 0]}));
+    let token = CancellationToken::new();
+    let clock = TimingRecorder::new("changed-gun");
+    let runner = CompilerAndReader::new(temp.path(), &s, &p, &token);
+    let reader = reader();
+    let service = service(&s, &runner, &token, &clock, &reader);
+    let before = files_of(temp.path());
+    for (key, value, sentence) in [
+        ("offset", serde_json::json!([2, 0, 0]), "The gun's placement changed since this model was prepared."),
+        ("fit", serde_json::json!("keep_size"), "The gun choices changed since this model was prepared."),
+    ] {
+        let mut changed = p.clone();
+        changed.preparation_options.values.get_mut("weapon").unwrap()[key] = value;
+        let refusal = service.build(&mut changed, false, false).unwrap_err().to_string();
+        assert!(refusal.contains(sentence), "{refusal}");
+        assert_eq!(files_of(temp.path()), before, "no file is written, and the workspace lock is gone");
+    }
+    assert_eq!([&runner.materials, &runner.models, &runner.readers].map(|count| count.load(Ordering::SeqCst)), [0; 3], "no tool is started");
+}
+#[test]
+fn a_build_stops_before_any_work_when_an_object_was_set_aside_after_the_model_was_prepared() {
+    let temp = tempfile::tempdir().unwrap();
+    let (s, mut p) = setup(temp.path());
+    prepared_with_gun(temp.path(), &mut p, serde_json::json!({"enabled": true, "action": "replace", "objects": ["Gun_A"]}));
+    let token = CancellationToken::new();
+    let clock = TimingRecorder::new("changed-scene");
+    let runner = CompilerAndReader::new(temp.path(), &s, &p, &token);
+    let reader = reader();
+    let before = files_of(temp.path());
+    // The record holds no scene choice: nothing was set aside.
+    p.preparation_options.values.insert("scene".into(), serde_json::json!({"exclude": ["Hat"]}));
+    let refusal = service(&s, &runner, &token, &clock, &reader).build(&mut p, false, false).unwrap_err().to_string();
+    assert!(refusal.contains(deadlock_preparation::choices::SCENE_CHANGED), "{refusal}");
+    assert_eq!(files_of(temp.path()), before, "no file is written, and the workspace lock is gone");
+    assert_eq!([&runner.materials, &runner.models, &runner.readers].map(|count| count.load(Ordering::SeqCst)), [0; 3], "no tool is started");
+}
+#[test]
+fn a_build_goes_on_when_the_gun_is_where_the_conversion_put_it() {
+    let temp = tempfile::tempdir().unwrap();
+    let (s, mut p) = setup(temp.path());
+    prepared_with_gun(temp.path(), &mut p, serde_json::json!({"enabled": true, "action": "replace", "objects": ["Gun_A"], "offset": [1, 0, 0]}));
+    let token = CancellationToken::new();
+    let clock = TimingRecorder::new("same-gun");
+    let runner = CompilerAndReader::new(temp.path(), &s, &p, &token);
+    let reader = reader();
+    let result = service(&s, &runner, &token, &clock, &reader).build(&mut p, false, false).unwrap();
+    assert!(result.compiled && result.vpk.is_some_and(|package| package.is_file()));
+    assert_eq!(runner.models.load(Ordering::SeqCst), 1);
 }

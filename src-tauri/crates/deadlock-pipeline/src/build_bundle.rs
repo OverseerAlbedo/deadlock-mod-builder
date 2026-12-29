@@ -43,7 +43,7 @@ impl BundleMemberBuilder for BuildService<'_> {
                 if project.customization.model_enabled() {
                     return Err(invalid("Form lacks authoritative original model evidence."));
                 }
-                let original = Vpk::open(&self.model.settings.pak).map_err(vpk_error)?;
+                let original = deadlock_components::unread::open_game(&self.model.settings.pak)?;
                 crate::inspect::hash(
                     &original
                         .read(&deadlock_components::compiled(&project.original_model)?)

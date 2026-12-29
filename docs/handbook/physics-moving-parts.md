@@ -17,8 +17,8 @@ Each row is one part, with:
 - **Part type**: what kind of part it is;
 - **Movement**: how it moves.
 
-**Show moving parts** shows all, only the ones you changed, or the ones that
-are not simulated. **Find a part…** searches by name.
+The boxes **All**, **Changed** and **Not simulated** above the list choose which
+parts it shows. **Find a part…** searches by name.
 
 ## Leave out one bone
 
@@ -47,6 +47,7 @@ ignores it.
 | **Ear** | animal ears |
 | **Cloth** | skirt panels, coat tails, short cloth |
 | **Long skirt** | long skirts, and capes and cloaks that hang from the chest |
+| **Sheet (cloth of many bones)** | cloth made of many bones side by side, which swings as one piece |
 | **Accessory** | small things that dangle |
 | **Breast (gentle spring)** | breast bones; they move only with **Breast motion** on (Fine-tune), and stay still while it is off |
 | **Butt (small bounce)** | butt bones |

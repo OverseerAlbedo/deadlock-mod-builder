@@ -4,7 +4,7 @@ import { WeaponModels, weaponLike } from './WeaponModels';
 import type { Project } from '../models';
 import projectFixture from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 
-const native=vi.hoisted(()=>({discoverWeaponModels:vi.fn(),newProject:vi.fn(),selectHero:vi.fn(),saveProject:vi.fn(),save:vi.fn(),validateAssetPath:vi.fn()}));
+const native=vi.hoisted(()=>({discoverWeaponModels:vi.fn(),newProject:vi.fn(),selectHero:vi.fn(),saveProject:vi.fn(),save:vi.fn(),validateAssetPath:vi.fn(),preparationHandoffCheck:vi.fn()}));
 vi.mock('../api',async original=>({...await original<typeof import('../api')>(),api:native}));
 vi.mock('@tauri-apps/plugin-dialog',()=>({open:vi.fn(),save:native.save}));
 const parent={...projectFixture.cases[0].expected,name:'sample',original_model:'models/heroes_wip/test/test.vmdl',preparation_source:'C:\\sample.blend',vpk_number:21,
@@ -42,6 +42,14 @@ describe('Separate weapon models',()=>{
     native.save.mockResolvedValue('C:\\mods\\sample_weapon.dmb.json');
     native.saveProject.mockImplementation(async(path:string,project:Project)=>({path,project}));
   }
+  it.each([['the character\'s own turn before the recorded one',{source_rotation:[0,0,45]},[0,0,90],[0,0,45]],['the turn that the record of the prepared model tells',{},[0,0,90],[0,0,90]],['zeros that the project holds',{source_rotation:[0,0,0]},[0,0,90],[0,0,0]],['no turn where the record tells zeros',{},[0,0,0],undefined],['no turn where the record tells none',{},undefined,undefined],
+    ['no turn of the character for a gun file',{source_rotation:[0,0,45],weapon_source:'C:\\guns\\pistol.blend'},[0,0,90],undefined],['no turn that the record tells for a gun file',{weapon_source:'C:\\guns\\pistol.blend'},[0,0,90],undefined]] as [string,object,number[]|undefined,number[]|undefined][])('gives the weapon project %s',async(_,options,told,stored)=>{
+    mockCreation();native.preparationHandoffCheck.mockResolvedValue({state:'passes',...(told?{asked_turn:told}:{})});const change=vi.fn(),fail=vi.fn();
+    render(<WeaponModels project={{...parent,preparation_report:'C:\\made\\report.json',preparation_options:{...parent.preparation_options,...options}} as unknown as Project} variants={[]} change={change} disabled={false} fail={fail}/>);
+    fireEvent.click(screen.getByText('Weapon model (0)'));fireEvent.change(screen.getByPlaceholderText('models/…/weapon.vmdl'),{target:{value:'models/heroes_wip/test/test_gun.vmdl'}});fireEvent.click(screen.getByRole('button',{name:'Create weapon project'}));await vi.waitFor(()=>expect(change).toHaveBeenCalled());
+    expect(fail).not.toHaveBeenCalled();expect((native.saveProject.mock.calls[0][1] as Project).preparation_options.source_rotation).toEqual(stored);
+    if('weapon_source' in options)expect(native.preparationHandoffCheck).not.toHaveBeenCalled();
+  });
   it('uses a separate gun file as the weapon project source when chosen',async()=>{
     mockCreation();
     native.validateAssetPath.mockImplementation(async(path:string)=>path);

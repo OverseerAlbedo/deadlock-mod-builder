@@ -4,9 +4,9 @@ import reference from '../src-tauri/crates/deadlock-project/tests/fixtures/refer
 import type { AnalysisResult, Project, Settings, TimingReport } from './models';
 
 const mocks = vi.hoisted(() => ({
-  sessionRecovery:vi.fn(),dismissRecovery:vi.fn(),restoreAutosave:vi.fn(),autosaveProject:vi.fn(),clearAutosaves:vi.fn(),testSetup:vi.fn(),prebuildWarnings:vi.fn(),checkSettingFields:vi.fn(),heroProportions:vi.fn(),operationDurations:vi.fn(),buildProject:vi.fn(),  inspectProject:vi.fn(),analyzeMaterials:vi.fn(),importSourcePackage:vi.fn(),detectSettings:vi.fn(),setupStatus:vi.fn(),settings:vi.fn(),saveSettings:vi.fn(),newProject:vi.fn(),openProject:vi.fn(),preparationEarlierLegWay:vi.fn(),saveProject:vi.fn(),saveProjectAs:vi.fn(),analyze:vi.fn(),cancel:vi.fn(),latestTimings:vi.fn(),timings:vi.fn(),logs:vi.fn(),logText:vi.fn(),saveLog:vi.fn(),
+  sessionRecovery:vi.fn(),dismissRecovery:vi.fn(),restoreAutosave:vi.fn(),autosaveProject:vi.fn(),clearAutosaves:vi.fn(),testSetup:vi.fn(),prebuildWarnings:vi.fn(),checkSettingFields:vi.fn(),heroProportions:vi.fn(),operationDurations:vi.fn(),buildProject:vi.fn(),  inspectProject:vi.fn(),analyzeMaterials:vi.fn(),importSourcePackage:vi.fn(),detectSettings:vi.fn(),setupStatus:vi.fn(),settings:vi.fn(),saveSettings:vi.fn(),newProject:vi.fn(),openProject:vi.fn(),preparationEarlierLegWay:vi.fn(),preparationHandoffCheck:vi.fn(),saveProject:vi.fn(),saveProjectAs:vi.fn(),analyze:vi.fn(),cancel:vi.fn(),latestTimings:vi.fn(),timings:vi.fn(),logs:vi.fn(),logText:vi.fn(),saveLog:vi.fn(),
   invoke:vi.fn(),setTheme:vi.fn(),open:vi.fn(),save:vi.fn(),ask:vi.fn(),drop:vi.fn(),close:vi.fn(),desktop:true,
-  discoverExtras:vi.fn(),preview:vi.fn(),previewExtra:vi.fn(),validateAssetPath:vi.fn(),scanInstalledMods:vi.fn(),checkHeroTags:vi.fn(),rebuildHeroTags:vi.fn(),
+  discoverExtras:vi.fn(),nameAreaState:vi.fn(),preview:vi.fn(),previewExtra:vi.fn(),validateAssetPath:vi.fn(),scanInstalledMods:vi.fn(),checkHeroTags:vi.fn(),rebuildHeroTags:vi.fn(),
 }));
 vi.mock('./api', async original => ({...await original<typeof import('./api')>(),isDesktop:() => mocks.desktop,api:mocks}));
 vi.mock('@tauri-apps/plugin-dialog', () => ({open:mocks.open,save:mocks.save,ask:mocks.ask}));
@@ -19,6 +19,7 @@ vi.mock('@tauri-apps/api/window', () => ({getCurrentWindow:() => ({onDragDropEve
 import { App, AUTOSAVE_MS } from './App';
 import { inspected, reviewedProject } from './build/testFixtures';
 import { version as APP_VERSION } from '../package.json';
+import { saveBuildRecord } from './build/changes';
 import { resetHeroTags } from './build/heroTagsCheck';
 import { refreshTextures, TextureStore } from './preview/textures';
 
@@ -27,7 +28,7 @@ const settings: Settings = {steam:'',deadlock:'',pak:'',csdk:'',resourcecompiler
 const timings: TimingReport = {schema_version:1,operation:'DMX analysis',run_id:'test',started_utc:'2026-10-06T00:00:00Z',finished_utc:'2026-10-06T00:00:01Z',status:'succeeded',total_ns:1e9,steps:[],events:[]};
 const analyzed: AnalysisResult = {summary:{path:'C:\\Models\\模型.dmx',encoding:'binary 9',format:'model',format_version:22,meshes:[{name:'body',element:1,vertices:100,indexed_vertices:300,weight_values:400,joint_index_values:400,has_skin_weights:true,vertex_attributes:[]}],materials:['body'],material_identities:[],bones:['root'],elements:10},timings};
 beforeEach(() => {
-  vi.clearAllMocks(); mocks.desktop = true; resetHeroTags(); mocks.checkHeroTags.mockReset();
+  vi.clearAllMocks(); mocks.desktop = true; localStorage.removeItem('dmb.declinedAutosaves'); resetHeroTags(); mocks.checkHeroTags.mockReset();
   mocks.invoke.mockReset();
   mocks.newProject.mockResolvedValue({path:null,project:structuredClone(draft)});
   mocks.settings.mockResolvedValue(settings); mocks.logs.mockResolvedValue([]); mocks.latestTimings.mockResolvedValue(null);
@@ -37,7 +38,8 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 /** Shows a section of Settings (layout A: one section at a time). */
-const settingsSection = (name: string) => fireEvent.click(within(screen.getByRole('navigation',{name:'Settings sections'})).getByRole('button',{name}));
+const settingsBox = (name: string) => within(screen.getByRole('tablist',{name:'Settings sections'})).getByRole('tab',{name:new RegExp('^'+name+'(\\s|$)')});
+const settingsSection = (name: string) => fireEvent.click(settingsBox(name));
 describe('Connected desktop workspace', () => {
   it('keeps New and Save as available with discard protection and a separate save destination', async () => {
     const stored = {...structuredClone(draft),name:'Existing Project',customization:{future:{preserved:true}}};
@@ -75,6 +77,24 @@ describe('Connected desktop workspace', () => {
     await waitFor(()=>expect(mocks.newProject).toHaveBeenCalledTimes(2));
     await waitFor(()=>expect(screen.getByLabelText('Project name')).toHaveValue(draft.name));
     expect(screen.getByRole('heading',{name:'Character & model'})).toBeInTheDocument();
+  });
+  it('names the gun model among what a copy makes again when it left the gun project behind', async () => {
+    const stored = {...structuredClone(draft),name:'Existing Project'};
+    mocks.open.mockResolvedValue('C:\\Projects\\original.dmb.json');
+    mocks.openProject.mockResolvedValue({path:'C:\\Projects\\original.dmb.json',project:stored});
+    mocks.save.mockResolvedValue('C:\\Projects\\copy.dmb.json');
+    // Nothing prepared to leave behind, only the gun project.
+    mocks.saveProjectAs.mockImplementation(async (path,project) => ({document:{path,project:{...project,id:'c'.repeat(32)}},copy:true,prepare_again:false,gun_again:true}));
+    render(<App/>);await screen.findByLabelText('Project name');
+    fireEvent.click(screen.getByRole('button',{name:'Open…'}));
+    await screen.findByDisplayValue('Existing Project');
+    fireEvent.click(screen.getByRole('button',{name:'Save as…'}));
+    expect(await screen.findByText('Saved as a copy. Make its gun model again on Prepare model → Gun.')).toBeInTheDocument();
+    // The model and the gun left behind.
+    mocks.saveProjectAs.mockImplementation(async (path,project) => ({document:{path,project:{...project,id:'d'.repeat(32)}},copy:true,prepare_again:true,gun_again:true}));
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Save as…'})).toBeEnabled());
+    fireEvent.click(screen.getByRole('button',{name:'Save as…'}));
+    expect(await screen.findByText('Saved as a copy. Prepare the model and its gun model again for it, and its ability objects, reload door and clips made from your animation, if any.')).toBeInTheDocument();
   });
   it('saves a project never saved before with Save as as a plain first save', async () => {
     mocks.save.mockResolvedValue('C:\\Projects\\first.dmb.json');
@@ -164,6 +184,20 @@ describe('Connected desktop workspace', () => {
     fireEvent.click(screen.getByRole('button',{name:/Open Prepare model/}));
     expect(screen.getByRole('button',{name:'Prepare model'})).toHaveAttribute('aria-current','page');
   });
+  it('asks the Select screen’s questions about the hero again once its assets were read from the game again', async () => {
+    const project = structuredClone(reference.cases[1].expected) as unknown as Project;
+    mocks.newProject.mockResolvedValue({path:null,project});
+    mocks.settings.mockResolvedValue({...settings,pak:'C:\\Deadlock\\pak01_dir.vpk'});
+    mocks.nameAreaState.mockResolvedValue({open:false,classes:[],game:{},limits:{}});
+    let loaded: (catalog: unknown) => void = () => undefined;
+    mocks.discoverExtras.mockReturnValue(new Promise(done => { loaded = done; }));
+    render(<App/>);await screen.findByLabelText('Project name');
+    fireEvent.click(screen.getByRole('button',{name:'Select screen'}));
+    await waitFor(() => expect(mocks.discoverExtras).toHaveBeenCalledTimes(1));
+    expect(mocks.nameAreaState).toHaveBeenCalledTimes(1);
+    await act(async () => loaded({hero_path:project.original_model,icons:[],audio:[],effects:[],animations:[],variants:[],animation_unavailable:null,warnings:[]}));
+    await waitFor(() => expect(mocks.nameAreaState).toHaveBeenCalledTimes(2));
+  });
   it('keeps Extras and the selected icon mounted while a native image drag crosses the window into its replacement box', async () => {
     const project = structuredClone(reference.cases[1].expected) as unknown as Project;
     const target = 'panorama/images/heroes/hero_test.vtex_c', source = 'C:\\Art\\portrait.png';
@@ -235,6 +269,17 @@ describe('Connected desktop workspace', () => {
     expect(screen.getByText(/Failed/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio',{name:'Full list'}));
     expect(screen.getByTestId('total-duration')).toHaveTextContent('1.000 s');
+  });
+  it('opens the Motion page from the help of a refusal in Simple mode too, where the side bar does not list it', async () => {
+    localStorage.setItem('dmb.uiMode','simple');
+    mocks.analyze.mockRejectedValue({kind:'validation',message:'Choose an animation belonging to the selected hero: a.vnmclip_c',details:'',help:{cause:'Cause.',steps:['Step.'],action:{label:'Open Motion',page:'motion'}}});
+    mocks.open.mockResolvedValue('C:\\Models\\bad.dmx');
+    render(<App />); await screen.findByLabelText('Project name');
+    expect(screen.queryByRole('button',{name:'Motion'})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Appearance & weapons'}));
+    fireEvent.click(screen.getByRole('button',{name:'Choose model…'}));
+    fireEvent.click((await screen.findAllByRole('button',{name:'Open Motion'}))[0]);
+    expect(await screen.findByRole('heading',{name:'Motion',level:1})).toBeInTheDocument();
   });
   it('ends a run that starts no backend operation on its own result, not on an earlier failed operation', async () => {
     const report = {...timings,status:'failed' as const};
@@ -387,7 +432,7 @@ describe('Connected desktop workspace', () => {
     const about=document.getElementById('app-about') as HTMLDetailsElement;
     await waitFor(()=>expect(about.open).toBe(true));
     // The link selects the section that holds About this build.
-    expect(within(screen.getByRole('navigation',{name:'Settings sections'})).getByRole('button',{name:'Shortcuts and about'})).toHaveAttribute('aria-current','true');
+    expect(settingsBox('Shortcuts and about')).toHaveAttribute('aria-selected','true');
     expect(about).toBeVisible();
     expect(screen.getByLabelText('Workspace folder')).not.toBeVisible();
     expect(about).toHaveTextContent(`Deadlock Mod Builder ${APP_VERSION}`);
@@ -531,7 +576,7 @@ describe('Connected desktop workspace', () => {
     };
     // The same file written with the other slashes: nothing the analysis read has changed.
     await save('C:\\Tools\\Viewer\\Source2Viewer-CLI.exe');
-    expect(screen.getByText('Ready to build',{exact:true})).toBeInTheDocument();
+    expect(await screen.findByText('Ready to build',{exact:true})).toBeInTheDocument();
     // Another tool: the analysis is out of date.
     await save('C:\\Other\\Source2Viewer-CLI.exe');
     expect(screen.queryByText('Ready to build',{exact:true})).not.toBeInTheDocument();
@@ -546,6 +591,7 @@ describe('Connected desktop workspace', () => {
     render(<App/>);await screen.findByLabelText('Project name');
     fireEvent.change(screen.getByLabelText('Project name'),{target:{value:'Unsaved changes'}});
     fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Build & install'}));
+    fireEvent.click(await screen.findByRole('tab',{name:/^Installed mods/}));
     fireEvent.click(await screen.findByRole('button',{name:'Check installed mods'}));
     fireEvent.click(await screen.findByRole('button',{name:/Details/}));
     // Keeping the unsaved changes opens nothing.
@@ -617,6 +663,84 @@ describe('Simple and Expert interface', () => {
   });
 });
 
+describe('Build & install and the check of the prepared model', () => {
+  const FIT='Model fitting changed since this model was prepared. Open Prepare model and click Prepare model again before building or exporting a corrected scene.';
+  const refused={state:'refused',error:{kind:'validation',message:FIT,details:'',help:null}};
+  const step=()=>within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Build & install'});
+  async function analyzedProject() {
+    mocks.newProject.mockResolvedValue({path:null,project:structuredClone(reviewedProject)});
+    mocks.inspectProject.mockResolvedValue({project:structuredClone(reviewedProject),report:inspected});
+    mocks.preparationHandoffCheck.mockResolvedValue({state:'passes'});mocks.prebuildWarnings.mockResolvedValue([]);
+    render(<App/>);await screen.findByLabelText('Project name');
+    fireEvent.click(step());fireEvent.click(screen.getByRole('button',{name:'Analyze project'}));
+    await screen.findByText('Ready to build',{exact:true});
+  }
+  afterEach(()=>{localStorage.removeItem('dmb.lastBuild.'+reviewedProject.id);mocks.preparationHandoffCheck.mockReset();mocks.inspectProject.mockReset();mocks.buildProject.mockReset();mocks.prebuildWarnings.mockReset();});
+  it('starts no build on Ctrl+B from another page when the check then refuses, and one when it passes', async () => {
+    await analyzedProject();
+    for(const answer of [refused,{state:'passes'}]){
+      fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Prepare model'}));
+      let reply:(value:unknown)=>void=()=>undefined;
+      mocks.preparationHandoffCheck.mockImplementation(()=>new Promise(resolve=>{reply=resolve;}));
+      const asked=mocks.preparationHandoffCheck.mock.calls.length;
+      fireEvent.keyDown(window,{key:'b',ctrlKey:true});
+      await waitFor(()=>expect(mocks.preparationHandoffCheck.mock.calls.length).toBeGreaterThan(asked));
+      await act(async()=>{await new Promise(done=>setTimeout(done,20));});
+      expect(screen.getByRole('button',{name:'Build mod'})).toBeDisabled();
+      expect(mocks.buildProject).not.toHaveBeenCalled();
+      await act(async()=>{reply(answer);await new Promise(done=>setTimeout(done,20));});
+      if(answer===refused)expect(mocks.buildProject).not.toHaveBeenCalled();
+      else await waitFor(()=>expect(mocks.buildProject).toHaveBeenCalledOnce());
+    }
+  });
+  it('gives Mesh mapping no done mark while no part shows an attached prop', async () => {
+    const mapping = () => within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:/Mesh mapping/});
+    await analyzedProject();
+    await waitFor(()=>expect(mapping()).toHaveClass('nav-done'));
+    mocks.inspectProject.mockResolvedValue({project:structuredClone(reviewedProject),report:{...inspected,needs_review:true,attached_props:['prop_01_Hat'],attached_props_left_out:['prop_01_Hat']}});
+    fireEvent.click(screen.getByRole('button',{name:/^Re-analyze project$/}));
+    expect((await screen.findAllByText(/No part of the hero shows your attached prop: prop_01_Hat/)).length).toBeGreaterThan(0);
+    expect(mapping()).not.toHaveClass('nav-done');
+  });
+  it('takes the done mark off the step while a build would refuse the prepared model', async () => {
+    await analyzedProject();
+    mocks.buildProject.mockResolvedValue({project:structuredClone(reviewedProject),result:{compiled:true,vpk:'C:\\out\\pak05_dir.vpk',installed:null,manifest:null,prepared:null}});
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Build mod'})).toBeEnabled());
+    fireEvent.click(screen.getByRole('button',{name:'Build mod'}));
+    await waitFor(()=>expect(step()).toHaveClass('nav-done'));
+    mocks.preparationHandoffCheck.mockResolvedValue(refused);
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Character & model'}));
+    fireEvent.change(screen.getByLabelText('Project name'),{target:{value:'Changed'}});
+    await waitFor(()=>expect(step()).not.toHaveClass('nav-done'));
+    mocks.preparationHandoffCheck.mockResolvedValue({state:'passes'});
+    fireEvent.change(screen.getByLabelText('Project name'),{target:{value:'Changed back'}});
+    await waitFor(()=>expect(step()).toHaveClass('nav-done'));
+  });
+  it('marks the step done from the build kept on this PC while nothing changed since it, whichever session built it', async () => {
+    const stored={...structuredClone(reviewedProject),build_vpk:true};
+    mocks.preparationHandoffCheck.mockResolvedValue({state:'passes'});
+    mocks.newProject.mockResolvedValue({path:null,project:stored});
+    mocks.open.mockResolvedValue('C:\\Projects\\built.dmb.json');
+    mocks.openProject.mockResolvedValue({path:'C:\\Projects\\built.dmb.json',project:structuredClone(stored)});
+    render(<App/>);await screen.findByLabelText('Project name');
+    expect(step()).not.toHaveClass('nav-done');
+    saveBuildRecord(structuredClone(stored));
+    fireEvent.click(screen.getByRole('button',{name:'Open…'}));
+    await waitFor(()=>expect(step()).toHaveClass('nav-done'));
+    cleanup();
+    // Built from other choices: not this project as it is now.
+    saveBuildRecord({...structuredClone(stored),vpk_number:stored.vpk_number+1});
+    render(<App/>);await screen.findByLabelText('Project name');
+    expect(step()).not.toHaveClass('nav-done');
+    cleanup();
+    // The last build made no VPK.
+    saveBuildRecord({...structuredClone(stored),build_vpk:false});
+    mocks.newProject.mockResolvedValue({path:null,project:{...stored,build_vpk:false}});
+    render(<App/>);await screen.findByLabelText('Project name');
+    expect(step()).not.toHaveClass('nav-done');
+  });
+});
+
 describe('Gun file before automatic preparation', () => {
   it('asks for a separate gun file first, so it is prepared together with the character', async () => {
     mocks.newProject.mockResolvedValue({path:null,project:{...structuredClone(draft),original_model:'models/heroes_staging/haze/haze.vmdl_c',hero_name:'haze'}});
@@ -627,7 +751,8 @@ describe('Gun file before automatic preparation', () => {
     render(<App/>);await screen.findByLabelText('Project name');
     fireEvent.click(screen.getAllByRole('button',{name:'Choose model file…'})[0]);
     await waitFor(()=>expect(seen).toEqual(['C:\Models\hero.blend']));
-    expect(mocks.ask).toHaveBeenCalledWith(expect.stringContaining('Is your gun in a separate file'),expect.objectContaining({okLabel:'Choose gun file…'}));
+    // Three paragraphs: the gun in the character's file, the gun in its own file, and where to change it later.
+    expect(mocks.ask).toHaveBeenCalledWith(['Gun in the same file as your character? Click “Continue”: the app finds it by itself.','Gun in a file of its own? Click “Choose gun file…” and it is prepared together with your character.','You can check, add or change the gun later on the Gun tab.'].join('\n\n'),expect.objectContaining({title:'Your gun',okLabel:'Choose gun file…',cancelLabel:'Continue'}));
     expect(mocks.validateAssetPath).toHaveBeenCalledWith('C:\Models\gun.blend','weapon');
     window.removeEventListener('dmb-model-source', listener);
   });
@@ -685,6 +810,31 @@ describe('Autosave and recovery', () => {
     expect(mocks.dismissRecovery).toHaveBeenCalled();
     expect(screen.getByLabelText('Unsaved project changes')).toBeInTheDocument();
   });
+  it('says that a request for memory failed, in the offer of the autosave or, without one, as a notification', async () => {
+    const line = /request for memory failed/, autosave = {file:'1760000000000.json',id:draft.id,name:'Sample',path:null,saved_ms:1760000000000};
+    mocks.ask.mockResolvedValue(false);
+    mocks.sessionRecovery.mockResolvedValue({unclean:true,memory_refused:true,autosaves:[autosave]});
+    render(<App/>);
+    await waitFor(()=>expect(mocks.ask).toHaveBeenCalledWith(expect.stringMatching(/did not close normally\. A request for memory failed before that; the PC may have been out of memory\. Restore the unsaved changes to “Sample”/),expect.objectContaining({okLabel:'Restore'})));
+    await waitFor(()=>expect(mocks.dismissRecovery).toHaveBeenCalledTimes(1));
+    expect(screen.queryAllByText(line)).toHaveLength(0);
+    cleanup(); mocks.ask.mockClear();
+    let answer!: (value: unknown) => void;
+    mocks.sessionRecovery.mockReturnValue(new Promise(done => { answer = done; }));
+    render(<App/>);
+    await waitFor(()=>expect(screen.getByLabelText('Project name')).toHaveValue(draft.name));
+    await act(async () => answer({unclean:true,memory_refused:true,autosaves:[]}));
+    expect((await screen.findAllByText(line))[0]).toHaveTextContent('A request for memory failed in the last session, and nothing was recorded after it. The PC may have been out of memory.');
+    // It is about the app, not about the empty new project of this start: no project's name over the line.
+    const entry = screen.getByRole('button', {name: /The app did not close normally/}); fireEvent.click(entry);
+    expect(entry.closest('li')!.querySelector('.notice-body')!.textContent).toMatch(/^A request for memory failed/);
+    expect(mocks.ask).not.toHaveBeenCalled(); await waitFor(()=>expect(mocks.dismissRecovery).toHaveBeenCalledTimes(2));
+    // Any other crash without unsaved work says nothing, as before.
+    cleanup(); localStorage.clear();
+    mocks.sessionRecovery.mockResolvedValue({unclean:true,memory_refused:false,autosaves:[]});
+    render(<App/>); await waitFor(()=>expect(mocks.dismissRecovery).toHaveBeenCalledTimes(3));
+    expect(screen.queryAllByText(line)).toHaveLength(0);
+  });
   it('autosaves only unsaved changes and forgets autosaves after saving', async () => {
     const intervals = vi.spyOn(window,'setInterval');
     mocks.save.mockResolvedValue('C:\Projects\sample.dmb.json');
@@ -699,6 +849,69 @@ describe('Autosave and recovery', () => {
     fireEvent.click(screen.getByRole('button',{name:'Save'}));
     await waitFor(()=>expect(mocks.clearAutosaves).toHaveBeenCalledWith(draft.id));
     intervals.mockRestore();
+  });
+});
+
+describe('Autosaves that are no unsaved work any more', () => {
+  const path = 'C:\\Projects\\sample.dmb.json';
+  let intervals: ReturnType<typeof vi.spyOn>;
+  const tick = () => { for (const call of intervals.mock.calls) if (call[1] === AUTOSAVE_MS) (call[0] as () => void)(); };
+  const name = () => screen.getByLabelText('Project name'), rename = (value: string) => fireEvent.change(name(),{target:{value}});
+  const press = (label: string | RegExp) => fireEvent.click(within(document.querySelector<HTMLElement>('header.topbar')!).getByRole('button',{name:label}));
+  const settled = async () => { for (let i = 0; i < 6; i++) await act(async () => {}); };
+  beforeEach(() => { intervals = vi.spyOn(window,'setInterval'); mocks.newProject.mockResolvedValue({path,project:structuredClone(draft)}); });
+  afterEach(() => intervals.mockRestore());
+  it('are forgotten where Undo leads back to the saved project, after one being written, and Redo makes a new one', async () => {
+    const order: string[] = []; let written = () => {};
+    mocks.autosaveProject.mockImplementation(async () => { order.push('write'); await new Promise<void>(resolve => { written = resolve; }); order.push('written'); });
+    mocks.clearAutosaves.mockImplementation(async (id: string) => { order.push(`forget ${id === draft.id}`); });
+    render(<App/>); await screen.findByLabelText('Project name'); rename('Changed'); tick(); await settled();
+    press('Undo'); await settled(); expect(screen.queryByLabelText('Unsaved project changes')).toBeNull(); expect(order).toEqual(['write']);
+    await act(async () => written()); await settled(); expect(order).toEqual(['write','written','forget true']);
+    tick(); await settled(); expect(order).toHaveLength(3);
+    press('Redo'); await settled(); tick(); await settled(); expect(order.slice(3)).toEqual(['write']); await act(async () => written());
+    press('Undo'); await settled(); expect(order.at(-1)).toBe('forget true');
+  });
+  it('are not touched by Undo where this session wrote none: they may be unsaved work of an earlier one', async () => {
+    render(<App/>); await screen.findByLabelText('Project name'); rename('Changed'); press('Undo'); await settled(); expect(screen.queryByLabelText('Unsaved project changes')).toBeNull(); expect(mocks.clearAutosaves).not.toHaveBeenCalled();
+  });
+  it('declined, are offered again until their project was opened and left with nothing unsaved; a newer one still is', async () => {
+    const autosave = {file:'1760000000000.json',id:draft.id,name:'Sample',path,saved_ms:1760000000000}, offered = () => mocks.ask.mock.calls.filter(call => String(call[0]).includes('did not close normally')).length;
+    const start = async (saved_ms = autosave.saved_ms) => { cleanup(); mocks.ask.mockClear(); mocks.close.mockClear(); mocks.sessionRecovery.mockResolvedValue({unclean:true,autosaves:[{...autosave,saved_ms}]}); render(<App/>); await screen.findByLabelText('Project name'); await settled(); return offered(); };
+    const close = async () => { await mocks.close.mock.calls.at(-1)![0]({preventDefault:vi.fn()}); await settled(); };
+    const other = {path:null,project:{...structuredClone(draft),id:'e'.repeat(32)}};
+    mocks.newProject.mockResolvedValue(other); mocks.ask.mockResolvedValue(false); mocks.open.mockResolvedValue(path); mocks.openProject.mockResolvedValue({path,project:structuredClone(draft)});
+    expect(await start()).toBe(1); await close();
+    // Its project was not opened: offered again.
+    expect(await start()).toBe(1); press(/^Open/); await waitFor(() => expect(mocks.openProject).toHaveBeenCalledTimes(1)); await settled(); rename('Changed'); await settled(); await close();
+    // Closing was not confirmed: nothing was given up.
+    expect(await start()).toBe(1); press(/^Open/); await waitFor(() => expect(mocks.openProject).toHaveBeenCalledTimes(2)); await settled(); await close();
+    expect(await start()).toBe(0); expect(mocks.clearAutosaves).not.toHaveBeenCalled();
+    expect(await start(autosave.saved_ms + 1)).toBe(1);
+  });
+  it.each(['New', 'Open', 'close'] as const)('given up in words with %s, are not offered again and stay on disk; a newer one is offered', async way => {
+    const offer = async (saved_ms: number) => { cleanup(); mocks.ask.mockClear(); mocks.sessionRecovery.mockResolvedValue({unclean:true,autosaves:[{file:`${saved_ms}.json`,id:draft.id,name:'Sample',path,saved_ms}]}); render(<App/>); await screen.findByLabelText('Project name'); await settled(); return mocks.ask.mock.calls.filter(call => String(call[0]).includes('did not close normally')).length; };
+    const go = async () => { if (way === 'close') await mocks.close.mock.calls.at(-1)![0]({preventDefault:vi.fn()}); else press(new RegExp(`^${way}`)); await settled(); };
+    mocks.open.mockResolvedValue(null); mocks.openProject.mockResolvedValue({path,project:structuredClone(draft)}); mocks.ask.mockResolvedValue(false);
+    render(<App/>); await screen.findByLabelText('Project name'); rename('Changed'); tick(); await settled(); const written = Date.now();
+    // Kept editing, or no file chosen: nothing is given up.
+    await go(); if (way === 'Open') { mocks.ask.mockResolvedValue(true); await go(); mocks.ask.mockResolvedValue(false); }
+    expect(localStorage.getItem('dmb.declinedAutosaves')).toBeNull();
+    mocks.open.mockResolvedValue(path); mocks.ask.mockResolvedValue(true); await go(); mocks.ask.mockResolvedValue(false);
+    expect(await offer(written)).toBe(0); expect(await offer(Date.now() + 60_000)).toBe(1); expect(mocks.clearAutosaves).not.toHaveBeenCalled();
+  });
+  it.each([['on disk since an earlier session and never offered', false], ['declined at this start', true]])('%s, stay there where a change is autosaved and taken back; Save clears them', async (_, unclean) => {
+    mocks.ask.mockResolvedValue(false); mocks.saveProject.mockImplementation(async (to, project) => ({path:to,project}));
+    mocks.sessionRecovery.mockResolvedValue({unclean,autosaves:[{file:'1760000000000.json',id:draft.id,name:'Sample',path,saved_ms:1760000000000}]});
+    render(<App/>); await screen.findByLabelText('Project name'); await settled(); rename('Changed'); tick(); await settled(); press('Undo'); await settled();
+    expect(mocks.autosaveProject).toHaveBeenCalledOnce(); expect(mocks.clearAutosaves).not.toHaveBeenCalled(); expect(JSON.parse(localStorage.getItem('dmb.declinedAutosaves')!)[draft.id].old).toBe(true);
+    rename('Kept'); press('Save'); await waitFor(() => expect(mocks.clearAutosaves).toHaveBeenCalledWith(draft.id));
+  });
+  it('given up before stay on disk where a later change is autosaved and taken back', async () => {
+    mocks.ask.mockResolvedValue(true); mocks.open.mockResolvedValue(path); mocks.openProject.mockResolvedValue({path,project:structuredClone(draft)});
+    render(<App/>); await screen.findByLabelText('Project name'); rename('Changed'); tick(); await settled(); press(/^Open/); await waitFor(() => expect(name()).toHaveValue(draft.name)); await settled();
+    rename('Again'); tick(); await settled(); press('Undo'); await settled(); expect(mocks.autosaveProject).toHaveBeenCalledTimes(2); expect(mocks.clearAutosaves).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('dmb.declinedAutosaves')!)[draft.id].old).toBe(true);
   });
 });
 

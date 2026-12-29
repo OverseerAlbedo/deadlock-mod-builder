@@ -360,6 +360,9 @@ fn selection_requires_matching_hero_and_replacement_model() {
         selection(&project).unwrap().unwrap(),
         reference.canonicalize().unwrap()
     );
+    fs::remove_file(&reference).unwrap();
+    let error = selection(&project).unwrap_err().to_string();
+    assert!(error.contains(&format!("The tested cloth model cannot be opened: {}: ", reference.display())) && error.ends_with("(os error 2)"), "{error}");
     project.original_model = "models/other.vmdl_c".into();
     assert!(selection(&project).is_err());
     project.customization.enabled = Some(false);

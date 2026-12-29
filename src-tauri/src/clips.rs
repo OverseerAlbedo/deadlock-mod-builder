@@ -42,6 +42,9 @@ fn lists() -> &'static Mutex<Option<Lists>> {
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct MotionCatalog {
     pub hero_path: String,
+    /// How many reads of the game's files failed while this was made (`deadlock_components::unread`);
+    /// such a list is not kept.
+    pub unread: usize,
     pub animations: Vec<deadlock_components::service::AnimationDiscovery>,
     /// The camera of the hero selection screen in the hero's own space, when the game's maps give one.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -75,7 +78,7 @@ impl Application {
         }
         // Kept for as long as the app runs, so released: the kept archive must not hold the game's
         // file, or an update of the game could not replace it while the app is open.
-        let archive = Arc::new(deadlock_vpk::Vpk::open(pak).map_err(|e| AppError::validation("Could not read the game archive", e))?.released());
+        let archive = Arc::new(deadlock_vpk::Vpk::open(pak).map_err(|e| AppError::game_archive(pak, e))?.released());
         *kept = Some(Kept { path: settings.pak.clone(), stamp: current, value: archive.clone() });
         Ok(archive)
     }
@@ -98,7 +101,8 @@ impl Application {
 
     /// The hero's clips for the Motion page (`motion::catalog`: exactly the
     /// rows the build accepts, with names and groups). Read-only and lease-free;
-    /// kept per game archive and hero, so opening the page again is instant.
+    /// kept per game archive and hero, so opening the page again is instant; a list
+    /// with `unread` is not kept.
     /// One read at a time; a second caller gets the first one's result.
     pub fn motion_catalog(&self, project: Project, reload: bool) -> Result<MotionCatalog> {
         Ok((*self.hero_catalog(&project.original_model, reload)?).clone())
@@ -125,6 +129,7 @@ impl Application {
         }
         let started = std::time::Instant::now();
         let archive = self.clip_archive()?;
+        let since = deadlock_components::unread::Since::now(Some(&archive));
         let cancel = CancellationToken::new();
         let log = |line: &str| {
             let _ = self.append_log("info", line);
@@ -132,15 +137,21 @@ impl Application {
         let clips = deadlock_components::motion::catalog(&archive, model, &cancel, log)?;
         // The hero's own model: whether it has cloth, and whether a build could carry it (read only when a menu animation is listed).
         let cloth = deadlock_components::motion::menu_cloth_facts(&archive, model, &clips);
-        let list = Arc::new(MotionCatalog {
+        let mut list = MotionCatalog {
             hero_path: model.to_string(),
             animations: deadlock_components::service::AnimationDiscovery::listed(&archive, model, clips, &cancel),
             select_view: deadlock_components::motion::selection_view_of(&archive, model),
             menu_cloth: cloth.held,
             menu_cloth_carry: cloth.carry,
             menu_cloth_refused: cloth.refused,
-        });
+            unread: 0,
+        };
+        list.unread = since.count(Some(&archive));
+        let list = Arc::new(list);
         let _ = self.append_log("info", &format!("Motion: {} clips listed in {:.0} ms", list.animations.len(), started.elapsed().as_secs_f64() * 1000.));
+        if list.unread > 0 {
+            return Ok(list);
+        }
         let mut kept = lists().lock().unwrap_or_else(|e| e.into_inner());
         if !kept.as_ref().is_some_and(|(pak, s, _)| *pak == settings.pak && *s == current) {
             *kept = Some((settings.pak.clone(), current, Default::default()));
@@ -176,7 +187,7 @@ impl Application {
                 match ext.as_str() {
                     "vnmclip_c" => clip_preview::Source::Compiled(path),
                     "vnmclip" => clip_preview::Source::Authored(path),
-                    _ => return Err(AppError::validation(deadlock_components::motion::UNSUPPORTED_SOURCE, path.display().to_string())),
+                    _ => return Err(AppError::validation(deadlock_components::motion::UNSUPPORTED_SOURCE, deadlock_core::safety::plain_path(path).display().to_string())),
                 }
             }
             _ => return Err(AppError::validation("Choose the game's clip or your replacement to play", which)),

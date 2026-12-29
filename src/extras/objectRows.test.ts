@@ -162,6 +162,7 @@ describe("the hero's objects", () => {
   it("knows the engine's messages with or without the integrity prefix", () => {
     expect(isMessage(`Integrity check failed: ${OBJECT_NOT_PREPARED}`, OBJECT_NOT_PREPARED)).toBe(true);
     expect([OBJECTS_NO_GAME, OBJECTS_NO_BLENDER, OBJECT_NEEDS_CURRENT_SDK, OBJECT_NOT_PREPARED].map(needsSettings)).toEqual([true, true, true, false]);
+    expect(["The program chosen as Blender in Settings could not be started", "The program chosen as Blender in Settings is not Blender"].map(needsSettings)).toEqual([true, true]);
   });
   it("reads a fit answer into packets the preview decoder takes", () => {
     const answer = parseFitAnswer(fitAnswer(DAGGER, [daggerPacket()], wandPacket()));

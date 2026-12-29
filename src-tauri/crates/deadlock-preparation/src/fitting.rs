@@ -125,6 +125,16 @@ pub const LEG_JOINT_MODES: [&str; 5] = ["pelvis", "hips", "scaled", "scaled_join
 /// Leg joints choices that put the legs on the hero's joints; Feet on the floor
 /// accepts only `ON_JOINTS_FLOORS` with them (`retarget.py LEGS_ON_HERO_JOINTS`).
 pub const LEGS_ON_HERO_JOINTS: [&str; 2] = ["scaled_joints", "joints"];
+/// Model fitting -> Character size: a whole percent of the automatic size (the
+/// one at which the model's head joint stands as high above its ankles as the
+/// hero's), used with Preserve source proportions only. Absent is 100, the
+/// automatic size and every older project.
+pub const CHARACTER_SIZE: &str = "fit_character_size";
+/// The smallest and the largest Character size; must equal
+/// `retarget.py CHARACTER_SIZE_LIMITS`.
+pub const CHARACTER_SIZE_LIMITS: (u64, u64) = (80, 125);
+/// The refusal of any other value; must equal `retarget.py CHARACTER_SIZE_REFUSED`.
+pub const CHARACTER_SIZE_REFUSED: &str = "Model fitting: Character size must be a whole number from 80 to 125 percent.";
 /// The record of Put finger joints on the hero's (`rest_alignment.finger_joint_fit`);
 /// must equal `retarget.py FINGER_JOINT_POLICY`.
 pub const FINGER_JOINT_POLICY: &str = "finger-joint-fit-v1";
@@ -235,6 +245,29 @@ pub fn leg_joints(options: &PreparationOptions) -> Result<&str> {
     }
 }
 
+/// Model fitting -> Character size as stored (`CHARACTER_SIZE`): 100 when none
+/// was ever chosen.
+pub fn character_size(options: &PreparationOptions) -> Result<u32> {
+    match options.values.get(CHARACTER_SIZE) {
+        None => Ok(100),
+        Some(value) => value
+            .as_u64()
+            .filter(|size| (CHARACTER_SIZE_LIMITS.0..=CHARACTER_SIZE_LIMITS.1).contains(size))
+            .map(|size| size as u32)
+            .ok_or_else(|| invalid(CHARACTER_SIZE_REFUSED)),
+    }
+}
+
+/// The Character size a conversion uses: the stored one with Preserve source
+/// proportions, 100 with Match hero proportions, whose height comes from the
+/// hero's joints (a choice left from before changes nothing there). Must equal
+/// `retarget.py character_size`.
+pub fn character_size_in_use(options: &PreparationOptions) -> Result<u32> {
+    let size = character_size(options)?;
+    let preserving = options.values.get("fit_mode").and_then(|v| v.as_str()) == Some(PRESERVE_PROPORTIONS);
+    Ok(if preserving { size } else { 100 })
+}
+
 /// Feet on the floor when none was ever chosen (no `fit_floor`): Shorten the
 /// shins with Preserve source proportions and the legs on the hero's joints
 /// when the model's own ankles can be added (`own_ankles`: a model with its own
@@ -309,6 +342,7 @@ fn checked_mode(options: &PreparationOptions, prepared: bool) -> Result<&str> {
     finger_curl(options)?;
     finger_joints(options)?;
     foot_turn(options)?;
+    character_size(options)?;
     let floor = floor(options)?;
     let legs = leg_joints(options)?;
     arm_skinning(options)?;
@@ -347,7 +381,7 @@ pub fn check_policy(options: &PreparationOptions, policy: &str) -> Result<()> {
 }
 
 pub fn check_unchanged(previous: &PreparationOptions, current: &PreparationOptions) -> Result<()> {
-    if prepared_mode(previous)? != prepared_mode(current)? || arm_skinning(previous)? != arm_skinning(current)? || floor(previous)? != floor(current)? || hip_fixes(previous) != hip_fixes(current) || (prepared_mode(current)? == PRESERVE_PROPORTIONS && (arms_on_hero_joints(previous)? != arms_on_hero_joints(current)? || own_arms(previous)? != own_arms(current)? || leg_joints(previous)? != leg_joints(current)? || finger_joints_apply(previous)? != finger_joints_apply(current)? || foot_turn(previous)? != foot_turn(current)?)) {
+    if prepared_mode(previous)? != prepared_mode(current)? || arm_skinning(previous)? != arm_skinning(current)? || floor(previous)? != floor(current)? || hip_fixes(previous) != hip_fixes(current) || (prepared_mode(current)? == PRESERVE_PROPORTIONS && (arms_on_hero_joints(previous)? != arms_on_hero_joints(current)? || own_arms(previous)? != own_arms(current)? || leg_joints(previous)? != leg_joints(current)? || finger_joints_apply(previous)? != finger_joints_apply(current)? || foot_turn(previous)? != foot_turn(current)? || character_size(previous)? != character_size(current)?)) {
         return Err(invalid("Model fitting changed since this model was prepared. Open Prepare model and click Prepare model again before building or exporting a corrected scene."));
     }
     Ok(())

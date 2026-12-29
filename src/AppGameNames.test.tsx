@@ -158,7 +158,7 @@ describe('Game hero names', () => {
     await waitFor(() => expect(mocks.gameNames).toHaveBeenCalledTimes(1));
     mocks.detectSettings.mockResolvedValue({...chinese, pak:'D:\\Deadlock\\game\\citadel\\pak01_dir.vpk'});
     mocks.setupStatus.mockResolvedValue({files_found:{},model_files_found:false,model_status:'',fields:[]});
-    fireEvent.click(sidebar().getByRole('button',{name:'设置'})); fireEvent.click(within(screen.getByRole('navigation',{name:'设置分区'})).getByRole('button',{name:'文件夹与工具'}));
+    fireEvent.click(sidebar().getByRole('button',{name:'设置'})); fireEvent.click(within(screen.getByRole('tablist',{name:'设置分区'})).getByRole('tab',{name:/^文件夹与工具(\s|$)/}));
     fireEvent.click(screen.getAllByRole('button',{name:'检测工具'})[0]);
     await waitFor(() => expect(mocks.detectSettings).toHaveBeenCalled());
     // Detected paths are only a draft: nothing is asked until they are saved.

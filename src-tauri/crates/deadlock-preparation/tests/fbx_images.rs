@@ -372,7 +372,7 @@ fn a_manifest_from_before_shorter_copies_still_proves_and_verifies() {
     assert_eq!(relatives, ["hero.fbm/Body_D.png", ""]);
     let source = model.join("hero.fbx");
     let source = source.to_str().unwrap();
-    deadlock_preparation::provenance::verify_files(source, source, &proof).unwrap();
+    deadlock_preparation::provenance::verify_files(source, source, &proof, deadlock_preparation::provenance::Of::Garment).unwrap();
     // Old entries read back with no origin and serialise to the same text.
     let entries: Vec<source::ManifestEntry> = serde_json::from_str(&old).unwrap();
     assert!(entries.iter().all(|e| e.origin.is_none() && e.found.is_none()));
@@ -399,9 +399,9 @@ fn a_texture_too_long_in_its_folder_is_staged_beside_the_model_under_its_own_nam
     let relatives: BTreeSet<_> = proof.iter().map(|p| p.relative.clone()).collect();
     assert_eq!(relatives, set(&["", &origin]));
     let source = fbx.to_str().unwrap();
-    deadlock_preparation::provenance::verify_files(source, source, &proof).unwrap();
+    deadlock_preparation::provenance::verify_files(source, source, &proof, deadlock_preparation::provenance::Of::Garment).unwrap();
     fs::write(fbx.parent().unwrap().join(FBM).join(TEXTURE), b"changed").unwrap();
-    let error = deadlock_preparation::provenance::verify_files(source, source, &proof).unwrap_err().to_string();
+    let error = deadlock_preparation::provenance::verify_files(source, source, &proof, deadlock_preparation::provenance::Of::Garment).unwrap_err().to_string();
     assert!(error.contains(deadlock_preparation::provenance::SOURCE_FILE_CHANGED) && error.contains(TEXTURE), "{error}");
 }
 
@@ -420,7 +420,7 @@ fn a_texture_name_too_long_on_its_own_gets_a_short_name_again_on_prepare_again()
     assert_eq!(fs::read(work.join(&alias)).unwrap(), long.as_bytes());
     let proof = deadlock_preparation::provenance::source_proof(&fbx, &local).unwrap();
     assert!(proof.iter().any(|p| p.relative == origin));
-    deadlock_preparation::provenance::verify_files(fbx.to_str().unwrap(), fbx.to_str().unwrap(), &proof).unwrap();
+    deadlock_preparation::provenance::verify_files(fbx.to_str().unwrap(), fbx.to_str().unwrap(), &proof, deadlock_preparation::provenance::Of::Garment).unwrap();
     // Importing the user's file again stages into a new folder of the same
     // depth with the same names.
     let again = deep(&temp.path().join("x"), 120);
@@ -436,7 +436,7 @@ fn a_texture_name_too_long_on_its_own_gets_a_short_name_again_on_prepare_again()
     assert_eq!((entry.origin.as_deref(), entry.found.as_deref()), (Some(origin.as_str()), Some(alias.as_str())));
     assert_eq!(fs::read(third.join(&alias)).unwrap(), long.as_bytes());
     let proof = deadlock_preparation::provenance::source_proof(&local, &restaged).unwrap();
-    deadlock_preparation::provenance::verify_files(local.to_str().unwrap(), local.to_str().unwrap(), &proof).unwrap();
+    deadlock_preparation::provenance::verify_files(local.to_str().unwrap(), local.to_str().unwrap(), &proof, deadlock_preparation::provenance::Of::Garment).unwrap();
     // In a shorter workspace the copy takes the shortest place that fits for
     // the name the model asks for: here its own name beside the model.
     let short = temp.path().join("s");
@@ -525,7 +525,7 @@ fn gltf_images_too_long_get_shorter_copies_and_buffers_stop_staging() {
     assert_eq!(entries.iter().find(|e| e.relative == TEXTURE).unwrap().origin.as_deref(), Some(origin.as_str()));
     assert!(entries.iter().any(|e| e.relative == "hero.bin" && e.origin.is_none()));
     let proof = deadlock_preparation::provenance::source_proof(&gltf, &local).unwrap();
-    deadlock_preparation::provenance::verify_files(gltf.to_str().unwrap(), gltf.to_str().unwrap(), &proof).unwrap();
+    deadlock_preparation::provenance::verify_files(gltf.to_str().unwrap(), gltf.to_str().unwrap(), &proof, deadlock_preparation::provenance::Of::Garment).unwrap();
     // Prepare again: the staged glTF still names the long path, and its copy
     // beside it stands for that image.
     let again = deep(&temp.path().join("x"), 150);
@@ -536,7 +536,7 @@ fn gltf_images_too_long_get_shorter_copies_and_buffers_stop_staging() {
     assert_eq!(entries_again, entries);
     assert_eq!(fs::read(again.join(TEXTURE)).unwrap(), b"color");
     let proof = deadlock_preparation::provenance::source_proof(&local, &restaged).unwrap();
-    deadlock_preparation::provenance::verify_files(local.to_str().unwrap(), local.to_str().unwrap(), &proof).unwrap();
+    deadlock_preparation::provenance::verify_files(local.to_str().unwrap(), local.to_str().unwrap(), &proof, deadlock_preparation::provenance::Of::Garment).unwrap();
     // A buffer Blender would read from a path too long.
     fs::rename(folder.join("hero.bin"), folder.join(FBM).join("hero.bin")).unwrap();
     fs::write(&gltf, serde_json::to_vec(&document(&format!("{FBM}/hero.bin"))).unwrap()).unwrap();
@@ -608,7 +608,7 @@ fn entry<'a>(entries: &'a [source::ManifestEntry], relative: &str) -> &'a source
 fn verify(original: &Path, staged: &Path) -> deadlock_preparation::Result<()> {
     let proof = deadlock_preparation::provenance::source_proof(original, staged)?;
     let text = original.to_str().unwrap();
-    deadlock_preparation::provenance::verify_files(text, text, &proof)
+    deadlock_preparation::provenance::verify_files(text, text, &proof, deadlock_preparation::provenance::Of::Garment)
 }
 
 #[test]
@@ -826,4 +826,79 @@ fn gltf_images_under_another_extension_and_materials_by_name() {
     fs::write(&gltf, serde_json::to_vec(&document("tex/face.png")).unwrap()).unwrap();
     let error = source::stage_source(gltf.to_str().unwrap(), &temp.path().join("none"), None).unwrap_err().to_string();
     assert_eq!(error, "Missing or escaping glTF dependency: tex/face.png");
+}
+
+/// Blender's part of preparing an object: its `used` pictures (from the staged copy, or a whole path) copied beside the packet.
+struct Pictures(Vec<std::path::PathBuf>);
+impl deadlock_core::process::ToolExecutor for Pictures {
+    fn run(&self, spec: &deadlock_core::process::CommandSpec) -> deadlock_core::Result<deadlock_core::process::ProcessResult> {
+        let job: serde_json::Value = serde_json::from_slice(&fs::read(spec.args.last().unwrap()).unwrap()).unwrap();
+        let of = |key: &str| std::path::PathBuf::from(job[key].as_str().unwrap());
+        let textures = of("workspace").join("textures");
+        fs::create_dir_all(&textures).unwrap();
+        for (i, file) in self.0.iter().enumerate() {
+            fs::copy(of("source").parent().unwrap().join(file), textures.join(format!("{i}.png"))).unwrap();
+        }
+        fs::write(of("packet"), serde_json::json!({
+            "version": deadlock_preparation::ability_object::PACKET_VERSION, "unit_metres": 1., "materials": {},
+            "meshes": [{"name": "m", "positions": [[1, 0, 0], [0, 0, 0], [0, 1, 0]], "normals": [[0, 0, 1], [0, 0, 1], [0, 0, 1]], "faces": []}]
+        }).to_string()).unwrap();
+        fs::write(of("result"), r#"{"status": "ok", "meshes": 1, "vertices": 3, "triangles": 1, "materials": 0}"#).unwrap();
+        let none = std::path::PathBuf::new();
+        Ok(deadlock_core::process::ProcessResult { command_id: "fixture".into(), code: Some(0), success: true, stdout_path: none.clone(), stderr_path: none.clone(),
+            receipt_path: none, elapsed_ns: 1, stdout_bytes: 0, stderr_bytes: 0, dropped_live_events: 0 })
+    }
+}
+/// An object under Extras > Objects made from an FBX: the pictures that went into it count as its own, one the FBX names by
+/// its whole path too, which Blender opens where it is.
+#[cfg(windows)]
+#[test]
+fn a_picture_outside_an_fbx_counts_as_the_object_s_own() {
+    use deadlock_preparation::{ability_object::{self, MODEL_FILE_GONE, NOT_PREPARED}, blender::BlenderBridge};
+    const ROOT: &str = "models/dmb_ability_objects/x";
+    let temp = tempfile::tempdir().unwrap();
+    let home = deadlock_project::asset_paths::resolve(temp.path()).unwrap();
+    let (files, place, cancel) = (home.join("wand"), home.join("prepared"), CancellationToken::new());
+    for folder in [files.join("tex"), files.join("old"), home.join("shared")] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    let fbx = files.join("wand.fbx");
+    let (skin, namesake, stand_in, whole) = (files.join("tex/Skin.png"), files.join("old/Skin.png"), files.join("Trim.jpg"), home.join("shared/glow.png"));
+    let texture = |id: i64, properties: &[(&'static str, String)]| {
+        n("Texture", vec![P::L(id), P::S(leak(format!("Map #{id}\x00\x01Texture"))), P::S(b"")], properties.iter().map(|(name, path)| n(name, vec![P::S(leak(path.clone()))], vec![])).collect())
+    };
+    let glow = whole.to_str().unwrap().replace('\\', "/");
+    let left = home.join("shared/left.png").to_str().unwrap().to_owned();
+    fs::write(&fbx, document(7500, &[n("Objects", vec![], vec![
+        // Where it was exported from, which Blender does not ask for beside a relative name.
+        texture(10, &[("FileName", left.clone()), ("RelativeFilename", "tex\\Skin.png".into())]),
+        texture(11, &[("FileName", "F:/Artist/Trim.tga".into()), ("RelativeFilename", "Trim.tga".into())]),
+        texture(12, &[("FileName", left), ("RelativeFilename", glow)]),
+    ])])).unwrap();
+    let all = [(&skin, "skin"), (&namesake, "another skin"), (&stand_in, "trim"), (&whole, "glow"), (&home.join("shared/left.png"), "left")];
+    for (file, content) in all {
+        fs::write(file, content).unwrap();
+    }
+    let bridge = BlenderBridge { executable: home.join("blender.exe"), executor: std::sync::Arc::new(Pictures(vec!["tex/Skin.png".into(), "Trim.jpg".into(), whole.clone()])) };
+    let prepared = ability_object::prepare(&bridge, &fbx, &place, ROOT, &cancel).unwrap();
+    let told: Vec<_> = prepared.outside_files.unwrap().into_iter().map(|file| file.relative.replace('\\', "/")).collect();
+    assert_eq!(told.len(), 3, "{told:?}");
+    assert!(told.contains(&"tex/Skin.png".into()) && told.contains(&"Trim.jpg".into()) && told.iter().any(|file| file.ends_with("shared/glow.png")), "{told:?}");
+    let read = || ability_object::load(&place, &fbx, ROOT, &cancel).map(|_| ()).map_err(|e| e.to_string());
+    let kept = || ability_object::current(&place, &fbx, ROOT, &cancel).is_some();
+    assert_eq!((read(), kept()), (Ok(()), true));
+    for (file, content) in all {
+        let counts = [&skin, &stand_in, &whole].contains(&file);
+        for change in [Some("newer"), None] {
+            match change {
+                Some(change) => fs::write(file, change).unwrap(),
+                None => fs::remove_file(file).unwrap(),
+            }
+            let says = if change.is_some() { NOT_PREPARED } else { MODEL_FILE_GONE };
+            assert_eq!(read().is_err_and(|e| e.starts_with(says)), counts, "{}: {change:?}: {:?}", file.display(), read());
+            assert_eq!(kept(), !counts, "{}: {change:?}", file.display());
+        }
+        fs::write(file, content).unwrap();
+        assert_eq!((read(), kept()), (Ok(()), true), "put back as it was");
+    }
 }

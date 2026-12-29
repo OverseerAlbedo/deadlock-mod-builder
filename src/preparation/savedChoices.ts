@@ -1,7 +1,8 @@
 import type { Customization, SecondaryMotionChoices } from '../models';
-import { ROLES, type Bone, type PreparationOptions, type Suggestions } from './models';
+import { ROLES, type Bone, type PreparationAnalysis, type PreparationOptions, type Suggestions } from './models';
 import { applySuggestions } from './mapping';
-import { automaticPhysicsOptions, physicsGroups, type PhysicsGroup } from './secondary-bones';
+import { automaticPhysicsOptions, GUN_FILE_PREFIX, hangsFromGun, heldBreastRoots, physicsGroups, removedGuns, type PhysicsGroup } from './secondary-bones';
+import { partSprings } from './springs';
 
 /** Saved choices that the body roles decide, kept consistent with them. Which groups exist is
  * decided by the moving-part detectors (secondary-bones.ts); this module only changes what is
@@ -38,13 +39,20 @@ function without(options:PreparationOptions,dropped:Set<string>):PreparationOpti
   if(Array.isArray(options.physics_offered))next.physics_offered=options.physics_offered.filter(root=>typeof root!=='string'||keep(root));
   return next;
 }
-/** Drops saved roots that became part of the body (with their part types and the record that
+/** Saved roots that went with their gun: parts of a gun file's gun (their names carry GUN_FILE_PREFIX) that the present
+ * model does not have, because another file or none is chosen now, and parts on a gun that is left out. Nobody chose
+ * them one by one: they were added with the gun. */
+export function rootsOfLeftGuns(bones:Bone[],options:PreparationOptions):string[]{
+  const names=new Set(bones.map(b=>b.name)),removed=removedGuns(options,bones);
+  return (options.physics_roots??[]).filter(root=>names.has(root)?removed.some(id=>hangsFromGun(root,bones,options.source_roles??{},id)):root.startsWith(GUN_FILE_PREFIX));
+}
+/** Drops saved roots that became part of the body or went with their gun (with their part types and the record that
  * they were offered, so they count as new if a later role change frees them again), adds newly
  * detected groups under the rule every inspection uses (`automaticPhysicsOptions`: groups you
  * were shown and left off stay off), then drops saved roots now inside another kept group.
  * Every role change goes through this. */
 export function physicsForRoles(bones:Bone[],weighted:string[],options:PreparationOptions):PreparationOptions{
-  const next=automaticPhysicsOptions(bones,weighted,without(options,new Set(bodyRoots(bones,options))));
+  const next=automaticPhysicsOptions(bones,weighted,without(options,new Set([...bodyRoots(bones,options),...rootsOfLeftGuns(bones,options)])));
   return without(next,new Set(absorbedRoots(bones,weighted,next)));
 }
 
@@ -78,12 +86,63 @@ export function sameChoices(a:PreparationOptions,b:PreparationOptions):boolean{
   const plain=(o:PreparationOptions)=>JSON.stringify(canonical({...o,reviewed:undefined,follow_motion_reviewed:undefined}));
   return plain(a)===plain(b);
 }
-/** Use the detected groups: the saved groups that are still detected stay chosen, the others
- * are dropped; when none is left, every detected group is kept. */
-export function keepDetectedGroups(groups:PhysicsGroup[],options:PreparationOptions):Partial<PreparationOptions>{
-  const detected=groups.map(g=>g.root),kept=(options.physics_roots??[]).filter(root=>detected.includes(root));
-  return {physics_roots:kept.length?kept:detected,physics_offered:detected,reviewed:false};
+/** The groups the choices already count with: the ones recorded as offered, or the saved roots in a
+ * project without that record (the same reading as `automaticPhysicsOptions`), and the kept roots. */
+const knownRoots=(options:PreparationOptions)=>new Set<unknown>([...(Array.isArray(options.physics_offered)?options.physics_offered:[]),...(options.physics_roots??[])]);
+/** The record of offered groups (`physics_offered`) after a change to `next`: the detected groups that
+ * were known before, that `next` keeps, or that the change itself acted on (`touched`). A detected group
+ * that was never added nor acted on is left out, so the next check still adds it as new. With groups
+ * detected but none of them known there is no record (an empty one says that nothing was detected). */
+export function offeredGroups(groups:PhysicsGroup[],before:PreparationOptions,next:PreparationOptions,touched:string[]=[]):string[]|undefined{
+  const known=knownRoots(before),kept=new Set([...(next.physics_roots??[]),...touched]);
+  const offered=groups.map(g=>g.root).filter(root=>known.has(root)||kept.has(root));
+  return groups.length&&!offered.length?undefined:offered;
 }
+/** The saved groups that are still detected stay chosen, the others are dropped; when none is left,
+ * every detected group is kept except the ones offered before and left off. */
+export function keepDetectedGroups(groups:PhysicsGroup[],options:PreparationOptions):Partial<PreparationOptions>{
+  const detected=groups.map(g=>g.root),saved=options.physics_roots??[],kept=saved.filter(root=>detected.includes(root)),known=knownRoots(options);
+  const physics_roots=kept.length?kept:detected.filter(root=>!known.has(root));
+  return {physics_roots,physics_offered:offeredGroups(groups,options,{physics_roots}),reviewed:false};
+}
+/** The source rig's own MMD/VRM springs per kept moving part (used only when chosen on the Physics tab). */
+export function withPartSprings(value:PreparationAnalysis,options:PreparationOptions):PreparationOptions{
+  const {bones,weighted_bones,springs:own}=value.analysis,kept=new Set(options.physics_roots??[]),next={...options};
+  const springs=partSprings(physicsGroups(bones,weighted_bones,next).filter(g=>kept.has(g.root)),own);
+  if(Object.keys(springs).length)next.physics_springs=springs as unknown as PreparationOptions[string];else delete next.physics_springs;
+  return next;
+}
+/** The choices with the springs of their kept parts. An inspection without the rig's springs (made by an
+ * older version) leaves the saved ones. A key left without a value is set to undefined, so that it also
+ * goes when the result is merged over the options. */
+function withSprings(value:PreparationAnalysis,before:PreparationOptions,next:PreparationOptions):PreparationOptions{
+  const done=value.analysis.springs?withPartSprings(value,next):next;
+  return before.physics_springs&&!done.physics_springs?{...done,physics_springs:undefined}:done;
+}
+const addedRoots=(before:PreparationOptions,next:PreparationOptions)=>(next.physics_roots??[]).filter(root=>!(before.physics_roots??[]).includes(root));
+/** The groups found since the choices were saved, added as a check adds them (`physicsForRoles`): what Check for
+ * problems and Prepare model do on a reopened preparation, which shows its saved choices without a check. Nothing is
+ * added while a saved group is no longer detected (Use the detected groups adds them then), nor with Keep existing
+ * physics bones off. `options` is the same object when nothing is added. */
+export function foundSince(value:PreparationAnalysis,options:PreparationOptions):{options:PreparationOptions;added:string[]}{
+  const {bones,weighted_bones}=value.analysis,none={options,added:[]};
+  if(options.preserve_physics_bones!==true||undetectedRoots(physicsGroups(bones,weighted_bones,options),options,heldBreastRoots(bones,weighted_bones,options)).length)return none;
+  const next=physicsForRoles(bones,weighted_bones,options),added=addedRoots(options,next);
+  return added.length?{options:withSprings(value,options,{...next,reviewed:false}),added}:none;
+}
+/** Use the detected groups: the groups never offered before are added first, as every check adds them
+ * (`physicsForRoles`), then only detected groups are kept. A reopened preparation shows its saved
+ * choices without a check, so this gives the same choices with and without one. `added`: the groups
+ * that were not in the saved choices. With no group detected at all there is nothing to keep: Keep existing physics
+ * bones is switched off, and the saved groups stay stored for a model that has them again. */
+export function detectedChoices(value:PreparationAnalysis,options:PreparationOptions):{options:PreparationOptions;added:string[]}{
+  const {bones,weighted_bones}=value.analysis,checked=physicsForRoles(bones,weighted_bones,options),groups=physicsGroups(bones,weighted_bones,checked);
+  if(!groups.length)return {options:{...options,preserve_physics_bones:false,reviewed:false},added:[]};
+  const next={...checked,...keepDetectedGroups(groups,checked)};
+  return {options:withSprings(value,options,next),added:addedRoots(options,next)};
+}
+/** Keep existing physics bones is on and the model has no group to keep: preparing goes on only without moving parts. */
+export const nothingToKeep=(value:PreparationAnalysis,options:PreparationOptions)=>options.preserve_physics_bones===true&&detectedChoices(value,options).options.preserve_physics_bones===false;
 /** The Physics page's own choices (`customization.secondary_motion`: its roots, and the profiles, part types and left-out bones per root)
  * without the roots the preparation no longer keeps (a part unticked on Prepare model). Every kept root stays, in its
  * order; a list or map left empty by this is removed (with no roots list, every kept part moves). With Keep existing

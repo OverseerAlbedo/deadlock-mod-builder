@@ -23,6 +23,10 @@ static class Protocol
     public const int FrameHeaderSize = 32;
     public const byte KindStatus = 1;
     public const byte KindFrame = 2;
+
+    /// <summary>The `code` of a refusal or fatal error that starting the player again puts right.</summary>
+    public const string GameFilesChanged = "gameFilesChanged";
+
     public static ReadOnlySpan<byte> Magic => "DMBE"u8;
 
     public static byte[] Header(byte kind, int length)

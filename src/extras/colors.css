@@ -18,8 +18,8 @@
 .colors-studio .color-list-note { margin: 2px 4px 0; font-size: 12px; line-height: 1.45; color: var(--secondary); }
 
 /* The view: chip, legend, footer line, the label at the pointer */
-.colors-studio .color-view-chip { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; padding: 3px 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.colors-studio .color-view-chip.lit::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--glow); box-shadow: 0 0 6px var(--glow); }
+.colors-studio .color-view-chip { display: inline-block; min-width: 0; max-width: 100%; padding: 3px 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.colors-studio .color-view-chip.lit::before { content: ""; display: inline-block; margin-right: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--glow); box-shadow: 0 0 6px var(--glow); }
 .colors-studio .color-stage-legend { position: absolute; left: 12px; bottom: 10px; display: inline-flex; align-items: center; gap: 7px; max-width: calc(100% - 24px); padding: 3px 9px; border-radius: 6px; background: hsl(calc(var(--hue) + 0) 20% calc(var(--shade-flip) + var(--shade-sign) * 5%) / 0.78); color: var(--text); font-size: 12px; pointer-events: none; z-index: 1; }
 .colors-studio .color-stage-legend i { flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--glow); box-shadow: 0 0 8px var(--glow); }
 .colors-studio .color-view-foot { margin: 0; font-size: 12.5px; color: var(--secondary); }
@@ -60,6 +60,10 @@
 .colors-studio .color-tab.off .color-tab-title, .colors-studio .color-tab.off .color-tab-sum { opacity: 0.62; }
 .colors-studio .color-tab-panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .colors-studio .color-tab-panel .hint { margin: 0; }
+/* Short: the "?" of the open tab ends the tabs' line. */
+.colors-studio .color-tabs-line { display: flex; align-items: center; gap: 8px; }
+.colors-studio .color-tabs-line > .color-tabs { flex: 1 1 auto; min-width: 0; }
+.colors-studio .color-tabs-line > .studio-explain { flex: none; }
 .colors-studio .color-steps-order { margin: 0; font-size: 12.5px; }
 
 /* Picking */
@@ -105,3 +109,46 @@
 .colors-studio .color-tint-warning p { margin: 0; font-size: 12.5px; color: var(--text); }
 .colors-studio .hero-color-range-actions .hint { flex: 1 1 120px; font-size: 12.5px; }
 .colors-studio .color-stage-legend.right { left: auto; right: 12px; }
+
+/* ── The studio look (the arrangement chosen for this page stays: the character ready for a click, the
+   editor's three tabs, the colour square with its hue strip and the Done row; only dressed) ──
+   The Colors bar across the top, then the view on the left as the tab's frame, the list and the editor on the
+   right. The markup keeps its order (list, view, editor): the grid places them. The page's root is its own size
+   container (extras.css), so the columns follow the room the tab is given. Root as
+   .colors-studio:not(.effects-studio): two classes, so extras.css and the global stylesheets (loaded after this
+   file) do not win, and Effects → Edit colors, which shares the root class, keeps its own look. */
+.colors-studio:not(.effects-studio) { padding: 0; border: 0; background: none; }
+.colors-studio:not(.effects-studio) .colors-topbar { margin: 0 0 14px; border-radius: 12px; }
+.colors-studio:not(.effects-studio) .colors-grid { gap: 14px; grid-template-columns: minmax(0, 1.2fr) clamp(220px, 19%, 290px) minmax(340px, 1fr); grid-template-areas: "view list editor"; }
+@container colors-studio (max-width: 940px) {
+  .colors-studio:not(.effects-studio) .colors-grid { grid-template-columns: clamp(220px, 34%, 290px) minmax(0, 1fr); grid-template-areas: "view view" "list editor"; }
+  .colors-studio:not(.effects-studio) .color-view { position: static; }
+}
+@container colors-studio (max-width: 700px) {
+  .colors-studio:not(.effects-studio) .colors-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "view" "list" "editor"; }
+}
+.colors-studio:not(.effects-studio) .color-list, .colors-studio:not(.effects-studio) .color-view, .colors-studio:not(.effects-studio) .color-inspector { border-radius: 12px; }
+/* Every clickable thing has a box: the quiet text buttons of the tab are drawn boxed. */
+.colors-studio:not(.effects-studio) button.extra-text-button { min-height: 30px; padding: 4px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; }
+.colors-studio:not(.effects-studio) button.extra-text-button:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); }
+.colors-studio:not(.effects-studio) .color-history { background: var(--surface); }
+/* The editor's three tabs as the second row of smaller boxes: title over its summary, the open one marked. */
+.colors-studio:not(.effects-studio) .color-tabs { display: flex; flex-wrap: wrap; gap: 8px; border: 0; border-radius: 0; background: none; overflow: visible; }
+.colors-studio:not(.effects-studio) .color-tab { flex: 1 1 0; min-width: max-content; min-height: 48px; padding: 7px 11px 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
+.colors-studio:not(.effects-studio) .color-tab-sum { display: block; overflow: visible; white-space: nowrap; }
+.colors-studio:not(.effects-studio) .color-tab + .color-tab { border-left: 1px solid var(--border); }
+.colors-studio:not(.effects-studio) .color-tab:hover:not([aria-selected="true"]) { background: var(--hover); }
+.colors-studio:not(.effects-studio) .color-tab[aria-selected="true"] { border-color: var(--accent-soft-border); background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+.colors-studio:not(.effects-studio) .color-tab-title { overflow: visible; }
+/* Where the editor is too narrow for the three side by side they stand under each other, each a slim row: its title, then its summary at the end (under the title when both do not fit). */
+@container colors-studio ((min-width: 700.02px) and (max-width: 800px)) or ((min-width: 940.02px) and (max-width: 1420px)) {
+  .colors-studio:not(.effects-studio) .color-tabs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .colors-studio:not(.effects-studio) .color-tab { flex-flow: row wrap; align-items: baseline; justify-content: space-between; column-gap: 10px; min-width: 0; min-height: 0; padding: 6px 11px; }
+  .colors-studio:not(.effects-studio) .color-tab-sum { white-space: normal; }
+}
+/* This part only / Everywhere this color: two choice cards with a round mark, the chosen one filled. */
+.colors-studio:not(.effects-studio) .color-scope .color-segmented { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 6px; align-self: stretch; border: 0; border-radius: 0; overflow: visible; background: none; }
+.colors-studio:not(.effects-studio) .color-scope .color-segmented button { position: relative; justify-content: flex-start; min-height: 36px; padding: 6px 11px 6px 34px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); color: var(--text); text-align: left; white-space: normal; }
+.colors-studio:not(.effects-studio) .color-scope .color-segmented button::before { content: ""; position: absolute; left: 11px; top: 50%; width: 14px; height: 14px; margin-top: -7px; box-sizing: border-box; border: 1.5px solid var(--muted); border-radius: 50%; background: var(--surface); }
+.colors-studio:not(.effects-studio) .color-scope .color-segmented button[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.colors-studio:not(.effects-studio) .color-scope .color-segmented button[aria-checked="true"]::before { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 3px, var(--surface) 3.5px); }

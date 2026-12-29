@@ -46,11 +46,12 @@
   .objects-studio .objects-door .objects-seg > button + button { border-left: 0; border-top: 1px solid var(--border-subtle); }
 }
 
-/* The list */
+/* The list. The badges' column is as wide as its widest badge: two badges stand one under the other, so a longer
+   word never takes the name's room. */
 .objects-groups { display: grid; gap: 4px; }
 .objects-group > div { display: grid; gap: 6px; }
 .objects-group h3 { margin-top: 12px; }
-.objects-studio button.objects-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; justify-content: stretch; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; text-align: left; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); color: var(--text); font-weight: 400; }
+.objects-studio button.objects-row { display: grid; grid-template-columns: minmax(0, 1fr) min-content; justify-content: stretch; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; text-align: left; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); color: var(--text); font-weight: 400; }
 .objects-studio button.objects-row:hover:not(:disabled) { border-color: var(--border); background: var(--elevated); }
 .objects-studio button.objects-row.selected { border-color: var(--accent-soft-border); background: var(--accent-soft); }
 .objects-row-text { display: grid; gap: 1px; min-width: 0; }
@@ -62,6 +63,7 @@
 .objects-marks { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
 .objects-also-used { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .objects-badge { display: inline-flex; align-items: center; min-height: 20px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-strong); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.objects-badge.attention { border-color: var(--warn-text); background: transparent; color: var(--warn-text); }
 .objects-badge.quiet { border-color: var(--border); background: var(--surface); color: var(--secondary); }
 .objects-foot { margin: 14px 2px 0; color: var(--secondary); font-size: 12.5px; }
 .objects-empty { display: grid; gap: 8px; justify-items: start; padding: 14px 2px 4px; color: var(--secondary); font-size: 13px; }
@@ -89,9 +91,12 @@ p.objects-view-line { display: block; }
 /* The panel */
 .objects-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .objects-panel-head p { margin: 3px 0 0; }
+.objects-title-line { display: flex; align-items: center; gap: 8px; margin: 16px 0 8px; }
+.objects-studio .objects-title-line > h3 { margin: 0; }
 .objects-note { margin: 6px 0 0; color: var(--secondary); font-size: 12.5px; }
 .objects-line { margin: 8px 0 0; color: var(--text); font-size: 12.5px; }
 .objects-file { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.objects-renew { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
 .objects-file-name { flex: 1 1 160px; min-width: 0; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .objects-studio .objects-file .extra-secondary { padding: 5px 12px; min-height: 32px; font-size: 13px; }
 .objects-fit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 6px 0; }
@@ -106,6 +111,8 @@ p.objects-view-line { display: block; }
 .objects-plain { margin: 10px 0 0; padding: 9px 11px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); color: var(--secondary); font-size: 12.5px; }
 .objects-plain strong, .objects-warn strong { color: var(--text); }
 .objects-plain p { margin: 8px 0 0; }
+.objects-plain .objects-missing-file { margin: 4px 0; }
+.objects-missing-file, .objects-note-file { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .objects-keeps { margin: 0; padding: 0; list-style: none; }
 .objects-keeps li { display: grid; grid-template-columns: 22px minmax(0, 1fr); padding: 6px 0; border-top: 1px solid var(--border-subtle); font-size: 13px; }
 .objects-keeps li:first-child { border-top: 0; }
@@ -150,3 +157,41 @@ p.objects-view-line { display: block; }
 .objects-studio .objects-follows { color: var(--secondary); font-size: 0.92em; }
 .objects-studio .objects-clips { margin: 0 0 6px; padding-left: 18px; color: var(--secondary); font-size: 0.92em; }
 .objects-studio .objects-player-block > .objects-view-line { margin: 0; padding: 0 12px 8px; max-width: none; color: var(--secondary); font-size: 0.92em; text-align: left; }
+
+/* ── The studio look (doubled root class: the Extras and global stylesheets load after this file) ──
+   The object's view on the left as the tab's frame, the list beside it, the object's panel on the right; the
+   columns follow the tab's own width (the root is the size container), so the tab fits the page's frame and a
+   frame that gives it the whole width. */
+.objects-studio.objects-studio .objects-grid { grid-template-columns: minmax(0, 1.2fr) minmax(240px, 300px) minmax(380px, 1fr); grid-template-areas: "view list panel"; gap: 14px; }
+@container (max-width: 1180px) {
+  .objects-studio.objects-studio .objects-grid { grid-template-columns: minmax(0, 1fr) minmax(230px, 290px); grid-template-areas: "view list" "panel panel"; }
+}
+@container (max-width: 760px) {
+  .objects-studio.objects-studio .objects-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "view" "list" "panel"; }
+}
+.objects-studio.objects-studio .objects-card { padding: 14px 16px 16px; border-radius: 12px; }
+.objects-studio.objects-studio .objects-view { padding: 0; }
+.objects-studio.objects-studio .objects-stage { height: clamp(320px, calc(62vh - var(--note-h, 0px) - var(--studio-foot-h, 0px)), 780px); }
+/* The line over the view (why yours is not shown) takes its height from the view's. */
+.objects-view:has(> .studio-view-note) { --note-h: 30px; }
+/* Every clickable thing has a box: the quiet text buttons of the tab are drawn boxed. */
+.objects-studio.objects-studio button.extra-text-button { min-height: 30px; padding: 4px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; }
+.objects-studio.objects-studio button.extra-text-button:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); }
+.objects-studio.objects-studio button.objects-confirm-yes { color: var(--problem-text); border-color: rgba(var(--problem-rgb), .55); }
+.objects-studio.objects-studio button.extra-secondary { background: var(--surface); }
+/* The ways a model moves (and what it replaces): choice cards with a round mark, the chosen one filled. */
+.objects-studio.objects-studio .objects-way { position: relative; padding: 10px 12px 10px 38px; border-color: var(--border-subtle); border-radius: 9px; }
+.objects-studio.objects-studio .objects-way::before { content: ""; position: absolute; left: 13px; top: 12px; width: 15px; height: 15px; box-sizing: border-box; border: 1.5px solid var(--muted); border-radius: 50%; background: var(--surface); }
+.objects-studio.objects-studio .objects-way.chosen { border-color: var(--accent); }
+.objects-studio.objects-studio .objects-way.chosen::before { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 3.5px, var(--surface) 4px); }
+.objects-studio.objects-studio .objects-way.chosen strong { color: var(--accent-strong); }
+.objects-studio.objects-studio .objects-way:hover:not(:disabled):not(.chosen) { border-color: var(--border); background: var(--hover); }
+/* The parts and whom they follow: one quiet row each. */
+.objects-studio.objects-studio .objects-parts select { min-height: 30px; font-family: "Cascadia Code", Consolas, monospace; font-size: 12px; }
+.objects-studio.objects-studio .objects-keeps li { font-size: 12.5px; }
+/* The player under the view: the dock of the frame. */
+.objects-studio.objects-studio .objects-player { padding: 10px 14px; background: var(--surface); }
+.objects-studio.objects-studio .objects-player-block > .objects-view-line { padding: 8px 14px 10px; background: var(--surface); }
+/* A line under the view without the player (the animation kept, or not read): as wide as the frame, as the player's own line. */
+.objects-studio.objects-studio .objects-view p.objects-view-line:not(.objects-player-block > *, .objects-canvas *, .objects-overlay *, .view-stage *) { max-width: none; margin: 0; padding: 8px 14px 10px; background: var(--surface); text-align: left; }
+.objects-studio.objects-studio .objects-build { margin-top: 16px; }

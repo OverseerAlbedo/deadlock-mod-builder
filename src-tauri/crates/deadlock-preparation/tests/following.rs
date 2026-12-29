@@ -317,7 +317,7 @@ fn finger_joint_choice_matches_the_worker_the_retarget_and_the_page() {
     use serde_json::json;
     let script = include_str!("../resources/blender/retarget.py");
     assert!(script.contains(&format!("\nFINGER_JOINT_POLICY = '{}'", fitting::FINGER_JOINT_POLICY)), "retarget.py FINGER_JOINT_POLICY is not {}", fitting::FINGER_JOINT_POLICY);
-    assert!(script.contains("fit_leg_joints='pelvis', fit_finger_joints=True, own_arms=False, face_bones=None):"), "rest_maps must default fit_finger_joints to on");
+    assert!(script.contains("fit_leg_joints='pelvis', fit_finger_joints=True, own_arms=False, face_bones=None, character_size=1.):"), "rest_maps must default fit_finger_joints to on");
     assert!(script.contains("audit['finger_joint_fit'] = finger_joint_fit("), "the choice must be recorded as finger_joint_fit");
     // The choice takes effect only with the arms on the hero's joints, in the
     // snap, the bend's pivot, the record and the note alike.
@@ -327,7 +327,7 @@ fn finger_joint_choice_matches_the_worker_the_retarget_and_the_page() {
     assert!(script.contains("snapped=fingers_on_joints)"), "the bend must turn about the hero's joints only when they apply");
     let worker = include_str!("../resources/blender/worker.py");
     assert!(worker.contains("fit_finger_joints=options.get('fit_finger_joints',True)"), "worker.py must read the choice with the default on");
-    assert_eq!(worker.matches("fit_finger_joints=fit_finger_joints").count(), 3, "every rest_maps call in worker.py gets the choice");
+    assert_eq!(worker.matches("fit_finger_joints=fit_finger_joints").count(), 4, "every rest_maps call in worker.py gets the choice");
     assert!(worker.contains("finger_joints_apply(fit_finger_joints,fit_arm_joints,fit_own_arms) else None)"), "the note must follow finger_joints_apply");
     let models = include_str!("../../../../src/preparation/models.ts");
     assert!(models.contains("fit_finger_joints?:boolean;"), "models.ts PreparationOptions lacks fit_finger_joints");
@@ -397,7 +397,7 @@ fn foot_turn_choice_matches_the_worker_the_retarget_and_the_page() {
     assert!(script.contains(&format!("\nFOOT_TURN_POLICY = '{}'", fitting::FOOT_TURN_POLICY)), "retarget.py FOOT_TURN_POLICY is not {}", fitting::FOOT_TURN_POLICY);
     assert!(script.contains("\nFOOT_TURN_SHARE = 2 / 3\n"), "retarget.py FOOT_TURN_SHARE must be two thirds");
     assert!((fitting::FOOT_TURN_SHARE - 2.0 / 3.0).abs() < 1e-15);
-    assert!(script.contains("fit_finger_curl=True,\n              foot_turn=None, fit_leg_joints='pelvis', fit_finger_joints=True, own_arms=False, face_bones=None):"), "rest_maps must leave the feet as fitted without a record");
+    assert!(script.contains("fit_finger_curl=True,\n              foot_turn=None, fit_leg_joints='pelvis', fit_finger_joints=True, own_arms=False, face_bones=None, character_size=1.):"), "rest_maps must leave the feet as fitted without a record");
     assert!(script.contains("    return bool(fit_foot_turn) and fit_mode == 'preserve_proportions' and bool(rigged)"), "the turn needs the choice, Preserve source proportions and a rigged source");
     assert!(script.contains("turn = round((hero - model) * FOOT_TURN_SHARE, 3)"), "the turn is the share of the hero's toe-out minus the model's");
     assert!(script.contains("    turn_feet(role_maps, sp, source_roles, foot_turn)\n    floor = min("), "the feet turn before the floor step");
@@ -408,7 +408,7 @@ fn foot_turn_choice_matches_the_worker_the_retarget_and_the_page() {
     let worker = include_str!("../resources/blender/worker.py");
     assert!(worker.contains("fit_foot_turn=options.get('fit_foot_turn',True)"), "worker.py must read the choice with the default on");
     assert!(worker.contains("if foot_turn_applies(fit_foot_turn,fit_mode,mode=='rigged_humanoid') and not job.get('correction',False) else None)"), "the measurement must follow foot_turn_applies");
-    assert_eq!(worker.matches("foot_turn=feet, own_arms=fit_own_arms)").count(), 3, "every rest_maps call in worker.py gets the turn");
+    assert_eq!(worker.matches("foot_turn=feet, own_arms=fit_own_arms)").count(), 4, "every rest_maps call in worker.py gets the turn");
     let models = include_str!("../../../../src/preparation/models.ts");
     assert!(models.contains("fit_foot_turn?:boolean;"), "models.ts PreparationOptions lacks fit_foot_turn");
     let panel = include_str!("../../../../src/preparation/panels/FitPanel.tsx");
@@ -460,9 +460,9 @@ fn own_arms_choice_matches_the_worker_and_the_page() {
     use serde_json::json;
     let worker = include_str!("../resources/blender/worker.py");
     assert!(worker.contains("fit_own_arms=options.get('fit_own_arms',False)"), "worker.py must read the choice with the default off");
-    assert!(worker.contains("        if fit_mode!='preserve_proportions':raise ValueError(OWN_ARMS_NEEDS_PRESERVE)\n        if mode!='rigged_humanoid':raise ValueError(OWN_ARMS_NEEDS_RIG)\n        fit_arm_joints=False"),
+    assert!(worker.contains("        if fit_mode!='preserve_proportions':raise Refused(OWN_ARMS_NEEDS_PRESERVE)\n        if mode!='rigged_humanoid':raise Refused(OWN_ARMS_NEEDS_RIG)\n        fit_arm_joints=False"),
         "under the own arms the worker fits with the arms not aligned, on Preserve source proportions and a rigged source only");
-    assert!(worker.contains("if fit_own_arms and (alignment_audit.get('hero_fit') or {}).get('extremes'):raise ValueError(OWN_ARMS_EXTREME_HERO)"), "extreme-proportion heroes are refused");
+    assert!(worker.contains("if fit_own_arms and (alignment_audit.get('hero_fit') or {}).get('extremes'):raise Refused(OWN_ARMS_EXTREME_HERO)"), "extreme-proportion heroes are refused");
     for (name, text) in [("OWN_ARMS_NEEDS_PRESERVE", own_arms::NEEDS_PRESERVE), ("OWN_ARMS_NEEDS_RIG", own_arms::NEEDS_RIG), ("OWN_ARMS_EXTREME_HERO", own_arms::EXTREME_HERO)] {
         assert!(worker.contains(&format!("\n{name}=\"{text}\"\n")), "worker.py {name} must equal own_arms.rs");
     }
@@ -543,4 +543,34 @@ fn a_finger_beside_the_heros_one_finger_chain_shares_its_fit() {
     assert_eq!(script.matches(" share_finger_maps(result, siblings, audit)\n").count(), 2, "both fit modes, after the finger fits");
     let worker = include_str!("../resources/blender/worker.py");
     assert!(worker.contains("    reviewed = {n: a for n, a in following.items() if n not in finger_siblings(following, parents, mapping)}\n    if reviewed and options.get('follow_motion_reviewed') is not True:"));
+}
+
+#[test]
+fn character_size_is_the_same_choice_in_the_retarget() {
+    use deadlock_preparation::fitting;
+    use serde_json::json;
+    let script = include_str!("../resources/blender/retarget.py");
+    let (low, high) = fitting::CHARACTER_SIZE_LIMITS;
+    assert_eq!((low, high), (80, 125));
+    assert!(script.contains(&format!("\nCHARACTER_SIZE_LIMITS = ({low}, {high})\n")), "retarget.py CHARACTER_SIZE_LIMITS");
+    assert!(script.contains(&format!("\nCHARACTER_SIZE_REFUSED = '{}'\n", fitting::CHARACTER_SIZE_REFUSED)), "retarget.py CHARACTER_SIZE_REFUSED");
+    assert!(script.contains(&format!("options.get('{}', 100)", fitting::CHARACTER_SIZE)), "retarget.py character_size");
+    let mut options = deadlock_project::PreparationOptions::default();
+    options.values.insert("fit_mode".into(), json!("preserve_proportions"));
+    assert_eq!((fitting::character_size(&options).unwrap(), fitting::character_size_in_use(&options).unwrap()), (100, 100));
+    for size in low..=high {
+        options.values.insert(fitting::CHARACTER_SIZE.into(), json!(size));
+        assert_eq!(u64::from(fitting::character_size_in_use(&options).unwrap()), size);
+        fitting::mode(&options).unwrap();
+    }
+    for wrong in [json!(79), json!(126), json!(0), json!(-100), json!(110.5), json!("110"), json!(true), json!(null)] {
+        options.values.insert(fitting::CHARACTER_SIZE.into(), wrong.clone());
+        assert_eq!(fitting::mode(&options).unwrap_err().to_string(), fitting::CHARACTER_SIZE_REFUSED, "{wrong}");
+    }
+    // Match hero proportions takes its height from the hero's joints: a size left there is not used.
+    options.values.insert(fitting::CHARACTER_SIZE.into(), json!(110));
+    for mode in [json!("match_target"), json!(null)] {
+        options.values.insert("fit_mode".into(), mode);
+        assert_eq!((fitting::character_size(&options).unwrap(), fitting::character_size_in_use(&options).unwrap()), (110, 100));
+    }
 }

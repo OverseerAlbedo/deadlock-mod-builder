@@ -22,6 +22,10 @@ export interface InspectionReport {
   moving_parts_prepared_earlier?: string[];
   /** Meshes left out of the build that carry the kept moving-part bones: automatic motion waits for Mesh mapping. */
   secondary_meshes_left_out?: string[];
+  /** The meshes of the attached props; absent when there are none. */
+  attached_props?: string[];
+  /** Meshes of attached props that no part of the hero shows: the build refuses them until Mesh mapping shows them. */
+  attached_props_left_out?: string[];
   /** Generated materials that face inward (the share of corners whose stored normal opposes the polygon): built without the outline. */
   inward_materials?: Record<string,number>;
   secondary_motion?: {preset:string;source_sha256:string;proxy_sha256:string;groups:{source_root:string;root:string;anchor:string;bones:string[];weighted_bones:string[]}[];proxy_positions:number;parts?:{root:string;kind:string;reason:string;roll_locked:boolean;review_recommended:boolean}[];/** Each moving bone's motion values before Fine-tune, for the movement preview. */preview_nodes?:{bone:string;root:string;kind:string;goal:number;drag:number;gravity:number;travel:number;max_travel?:number}[];hair_motion?:{policy:string;shared_profile_groups:string[];custom_profile_groups:string[];review_groups:string[];length_adjusted_groups?:{root:string;strand_length_inches:number;short_hair_limit_inches:number;goal_strength_multiplier:number;scale_reference:string}[];jump_protected_groups?:{root:string;anchor:string;stretch_tethers:boolean}[]};long_skirt?:{policy:string;groups:{root:string}[];links:{bones:[string,string];supporting_render_triangles:number}[];stretch_tethers:boolean;body_collisions_authored:boolean;stability?:{bones:string[];hinges:[string,string,string][];seams?:[string,string][]}};reused_accepted_reference?:boolean}|null;

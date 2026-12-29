@@ -6,6 +6,7 @@ import { MIRROR_KEY, setLanguage } from '../i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../models';
 import { TagColors, forgetHeroColorStates } from './TagColors';
+import { askHeroAnswersAgain } from './heroAnswers';
 import { LOW_CONTRAST, contrast, lowContrast, withTagColor, type HeroColorsState } from './heroTagColors';
 
 const native = vi.hoisted(() => ({ heroColorsState: vi.fn() }));
@@ -27,6 +28,24 @@ describe('tag colours', () => {
     const { container } = render(<TagColors project={project()} update={vi.fn()} disabled={false}/>);
     await waitFor(() => expect(native.heroColorsState).toHaveBeenCalledWith(HERO, 'p1'));
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('keeps no refusal and no answer without the game’s colours: it asks again when it opens next and when the hero’s assets were read again', async () => {
+    const show = () => render(<TagColors project={project()} update={vi.fn()} disabled={false}/>);
+    native.heroColorsState.mockResolvedValue(open({ classes: [], game: {}, reason: 'No hero loads it.' }));
+    const first = show();
+    expect(await screen.findByText('No hero loads it.')).toBeInTheDocument();
+    first.unmount();
+    native.heroColorsState.mockResolvedValue(open({ game: { tag_words: GAME.tag_words } }));
+    show();
+    expect(await screen.findByText(GAME.tag_words)).toBeInTheDocument();
+    expect(screen.queryByText('No hero loads it.')).toBeNull();
+    native.heroColorsState.mockResolvedValue(open());
+    act(() => askHeroAnswersAgain());
+    expect(await screen.findAllByText(GAME.tag_background)).toHaveLength(2);
+    cleanup(); show();
+    expect(screen.getAllByText(GAME.tag_background)).toHaveLength(2);
+    expect(native.heroColorsState).toHaveBeenCalledTimes(3);
   });
 
   it('lists the three colours, opens one picker at a time and puts the game colour back', async () => {

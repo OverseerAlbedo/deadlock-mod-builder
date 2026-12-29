@@ -48,11 +48,91 @@ pub fn normalized_input(value: &str) -> Result<PathBuf> {
         };
     Ok(asset_paths::resolve(&path)?)
 }
+/// A file that the check of a model reads, as its refusals name it. `Prop`: the prop's number on the page (`provenance::prop_numbers`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Chosen {
+    Model,
+    Gun,
+    Garment,
+    Prop(usize),
+}
+impl Chosen {
+    pub fn not_chosen(self) -> String {
+        match self {
+            Self::Model => "No model file is chosen.".into(),
+            Self::Gun => "No gun file is chosen.".into(),
+            Self::Garment => "No file is chosen for the added garment.".into(),
+            Self::Prop(number) => format!("No file is chosen for attached prop {number}."),
+        }
+    }
+    /// The first words of a refusal; the path follows, here and below.
+    pub fn not_opened(self) -> String {
+        match self {
+            Self::Model => "The model file cannot be opened".into(),
+            Self::Gun => "The gun file cannot be opened".into(),
+            Self::Garment => "The garment file cannot be opened".into(),
+            Self::Prop(number) => format!("The file of attached prop {number} cannot be opened"),
+        }
+    }
+    /// How `TooLong::refusal` names the file, and one it uses.
+    pub fn file(self) -> String {
+        match self {
+            Self::Model => "the model file".into(),
+            Self::Gun => "the gun file".into(),
+            Self::Garment => "the garment file".into(),
+            Self::Prop(number) => format!("the file of attached prop {number}"),
+        }
+    }
+    pub fn used(self) -> String {
+        match self {
+            Self::Model => "a file of the model".into(),
+            Self::Gun => "a file of the gun".into(),
+            Self::Garment => "a file of the added garment".into(),
+            Self::Prop(number) => format!("a file of attached prop {number}"),
+        }
+    }
+    pub fn is_folder(self) -> String {
+        match self {
+            Self::Model => "The model file is a folder, not a file".into(),
+            Self::Gun => "The gun file is a folder, not a file".into(),
+            Self::Garment => "The garment file is a folder, not a file".into(),
+            Self::Prop(number) => format!("The file of attached prop {number} is a folder, not a file"),
+        }
+    }
+    pub fn other_kind(self) -> String {
+        match self {
+            Self::Model => "The model file is of a kind that cannot be used".into(),
+            Self::Gun => "The gun file is of a kind that cannot be used".into(),
+            Self::Garment => "The garment file is of a kind that cannot be used".into(),
+            Self::Prop(number) => format!("The file of attached prop {number} is of a kind that cannot be used"),
+        }
+    }
+}
+/// `resolve_source` for a file that the check of a model reads. What is wrong with it is refused with a sentence of `Chosen`,
+/// as an integrity error, whose first line is the message the app shows.
+pub fn resolve_named(value: &str, chosen: Chosen) -> Result<PathBuf> {
+    let refused = |sentence: String| crate::Error::from(deadlock_core::CoreError::Integrity(sentence));
+    if value.trim().is_empty() {
+        return Err(refused(chosen.not_chosen()));
+    }
+    let path = normalized_input(value)?;
+    let shown = deadlock_core::safety::plain_path(&path);
+    let shown = shown.display();
+    match fs::metadata(&path) {
+        Err(e) => return Err(refused(format!("{}: {shown}: {e}", chosen.not_opened()))),
+        Ok(found) if !found.is_file() => return Err(refused(format!("{}: {shown}", chosen.is_folder()))),
+        Ok(_) if !SOURCE_SUFFIXES.contains(&suffix(&path).as_str()) => return Err(refused(format!("{}: {shown}", chosen.other_kind()))),
+        Ok(_) => {}
+    }
+    resolve_source(value)
+}
 pub fn resolve_source(value: &str) -> Result<PathBuf> {
     let path = normalized_input(value)?;
     let metadata = fs::metadata(&path).map_err(|e| {
         invalid(format!(
-            "Source model cannot be accessed: {e}\nReceived: {value:?}\nResolved: {path:?}"
+            "Source model cannot be accessed: {e}\nReceived: {}\nResolved: {}",
+            deadlock_core::safety::plain_path(Path::new(value)).display(),
+            path.display()
         ))
     })?;
     if !metadata.is_file() {
@@ -162,6 +242,11 @@ fn missing_dependency(uri: &str) -> crate::Error {
 }
 /// The path a local glTF dependency names, inside the model's folder; it may not exist.
 fn dependency_path(source: &Path, uri: &str) -> Result<PathBuf> {
+    named_path(source, uri, true)
+}
+/// `inside`: a path that leads above the model's folder is refused. Staging cannot copy such a file; Blender opens it where a
+/// model is read in its own place (`clip_making`).
+fn named_path(source: &Path, uri: &str, inside: bool) -> Result<PathBuf> {
     let value = decode_uri(uri)?;
     let relative = Path::new(&value);
     let scheme = uri.split_once(':').is_some_and(|(before, _)| {
@@ -179,7 +264,7 @@ fn dependency_path(source: &Path, uri: &str) -> Result<PathBuf> {
         || relative.is_absolute()
         || relative
             .components()
-            .any(|c| matches!(c, Component::ParentDir | Component::Prefix(_)))
+            .any(|c| matches!(c, Component::Prefix(_)) || inside && c == Component::ParentDir)
         || uri.contains('\\')
         || value.contains('\\')
         || value.contains('\0')
@@ -192,7 +277,7 @@ fn dependency_path(source: &Path, uri: &str) -> Result<PathBuf> {
         .parent()
         .ok_or_else(|| invalid("Source has no parent directory."))?;
     let path = asset_paths::resolve(&parent.join(relative))?;
-    if !path.starts_with(parent) {
+    if inside && !path.starts_with(parent) {
         return Err(missing_dependency(uri));
     }
     Ok(path)
@@ -226,9 +311,64 @@ fn requested_origin(relative: &Path, requested: &str) -> Result<String> {
     let named = relative.with_extension(extension);
     Ok(path_text(&named)?.replace(std::path::MAIN_SEPARATOR, "/"))
 }
-fn gltf_data(source: &Path) -> Result<serde_json::Value> {
+/// Which of the files outside a glTF count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outside {
+    /// Buffers and images.
+    All,
+    /// The buffers alone: shapes, weights and animations.
+    Buffers,
+}
+/// The files outside a `.gltf` or `.glb` that it names, as staging finds them (an image under another extension where that one
+/// file stands in for it); one that is not there is listed at the place the model names. Empty for one that cannot be read, or
+/// names nothing outside itself; `None` for another kind of file, whose outside files are not told here.
+pub fn outside_files(source: &Path, which: Outside) -> Option<Vec<PathBuf>> {
+    #[derive(Deserialize)]
+    struct Item {
+        uri: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Named {
+        #[serde(default)]
+        buffers: Vec<Item>,
+        #[serde(default)]
+        images: Vec<Item>,
+    }
+    if !["gltf", "glb"].contains(&suffix(source).as_str()) {
+        return None;
+    }
+    let (Ok(source), Ok(named)) = (asset_paths::resolve(source), gltf_data::<Named>(source)) else { return Some(vec![]) };
+    let outside = |items: Vec<Item>| items.into_iter().filter_map(|item| item.uri).filter(|uri| !uri.is_empty() && !uri.starts_with("data:"));
+    let mut files: std::collections::BTreeSet<PathBuf> = outside(named.buffers).filter_map(|uri| named_path(&source, &uri, false).ok()).collect();
+    if which == Outside::All {
+        let carried = staged_names(&source);
+        files.extend(outside(named.images).filter_map(|uri| {
+            let wanted = decode_uri(&uri).ok()?;
+            if let Some((file, _)) = carried.iter().find(|(_, origin)| same_relative(origin, &wanted)) {
+                return Some(file.clone());
+            }
+            let path = dependency_path(&source, &uri).ok()?;
+            match same_stem_in_folder(&path).as_slice() {
+                [other] if !path.is_file() => Some(other.clone()),
+                _ => Some(path),
+            }
+        }));
+    }
+    Some(files.into_iter().collect())
+}
+/// The pictures an FBX names by their whole path that are there: Blender opens them in their own place, not a staged copy.
+pub(crate) fn whole_path_pictures(source: &Path, cancel: &deadlock_core::CancellationToken) -> Result<Vec<PathBuf>> {
+    if suffix(source) != "fbx" {
+        return Ok(vec![]);
+    }
+    let input = File::open(source)?;
+    let length = input.metadata()?.len();
+    let summary = crate::fbx_images::read(BufReader::new(input), length, cancel)?.unwrap_or_default();
+    Ok(summary.whole.into_iter().map(PathBuf::from).filter(|path| path.is_file()).collect())
+}
+fn gltf_data<T: serde::de::DeserializeOwned>(source: &Path) -> Result<T> {
     if suffix(source) == "gltf" {
-        return Ok(serde_json::from_reader(File::open(source)?)?);
+        return Ok(serde_json::from_reader(BufReader::new(File::open(source)?))?);
     }
     let mut input = File::open(source)?;
     let mut header = [0; 20];
@@ -382,6 +522,89 @@ pub fn too_long_for_blender(path: &Path) -> Option<usize> {
         _ => None,
     }
 }
+/// `too_long_for_blender` for a `.blend` that Blender writes: it writes `<path>@` first and renames it, checked with
+/// Blender 5.0, 5.2 and 5.3.
+fn too_long_to_write(path: &Path) -> Option<usize> {
+    let mut written = path.as_os_str().to_owned();
+    written.push("@");
+    too_long_for_blender(Path::new(&written))
+}
+/// A path that Blender could not open, in the workspace or of an MMD file, which it opens where it is. Shown as it is, it is the sentence for the technical details;
+/// `refusal` puts the message for the user in front.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TooLong {
+    of: LongFile,
+    units: usize,
+    said: String,
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LongFile {
+    /// The copy of the chosen file itself, by its name.
+    Chosen(String),
+    /// The chosen file where it is, by its name.
+    Source(String),
+    /// The copy of a file it uses.
+    Used(String),
+    /// A file that the app makes there for Blender: only the folder can be changed.
+    Own,
+}
+impl std::fmt::Display for TooLong {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.said)
+    }
+}
+impl TooLong {
+    /// A file that the app makes at `path` for Blender.
+    pub(crate) fn own(path: &Path, units: usize) -> crate::Error {
+        crate::Error::TooLong(Self {
+            of: LongFile::Own,
+            units,
+            said: format!(
+                "Blender would have to use {}: that path is {units} characters, and Blender can only open paths shorter than 260. Choose a shorter Workspace folder in Settings, for example C:\\DMB.",
+                path.display()
+            ),
+        })
+    }
+    /// As an integrity error, whose first line is the message the app shows. `chosen` and `used` name the chosen file and
+    /// one it uses (`Chosen::file`, `Chosen::used`, `OBJECT_FILE`, `OBJECT_USED`).
+    pub fn refusal(&self, chosen: &str, used: &str) -> deadlock_core::CoreError {
+        let units = self.units;
+        let (what, name) = match &self.of {
+            LongFile::Chosen(name) => (chosen, name),
+            LongFile::Used(name) => (used, name),
+            LongFile::Source(name) => return deadlock_core::CoreError::Integrity(format!(
+                "The path of {chosen} ({name}) is too long for Blender: it has {units} characters, and Blender opens only paths shorter than 260.\n{}", self.said
+            )),
+            LongFile::Own => return deadlock_core::CoreError::Integrity(format!(
+                "The Workspace folder is too long for Blender: a file the app puts there would have a path of {units} characters, and Blender opens only paths shorter than 260.\n{}", self.said
+            )),
+        };
+        deadlock_core::CoreError::Integrity(format!(
+            "The path of {what} ({name}) is too long for Blender: it would have {units} characters in the workspace, and Blender opens only paths shorter than 260.\n{}", self.said
+        ))
+    }
+}
+/// How `TooLong::refusal` names an object's file (Extras → Objects) and a file it uses.
+pub const OBJECT_FILE: &str = "the object's file";
+pub const OBJECT_USED: &str = "a file of the object";
+fn file_name(file: &Path) -> String {
+    file.file_name().unwrap_or(file.as_os_str()).to_string_lossy().into_owned()
+}
+/// The staged copy of the model file `file` would be too long for Blender.
+fn copy_too_long(file: &Path, units: usize) -> crate::Error {
+    crate::Error::TooLong(TooLong {
+        of: LongFile::Chosen(file_name(file)),
+        units,
+        said: format!(
+            "The model file {} is too long for Blender once copied into the workspace: its path there would be {units} characters, and Blender can only open paths shorter than 260. Choose a shorter Workspace folder in Settings, for example C:\\DMB, or give the model file a shorter name.",
+            file.display()
+        ),
+    })
+}
+/// The same of `file`, a file that the model uses.
+fn used_too_long(file: &Path, units: usize, said: String) -> crate::Error {
+    crate::Error::TooLong(TooLong { of: LongFile::Used(file_name(file)), units, said })
+}
 /// One file to copy into the staging folder.
 struct Staged {
     file: PathBuf,
@@ -498,7 +721,7 @@ fn shorter_copies(destination: &Path, staged: &mut [Staged]) -> Result<()> {
             short_name(&origin, &item.relative)
         };
         if let Some(units) = too_long_for_blender(&destination.join(&relative)) {
-            return Err(invalid(format!(
+            return Err(used_too_long(&item.file, units, format!(
                 "{} is too long for Blender once copied into the workspace, even under a short name: its path there would be {units} characters, and Blender can only open paths shorter than 260. Choose a shorter Workspace folder in Settings, for example C:\\DMB.",
                 item.file.display()
             )));
@@ -565,14 +788,20 @@ pub fn stage_source_with_cancel(
         } else {
             local
         };
+        // A Blender file itself is opened at any length (`stage_blend`); its copy is not.
+        if let (false, true, Some(units)) = (mmd, cfg!(windows), too_long_to_write(&local)) {
+            return Err(copy_too_long(&source, units));
+        }
         if mmd && cfg!(windows) {
-            for (path, what) in [(&source, "The model file"), (&local, "Its Blender copy")] {
-                if let Some(units) = too_long_for_blender(path) {
-                    return Err(invalid(format!(
-                        "{what} {} is too long for Blender: its path is {units} characters, and Blender can only open paths shorter than 260. Move the model's folder to a shorter path, or choose a shorter Workspace folder in Settings, for example C:\\DMB.",
-                        path.display()
-                    )));
-                }
+            let said = |path: &Path, what: &str, units: usize, fix: &str| format!(
+                "{what} {} is too long for Blender: its path is {units} characters, and Blender can only open paths shorter than 260. {fix}",
+                path.display()
+            );
+            if let Some(units) = too_long_for_blender(&source) {
+                return Err(crate::Error::TooLong(TooLong { of: LongFile::Source(file_name(&source)), units, said: said(&source, "The model file", units, r"Move the model's folder to a shorter path, for example C:\Models.") }));
+            }
+            if let Some(units) = too_long_to_write(&local) {
+                return Err(crate::Error::TooLong(TooLong { of: LongFile::Chosen(file_name(&source)), units, said: said(&local, "Its Blender copy", units, r"Choose a shorter Workspace folder in Settings, for example C:\DMB, or give the model file a shorter name.") }));
             }
         }
         let before = digest(&source)?;
@@ -629,7 +858,7 @@ pub fn stage_source_with_cancel(
     let mut nearby: Vec<PathBuf> = Vec::new();
     let mut named_images: Vec<String> = Vec::new();
     if ["gltf", "glb"].contains(&suffix(&source).as_str()) {
-        let data = gltf_data(&source)?;
+        let data: serde_json::Value = gltf_data(&source)?;
         for kind in ["buffers", "images"] {
             if let Some(items) = data.get(kind) {
                 let items = items
@@ -863,13 +1092,10 @@ pub fn stage_source_with_cancel(
                 continue;
             }
             if file == source {
-                return Err(invalid(format!(
-                    "The model file {} is too long for Blender once copied into the workspace: its path there would be {units} characters, and Blender can only open paths shorter than 260. Choose a shorter Workspace folder in Settings, for example C:\\DMB, or give the model file a shorter name.",
-                    file.display()
-                )));
+                return Err(copy_too_long(&file, units));
             }
             if buffers.contains(&file) {
-                return Err(invalid(format!(
+                return Err(used_too_long(&file, units, format!(
                     "{} is too long for Blender once copied into the workspace: its path there would be {units} characters, and Blender can only open paths shorter than 260. Blender reads this glTF data file from exactly that path, so choose a shorter Workspace folder in Settings, for example C:\\DMB, or export the model again with shorter folder and file names.",
                     file.display()
                 )));

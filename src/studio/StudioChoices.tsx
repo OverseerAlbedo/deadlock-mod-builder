@@ -1,10 +1,11 @@
-import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { StudioTone } from './Studio';
+import { Explain, useExplanations } from './Explanations';
 import './studioChoices.css';
 
 /** One chip of a chip strip: its name, its current choice and a tone for that choice. */
 export interface StudioChip<T extends string> { id: T; label: string; detail?: string; tone?: StudioTone }
-const chipId = (base: string, id: string) => `${base}-chip-${id}`;
+export const chipId = (base: string, id: string) => `${base}-chip-${id}`;
 /** The one panel all chips control (only the open group is rendered in it). */
 export const chipPanelId = (base: string) => `${base}-chip-panel`;
 
@@ -40,24 +41,53 @@ export interface StudioOption<T extends string> { value: T; title: string; badge
   /** Controls of the card's own (for example a choice inside it), drawn inside the card below its text, outside the card's label. */ extra?: ReactNode }
 
 /** Option cards instead of a drop-down: a radio group with the drop-down's name (`label`). With
- * no value chosen, no card is checked. */
-export function StudioOptionCards<T extends string>({label, name, options, value, onChange, disabled}: {label: string; name: string; options: StudioOption<T>[]; value: T | ''; onChange: (value: T) => void; disabled?: boolean}) {
-  return <div className="studio-options" role="radiogroup" aria-label={label}>
-    {options.map(option => {
-      const state = `${option.value === value ? 'selected' : ''} ${disabled || option.disabled ? 'disabled' : ''}`;
-      const body = <>
-        <input type="radio" name={name} value={option.value} checked={option.value === value} disabled={disabled || option.disabled} onChange={() => onChange(option.value)}/>
-        <span className="studio-option-text">
-          <span className="studio-option-title"><strong>{option.title}</strong>{option.badge && <small className={`studio-option-badge ${option.badgeTone ?? 'accent'}`}>{option.badge}</small>}</span>
-          {option.help && <span className="studio-option-help">{option.help}</span>}
-          {option.disabled && option.reason && <span className="studio-option-reason">{option.reason}</span>}
-        </span>
-      </>;
-      // Controls cannot sit inside the card's label: the card is then a box holding the label and them.
-      return option.extra ? <div key={option.value} className={`studio-option studio-option-boxed ${state}`}>
-        <label className="studio-option-main">{body}</label>
-        <div className="studio-option-extra">{option.extra}</div>
-      </div> : <label key={option.value} className={`studio-option ${state}`}>{body}</label>;
-    })}
+ * no value chosen, no card is checked. `fold` (optional): the cards of these values sit in a closed
+ * fold at the end of the group, still in the same radio group; the fold is open while the value is one
+ * of them. `layout="row"`: the cards side by side, three across (fewer in a narrow panel).
+ * `explain`: each card's `help` is an explanation: Explanations Short folds it behind a "?" beside
+ * the card's title (a `reason` always shows). */
+export function StudioOptionCards<T extends string>({label, name, options, value, onChange, disabled, fold, layout = 'list', size = 'normal', explain = false}: {/** small: smaller cards; with layout="row" they stay three across in a narrow panel. */size?: 'normal' | 'small'; label: string; name: string; options: StudioOption<T>[]; value: T | ''; onChange: (value: T) => void; disabled?: boolean; fold?: {label: ReactNode; values: readonly T[]}; layout?: 'list' | 'row'; explain?: boolean}) {
+  const [level] = useExplanations();
+  const short = explain && level === 'short';
+  const inFold = Boolean(fold && value && fold.values.includes(value));
+  const [open, setOpen] = useState(inFold);
+  const foldRef = useRef<HTMLDetailsElement>(null);
+  // A value inside the fold (saved, or brought back by Undo) opens it, also after it was closed by hand.
+  useEffect(() => { if (!inFold) return; setOpen(true); if (foldRef.current) foldRef.current.open = true; }, [inFold, value]);
+  const folded = fold ? options.filter(option => fold.values.includes(option.value)) : [];
+  const shown = folded.length ? options.filter(option => !folded.includes(option)) : options;
+  const list = `studio-options${layout === 'row' ? ' row' : ''}${size === 'small' ? ' small' : ''}`;
+  // Every group has a name of its own: two groups given the same name (the same panel twice on a page, a hidden copy)
+  // would uncheck each other in the browser, unseen by React.
+  const group = `${name}-${useId()}`;
+  const groupRef = useRef<HTMLDivElement>(null);
+  // After every render the drawn radios follow the value: a click the page turns back, or a value set again, leaves
+  // the browser's own state otherwise, and the mark would differ from the highlighted card. Only this group's radios:
+  // a card's own controls (`extra`) may hold radios of another group.
+  useLayoutEffect(() => { groupRef.current?.querySelectorAll<HTMLInputElement>('input[type=radio]').forEach(input => { if (input.name !== group) return; const on = input.value === value; if (input.checked !== on) input.checked = on; }); });
+  return <div ref={groupRef} className={list} role="radiogroup" aria-label={label}>
+    {shown.map(card)}
+    {folded.length > 0 && <details ref={foldRef} className="studio-options-fold" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary><span>{fold!.label}</span><small>{folded.length}</small></summary>
+      <div className={list}>{folded.map(card)}</div>
+    </details>}
   </div>;
+  function card(option: StudioOption<T>) {
+    const state = `${option.value === value ? 'selected' : ''} ${disabled || option.disabled ? 'disabled' : ''}`;
+    const body = <>
+      <input type="radio" name={group} value={option.value} checked={option.value === value} disabled={disabled || option.disabled} onChange={() => onChange(option.value)}/>
+      <span className="studio-option-text">
+        <span className="studio-option-title"><strong>{option.title}</strong>{option.badge && <small className={`studio-option-badge ${option.badgeTone ?? 'accent'}`}>{option.badge}</small>}</span>
+        {option.help && !short && <span className="studio-option-help">{option.help}</span>}
+        {option.disabled && option.reason && <span className="studio-option-reason">{option.reason}</span>}
+      </span>
+    </>;
+    // Controls cannot sit inside the card's label: the card is then a box holding the label and them.
+    // Short: the help sits beside the label, never inside it (where it would join the radio's name).
+    const why = short && option.help ? <span className="studio-option-explain"><Explain label={option.title}>{option.help}</Explain></span> : null;
+    return option.extra || why ? <div key={option.value} className={`studio-option studio-option-boxed${why ? ' studio-option-explained' : ''} ${state}`}>
+      <label className="studio-option-main">{body}</label>{why}
+      {option.extra && <div className="studio-option-extra">{option.extra}</div>}
+    </div> : <label key={option.value} className={`studio-option ${state}`}>{body}</label>;
+  }
 }

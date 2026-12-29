@@ -60,6 +60,11 @@ pub struct InstalledMod {
     /// Why the file could not be read as a VPK; absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreadable: Option<String>,
+    /// The game's own copy of one of its hero models could not be read, so the mod was not (all)
+    /// checked: `status` is `Unknown` unless another of its models needs the update, and `note`
+    /// says why. Absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
     /// What it changes, from the paths in its directory.
     #[serde(default)]
     pub contents: Contents,
@@ -126,11 +131,15 @@ pub fn take_game_attachments(output: &Path, game_model: &[u8]) -> Result<usize> 
     Ok(update.taken_from_game)
 }
 
-/// The game's archive (Settings → Deadlock game archive) could not be opened; its reader's words follow in brackets.
-pub const GAME_ARCHIVE_UNREADABLE: &str = "The game's archive could not be read";
+/// What to do about the game's archive (Settings → Deadlock game archive): the list of installed mods shows its message
+/// only, so it is part of that.
 pub const GAME_ARCHIVE_FIX: &str = "Check Settings → Folders and tools → Deadlock game archive (pak01_dir.vpk inside game\\citadel), and let Steam verify the game files.";
 /// What to do about a file of the addons folder that is not a readable VPK.
 pub const VPK_UNREADABLE_FIX: &str = "It is damaged or not a VPK. Close Deadlock and any mod manager and click Scan again; if it stays, remove the file and install that mod again.";
+fn game_archive(settings: &Settings) -> Result<Vpk> {
+    use deadlock_components::unread::{with_path, GAME_ARCHIVE};
+    Vpk::open(&settings.pak).map_err(|e| invalid(format!("{GAME_ARCHIVE} ({}). {GAME_ARCHIVE_FIX}", with_path(Path::new(&settings.pak), &e.to_string()))))
+}
 fn addons(settings: &Settings) -> Result<PathBuf> {
     if settings.deadlock.is_empty() {
         return Err(invalid("Choose the Deadlock folder in Settings first."));
@@ -179,7 +188,8 @@ fn vpk_files(folder: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// The game definitions' file users, read once per game archive (path, size,
-/// modification time, entry count) and only when a VPK needs them.
+/// modification time, entry count) and only when a VPK needs them. What was
+/// read while some of the game's files could not be opened is not kept.
 fn definition_users(game: &Vpk, cancel: &CancellationToken) -> Option<Arc<BTreeMap<String, FileUse>>> {
     static CACHE: Mutex<Option<(String, Option<Arc<BTreeMap<String, FileUse>>>)>> = Mutex::new(None);
     let key = effect_catalog::archive_key(game);
@@ -188,11 +198,12 @@ fn definition_users(game: &Vpk, cancel: &CancellationToken) -> Option<Arc<BTreeM
             return users.clone();
         }
     }
+    let since = deadlock_components::unread::Since::now(Some(game));
     let users = match effect_catalog::Definitions::read(game, cancel) {
         Ok(Some(defs)) => defs.file_users().ok().map(Arc::new),
         _ => None,
     };
-    if !cancel.is_cancelled() {
+    if !cancel.is_cancelled() && since.count(Some(game)) == 0 {
         *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, users.clone()));
     }
     users
@@ -223,6 +234,7 @@ fn read_one(path: &Path, game: &Vpk, table: &HeroTable, users: &mut dyn FnMut() 
         note,
         identity: String::new(),
         unreadable: None,
+        unread: false,
         contents: Contents::default(),
         shared: vec![],
         own_package: false,
@@ -245,10 +257,15 @@ fn read_one(path: &Path, game: &Vpk, table: &HeroTable, users: &mut dyn FnMut() 
     let identity = vpk_contents::identity(vpk.entries.values());
     let mut models = vec![];
     let mut note = String::new();
+    let mut unread = false;
     for model_path in hero_models(&vpk) {
         cancel.check()?;
-        let Ok(original) = game.read(&model_path) else {
+        if !game.entries.contains_key(&deadlock_core::text::casefold(&model_path)) {
             note = format!("{model_path} is not a model of the installed game.");
+            continue;
+        }
+        let Ok(original) = game.read(&model_path) else {
+            unread = true;
             continue;
         };
         // A model that cannot be read or compared is this file's problem, not the scan's.
@@ -263,7 +280,9 @@ fn read_one(path: &Path, game: &Vpk, table: &HeroTable, users: &mut dyn FnMut() 
         models.push(ModModel { path: model_path, hero, convention });
     }
     let game_name = file.eq_ignore_ascii_case("pak01_dir.vpk");
-    let status = if models.is_empty() {
+    let status = if unread && models.iter().all(|m| m.convention != Convention::Previous) {
+        Status::Unknown
+    } else if models.is_empty() {
         Status::NoHeroModel
     } else if models.iter().any(|m| m.convention == Convention::Previous) {
         if !single_file(&vpk) {
@@ -285,6 +304,10 @@ fn read_one(path: &Path, game: &Vpk, table: &HeroTable, users: &mut dyn FnMut() 
     };
     if status == Status::NeedsUpdate {
         note = "Built before the game's October 16, 2026 update: camera pivots are rotated in a match.".into();
+    }
+    if unread {
+        let unread_note = format!("{}, so its hero models were not all compared with the game's.", deadlock_components::unread::UNREAD);
+        note = if note.is_empty() { unread_note } else { format!("{note} {unread_note}") };
     }
     // Item names files: the game reads a mod's file instead of its own, so the
     // game's tokens the file lacks show without a name (compared with the
@@ -321,6 +344,7 @@ fn read_one(path: &Path, game: &Vpk, table: &HeroTable, users: &mut dyn FnMut() 
     drop(vpk);
     let mut row = blank(status, note);
     row.models = models;
+    row.unread = unread;
     row.identity = identity;
     row.contents = contents;
     row.own_package = own_package;
@@ -335,7 +359,7 @@ fn read_one(path: &Path, game: &Vpk, table: &HeroTable, users: &mut dyn FnMut() 
 /// reason. Nothing is written.
 pub fn scan(settings: &Settings, cancel: &CancellationToken) -> Result<Vec<InstalledMod>> {
     let folder = addons(settings)?;
-    let game = Vpk::open(&settings.pak).map_err(|e| invalid(format!("{GAME_ARCHIVE_UNREADABLE} ({e}). {GAME_ARCHIVE_FIX}")))?;
+    let game = game_archive(settings)?;
     let table = HeroTable::new()?;
     let mut loaded: Option<Option<Arc<BTreeMap<String, FileUse>>>> = None;
     let mut users = || loaded.get_or_insert_with(|| definition_users(&game, cancel)).clone();
@@ -468,7 +492,7 @@ pub fn update(
     if file.eq_ignore_ascii_case("pak01_dir.vpk") {
         return Err(CoreError::inner("updating the mod", "pak01_dir.vpk is the game's own archive and is never changed."));
     }
-    let game = Vpk::open(&settings.pak).map_err(|e| invalid(format!("{GAME_ARCHIVE_UNREADABLE} ({e}). {GAME_ARCHIVE_FIX}")))?;
+    let game = game_archive(settings)?;
     let vpk = Vpk::open(path).map_err(|e| invalid(format!("{file} could not be read as a VPK ({e}). {VPK_UNREADABLE_FIX}")))?;
     if !single_file(&vpk) {
         return Err(invalid(format!("{file} is split into several files, and Update changes only single-file VPKs. Build that mod again on Build & install and install it.")));
@@ -485,7 +509,9 @@ pub fn update(
         let mut bytes = vpk.read(relative).map_err(vpk_error)?;
         let is_hero_model = hero_models(&vpk).contains(relative);
         if is_hero_model {
-            if let Ok(original) = game.read(relative) {
+            // A model the game does not have stays as it is; one that cannot be read now refuses the update.
+            if game.entries.contains_key(relative) {
+                let original = game.read(relative).map_err(|e| invalid(format!("{}\n{relative}: {e}", deadlock_components::unread::UNREAD)))?;
                 if let Some(change) = attachments::update(&bytes, &original, true).map_err(|e| invalid(format!("{relative}: {e}")))? {
                     // Reopen the result before trusting it.
                     if attachments::convention(&change.bytes, &original).map_err(|e| invalid(e.to_string()))? != Convention::Current {

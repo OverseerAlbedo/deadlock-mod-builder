@@ -343,6 +343,26 @@ fn a_missing_folder_or_item_is_refused_with_one_sentence() {
     assert_eq!(inspected.files[0].changed, 1, "the known row still applies");
 }
 
+/// The game keeps the names of seasonal items in a text of their own, which the app does not write:
+/// a saved name for one is left out with that reason, not as an item the game does not have.
+#[test]
+fn a_seasonal_item_is_not_named_as_gone() {
+    let temp = tempfile::tempdir().unwrap();
+    let archive = standard(temp.path());
+    let seasonal = item_names::folder(&archive).with_file_name("citadel_christmas_items");
+    std::fs::create_dir_all(&seasonal).unwrap();
+    std::fs::write(seasonal.join("citadel_christmas_items_english.txt"), "\"lang\"\n{\n\"Language\" \"english\"\n\"Tokens\"\n{\n\"upgrade_winter_item\" \"Winter Item\"\n}\n}\n").unwrap();
+    let rows = [row("upgrade_winter_item", "A"), row("upgrade_gone", "B"), row("upgrade_plain_item", "C")];
+    let inspected = item_names::inspect(&archive, &rows).unwrap();
+    assert_eq!(inspected.unknown, ["upgrade_winter_item", "upgrade_gone"]);
+    assert_eq!(inspected.files[0].changed, 1, "the known row still applies");
+    let notes = inspected.notes();
+    assert!(notes[0].starts_with("The app cannot rename seasonal items yet, only replace their pictures: upgrade_winter_item."), "{notes:?}");
+    assert!(notes[1].starts_with("A renamed item is not in the game's item list now: upgrade_gone."), "{notes:?}");
+    let refused = item_names::stage(&archive, &rows[..1], &temp.path().join("out")).unwrap_err().to_string();
+    assert!(refused.contains("cannot rename seasonal items yet") && !refused.contains(item_names::UNKNOWN_ITEM), "{refused}");
+}
+
 #[test]
 fn the_install_check_refuses_a_changed_game_list_and_changed_files() {
     let temp = tempfile::tempdir().unwrap();

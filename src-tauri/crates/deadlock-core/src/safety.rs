@@ -99,8 +99,9 @@ pub fn inside(root: &Path, relative: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Counted as a tool gets it, without the mark for long paths that `resolve_path` adds.
 pub fn require_windows_native_path(path: &Path) -> Result<()> {
-    let units = path.as_os_str().to_string_lossy().encode_utf16().count();
+    let units = plain_path(path).as_os_str().to_string_lossy().encode_utf16().count();
     if units >= 260 {
         Err(CoreError::NativePathTooLong {
             path: path.to_path_buf(),
@@ -129,7 +130,7 @@ pub fn digest(path: &Path) -> Result<String> {
 
 pub fn digest_with_cancel(path: &Path, cancel: &CancellationToken) -> Result<String> {
     let mut source =
-        File::open(path).map_err(|e| CoreError::io(format!("Open {}", path.display()), e))?;
+        File::open(path).map_err(|e| CoreError::io(format!("Open {}", plain_path(path).display()), e))?;
     digest_reader(&mut source, cancel)
 }
 
@@ -284,7 +285,7 @@ pub fn atomic_copy(source: &Path, target: &Path, cancel: &CancellationToken) -> 
 pub fn copy_verified(source: &Path, target: &Path, cancel: &CancellationToken) -> Result<String> {
     cancel.check()?;
     let mut input =
-        File::open(source).map_err(|e| CoreError::io(format!("Open {}", source.display()), e))?;
+        File::open(source).map_err(|e| CoreError::io(format!("Open {}", plain_path(source).display()), e))?;
     let mut temporary = temporary_for(target)?;
     let mut hash = Sha256::new();
     let mut buffer = vec![0; 1024 * 1024];

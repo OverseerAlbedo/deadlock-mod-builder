@@ -835,12 +835,16 @@ mod menu_map;
 /// A row may ask for its pose held while the hero is hovered to be turned so
 /// its chest faces the camera of the hero's selection map (read beside the
 /// game archive), under its own policy. With the switch off the ask is
-/// refused, as it is on a place that is not hovered; without the map the
-/// pose is not turned and says why. A row that does not ask is never turned.
+/// refused, as it is on a place that is not hovered; without the map, or with
+/// shoulders that do not show where the chest faces, the pose is not turned
+/// and the project check says why. A row that does not ask is never turned.
 #[test]
 fn a_hovered_pose_can_be_turned_to_face_the_camera_of_the_hero_s_selection_map() {
-    use deadlock_preparation::clip_author::{chest_facing, worlds, HELD_NO_CAMERA, SHOULDERS};
+    use deadlock_preparation::clip_author::{chest_facing, worlds, HELD_NO_CAMERA, HELD_SHOULDERS_NOT_LEVEL, SHOULDERS};
     use deadlock_project::taken_clip::{TakenTurn, TakenWay};
+    // The project check reads the switches in force: no other test may have its own open meanwhile.
+    #[cfg(feature = "taken-clip-test-switches")]
+    let _alone = OTHER_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
     let archive = menu_archive(dir.path());
     let cancel = CancellationToken::new();
@@ -854,14 +858,133 @@ fn a_hovered_pose_can_be_turned_to_face_the_camera_of_the_hero_s_selection_map()
     let no_map = made(open, OTHER_SELECT, &toward).unwrap();
     assert_eq!(no_map.report.held_pose.as_ref().unwrap().turn_skipped.as_deref(), Some(HELD_NO_CAMERA));
     assert_eq!(no_map.bytes, plain.bytes, "not turned without a camera");
+    // The game's hero definitions name the hero's map and it is not there: refused, not made without its turn.
+    let turned_in_own_map;
+    {
+        let folder = dir.path().join("archive");
+        let text = |t: &str| Value::new(Kind::String(t.into()));
+        let hero = Value::new(Kind::Object(vec![("m_strModelName".into(), text(OTHER)), ("m_strUIPortraitMap".into(), text("maps/ui/hero_prefabs/hornet.vmap"))]));
+        fs::create_dir_all(folder.join("scripts")).unwrap();
+        fs::write(folder.join("scripts/heroes.vdata_c"), menu_map::resource(&Value::new(Kind::Object(vec![("hero_hornet".into(), hero)])))).unwrap();
+        // An animation of the hero leaning over until one shoulder stands above the other (they slope at rest).
+        const LYING: &str = "models/heroes_staging/hornet_v3/lying.vnmclip_c";
+        let mut lying = rest();
+        lying[1].rotation = product(turn(0, 0.94), lying[1].rotation);
+        // The same reached at the end, left after the start, and in a file that is no clip of the hero.
+        const LYING_DOWN: &str = "models/heroes_staging/hornet_v3/lying_down.vnmclip_c";
+        const GETTING_UP: &str = "models/heroes_staging/hornet_v3/getting_up.vnmclip_c";
+        const UNLISTED: &str = "models/heroes_wip/nobody/lying.vnmclip_c";
+        let count = src.frames.len();
+        let mix = |down: &dyn Fn(usize) -> bool| -> Vec<Vec<Local>> { (0..count).map(|f| if down(f) { lying.clone() } else { rest() }).collect() };
+        let extra = [(LYING, mix(&|_| true)), (LYING_DOWN, mix(&|f| f + 1 == count)), (GETTING_UP, mix(&|f| f == 0)), (UNLISTED, mix(&|_| true))];
+        for (path, frames) in &extra {
+            fs::create_dir_all(folder.join(path).parent().unwrap()).unwrap();
+            fs::write(folder.join(path), clip_bytes(&archive.read(OTHER_LONG).unwrap(), frames, false)).unwrap();
+        }
+        let paths: Vec<String> = archive.entries.values().map(|e| e.path.clone()).chain(["scripts/heroes.vdata_c".to_owned()]).chain(extra.iter().map(|e| e.0.to_owned())).collect();
+        let named = dir.path().join("pak03_dir.vpk");
+        deadlock_vpk::write_vpk(&folder, &paths, &named, None, 2, &mut || Ok(())).unwrap();
+        let named = Vpk::open(named).unwrap();
+        let made = |taken: &TakenClip| hero_clips::author_opened(&named, OTHER, OTHER_SELECT, taken, deadlock_preparation::clip_making::SWITCHES, open, &cancel);
+        assert!(made(&toward).err().expect("not made without its turn").to_string().contains(hero_clips::CAMERA_UNREAD));
+        assert_eq!(made(&hold).unwrap().bytes, plain.bytes, "a row that does not ask needs no map");
+        // The map is there without a camera: made unturned, and the project check names the clip.
+        use deadlock_components::service::ComponentService;
+        use deadlock_core::{process::{Runner, RunnerOptions}, TimingRecorder};
+        use deadlock_project::customization::ResourceReplacement;
+        let row = |taken: &TakenClip| ResourceReplacement { enabled: Some(true), target: Some(OTHER_SELECT.into()), allow_shared: Some(false), taken: Some(taken.clone()), ..Default::default() };
+        let mut project = deadlock_project::Project::default();
+        project.original_model = OTHER.into();
+        project.customization.enabled = Some(true);
+        project.customization.model_enabled = Some(false);
+        project.customization.animations = Some(vec![row(&toward)]);
+        let gone = agree(&named.path, &project).unwrap_err();
+        assert!(gone.contains(hero_clips::CAMERA_UNREAD), "a map that is gone: {gone}");
+        menu_map::write_map(dir.path(), "hornet", &[menu_map::entity("prop_dynamic", OTHER, [0.; 3], 0.)]);
+        assert_eq!(made(&toward).unwrap().bytes, plain.bytes);
+        let note = format!("ui_hero_select {}", hero_clips::UNTURNED);
+        let settings = deadlock_project::Settings { workspace: dir.path().join("workspace").to_string_lossy().into(), pak: named.path.to_string_lossy().into(), ..Default::default() };
+        let runner = Runner::new(dir.path().join("logs"), cancel.clone(), RunnerOptions::default()).unwrap();
+        let (clock, log) = (TimingRecorder::new("unturned"), |_: &str| {});
+        let service = ComponentService { settings: &settings, runner: &runner, cancel: &cancel, clock: &clock, log: &log };
+        assert!(service.inspect(&project).unwrap().warnings.contains(&note));
+        project.customization.animations = Some(vec![row(&hold)]);
+        assert!(!service.inspect(&project).unwrap().warnings.contains(&note), "a row that does not ask");
+        project.customization.animations = Some(vec![ResourceReplacement { enabled: Some(false), ..row(&toward) }]);
+        assert!(checked(&named.path, &project, &cancel).unwrap().is_empty(), "a row that is off");
+        project.customization.animations = Some(vec![row(&toward)]);
+        fs::remove_file(dir.path().join("maps/ui/hero_prefabs/hornet.vpk")).unwrap();
+        menu_map::write_map(dir.path(), "hornet", &[menu_map::entity("prop_dynamic", OTHER, [0.; 3], 0.), menu_map::entity("point_camera", "", [-80., 80., 70.], 315.)]);
+        assert!(agree(&named.path, &project).unwrap().is_empty(), "a camera");
+        assert!(!service.inspect(&project).unwrap().warnings.iter().any(|w| w.contains("Towards the camera")), "turned");
+        turned_in_own_map = made(&toward).unwrap().bytes;
+        let on_side = TakenClip { turn: Some(TakenTurn::Camera), ..way(LYING, TakenWay::Hold, Some(0.)) };
+        assert_eq!(made(&on_side).unwrap().report.held_pose.unwrap().turn_skipped.as_deref(), Some(HELD_SHOULDERS_NOT_LEVEL));
+        project.customization.animations = Some(vec![row(&on_side)]);
+        let notes: Vec<String> = service.inspect(&project).unwrap().warnings.into_iter().filter(|w| w.contains("Towards the camera")).collect();
+        assert_eq!(notes, [format!("ui_hero_select {}", hero_clips::UNTURNED_POSE)]);
+        // With a replacement model: each build names it, and so does the project check, which writes no file.
+        project.customization.model_enabled = Some(true);
+        for build in ["first", "again"] {
+            let receipt = service.compile(&project, &dir.path().join(build)).unwrap().unwrap();
+            assert!(receipt.model_enabled);
+            assert_eq!(receipt.animations.unturned, notes, "{build}");
+        }
+        assert_eq!(checked(&named.path, &project, &cancel).unwrap(), notes);
+        // The check and the written clip agree: every way, both arms, and a hero who leans over only at the start or only at the end.
+        let mut unturned = 0;
+        for clip in [OTHER_LONG, LYING, LYING_DOWN, GETTING_UP] {
+            let seconds = Clip::decode(&named.read(clip).unwrap()).unwrap().duration;
+            for (kind, at) in [(TakenWay::Once, None), (TakenWay::Loop, None), (TakenWay::Hold, Some(0.)), (TakenWay::Hold, Some(seconds / 2.)), (TakenWay::Hold, Some(seconds))] {
+                for arms in [TakenArms::Source, TakenArms::Own] {
+                    let taken = TakenClip { turn: Some(TakenTurn::Camera), arms, ..way(clip, kind, at) };
+                    let written = hero_clips::author_row(&named, OTHER, OTHER_SELECT, &taken, &cancel).unwrap();
+                    let note = hero_clips::unturned(OTHER_SELECT, &written.report);
+                    unturned += usize::from(note.is_some());
+                    project.customization.animations = Some(vec![row(&taken)]);
+                    assert_eq!(checked(&named.path, &project, &cancel).unwrap(), note.into_iter().collect::<Vec<_>>(), "{clip} {kind:?} {at:?} {arms:?}");
+                }
+            }
+        }
+        assert!((10..30).contains(&unturned), "{unturned} of 40");
+        // A clip the build refuses: another place than the hovered one, an animation the hero does not have.
+        let stray = ResourceReplacement { target: Some(OTHER_INFO.into()), ..row(&TakenClip { turn: Some(TakenTurn::Camera), ..way(LYING, TakenWay::Once, None) }) };
+        let absent = row(&TakenClip { turn: Some(TakenTurn::Camera), ..way(UNLISTED, TakenWay::Once, None) });
+        // Also after a row the build accepts, and two rows for one clip.
+        for (rows, why) in [
+            (vec![stray.clone()], hero_clips::TURN_NOT_HOVERED),
+            (vec![row(&toward), stray], hero_clips::TURN_NOT_HOVERED),
+            (vec![absent.clone()], hero_clips::NO_SOURCE_CLIP),
+            (vec![row(&toward), absent], "target the same game asset"),
+        ] {
+            project.customization.animations = Some(rows);
+            let said = agree(&named.path, &project).unwrap_err();
+            assert!(said.contains(why), "{said}");
+        }
+        // Another prop of the scene stands first and the hero's model lies in another folder: the same turn, and it is offered.
+        fs::remove_file(dir.path().join("maps/ui/hero_prefabs/hornet.vpk")).unwrap();
+        menu_map::write_map(dir.path(), "hornet", &[menu_map::entity("prop_dynamic", "models/heroes_staging/hornet_v3/hornet_bird.vmdl", [300., 0., 0.], 20.), menu_map::entity("prop_dynamic", "models/heroes_staging/hornet_v2/hornet.vmdl", [0.; 3], 0.), menu_map::entity("point_camera", "", [-80., 80., 70.], 315.)]);
+        assert!(made(&toward).unwrap().bytes == turned_in_own_map, "the camera of the map the definition names");
+        assert!(hero_clips::menu_offer(&named, OTHER, OTHER_SELECT, open, &cancel).unwrap().turn);
+        fs::remove_file(dir.path().join("maps/ui/hero_prefabs/hornet.vpk")).unwrap();
+    }
     // The hero's selection map: the camera 80 in to the hero's left and 80 in behind.
     menu_map::write_map(dir.path(), "hornet", &[menu_map::entity("prop_dynamic", OTHER, [0.; 3], 0.), menu_map::entity("point_camera", "", [-80., 80., 70.], 315.)]);
     assert_eq!(made(open, OTHER_SELECT, &hold).unwrap().bytes, plain.bytes, "a row that does not ask is not turned");
     let turned = made(open, OTHER_SELECT, &toward).unwrap();
     assert_eq!(turned.entry.policy, hero_clips::policy_of(OTHER_SELECT, &toward, false));
+    assert!(turned.bytes == turned_in_own_map);
     assert!(turned.entry.policy.contains("camera") && turned.entry.policy != plain.entry.policy, "{}", turned.entry.policy);
     let held = turned.report.held_pose.clone().unwrap();
     assert!(held.turn_skipped.is_none() && held.turned_degrees.abs() > 1., "{held:?}");
+    // The map is there and another program holds it: refused, never made without its turn.
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let _held = std::fs::OpenOptions::new().read(true).share_mode(0).open(dir.path().join("maps/ui/hero_prefabs/hornet.vpk")).unwrap();
+        let refused = made(open, OTHER_SELECT, &toward).err().expect("not made without its turn");
+        assert!(refused.to_string().contains(hero_clips::CAMERA_UNREAD), "{refused}");
+    }
     let ours = Clip::decode(&turned.bytes).unwrap();
     let skeleton = Skeleton::decode(&archive.read(&format!("{}_c", ours.skeleton.trim_end_matches("_c"))).unwrap()).unwrap();
     let last = worlds(&skeleton, ours.frames.last().unwrap()).unwrap();
@@ -873,6 +996,58 @@ fn a_hovered_pose_can_be_turned_to_face_the_camera_of_the_hero_s_selection_map()
     // The moment of the pick is not hovered: the ask is refused.
     let picked = TakenClip { turn: Some(TakenTurn::Camera), ..way(OTHER_LONG, TakenWay::Once, None) };
     assert!(made(open, OTHER_INFO, &picked).err().unwrap().to_string().contains(hero_clips::TURN_NOT_HOVERED));
+}
+
+/// A hero whom the selection map places leaning: turned towards the camera, the pose stands
+/// upright on that screen (the lean is taken out of the whole body), its chest faces the camera
+/// as on any other hero, its pelvis stands over the hero's own and its head at the hero's own
+/// height, all as the screen shows them. A lean of a few degrees counts as upright. A pose left
+/// as the animation is made leans as the hero does.
+#[test]
+fn a_pose_turned_towards_the_camera_stands_upright_where_the_map_places_the_hero_leaning() {
+    use deadlock_preparation::clip_author::{chest_facing, rotate, worlds, SHOULDERS};
+    use deadlock_project::taken_clip::{TakenTurn, TakenWay};
+    let dir = tempfile::tempdir().unwrap();
+    let archive = menu_archive(dir.path());
+    let open = hero_clips::TakenSwitches { held_toward_camera: true, ..ways_on() };
+    let made = |taken: &TakenClip| hero_clips::author_opened(&archive, OTHER, OTHER_SELECT, taken, deadlock_preparation::clip_making::SWITCHES, open, &CancellationToken::new()).unwrap();
+    let hold = way(OTHER_LONG, TakenWay::Hold, Some(0.));
+    let toward = TakenClip { turn: Some(TakenTurn::Camera), ..hold.clone() };
+    let map = |angles: [f64; 3]| {
+        let _ = fs::remove_file(dir.path().join("maps/ui/hero_prefabs/hornet.vpk"));
+        menu_map::write_map(dir.path(), "hornet", &[menu_map::entity("prop_dynamic", OTHER, [0.; 3], 0.).angled(angles), menu_map::entity("point_camera", "", [-80., 80., 70.], 315.)]);
+    };
+    map([0.; 3]);
+    let (plain, level) = (made(&hold), made(&toward));
+    assert_eq!(level.report.held_pose.as_ref().unwrap().stood_degrees, 0.);
+    map([4., 0., -2.]);
+    assert!(made(&toward).bytes == level.bytes, "a lean of a few degrees counts as upright");
+    let offer = hero_clips::menu_offer(&archive, OTHER, OTHER_SELECT, open, &CancellationToken::new()).unwrap();
+    assert!(offer.turn && !offer.leans);
+    let (pitch, roll) = (30f64.to_radians(), -10f64.to_radians());
+    map([30., 0., -10.]);
+    assert!(made(&hold).bytes == plain.bytes, "a pose that does not ask is not stood up");
+    assert!(hero_clips::menu_offer(&archive, OTHER, OTHER_SELECT, open, &CancellationToken::new()).unwrap().leans);
+    let stood = made(&toward);
+    // As the screen shows it: the hero's own space leaned as the map leans it.
+    let lean = product(turn(1, pitch), turn(0, roll));
+    let game = Clip::decode(&archive.read(OTHER_SELECT).unwrap()).unwrap();
+    let skeleton = Skeleton::decode(&archive.read(&format!("{}_c", game.skeleton.trim_end_matches("_c"))).unwrap()).unwrap();
+    let last = |bytes: &[u8]| worlds(&skeleton, Clip::decode(bytes).unwrap().frames.last().unwrap()).unwrap();
+    let shown = |bytes: &[u8]| last(bytes).into_iter().map(|(q, p)| (product(lean, q), rotate(lean, p))).collect::<Vec<_>>();
+    let (ours, own, made_pose) = (shown(&stood.bytes), shown(&archive.read(OTHER_SELECT).unwrap()), last(&plain.bytes));
+    let at = |name: &str| skeleton.names.iter().position(|n| n == name).unwrap();
+    let (pelvis, head) = (at("pelvis"), at("head"));
+    // The whole body's own upright line is the screen's.
+    let change = product(ours[pelvis].0, [-made_pose[pelvis].0[0], -made_pose[pelvis].0[1], -made_pose[pelvis].0[2], made_pose[pelvis].0[3]]);
+    assert!(rotate(change, [0., 0., 1.])[2] > 0.99999, "the pose leans: {:?}", rotate(change, [0., 0., 1.]));
+    let facing = chest_facing(ours[at(SHOULDERS.0)].1, ours[at(SHOULDERS.1)].1).unwrap();
+    let want = (80. - ours[pelvis].1[1]).atan2(-80. - ours[pelvis].1[0]);
+    assert!((facing - want).sin().abs() < 1e-3 && (facing - want).cos() > 0., "the chest faces the camera: {facing} against {want}");
+    assert!((0..2).all(|k| (ours[pelvis].1[k] - own[pelvis].1[k]).abs() < 0.02), "over the hero's own pelvis: {:?} {:?}", ours[pelvis].1, own[pelvis].1);
+    assert!((ours[head].1[2] - own[head].1[2]).abs() < 0.02, "at the hero's own height: {:?} {:?}", ours[head].1, own[head].1);
+    let held = stood.report.held_pose.clone().unwrap();
+    assert!((held.stood_degrees - (pitch.cos() * roll.cos()).acos().to_degrees()).abs() < 1e-6 && held.turn_skipped.is_none(), "{held:?}");
 }
 
 /// What the page may offer for a clip: the places it plays on, the ways
@@ -891,13 +1066,13 @@ fn the_page_is_offered_the_ways_of_the_clip_s_places_and_the_turn_where_a_camera
     let offer = |opened, target: &str| hero_clips::menu_offer(&archive, OTHER, target, opened, &cancel).unwrap();
     assert_eq!(offer(ways_off(), OTHER_SELECT), hero_clips::MenuOffer::default());
     let open = hero_clips::TakenSwitches { held_toward_camera: true, ..ways_on() };
-    assert_eq!(offer(ways_on(), OTHER_SELECT), hero_clips::MenuOffer { places: vec![MenuPlace::Hover], ways: vec![TakenWay::Once, TakenWay::Hold], turn: false });
+    assert_eq!(offer(ways_on(), OTHER_SELECT), hero_clips::MenuOffer { places: vec![MenuPlace::Hover], ways: vec![TakenWay::Once, TakenWay::Hold], ..Default::default() });
     assert!(!offer(open, OTHER_SELECT).turn, "no camera known yet");
     menu_map::write_map(dir.path(), "hornet", &[menu_map::entity("prop_dynamic", OTHER, [0.; 3], 0.), menu_map::entity("point_camera", "", [-80., 80., 70.], 315.)]);
     assert!(offer(open, OTHER_SELECT).turn);
     assert!(!offer(ways_on(), OTHER_SELECT).turn, "the turn's switch is off");
-    assert_eq!(offer(open, OTHER_INFO), hero_clips::MenuOffer { places: vec![MenuPlace::Click], ways: vec![TakenWay::Once], turn: false });
-    assert_eq!(offer(open, OTHER_SHOP), hero_clips::MenuOffer { places: vec![MenuPlace::Shop], ways: vec![TakenWay::Loop], turn: false });
+    assert_eq!(offer(open, OTHER_INFO), hero_clips::MenuOffer { places: vec![MenuPlace::Click], ways: vec![TakenWay::Once], ..Default::default() });
+    assert_eq!(offer(open, OTHER_SHOP), hero_clips::MenuOffer { places: vec![MenuPlace::Shop], ways: vec![TakenWay::Loop], ..Default::default() });
     assert_eq!(offer(open, OTHER_STAND), hero_clips::MenuOffer::default());
     let json = serde_json::to_value(offer(open, OTHER_SELECT)).unwrap();
     assert_eq!(json, serde_json::json!({"places": ["hover"], "ways": ["once", "hold"], "turn": true}));
@@ -905,9 +1080,52 @@ fn the_page_is_offered_the_ways_of_the_clip_s_places_and_the_turn_where_a_camera
     // the hero is hovered), never a turn; nothing while its switch is off.
     let made = |ways, target: &str| deadlock_components::made_clips::menu_offer(&archive, OTHER, target, ways, &cancel).unwrap();
     assert_eq!(made(false, OTHER_SELECT), hero_clips::MenuOffer::default());
-    assert_eq!(made(true, OTHER_SELECT), hero_clips::MenuOffer { places: vec![MenuPlace::Hover], ways: vec![TakenWay::Loop, TakenWay::Once, TakenWay::Hold], turn: false });
-    assert_eq!(made(true, OTHER_SHOP), hero_clips::MenuOffer { places: vec![MenuPlace::Shop], ways: vec![TakenWay::Loop], turn: false });
+    assert_eq!(made(true, OTHER_SELECT), hero_clips::MenuOffer { places: vec![MenuPlace::Hover], ways: vec![TakenWay::Loop, TakenWay::Once, TakenWay::Hold], ..Default::default() });
+    assert_eq!(made(true, OTHER_SHOP), hero_clips::MenuOffer { places: vec![MenuPlace::Shop], ways: vec![TakenWay::Loop], ..Default::default() });
     assert_eq!(made(true, OTHER_STAND), hero_clips::MenuOffer::default());
+}
+
+/// The saved choices of a clip made from an animation are told as the build refuses them, before anything is made.
+#[test]
+fn a_made_clip_s_choices_are_refused_beforehand_exactly_as_the_build_refuses_them() {
+    use deadlock_components::made_clips::{self, MadeInputs};
+    use deadlock_project::made_clip::{MadeClip, PoseHeight};
+    use deadlock_project::taken_clip::TakenWay;
+    // The switches in force are read: no other test may have its own open meanwhile.
+    #[cfg(feature = "taken-clip-test-switches")]
+    let _alone = OTHER_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let archive = menu_archive(dir.path());
+    let cancel = CancellationToken::new();
+    // The model has what clips are made from; no clip is made yet.
+    let mut inputs = MadeInputs::for_project(dir.path().to_path_buf(), &deadlock_project::Project::default());
+    inputs.fit = Ok(dir.path().join("fit.json"));
+    let lists = hero_clips::Lists::default();
+    let mut refused = vec![];
+    for target in [OTHER_SELECT, OTHER_INFO, OTHER_SHOP, OTHER_STAND] {
+        for way in [None, Some(TakenWay::Loop), Some(TakenWay::Once), Some(TakenWay::Hold)] {
+            for height in [None, Some(PoseHeight::Feet)] {
+                let made = MadeClip { way, pose_height: height, ..MadeClip::new("wave") };
+                let told = made_clips::choice_refusal(&archive, OTHER, target, &made, &lists, &cancel).unwrap();
+                let row = ResourceReplacement { source: Some("wave.blend".into()), made: Some(made), ..row(TakenClip::new(OTHER, OTHER_CLIP)) };
+                let row = ResourceReplacement { taken: None, ..row };
+                let built = made_clips::author_row(&archive, OTHER, target, &row, &inputs, &cancel).err().unwrap().to_string();
+                match &told {
+                    Some(told) => assert_eq!(built, format!("Integrity check failed: {told}"), "{target} {way:?} {height:?}"),
+                    None => assert!(built.contains(deadlock_preparation::clip_making::NOT_MADE), "{target} {way:?} {height:?}: {built}"),
+                }
+                if told.is_some() {
+                    refused.push((target, way, height.is_some()));
+                }
+            }
+        }
+    }
+    let (once, looped, held) = (Some(TakenWay::Once), Some(TakenWay::Loop), Some(TakenWay::Hold));
+    assert_eq!(refused, [
+        (OTHER_INFO, None, true), (OTHER_INFO, looped, false), (OTHER_INFO, looped, true), (OTHER_INFO, once, true), (OTHER_INFO, held, false), (OTHER_INFO, held, true),
+        (OTHER_SHOP, None, true), (OTHER_SHOP, looped, true), (OTHER_SHOP, once, false), (OTHER_SHOP, once, true), (OTHER_SHOP, held, false), (OTHER_SHOP, held, true),
+        (OTHER_STAND, None, true), (OTHER_STAND, looped, false), (OTHER_STAND, looped, true), (OTHER_STAND, once, false), (OTHER_STAND, once, true), (OTHER_STAND, held, false), (OTHER_STAND, held, true),
+    ]);
 }
 
 /// A hero's own animation on its own skeleton, with that switch on: every
@@ -993,6 +1211,11 @@ fn a_lengthened_menu_clip_passes_the_build_and_install_checks_and_its_way_is_com
     without.graphs.clear();
     assert!(changed(&without, &g3).contains(motion::HOVER_LOOP_CHANGED));
     let mut extra = receipt.clone();
+    // Stopped, the check says so and not that the graph changed.
+    let stopped = CancellationToken::new();
+    stopped.cancel();
+    let error = motion::verify_graphs(&archive, &model, &motion::AnimationReceipt { graphs: carried.graphs.clone(), ..receipt.clone() }, &game, &stopped).unwrap_err();
+    assert!(matches!(error, deadlock_components::CoreError::Cancelled), "{error:?}");
     extra.graphs = carried.graphs.clone();
     assert!(changed(&extra, &g3).contains(motion::HOVER_LOOP_CHANGED));
     // A dry run names the graph and writes nothing.
@@ -1165,6 +1388,11 @@ fn the_heros_own_model_is_carried_for_its_cloth_under_a_moving_menu_animation() 
     assert_eq!(fs::read(game.join(&model)).unwrap(), bytes);
     assert_ne!(bytes, archive.read(&model).unwrap());
     motion::verify_models(&archive, &model, &carried, true, &game, &cancel).unwrap();
+    // Stopped, the check says so and not that the model changed.
+    let stopped = CancellationToken::new();
+    stopped.cancel();
+    let error = motion::verify_models(&archive, &model, &carried, true, &game, &stopped).unwrap_err();
+    assert!(matches!(error, deadlock_components::CoreError::Cancelled), "{error:?}");
     // Its key values are the game's with the menu scenes written in.
     let layout = container::layout(&bytes).unwrap();
     let data = binary::decode(container::payload(&bytes, container::unique(&layout.blocks, "DATA").unwrap()).unwrap()).unwrap().root;
@@ -1434,4 +1662,118 @@ fn a_file_hovered_and_picked_repeats_only_while_hovered() {
     let nodes = |v: &Value| v.get("m_nodes").unwrap().array().unwrap().to_vec();
     let differing: Vec<usize> = nodes(&before).iter().zip(&nodes(&after)).enumerate().filter(|(_, (x, y))| !x.canonical_eq(y)).map(|(n, _)| n).collect();
     assert_eq!(differing, [hovered]);
+}
+
+/// The project check of `project`, which has a replacement model, on the game archive `pak`.
+fn checked(pak: &Path, project: &deadlock_project::Project, cancel: &CancellationToken) -> deadlock_components::Result<Vec<String>> {
+    use deadlock_core::{process::{Runner, RunnerOptions}, TimingRecorder};
+    let mut project = project.clone();
+    project.customization.model_enabled = Some(true);
+    let dir = tempfile::tempdir().unwrap();
+    let settings = deadlock_project::Settings { workspace: dir.path().join("workspace").to_string_lossy().into(), pak: pak.to_string_lossy().into(), ..Default::default() };
+    let runner = Runner::new(dir.path().join("logs"), cancel.clone(), RunnerOptions::default()).unwrap();
+    let (clock, log) = (TimingRecorder::new("check"), |_: &str| {});
+    deadlock_components::service::ComponentService { settings: &settings, runner: &runner, cancel, clock: &clock, log: &log }.check_extras(&project, None)
+}
+
+/// What the project check says of the taken clips of `project`, which has a replacement model:
+/// the same as its build does, notes and refusal word for word. The check writes nothing.
+fn agree(pak: &Path, project: &deadlock_project::Project) -> std::result::Result<Vec<String>, String> {
+    use deadlock_components::service::ComponentService;
+    use deadlock_core::{process::{Runner, RunnerOptions}, TimingRecorder};
+    let mut project = project.clone();
+    project.customization.model_enabled = Some(true);
+    let dir = tempfile::tempdir().unwrap();
+    let cancel = CancellationToken::new();
+    let checked = checked(pak, &project, &cancel).map_err(|e| e.to_string());
+    let settings = deadlock_project::Settings { workspace: dir.path().join("workspace").to_string_lossy().into(), pak: pak.to_string_lossy().into(), ..Default::default() };
+    let runner = Runner::new(dir.path().join("logs"), cancel.clone(), RunnerOptions::default()).unwrap();
+    let (clock, log) = (TimingRecorder::new("taken"), |_: &str| {});
+    let service = ComponentService { settings: &settings, runner: &runner, cancel: &cancel, clock: &clock, log: &log };
+    let built = service.compile(&project, &dir.path().join("game")).map(|receipt| receipt.unwrap().animations.unturned).map_err(|e| e.to_string());
+    assert_eq!(checked, built);
+    checked
+}
+
+/// A taken animation the build refuses stops the project check of a project with a replacement
+/// model with the build's own reason; one the build accepts is not mentioned.
+#[test]
+fn the_project_check_refuses_a_taken_animation_the_build_refuses_with_its_reason() {
+    use deadlock_project::{customization::ResourceReplacement, taken_clip::{TakenTurn, TakenWay}};
+    #[cfg(feature = "taken-clip-test-switches")]
+    let _alone = OTHER_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+    let row = |target: &str, taken: TakenClip| ResourceReplacement { enabled: Some(true), target: Some(target.into()), allow_shared: Some(false), taken: Some(taken), ..Default::default() };
+    let project = |rows: Vec<ResourceReplacement>| {
+        let mut p = deadlock_project::Project::default();
+        p.original_model = OTHER.into();
+        p.customization.enabled = Some(true);
+        p.customization.animations = Some(rows);
+        p
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let pak = menu_archive(dir.path()).path.clone();
+    let hovered = way(OTHER_LONG, TakenWay::Hold, Some(0.));
+    let turned = TakenClip { turn: Some(TakenTurn::Camera), ..way(OTHER_LONG, TakenWay::Once, None) };
+    // Accepted: nothing is said, and the graph of a repeating row is not written either.
+    assert!(agree(&pak, &project(vec![row(OTHER_SELECT, hovered.clone()), row(OTHER_SHOP, way(OTHER_LONG, TakenWay::Loop, None))])).unwrap().is_empty());
+    assert!(agree(&pak, &project(vec![row(OTHER_SELECT, way(OTHER_LONG, TakenWay::Loop, None))])).unwrap().is_empty());
+    // A turn on an animation of another place than the hovered hero's.
+    let said = agree(&pak, &project(vec![row(OTHER_SELECT, hovered.clone()), row(OTHER_INFO, turned.clone())])).unwrap_err();
+    assert!(said.contains(hero_clips::TURN_NOT_HOVERED), "{said}");
+    // The game no longer plays the animation while the hero is hovered: its menu graph names another one.
+    let updated = tempfile::tempdir().unwrap();
+    let pak_now = menu_archive_with(updated.path(), OTHER_LONG).path.clone();
+    let said = agree(&pak_now, &project(vec![row(OTHER_SELECT, hovered.clone())])).unwrap_err();
+    assert!(said.contains(hero_clips::WAY_NOT_MENU), "{said}");
+    let said = agree(&pak_now, &project(vec![row(OTHER_SELECT, TakenClip { turn: Some(TakenTurn::Camera), ..hovered.clone() })])).unwrap_err();
+    assert!(said.contains(hero_clips::WAY_NOT_MENU), "{said}");
+    // An animation the game no longer has for this hero.
+    let said = agree(&pak, &project(vec![row("models/heroes_staging/hornet_v3/gone.vnmclip_c", hovered.clone())])).unwrap_err();
+    assert!(said.contains("Choose an animation belonging to the selected hero"), "{said}");
+    // Rows that are off and a project without extras ask nothing of the game's files.
+    let nowhere = dir.path().join("none.vpk");
+    let off = ResourceReplacement { enabled: Some(false), ..row(OTHER_INFO, turned) };
+    let cancel = CancellationToken::new();
+    assert!(checked(&pak, &project(vec![off]), &cancel).unwrap().is_empty());
+    assert!(checked(&nowhere, &deadlock_project::Project::default(), &cancel).unwrap().is_empty());
+}
+
+/// Cancel ends the check with "cancelled" wherever it comes, never with a reason of a clip.
+#[test]
+fn a_cancelled_check_of_the_taken_animations_is_cancelled() {
+    use deadlock_project::{customization::ResourceReplacement, taken_clip::TakenWay};
+    #[cfg(feature = "taken-clip-test-switches")]
+    let _alone = OTHER_SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let pak = menu_archive(dir.path()).path.clone();
+    let row = |target: &str, way_of, at| ResourceReplacement { enabled: Some(true), target: Some(target.into()), taken: Some(way(OTHER_LONG, way_of, at)), ..Default::default() };
+    let mut project = deadlock_project::Project::default();
+    project.original_model = OTHER.into();
+    project.customization.enabled = Some(true);
+    project.customization.animations = Some(vec![row(OTHER_SELECT, TakenWay::Hold, Some(0.)), row(OTHER_SHOP, TakenWay::Loop, None)]);
+    let started = std::time::Instant::now();
+    assert!(checked(&pak, &project, &CancellationToken::new()).unwrap().is_empty());
+    let whole = started.elapsed();
+    let mut stopped = 0;
+    for part in 0..20 {
+        let cancel = CancellationToken::new();
+        if part == 0 {
+            cancel.cancel();
+        }
+        let answer = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(whole * part / 20);
+                cancel.cancel();
+            });
+            checked(&pak, &project, &cancel)
+        });
+        match answer {
+            Ok(notes) => assert!(notes.is_empty() && part > 0),
+            Err(error) => {
+                assert!(matches!(error, deadlock_components::CoreError::Cancelled), "{part}: {error:?}");
+                stopped += 1;
+            }
+        }
+    }
+    assert!(stopped > 0);
 }

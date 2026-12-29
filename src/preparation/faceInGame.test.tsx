@@ -356,9 +356,12 @@ describe('Face in the game: the mouth from the model’s shape key (Beta)',()=>{
     expect(screen.queryByText(/the eyes and the blink cannot follow there/)).toBeNull();
     expect(eyes()).toBeChecked();
     expect(within(row('Blink')).getByRole('checkbox',{name:'Blink'})).toBeChecked();
-    // Above it (prepared again after another mouth amount): about 7 in below; both rows say so, the
+    // Above it (prepared again): about 7 in below; both rows say so, the
     // eyes and the blink are shown as not used and cannot be ticked.
     fireEvent.change(within(row('Mouth')).getByRole('spinbutton',{name:'How far the mouth opens (degrees)'}),{target:{value:'9'}});
+    // The mouth's amount alone is read by a build: the model stays in use, until a choice that the conversion reads is changed.
+    expect(screen.getByText('Your prepared model is in use')).toBeVisible();
+    fireEvent.click(screen.getByRole('tab',{name:/^Arms & hands/}));fireEvent.click(screen.getByRole('checkbox',{name:/^Bend fingers like the hero/}));fireEvent.click(screen.getByRole('tab',{name:/^Face in the game/}));
     await screen.findByText('Ready to prepare');
     await prepared({eyes_inches:6.72,up_inches:-6.51});
     const line='Your character’s eyes sit about 7 in below Abrams’s: the eyes and the blink cannot follow there. The mouth still can.';
@@ -391,6 +394,7 @@ describe('Face in the game: the mouth from the model’s shape key (Beta)',()=>{
     expect((saved().face_motion as {eyes_degrees?:number}).eyes_degrees).toBe(EYES.start);
     // Near again after another conversion: the rows are as the user left them.
     fireEvent.change(within(row('Mouth')).getByRole('spinbutton',{name:'How far the mouth opens (degrees)'}),{target:{value:'8'}});
+    fireEvent.click(screen.getByRole('tab',{name:/^Arms & hands/}));fireEvent.click(screen.getByRole('checkbox',{name:/^Bend fingers like the hero/}));fireEvent.click(screen.getByRole('tab',{name:/^Face in the game/}));
     await screen.findByText('Ready to prepare');
     await prepared({eyes_inches:EYES_REACH_INCHES-1.2,up_inches:3.1});
     expect(follow()).toBeChecked();

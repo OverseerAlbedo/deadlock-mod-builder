@@ -1,0 +1,153 @@
+/* Settings in the studio design (the sectioned page only; the Welcome flow's embedded pieces keep
+   their look). Every rule starts at .settings-studio, the page's own root; a rule that meets a global
+   rule on the same element names the root twice, because the global stylesheets load after this one.
+   Theme tokens only. */
+.settings-studio { container: settings-page / inline-size; min-width: 0; }
+.settings-studio .settings-head-saves { font-size: 12.5px; line-height: 1.5; color: var(--secondary); }
+.settings-studio .settings-head-saves strong { color: var(--text); }
+
+/* The open section: one card under the row of boxes. */
+.settings-studio.settings-studio .settings-card { container: settings-card / inline-size; min-width: 0; max-width: none; padding: 18px 20px 20px; }
+.settings-studio.settings-studio .settings-card[hidden] { display: none; }
+.settings-studio .settings-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; padding-bottom: 12px; }
+.settings-studio .settings-card-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; min-width: 0; }
+.settings-studio .settings-card-name .settings-card-title { font-size: 17px; }
+.settings-studio.settings-studio .settings-card-name .hint { margin: 0; font-size: 13px; }
+.settings-studio .settings-card-name .studio-value { align-self: center; }
+.settings-studio .settings-card-actions > .row { flex-wrap: wrap; gap: 8px; margin: 0; }
+
+/* A group: a small plain label over its rows. */
+.settings-studio .settings-group { display: grid; gap: 8px; min-width: 0; margin: 0 0 16px; align-content: start; }
+.settings-studio .settings-group:last-child { margin-bottom: 0; }
+.settings-studio .settings-group-label { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 10.5px; font-weight: 600; letter-spacing: 1.3px; text-transform: uppercase; color: var(--secondary); }
+.settings-studio .settings-group-label::after { content: ''; flex: 1; height: 1px; background: var(--border-subtle); }
+
+/* Rows drawn as boxes: the name and its explanation at the left, the control at the right. */
+.settings-studio.settings-studio .settings-group .settings-row, .settings-studio.settings-studio .settings-explanations-row { align-items: center; gap: 10px 20px; margin: 0; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-secondary); }
+.settings-studio .settings-row .hint { line-height: 1.5; }
+.settings-studio.settings-studio .settings-row .studio-note-line { margin: 6px 0 0; }
+
+/* General: two columns (language and getting started | defaults for new work), one when narrow. */
+.settings-studio .settings-general { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; align-items: start; }
+.settings-studio .settings-general-column { display: grid; gap: 16px; min-width: 0; align-content: start; }
+.settings-studio .settings-general-column > .settings-group { margin: 0; }
+.settings-studio .settings-general-notices { display: grid; gap: 8px; }
+.settings-studio.settings-studio .settings-general-notices > .row { flex-wrap: wrap; gap: 8px 12px; margin: 0; padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-secondary); }
+.settings-studio.settings-studio .settings-card-general .settings-preferences { display: grid; gap: 8px; padding: 0; }
+.settings-studio.settings-studio .settings-language-row > .lang-row { flex: 1; min-width: 0; max-width: none; margin: 0; padding: 0; border: 0; }
+.settings-studio.settings-studio .settings-language-row .lang-field { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 20px; max-width: none; margin: 0; }
+.settings-studio.settings-studio .settings-language-row .lang-field select { width: 240px; }
+.settings-studio.settings-studio .settings-language-row .lang-hint { margin: 4px 0 0; }
+.settings-studio.settings-studio .settings-default-row select { flex: 0 0 auto; width: 240px; max-width: 100%; }
+@container settings-card (max-width: 980px) {
+  .settings-studio .settings-general { grid-template-columns: minmax(0, 1fr); }
+}
+@container settings-card (max-width: 620px) {
+  .settings-studio.settings-studio .settings-group .settings-row { flex-wrap: wrap; }
+  .settings-studio.settings-studio .settings-default-row select { width: 100%; }
+}
+
+/* App volume: the slider across the row, its value as a chip, the test as a boxed button. */
+.settings-studio.settings-studio .app-volume-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.settings-studio.settings-studio .app-volume-row > .app-volume-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
+.settings-studio.settings-studio .app-volume-controls input[type="range"] { flex: 1 1 200px; width: auto; min-width: 140px; accent-color: var(--accent); }
+.settings-studio.settings-studio .app-volume-controls output.studio-value { min-width: 4.2em; justify-content: center; }
+
+/* Appearance: the current theme and its choices at the left, the gallery at the right. */
+.settings-studio .theme-chooser-columns { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 18px 24px; align-items: start; }
+.settings-studio .theme-chooser-side, .settings-studio .theme-chooser-gallery { min-width: 0; }
+.settings-studio .theme-chooser-side > .theme-now { margin: 0 0 14px; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-secondary); }
+.settings-studio .theme-chooser-side > .theme-now .theme-now-strip { flex-basis: 180px; }
+.settings-studio .theme-chooser-gallery { padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-secondary); }
+.settings-studio.settings-studio .theme-chooser-gallery > .hint { margin: 6px 0 0; }
+.settings-studio.settings-studio .settings-explanations-row { display: block; margin: 0 0 16px; }
+.settings-studio .settings-explanations-row .studio-explanations { margin: 0 0 6px; }
+.settings-studio.settings-studio .settings-explanations-row .hint { margin: 0; }
+@container settings-card (max-width: 1100px) {
+  .settings-studio .theme-chooser-columns { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Folders and tools: every build's six fields as cards in columns, then Blender beside the model compiler. */
+.settings-studio.settings-studio .settings-check-summary { margin: 0 0 14px; }
+.settings-studio.settings-studio .settings-card .settings-tools-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0; max-width: none; }
+@container settings-card (max-width: 1300px) { .settings-studio.settings-studio .settings-card .settings-tools-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container settings-card (max-width: 720px) { .settings-studio.settings-studio .settings-card .settings-tools-grid { grid-template-columns: minmax(0, 1fr); } }
+.settings-studio.settings-studio .settings-card .settings-tools-grid > .settings-path-field { display: grid; align-content: start; gap: 6px; min-height: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-secondary); }
+.settings-studio.settings-studio .settings-card .settings-tools-grid > .settings-path-field:last-child { border-bottom: 1px solid var(--border-subtle); }
+/* The field an error's help led to. */
+.settings-studio.settings-studio .settings-card .settings-tools-grid > .settings-path-field.asked.asked { border-color: var(--warn-text); box-shadow: 0 0 0 2px rgba(var(--warn-rgb), .25); }
+.settings-studio .settings-tools-grid .field-check { margin: 0; }
+/* The "Required" mark at the card's top right, outside the field's label. */
+.settings-studio.settings-studio .settings-tools-grid > .settings-path-field { position: relative; }
+.settings-studio .settings-tools-grid .settings-required { position: absolute; top: 10px; right: 14px; min-height: 20px; font-size: 11px; }
+.settings-studio .settings-tools-grid .tool-field-help { margin: 2px 0 0; font-size: 12.5px; line-height: 1.55; }
+.settings-studio .settings-tools-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; align-items: start; margin: 0 0 16px; }
+.settings-studio .settings-tools-pair > .settings-group { margin: 0; }
+.settings-studio.settings-studio .settings-tools-pair .settings-tools-grid { grid-template-columns: minmax(0, 1fr); }
+.settings-studio.settings-studio .settings-tools-model .settings-model-check { margin: 0; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-secondary); }
+.settings-studio.settings-studio .settings-tools-model .setup-test { margin: 0; border-radius: 10px; background: var(--surface-secondary); }
+.settings-studio .settings-tools-folds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; align-items: start; }
+.settings-studio.settings-studio .settings-tools-folds > .disclosure { margin: 0; min-width: 0; }
+/* A fold alone in its row (the path check is a line now) takes the whole width, as the rows above it. */
+.settings-studio.settings-studio .settings-tools-folds > .disclosure:only-child { grid-column: 1 / -1; }
+@container settings-card (max-width: 1000px) {
+  .settings-studio .settings-tools-pair, .settings-studio .settings-tools-folds { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Every action in a card is boxed: the green button is the bottom bar's Save settings alone (the theme
+   editor's preview keeps its sample buttons as the edited theme draws them). */
+.settings-studio.settings-studio .settings-card button.primary:not(.theme-preview *) { background: var(--surface); color: var(--text); border-color: var(--border); font-weight: 600; }
+.settings-studio.settings-studio .settings-card button.primary:hover:not(:disabled):not(.theme-preview *) { background: var(--hover); border-color: var(--accent-soft-border); color: var(--text); }
+.settings-studio.settings-studio .settings-card button.tertiary:not(.theme-preview *) { border-color: var(--border); background: var(--surface); color: var(--text); }
+.settings-studio.settings-studio .settings-card button.tertiary:hover:not(:disabled):not(.theme-preview *) { border-color: var(--accent-soft-border); background: var(--hover); color: var(--text); }
+.settings-studio.settings-studio .settings-card .tool-link a { display: inline-flex; align-items: center; min-height: 26px; padding: 2px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.settings-studio.settings-studio .settings-card .tool-link a:hover:not([aria-disabled=true]) { border-color: var(--accent-soft-border); background: var(--hover); }
+/* Short: a row's "?" ends its name's line (after a switch, at the line's end); the row's notes stay under it. */
+.settings-studio.settings-studio .settings-row > div:has(> .studio-explain) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.settings-studio.settings-studio .settings-row > div:has(> .studio-explain) > .switch-line { flex: 1 1 auto; min-width: 0; }
+.settings-studio.settings-studio .settings-row > div:has(> .studio-explain) > :is(p, .hint, ul) { flex: 1 0 100%; }
+/* An empty path field: the input gives way so Browse… stays inside the field's box. */
+.settings-studio.settings-studio .settings-path-field .path-editor > .row { display: flex; gap: 8px; min-width: 0; }
+.settings-studio.settings-studio .settings-path-field .path-editor > .row > input { flex: 1 1 auto; width: auto; min-width: 0; }
+.settings-studio.settings-studio .settings-path-field .path-editor > .row > button { flex: none; }
+/* A long suggested path wraps inside its box (its end shown whole, the full path in its tooltip) instead of widening the field. */
+.settings-studio.settings-studio .settings-path-field { min-width: 0; }
+.settings-studio.settings-studio .settings-path-field .field-check { min-width: 0; }
+.settings-studio.settings-studio .settings-path-field .field-check > button { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+/* A section's box: its name, what it holds, then how it saves (smaller). */
+.settings-studio .settings-places .studio-place-detail { grid-row: 2; grid-column: 1 / 3; min-width: 0; color: var(--secondary); font-size: 12.5px; }
+.settings-studio .settings-places .studio-place-value { grid-row: 3; font-size: 11.8px; color: var(--muted); }
+.settings-studio .settings-places .studio-place[aria-selected=true] .studio-place-detail { color: var(--accent-strong); }
+/* A chosen path's box is one slim row. */
+.settings-studio.settings-studio .settings-path-field .selected-file { padding-block: 4px; min-height: 0; }
+/* Test my setup's steps side by side; its button is a quiet boxed one (the page's main button is Save settings). */
+.settings-studio.settings-studio .setup-test-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px 24px; }
+/* With a failed step each has the whole width: what went wrong, its fix and Copy for support stand in one card. */
+.settings-studio.settings-studio .setup-test-steps:has(> .failed) { grid-template-columns: minmax(0, 1fr); }
+.settings-studio.settings-studio .setup-test-steps > li { display: grid; align-content: start; gap: 2px; }
+.settings-studio.settings-studio .setup-test-head > button.primary { border: 1px solid var(--border); background: var(--surface-secondary); color: var(--text); }
+.settings-studio.settings-studio .setup-test-head > button.primary:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); }
+/* "Required" right after the field's name: the field's parts flow in one box (the name, the mark, then each part on its own line). */
+.settings-studio.settings-studio .settings-card .settings-tools-grid > .settings-path-field { display: flex; flex-wrap: wrap; align-items: center; align-content: start; column-gap: 8px; }
+.settings-studio.settings-studio .settings-tools-grid > .settings-path-field > .path-control { display: contents; }
+.settings-studio.settings-studio .settings-tools-grid > .settings-path-field > *, .settings-studio.settings-studio .settings-tools-grid > .settings-path-field > .path-control > * { order: 2; flex: 1 1 100%; min-width: 0; }
+.settings-studio.settings-studio .settings-tools-grid > .settings-path-field > .path-control > label { order: 0; flex: 0 1 auto; }
+.settings-studio.settings-studio .settings-tools-grid > .settings-path-field > .settings-required { position: static; order: 1; flex: none; }
+/* Short: a path field's "?" after its name (and Required), in the tools grid and in the plain lists alike. */
+.settings-studio.settings-studio .settings-fields > .settings-path-field:has(> .studio-explain) { display: flex; flex-wrap: wrap; align-items: center; align-content: start; column-gap: 8px; }
+.settings-studio.settings-studio .settings-fields > .settings-path-field:has(> .studio-explain) > .path-control { display: contents; }
+.settings-studio.settings-studio .settings-fields > .settings-path-field:has(> .studio-explain) > *, .settings-studio.settings-studio .settings-fields > .settings-path-field:has(> .studio-explain) > .path-control > * { order: 2; flex: 1 1 100%; min-width: 0; }
+.settings-studio.settings-studio .settings-fields > .settings-path-field:has(> .studio-explain) > .path-control > label { order: 0; flex: 0 1 auto; margin: 0; }
+.settings-studio.settings-studio .settings-fields > .settings-path-field > .settings-required, .settings-studio.settings-studio .settings-fields.settings-fields > .settings-path-field > .studio-explain { order: 1; flex: none; }
+/* Short: a "?" never wraps away from what it follows. A name (or the themes' count) keeps the room of the "?" after its last word, and the "?" steps back into it. */
+.settings-studio.settings-studio .settings-row > div:has(> :is(.settings-row-label, strong) + .studio-explain):not(:has(> :is(p, .hint, ul))) { display: block; min-width: min-content; }
+.settings-studio.settings-studio .settings-row > div:not(:has(> :is(p, .hint, ul))) > :is(.settings-row-label, strong):has(+ .studio-explain) { display: inline; padding-right: 30px; }
+.settings-studio.settings-studio .settings-row > div:not(:has(> :is(p, .hint, ul))) > :is(.settings-row-label, strong) + .studio-explain { margin-left: -22px; }
+.settings-studio.settings-studio .settings-row > div:has(> .switch-line + .studio-explain):not(:has(> :is(p, .hint, ul))) { flex-wrap: nowrap; }
+.settings-studio .settings-row > div > .studio-explain { flex: none; }
+.settings-studio .theme-chooser-tools:has(> .studio-explain) > .theme-chooser-count { margin-right: 30px; }
+.settings-studio .theme-chooser-tools > .studio-explain { margin-left: -32px; }
+/* Short: the "?" ends its line: after a field's name, after the Explanations box, at the end of a button's row. */
+.settings-studio .settings-label-line { display: inline-flex; align-items: center; gap: 8px; }
+.settings-studio .settings-explanations-row > div:has(> .studio-explain) { display: flex; align-items: flex-end; gap: 10px; }
+.settings-studio .settings-toolset .row:has(> .studio-explain) { align-items: center; }

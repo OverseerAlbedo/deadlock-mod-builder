@@ -13,6 +13,14 @@ function rule(text: string, selector: string): string {
 }
 const px = (declarations: string, property: string) => Number(declarations.match(new RegExp(`(^|;|\\s)${property}:\\s*(\\d+)px`))?.[2]);
 
+describe("Select screen's ability tiles", () => {
+  it('keep their words inside the tile, on as many lines as they need', () => {
+    const styles = css('selectscreen/selectScreen.css');
+    expect(rule(styles, '.ss-ab-text')).toMatch(/max-width: 100%; white-space: normal/);
+    for (const words of ['.ss-ab-name', '.ss-ab-state']) expect(rule(styles, words)).toMatch(/overflow-wrap: anywhere/);
+  });
+});
+
 describe("The sidebar", () => {
   const styles = css('styles.css');
   it('keeps the Notifications a few rows tall and lets the navigation give way instead', () => {
@@ -385,5 +393,25 @@ describe('Prepare model → a suggestion with its button', () => {
       .flatMap(file => readFileSync(join(process.cwd(), 'src', file), 'utf8').split('className="prep-check-suggestion"').slice(1));
     expect(uses.length).toBe(3);
     for (const use of uses) expect(use).toMatch(/^ role="note"><p>\{[\s\S]*?<\/p><div className="row">/);
+  });
+});
+
+describe('The status line at the foot of the window', () => {
+  const styles = css('styles.css');
+  it('has one height while working and idle, so the page above does not move', () => {
+    const line = rule(styles, '.statusbar');
+    expect(px(line, 'height')).toBe(26);
+    expect(px(line, 'min-height')).toBe(26);
+    // No other rule for the line itself sets a height, padding above or below, or wider border.
+    for (const [, selector, declarations] of styles.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+      if (!selector.split(',').some(part => /\.statusbar(-working|-idle)?$/.test(part.trim())) || declarations === line) continue;
+      expect(declarations, selector.trim()).not.toMatch(/(^|[;\s])((min-|max-)?height|padding(-top|-bottom|-block)?|border(-top|-bottom)?(-width)?|flex(-basis|-wrap)?)\s*:/);
+    }
+  });
+  it('holds Cancel and what it shows on one row', () => {
+    const line = px(rule(styles, '.statusbar'), 'height'), button = rule(styles, '.statusbar button');
+    expect(px(button, 'min-height')).toBeLessThan(line);
+    expect(px(button, 'height')).toBeLessThan(line);
+    expect(rule(styles, '.statusbar > .row')).toMatch(/flex-wrap:\s*nowrap/);
   });
 });

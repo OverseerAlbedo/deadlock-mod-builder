@@ -10,6 +10,13 @@ struct Script {
     die_at_load: Vec<usize>,
     /// `load` of this effect is refused.
     refuse: Option<String>,
+    /// `load`, `overlay` and `compare` are refused as `gameFilesChanged` by these fakes, counted from 1
+    /// (the first fake carries out one of them before that).
+    changed: Vec<usize>,
+    /// These fakes exit with a `gameFilesChanged` error status before `ready`.
+    changed_at_start: Vec<usize>,
+    /// These fakes exit with a `gameFilesChanged` error status right after their first answer.
+    changed_while_playing: Vec<usize>,
     /// `fps` above this is refused (an older helper).
     max_fps: Option<u64>,
     /// The private memory `stats` reports (MB).
@@ -63,6 +70,13 @@ fn fakes(script: Script) -> Spawned {
                 *lock(&exit) = Some(3);
                 return;
             }
+            let changed = json!({"type": "error", "fatal": true, "code": "gameFilesChanged", "message": "The game's files changed."});
+            if script.changed_at_start.contains(&n) {
+                status(&mut stdout_w, changed);
+                *lock(&exit) = Some(1);
+                return;
+            }
+            let mut good_loads = usize::from(n == 1);
             status(&mut stdout_w, json!({"type": "ready", "protocol": 1, "gl": {"renderer": "Fake GPU", "version": "4.6"}}));
             let (mut generation, mut sequence) = (0u32, 0u32);
             for line in std::io::BufReader::new(stdin_r).lines() {
@@ -82,6 +96,13 @@ fn fakes(script: Script) -> Spawned {
                         continue;
                     }
                 }
+                if script.changed.contains(&n) && ["load", "overlay", "compare"].contains(&cmd.as_str()) {
+                    if good_loads == 0 {
+                        status(&mut stdout_w, json!({"type": "reply", "id": id, "command": cmd, "ok": false, "code": "gameFilesChanged", "error": "The game's files changed.", "generation": generation}));
+                        continue;
+                    }
+                    good_loads -= 1;
+                }
                 if cmd == "fps" && script.max_fps.is_some_and(|m| command["value"].as_u64().unwrap() > m) {
                     status(&mut stdout_w, json!({"type": "reply", "id": id, "command": cmd, "ok": false, "error": "The frame rate must be between 1 and 120.", "generation": generation}));
                     continue;
@@ -95,6 +116,11 @@ fn fakes(script: Script) -> Spawned {
                     frame(&mut stdout_w, sequence, generation);
                     sequence += 1;
                 }
+                if script.changed_while_playing.contains(&n) {
+                    status(&mut stdout_w, changed);
+                    *lock(&exit) = Some(1);
+                    return;
+                }
             }
             *lock(&exit) = Some(0);
         });
@@ -103,7 +129,7 @@ fn fakes(script: Script) -> Spawned {
     (spawner, started, commands)
 }
 fn launch() -> Launch {
-    Launch { exe: PathBuf::from("fake.exe"), pak: "pak01_dir.vpk".into(), args: vec![] }
+    Launch { exe: PathBuf::from("fake.exe"), pak: "pak01_dir.vpk".into(), archive_key: "one".into(), args: vec![] }
 }
 fn events(player: &EffectPlayer) -> Arc<Mutex<Vec<Event>>> {
     let seen = Arc::new(Mutex::new(vec![]));
@@ -307,4 +333,109 @@ fn a_helper_past_the_memory_limit_is_started_again_between_effects() {
     small.shared.ensure(Some(&launch())).unwrap();
     assert!(!small.shared.restart_if_large(), "a small helper keeps running");
     assert!(small.pid().is_some());
+}
+
+const B: &str = "particles/b.vpcf_c";
+type Changed = (EffectPlayer, Arc<AtomicUsize>, Arc<Mutex<Vec<Value>>>, Arc<Mutex<Vec<Event>>>, PathBuf);
+/// A player on `script` with `A` loaded, the events it sent and the folder of its overlays.
+fn playing(script: Script, name: &str) -> Changed {
+    let (spawner, started, commands) = fakes(script);
+    let player = EffectPlayer::with_spawner(spawner);
+    let seen = events(&player);
+    let folder = std::env::temp_dir().join(format!("dmb-effect-player-{name}-{}", std::process::id()));
+    let shared = player.shared.clone();
+    *lock(&shared.exe) = Some(PathBuf::from("fake.exe"));
+    *lock(&shared.folder) = Some(folder.clone());
+    shared.ensure(Some(&launch())).unwrap();
+    assert!(shared.send_effect(A, &BTreeMap::new(), None, false).unwrap().generation.is_some());
+    lock(&shared.inner).last = Some((A.into(), BTreeMap::new()));
+    (player, started, commands, seen, folder)
+}
+fn sent(commands: &Mutex<Vec<Value>>) -> Vec<String> {
+    lock(commands).iter().map(|c| format!("{} {}", c["cmd"].as_str().unwrap(), c["effect"].as_str().unwrap_or("-"))).collect()
+}
+fn messages(seen: &Mutex<Vec<Event>>) -> Vec<String> {
+    lock(seen)
+        .iter()
+        .filter_map(|e| match e {
+            Event::Restarted { message } => Some(format!("restarted: {message}")),
+            Event::Failed { message } => Some(format!("failed: {message}")),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn changed_game_files_start_the_helper_again_and_load_the_effect_once_more() {
+    for replace in [false, true] {
+        let (player, started, commands, seen, folder) = playing(Script { changed: vec![1], ..Default::default() }, &format!("changed-{replace}"));
+        let shared = player.shared.clone();
+        let files = BTreeMap::from([(B.to_owned(), b"made up".to_vec())]);
+        let overlay = shared.write_overlay(&folder, &files).unwrap();
+        let answer = {
+            let _work = lock(&shared.work);
+            shared.send_effect(B, &files, Some(&overlay), replace).unwrap()
+        };
+        assert!(answer.error.is_none() && answer.generation.is_some(), "{answer:?}");
+        assert!(matches!(answer.state, PlayerState::Ready { .. }));
+        assert_eq!(started.load(Ordering::SeqCst), 2);
+        // The effect that played before is not read again on the way.
+        let asked = if replace { "overlay -".to_owned() } else { format!("load {B}") };
+        assert_eq!(sent(&commands), [format!("load {A}"), asked, format!("load {B}")]);
+        assert_eq!(lock(&commands)[2]["overlay"], json!(overlay.display().to_string()), "with the same overlay");
+        assert!(overlay.is_file(), "which is still there for the new helper");
+        assert_eq!(messages(&seen), [format!("restarted: {GAME_FILES_CHANGED}")]);
+        player.stop();
+    }
+}
+
+#[test]
+fn game_files_that_change_again_end_in_one_plain_sentence() {
+    // The new helper meets the same, or cannot even start.
+    for script in [Script { changed: vec![1, 2], ..Default::default() }, Script { changed: vec![1], changed_at_start: vec![2], ..Default::default() }] {
+        let (player, started, _, seen, _) = playing(script, "again");
+        let shared = player.shared.clone();
+        let answer = {
+            let _work = lock(&shared.work);
+            shared.send_effect(B, &BTreeMap::new(), None, false).unwrap()
+        };
+        assert!(answer.error.is_none(), "{answer:?}");
+        assert!(matches!(&answer.state, PlayerState::Failed { message } if message == GAME_FILES_CHANGING), "{answer:?}");
+        assert_eq!(messages(&seen).last().unwrap(), &format!("failed: {GAME_FILES_CHANGING}"));
+        assert_eq!(started.load(Ordering::SeqCst), 2, "no third helper");
+        assert_eq!(player.pid(), None);
+    }
+}
+
+#[test]
+fn compare_after_the_game_files_changed_plays_the_last_effect_on_a_new_helper() {
+    let (player, started, commands, seen, _) = playing(Script { changed: vec![1], ..Default::default() }, "compare");
+    let answer = player.control(Control::Compare { on: true }).unwrap();
+    assert!(answer.error.is_none() && matches!(answer.state, PlayerState::Ready { .. }), "{answer:?}");
+    assert_eq!(started.load(Ordering::SeqCst), 2);
+    assert_eq!(sent(&commands), [format!("load {A}"), "compare -".into(), format!("load {A}")]);
+    assert_eq!(lock(&commands)[2]["compare"], json!(true));
+    assert_eq!(messages(&seen), [format!("restarted: {GAME_FILES_CHANGED}")]);
+}
+
+#[test]
+fn a_helper_that_ends_because_the_game_files_changed_is_started_again_with_that_sentence() {
+    let (player, started, _, seen, _) = playing(Script { changed_while_playing: vec![1], ..Default::default() }, "playing");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while started.load(Ordering::SeqCst) < 2 || messages(&seen).is_empty() {
+        assert!(Instant::now() < deadline, "started again");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(messages(&seen), [format!("restarted: {GAME_FILES_CHANGED}")]);
+    player.stop();
+}
+
+#[test]
+fn a_helper_of_another_state_of_the_archive_is_not_kept() {
+    let (player, started, _, _, _) = playing(Script::default(), "key");
+    assert_eq!(player.shared.ensure(Some(&launch())).unwrap(), None);
+    assert_eq!(started.load(Ordering::SeqCst), 1);
+    let updated = Launch { archive_key: "two".into(), ..launch() };
+    assert_eq!(player.shared.ensure(Some(&updated)).unwrap(), None);
+    assert_eq!(started.load(Ordering::SeqCst), 2, "the same path with another directory is read anew");
 }

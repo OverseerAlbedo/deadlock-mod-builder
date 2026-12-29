@@ -1,0 +1,350 @@
+/* Mesh mapping as lanes: the view on the left, its 3D canvas a square (or as near to one as its column has room for) with the colour key under it; on the
+   right the suggestion row, the parts in four lanes by what the game shows of them (each lane as tall as its cards),
+   the opened part under them, the detail levels; the bar at the foot. Every rule starts at the page's own root
+   (.mapping-lanes-page, which only this page carries), weighted over the global stylesheets that load after it.
+   Theme tokens only. */
+
+/* The two columns: the view's column is the largest square that fits 40 % of the page, 900 px, and the window's
+   height above the bar (the sticky bar's room taken off where the height comes from the window). */
+.mapping-lanes-page.mapping-step .mapping-grid { --mapping-square: min(900px, 40%, max(320px, calc(100dvh - 330px - var(--studio-foot-h, 0px)))); grid-template-columns: var(--mapping-square) minmax(0, 1fr); gap: 26px; }
+.mapping-lanes-page.mapping-step .mapping-view-slot { container: mapping-square / inline-size; }
+.mapping-lanes-page.mapping-step .mapping-view .studio-viewer-mid, .mapping-lanes-page.mapping-step .mapping-view .studio-viewer-mid:not(.with-show) { --mapping-stage: 100cqi; }
+.mapping-lanes-page.mapping-step .mapping-canvas { width: 100%; height: auto; aspect-ratio: 1 / 1; }
+.mapping-lanes-page.mapping-step .mapping-canvas > * { width: 100%; height: 100%; }
+.mapping-lanes-page.mapping-step .mapping-view .studio-viewer-stage > .studio-view-wait { min-height: 0; aspect-ratio: 1 / 1; }
+
+/* Under the square: the switched-off tick and the colour key with its counts on one strip, the notes under it. */
+.mapping-lanes-page.mapping-step .mapping-view-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 12.5px; color: var(--secondary); }
+.mapping-lanes-page.mapping-step .mapping-view-strip .checkbox-line { margin: 0; padding-right: 16px; border-right: 1px solid var(--border-subtle); font-size: 12.5px; white-space: nowrap; }
+.mapping-lanes-page.mapping-step .mapping-view-strip .mapping-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; }
+.mapping-lanes-page.mapping-step .mapping-view-strip .mapping-legend li { white-space: nowrap; }
+.mapping-lanes-page.mapping-step .mapping-view-strip .mapping-count { background: none; padding: 0 2px; color: var(--text); font-size: 12.5px; }
+.mapping-lanes-page.mapping-step .mapping-view .studio-view-foot .hint { margin: 6px 0 0; font-size: 12px; }
+
+/* The right column. */
+.mapping-lanes-page.mapping-step .mapping-side { gap: 14px; }
+
+/* The suggestion as one row: the button, its sentence, and the fold at the row's end. */
+.mapping-lanes-page.mapping-step .mapping-apply { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 16px; }
+.mapping-lanes-page.mapping-step .mapping-apply-line { flex: 1 1 auto; flex-wrap: nowrap; min-width: min(100%, 420px); }
+.mapping-lanes-page.mapping-step .mapping-apply-text { flex: 1 1 auto; }
+.mapping-lanes-page.mapping-step .mapping-apply-text p { font-size: 13px; color: var(--secondary); }
+.mapping-lanes-page.mapping-step .mapping-apply-text strong { color: var(--text); }
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure { flex: 1 1 340px; min-width: 0; margin: 0; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); }
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure > summary { padding: 7px 12px; }
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure > summary small { margin-left: 10px; font-weight: 400; color: var(--muted); }
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure-content { padding: 4px 12px 10px; }
+
+/* The board: its head (title, All, Find a part…), the sentence, the lanes. */
+.mapping-lanes-page.mapping-step .mapping-board { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 14px; }
+.mapping-lanes-page.mapping-step .mapping-board .mapping-parts-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; }
+.mapping-lanes-page.mapping-step .mapping-board .mapping-parts-head h2 { margin: 0; font-size: 15.5px; }
+.mapping-lanes-page.mapping-step .mapping-board-sub { font-size: 12.5px; }
+.studio-workspace .mapping-lanes-page.mapping-step button.mapping-all { margin-left: auto; min-height: 0; padding: 4px 12px; border-radius: 999px; font-size: 12.6px; font-weight: 500; }
+.studio-workspace .mapping-lanes-page.mapping-step button.mapping-all.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-board .mapping-find { flex: 1 1 140px; max-width: 300px; min-width: 140px; min-height: 30px; }
+.mapping-lanes-page.mapping-step .mapping-board-hint { margin: 0; font-size: 12.5px; }
+
+/* A lane: its head on the left, its cards wrapping on the right; only as tall as its cards. */
+.mapping-lanes-page.mapping-step .mapping-lanes { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.mapping-lanes-page.mapping-step .mapping-lane { display: grid; grid-template-columns: fit-content(240px) minmax(0, 1fr); align-items: center; gap: 8px 12px; min-width: 0; padding: 7px 10px; border: 1px solid var(--border-subtle); border-radius: 11px; background: var(--surface); }
+.mapping-lanes-page.mapping-step .mapping-lane.choice.attention { border-color: rgba(var(--warn-rgb), .5); background: linear-gradient(90deg, rgba(var(--warn-rgb), .1), rgba(var(--warn-rgb), .02)), var(--surface); }
+.mapping-lanes-page.mapping-step .mapping-lane.yours { border-color: var(--accent-soft-border); background: linear-gradient(90deg, var(--accent-soft), transparent), var(--surface); }
+.mapping-lanes-page.mapping-step .mapping-lane.off, .mapping-lanes-page.mapping-step .mapping-lane.missing { border-style: dashed; }
+.mapping-lanes-page.mapping-step .mapping-lane.missing.attention { border-color: rgba(var(--warn-rgb), .5); background: linear-gradient(90deg, rgba(var(--warn-rgb), .1), rgba(var(--warn-rgb), .02)), var(--surface); }
+.mapping-lanes-page.mapping-step .mapping-lane.slim { padding-block: 4px; }
+.mapping-lanes-page.mapping-step .mapping-lane.slim .mapping-lane-cards:empty { display: none; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-lane-head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 0; padding: 4px 12px; border: 1px solid var(--border-subtle); border-radius: 999px; background: var(--surface-secondary); color: var(--secondary); font-size: 12.6px; font-weight: 500; text-align: left; white-space: nowrap; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-lane-head .mapping-count { margin-left: auto; background: none; color: var(--text); font-size: 12.6px; }
+.studio-workspace .mapping-lanes-page.mapping-step button.mapping-lane-head.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.mapping-lanes-page.mapping-step .mapping-lane.choice.attention .mapping-lane-head, .mapping-lanes-page.mapping-step .mapping-lane.missing.attention .mapping-lane-head { border-color: rgba(var(--warn-rgb), .5); color: var(--warn-text); }
+.mapping-lanes-page.mapping-step .mapping-lane-cards { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; min-width: 0; }
+.mapping-lanes-page.mapping-step .mapping-lane .mapping-swatch { width: 10px; height: 10px; border-radius: 3px; }
+
+/* A card: the dot, the name, its boxes and the open mark; the three Actions; in "Your meshes" the meshes. */
+.mapping-lanes-page.mapping-step .mapping-lane-card { display: flex; flex-direction: column; gap: 6px; padding: 7px 10px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-secondary); cursor: pointer; }
+.mapping-lanes-page.mapping-step .mapping-lane-card:hover { border-color: var(--border); }
+.mapping-lanes-page.mapping-step .mapping-lane-card.choice { border-color: rgba(var(--warn-rgb), .45); }
+.mapping-lanes-page.mapping-step .mapping-lane-card.open { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.mapping-lanes-page.mapping-step .mapping-lane-card.choice.open { border-color: var(--warn-text); box-shadow: 0 0 0 2px rgba(var(--warn-rgb), .2); }
+.mapping-lanes-page.mapping-step .mapping-lane-card.marked { box-shadow: inset 3px 0 0 var(--accent), 0 0 0 2px var(--accent-soft); }
+.mapping-lanes-page.mapping-step .mapping-lane-card-head, .mapping-lanes-page.mapping-step .mapping-lane-card-row { display: flex; align-items: center; gap: 6px 8px; min-width: 0; }
+.mapping-lanes-page.mapping-step .mapping-lane-card-name { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
+.mapping-lanes-page.mapping-step .mapping-lane-box { padding: 0 7px; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--surface); color: var(--secondary); font-size: 11.5px; line-height: 19px; white-space: nowrap; }
+.studio-workspace .mapping-lanes-page.mapping-step button.mapping-lane-open { margin-left: auto; min-height: 0; padding: 0 7px; border-radius: 6px; font-size: 11.5px; line-height: 19px; font-weight: 500; color: var(--muted); white-space: nowrap; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-lane-card.open button.mapping-lane-open { border-color: var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-strong); }
+.mapping-lanes-page.mapping-step .mapping-lane-acts { display: inline-flex; gap: 4px; }
+.studio-workspace .mapping-lanes-page.mapping-step button.mapping-lane-act { min-height: 0; padding: 1px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--secondary); font-size: 11.8px; font-weight: 500; line-height: 18px; }
+.studio-workspace .mapping-lanes-page.mapping-step button.mapping-lane-act:hover:not(:disabled) { border-color: var(--accent-soft-border); color: var(--text); }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-lane-card.choice button.mapping-lane-act { border-color: rgba(var(--warn-rgb), .45); }
+.studio-workspace .mapping-lanes-page.mapping-step button.mapping-lane-act.on { font-weight: 650; color: var(--text); }
+.studio-workspace .mapping-lanes-page.mapping-step button.mapping-lane-act.on.yours { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.studio-workspace .mapping-lanes-page.mapping-step button.mapping-lane-act.on.kept { border-color: var(--secondary); background: var(--elevated); }
+.studio-workspace .mapping-lanes-page.mapping-step button.mapping-lane-act.on.off { border-style: dashed; border-color: var(--secondary); background: var(--surface-secondary); }
+.mapping-lanes-page.mapping-step .mapping-lane-meshes { display: inline-flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.mapping-lanes-page.mapping-step .mapping-lane-mesh { padding: 0 8px; border: 1px solid var(--accent-soft-border); border-radius: 6px; background: var(--accent-soft); color: var(--accent-strong); font-size: 11.8px; line-height: 20px; overflow-wrap: anywhere; }
+.mapping-lanes-page.mapping-step .mapping-lane-mesh::before { content: '✓ '; }
+/* Your meshes that show nowhere, and the hero's pieces kept beside them: dashed boxes that light and find their part. */
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-lane .mapping-chip { min-height: 0; padding: 3px 12px; border: 1px dashed var(--border); border-radius: 8px; background: var(--surface-secondary); color: var(--secondary); font-size: 12.8px; font-weight: 500; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-lane .mapping-chip.marked { border-style: solid; border-color: var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-strong); }
+.mapping-lanes-page.mapping-step .mapping-kept-pieces { padding: 0; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-lane button.studio-action-box { min-height: 0; padding: 3px 12px; font-size: 12.5px; }
+.mapping-lanes-page.mapping-step .mapping-lanes > .hint { margin: 2px; }
+
+/* The opened part under the board. */
+.mapping-lanes-page.mapping-step .mapping-side > .mapping-drawer { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 14px; border-color: var(--accent-soft-border); background: var(--surface-secondary); }
+.mapping-lanes-page.mapping-step .mapping-side > .mapping-drawer.choice { border-color: rgba(var(--warn-rgb), .5); }
+.mapping-lanes-page.mapping-step .mapping-drawer-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.mapping-lanes-page.mapping-step .mapping-drawer-head h3 { margin: 0; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.mapping-lanes-page.mapping-step .mapping-drawer-head .mapping-swatch { width: 11px; height: 11px; }
+.mapping-lanes-page.mapping-step .mapping-drawer-row { display: grid; grid-template-columns: 196px minmax(0, 1fr); align-items: center; gap: 8px 14px; min-width: 0; }
+.mapping-lanes-page.mapping-step .mapping-drawer-label { color: var(--muted); font-size: 10.5px; font-weight: 600; letter-spacing: 1.1px; text-transform: uppercase; }
+.mapping-lanes-page.mapping-step .mapping-drawer-row .studio-options { margin: 0; }
+.mapping-lanes-page.mapping-step .mapping-drawer-none { font-size: 12.5px; }
+.mapping-lanes-page.mapping-step .mapping-drawer-folds { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; min-width: 0; }
+/* A separate-parts fold and the lower-detail fold: boxed; opened, it takes the row's width. */
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-own-parts, .mapping-lanes-page.mapping-step .mapping-lod-fold { min-width: 0; padding: 5px 11px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface); font-size: 12.8px; }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-own-parts:has(details[open]), .mapping-lanes-page.mapping-step .mapping-lod-fold[open] { flex: 1 1 100%; }
+.mapping-lanes-page.mapping-step .mapping-lod-fold { margin-left: auto; }
+.mapping-lanes-page.mapping-step .mapping-drawer summary { cursor: pointer; }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-pieces-head { margin: 0; font-size: 12.8px; }
+.mapping-lanes-page.mapping-step .mapping-drawer details[open] > .mapping-pieces-head, .mapping-lanes-page.mapping-step .mapping-lod-fold[open] > summary { margin-bottom: 8px; }
+.mapping-lanes-page.mapping-step .mapping-lod-list { display: grid; gap: 10px; }
+.mapping-lanes-page.mapping-step .mapping-lod { display: grid; gap: 6px; }
+.mapping-lanes-page.mapping-step .mapping-lod-name { font-size: 13px; }
+/* The hero's own pieces: a box of switches in as many columns as fit (380 px at least each), each with its name, the
+   hero's part names, its faces. A name wraps between its words, never inside one. */
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-drawer-own { padding: 9px 12px 11px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-drawer-own > .mapping-pieces-head { margin-bottom: 8px; font-size: 13.5px; }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece-list { grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: 6px 8px; }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece { min-width: 0; flex-wrap: nowrap; padding: 2px 10px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface-secondary); font-size: 12.3px; }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece.wide { grid-column: span 2; flex-wrap: wrap; }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece .motion-switch { min-height: 28px; min-width: 0; }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece-name { min-width: 0; overflow-wrap: break-word; }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece-name.mono { font-family: var(--mono, "Cascadia Code", Consolas, monospace); font-size: 12px; }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece-name.mono small { font-family: Inter, "Segoe UI", Arial, sans-serif; font-size: 11.8px; }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece-faces { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece-tag { padding: 0 5px; border: 1px solid var(--border); border-radius: 4px; background: none; color: var(--secondary); font-size: 10.5px; font-weight: 700; }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece-note { font-size: 11.8px; }
+
+/* Detail levels as one row. */
+.mapping-lanes-page.mapping-step .mapping-side > .mapping-levels { padding: 10px 16px; }
+.mapping-lanes-page.mapping-step .mapping-levels-line > .hint, .mapping-lanes-page.mapping-step .mapping-levels-line > p { flex: 1 1 300px; margin: 0; font-size: 12.5px; }
+
+/* The bar: "In game" and the line of counts on the left. */
+.mapping-lanes-page.mapping-step .studio-action-lead { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.mapping-lanes-page.mapping-step .mapping-lead-label { margin: 0; }
+.mapping-lanes-page.mapping-step .mapping-summary { font-size: 13px; color: var(--secondary); }
+
+/* Below the width where two columns fit: the view first, a square as large as the window lets it be, and the page
+   scrolls as the other pages do. */
+@media (max-width: 1100px) {
+  .mapping-lanes-page.mapping-step .mapping-grid { grid-template-columns: minmax(0, 1fr); }
+  .mapping-lanes-page.mapping-step .mapping-view-slot { position: static; }
+  .mapping-lanes-page.mapping-step .mapping-view .studio-viewer-stage { display: grid; justify-items: center; }
+  .mapping-lanes-page.mapping-step .mapping-canvas, .mapping-lanes-page.mapping-step .mapping-view .studio-viewer-stage > .studio-view-wait { width: min(100%, max(300px, calc(100dvh - 220px))); }
+  .mapping-lanes-page.mapping-step .mapping-drawer-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Compact rows: the fold's line stays one line (its short text gives way with "…"), the ticks are plain ticks
+   (not the boxed tick lines of the settings pages), the switches of the pieces sit in slim rows. */
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure > summary { display: flex; align-items: center; gap: 10px; min-width: 0; white-space: nowrap; }
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure > summary > span { flex: none; font-weight: 600; }
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure > summary > small { flex: 1 1 auto; min-width: 0; margin-left: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-view-strip .checkbox-line, .studio-workspace .mapping-lanes-page.mapping-step .mapping-levels-line .checkbox-line { min-height: 0; margin: 0; padding: 0 16px 0 0; border: 0; border-radius: 0; background: none; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-levels-line .checkbox-line { padding: 0; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-view-strip .checkbox-line { border-right: 1px solid var(--border-subtle); }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece { padding-block: 0; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece .motion-switch { min-height: 30px; }
+
+/* A tall, wide window: the lanes and the opened part share the column's room by need (sideRoom.ts sets the
+   height of a box that does not fit and marks it). A box that scrolls reads as one: its scroll bar always shows. */
+.mapping-lanes-page.mapping-step .mapping-scrolls { overflow-y: scroll; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
+
+
+/* The fold's short text wraps under its title when the row has no room for it, never cut. */
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure > summary { flex-wrap: wrap; white-space: normal; row-gap: 2px; }
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure > summary > small { flex: 1 1 260px; overflow: visible; text-overflow: clip; text-align: left; }
+
+/* The switches in the opened part are a small switch (28 x 16); the tick box over it keeps
+   its name and its keys. */
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-drawer .motion-switch { gap: 9px; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-drawer .motion-switch input[type=checkbox] { width: 28px; height: 16px; margin: -8px 0 0; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-drawer .motion-switch-track { width: 28px; height: 16px; border-radius: 8px; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-drawer .motion-switch-track::after { top: 2px; left: 2px; width: 10px; height: 10px; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-drawer .motion-switch input:checked + .motion-switch-track::after { transform: translateX(12px); }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece .motion-switch { min-height: 26px; }
+
+/* A little tighter, so the right column ends above the bar on a 2560 x 1440 screen. */
+.mapping-lanes-page.mapping-step .mapping-side { gap: 12px; }
+.mapping-lanes-page.mapping-step .mapping-side > .mapping-drawer { gap: 8px; }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece-list { gap: 5px 8px; }
+
+/* The board's explanation sits in its head line: in Short its "?" follows the title, in Full the sentence takes a
+   line of its own under the head. */
+.mapping-lanes-page.mapping-step .mapping-board .mapping-parts-head > .mapping-board-hint { order: 9; flex: 1 0 100%; max-width: none; margin: 2px 0 0; }
+
+/* A narrow board (under about 700 px): each lane's label is a head line above its cards, which use the whole width. */
+.mapping-lanes-page.mapping-step .mapping-board { container-type: inline-size; }
+@container (max-width: 700px) {
+  .mapping-lanes-page.mapping-step .mapping-lane { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .studio-workspace .mapping-lanes-page.mapping-step .mapping-lane-head { width: auto; justify-self: start; }
+  .studio-workspace .mapping-lanes-page.mapping-step .mapping-lane-head .mapping-count { margin-left: 10px; }
+}
+
+/* Room for the whole default page in a maximized window on a 2560 x 1440 screen: tighter lanes, cards and piece rows; the square leaves
+   room under it for the view's foot and, when there is one, the "Worth a look" card, so neither column runs under
+   the bar. */
+.mapping-lanes-page.mapping-step .mapping-grid { --mapping-square: min(900px, 40%, var(--mapping-fit, max(380px, calc(100dvh - 380px - var(--studio-foot-h, 0px))))); }
+.mapping-lanes-page.mapping-step .mapping-grid:has(.mapping-worth) { --mapping-square: min(900px, 40%, var(--mapping-fit, max(380px, calc(100dvh - 496px - var(--studio-foot-h, 0px))))); }
+.mapping-lanes-page.mapping-step .mapping-lanes { gap: 6px; }
+.mapping-lanes-page.mapping-step .mapping-lane { padding-block: 5px; }
+.mapping-lanes-page.mapping-step .mapping-lane-card { gap: 5px; padding-block: 5px; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece .motion-switch { min-height: 22px; }
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece-list { gap: 4px 8px; }
+
+/* Every lane's name column is as wide as the longest of the lanes' names needs (data-widest, laid out unseen with the
+   room of the swatch and the count): 196 px at least, 240 px at most. A name longer than that takes two lines in its
+   pill; the count keeps its place inside it. */
+.mapping-lanes-page.mapping-step .mapping-lane::before { content: attr(data-widest); grid-area: 1 / 1; box-sizing: border-box; height: 0; min-width: 196px; max-width: 240px; padding: 0 41px 0 31px; overflow: hidden; visibility: hidden; font-size: 12.6px; font-weight: 500; white-space: nowrap; }
+.mapping-lanes-page.mapping-step .mapping-lane > .mapping-lane-head { grid-area: 1 / 1; min-width: 0; padding-right: 6px; border-radius: 16px; }
+.mapping-lanes-page.mapping-step .mapping-lane > .mapping-lane-cards { grid-area: 1 / 2; }
+.mapping-lanes-page.mapping-step .mapping-lane-head > .mapping-swatch, .mapping-lanes-page.mapping-step .mapping-lane-head > .mapping-count { flex: none; }
+.mapping-lanes-page.mapping-step .mapping-lane-label { min-width: 0; line-height: 1.25; white-space: normal; overflow-wrap: break-word; }
+
+/* A lane's cards, each as wide as its own contents (at least 250 px): a card that does not fit in a row's room starts
+   the next one, so nothing on a card is cut while its lane has room for it. */
+.mapping-lanes-page.mapping-step .mapping-lane:not(.missing) > .mapping-lane-cards { align-items: stretch; }
+.mapping-lanes-page.mapping-step .mapping-lane:not(.missing) > .mapping-lane-cards > .mapping-kept-pieces { flex: 1 0 100%; }
+.mapping-lanes-page.mapping-step .mapping-lane-card { flex: 0 1 auto; min-width: min(250px, 100%); max-width: 100%; }
+/* Two lines on every card, so the cards of a row are equally tall. Only a card wider than its whole lane gives way: the
+   start of its name ends in an ellipsis and the name's end stays (parts often differ only there); its marks, the open
+   mark and the Actions keep their size. */
+.mapping-lanes-page.mapping-step .mapping-lane-card-head, .mapping-lanes-page.mapping-step .mapping-lane-card-row { flex-wrap: nowrap; }
+.mapping-lanes-page.mapping-step .mapping-lane-card-head > :not(.mapping-lane-card-name), .mapping-lanes-page.mapping-step .mapping-lane-card-row > .mapping-lane-acts, .mapping-lanes-page.mapping-step .mapping-lane-card-row > .mapping-lane-box { flex-shrink: 0; }
+.mapping-lanes-page.mapping-step .mapping-lane-card-head > .mapping-lane-card-name { display: flex; flex: 0 1 auto; min-width: 0; white-space: pre; overflow-wrap: normal; }
+.mapping-lanes-page.mapping-step .mapping-lane-card-name > .start { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mapping-lanes-page.mapping-step .mapping-lane-card-name > .end { flex: none; }
+/* The meshes: one line of whole chips; those that do not fit wrap out of the line's height, and meshRoom.ts writes how
+   many in data-more (all of them are in the line's title, which the count shows too). */
+.mapping-lanes-page.mapping-step .mapping-lane-card-row > .mapping-lane-meshes { display: flex; flex: 0 1 auto; flex-wrap: wrap; height: 22px; overflow: hidden; }
+.mapping-lanes-page.mapping-step .mapping-lane-card-row .mapping-lane-mesh { flex: 0 0 auto; max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.mapping-lanes-page.mapping-step .mapping-lane-card-row[data-more]::after { content: attr(data-more); position: relative; left: var(--more-back, 0px); flex: none; box-sizing: border-box; min-width: 34px; margin-left: -3px; padding: 0 6px; border: 1px solid var(--accent-soft-border); border-radius: 6px; color: var(--accent-strong); font-size: 11.8px; line-height: 20px; text-align: center; }
+/* A lane's name stands at the top of its lane, level with the middle of its first row of cards (so a one-row lane
+   looks centred), and stays in sight at the top of the lanes box while that lane is scrolled through. Above its cards
+   (a narrow board) it scrolls with them: held in sight there it would lie on them. */
+.mapping-lanes-page.mapping-step .mapping-lanes .mapping-lane > .mapping-lane-head { position: sticky; top: 6px; z-index: 1; align-self: start; }
+.mapping-lanes-page.mapping-step .mapping-lanes .mapping-lane:has(> .mapping-lane-cards > .mapping-lane-card) > .mapping-lane-head { margin-top: 16px; }
+@container (max-width: 700px) {
+  .mapping-lanes-page.mapping-step .mapping-lanes .mapping-lane:has(> .mapping-lane-cards > .mapping-lane-card) > .mapping-lane-head { margin-top: 0; }
+  .mapping-lanes-page.mapping-step .mapping-lanes .mapping-lane > .mapping-lane-head { position: static; }
+  .mapping-lanes-page.mapping-step .mapping-lane::before { content: none; }
+  .mapping-lanes-page.mapping-step .mapping-lane > .mapping-lane-head, .mapping-lanes-page.mapping-step .mapping-lane > .mapping-lane-cards { grid-area: auto; }
+}
+/* A box given a height scrolls its rows; they keep their own heights (never squeezed by the box). */
+.mapping-lanes-page.mapping-step .mapping-lanes > *, .mapping-lanes-page.mapping-step .mapping-side > .mapping-drawer > * { flex-shrink: 0; }
+/* In the window the columns are fitted in, the two boxes that may scroll always keep the room of their thin scroll
+   bar, so a box given a height (and its bar) lays its cards out at the same width as before. */
+@media (min-width: 1101px) and (min-height: 1000px) {
+  .mapping-lanes-page.mapping-step .mapping-lanes, .mapping-lanes-page.mapping-step .mapping-side > .mapping-drawer { overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--muted) transparent; }
+  .mapping-lanes-page.mapping-step .mapping-lanes.mapping-scrolls, .mapping-lanes-page.mapping-step .mapping-side > .mapping-drawer.mapping-scrolls { overflow-y: scroll; }
+}
+/* A weapon's row with its note takes two columns, but only where the pieces have two: in a list with room for one it
+   would add a narrow second column. (768 px: two columns of 380 px and their gap.) */
+.mapping-lanes-page.mapping-step .mapping-drawer .mapping-drawer-own { container: mapping-pieces / inline-size; }
+@container mapping-pieces (max-width: 767.9px) {
+  .mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece.wide { grid-column: auto; }
+}
+/* The view's height when sideRoom.ts fitted its column: the square, or what the column has room for. The notes under
+   the colour key are one box, which scrolls in itself only when even the lowest view leaves no room for them. */
+.mapping-lanes-page.mapping-step .mapping-grid[style*="--mapping-view-height"] .mapping-canvas, .mapping-lanes-page.mapping-step .mapping-grid[style*="--mapping-view-height"] .mapping-view .studio-viewer-stage > .studio-view-wait { box-sizing: border-box; height: var(--mapping-view-height); aspect-ratio: auto; }
+.mapping-lanes-page.mapping-step .mapping-view-notes:empty { display: none; }
+.mapping-lanes-page.mapping-step .mapping-view-notes > .hint:first-child { margin-top: 0; }
+
+/* What pointing and clicking do, where they do it: a small pill over the view's lower left corner (the pointer goes
+   through it to the view), and a muted line at the end of the opened part's head. */
+.mapping-lanes-page.mapping-step .mapping-view-pill { position: absolute; left: 16px; bottom: 14px; z-index: 3; max-width: calc(100% - 32px); box-sizing: border-box; margin: 0; padding: 4px 11px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--surface); color: var(--secondary); font-size: 11.8px; line-height: 1.6; pointer-events: none; }
+.mapping-lanes-page.mapping-step .mapping-drawer-hint { margin-left: auto; color: var(--secondary); font-size: 12.5px; }
+
+/* A piece's row keeps the same space above its first line and under its last, on one line as on two (a long name, or a
+   weapon's note under its name). */
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece { padding-block: 2px; row-gap: 2px; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-drawer .mapping-piece .motion-switch { min-height: 18px; }
+
+/* No room for even one whole mesh beside the count: the count stands alone. */
+.mapping-lanes-page.mapping-step .mapping-lane-card-row[data-none] > .mapping-lane-meshes { visibility: hidden; }
+
+/* A tall, wide window whose right column has room left (sideRoom.ts): cards and rows take a little more, and the
+   lanes with cards grow towards one height, their contents in the middle. */
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-side.roomy-part .mapping-drawer .mapping-piece { padding-block: 4px; }
+.mapping-lanes-page.mapping-step .mapping-side.roomy-part .mapping-drawer .mapping-piece-list { gap: 6px 8px; }
+.mapping-lanes-page.mapping-step .mapping-side.roomy-part > .mapping-drawer { gap: 10px; }
+/* A few px short of the opened part's own height, its rows stand closer in place of a scroll bar (sideRoom.ts). */
+.mapping-lanes-page.mapping-step .mapping-side.snug-part > .mapping-drawer { gap: 5px; padding-block: 8px; }
+.mapping-lanes-page.mapping-step .mapping-side.roomy-lanes .mapping-lanes { gap: 7px; }
+.mapping-lanes-page.mapping-step .mapping-side.roomy-lanes .mapping-lane-card { gap: 6px; padding-block: 7px; }
+.mapping-lanes-page.mapping-step .mapping-side.roomy-lanes .mapping-lanes .mapping-lane:has(> .mapping-lane-cards > .mapping-lane-card) > .mapping-lane-head { margin-top: 18px; }
+.mapping-lanes-page.mapping-step .mapping-lanes { min-height: var(--lanes-room, 0px); }
+.mapping-lanes-page.mapping-step .mapping-lanes > .mapping-lane { box-sizing: border-box; min-height: var(--lane-height, 0px); align-content: center; }
+/* (An empty lane stays slim unless sideRoom.ts lets every lane grow.) */
+.mapping-lanes-page.mapping-step .mapping-lanes > .mapping-lane.slim { min-height: var(--slim-lane-height, 0px); }
+
+/* The suggestion on one line: the button in the soft accent while it has something to apply, its sentence, and a boxed
+   fold with the page's fold mark, its title and, at its end, its short text. The fold takes a line of its own where the
+   three do not fit on one, and only a fold narrower than its line wraps the short text under the title. */
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-apply-line > button { min-height: 36px; padding-block: 5px; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-apply button.accept-all { border-color: var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-apply button.accept-all:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-apply button.accept-all:active:not(:disabled) { border-color: var(--accent-strong); background: var(--accent-soft); }
+.mapping-lanes-page.mapping-step .mapping-apply:has(> .disclosure[open]) { align-items: flex-start; }
+.mapping-lanes-page.mapping-step .mapping-apply-line { flex: 0 1 auto; min-width: 0; }
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure { flex: 1 1 auto; max-width: 100%; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-apply .disclosure > summary { min-height: 0; padding: 8px 14px; font-size: 13.5px; line-height: 1.45; }
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure > summary::before { content: '▸'; flex: none; width: 10px; color: var(--muted); font-size: 11px; }
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure[open] > summary::before { content: '▾'; }
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure > summary::-webkit-details-marker { display: none; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-apply .disclosure > summary > span { margin-right: auto; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-apply .disclosure > summary > small { flex: 0 1 auto; margin: 0; padding-left: 20px; color: var(--secondary); font-size: 12.3px; }
+/* (The opened text never widens the box, so it opens where the fold is.) */
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure-content { contain: inline-size; }
+/* The folds of the opened part carry the same mark. */
+.mapping-lanes-page.mapping-step .mapping-drawer details > summary { list-style: '▸\00a0\00a0' inside; }
+.mapping-lanes-page.mapping-step .mapping-drawer details[open] > summary { list-style-type: '▾\00a0\00a0'; }
+.mapping-lanes-page.mapping-step .mapping-drawer details > summary::marker { color: var(--muted); }
+
+/* The suggestion in full, in the fold: a row per part, its name in a column of its own and the names it gets wrapped
+   beside it. In a window where the page fits its height the opened fold scrolls past a height of its own. */
+.mapping-lanes-page.mapping-step .mapping-suggested { display: grid; gap: 6px; margin: 0; font-size: 13px; line-height: 1.5; }
+.mapping-lanes-page.mapping-step .mapping-apply .disclosure[open]:has(.mapping-suggested) { flex-basis: 100%; }
+.mapping-lanes-page.mapping-step .mapping-suggested > div { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 2px 14px; }
+.mapping-lanes-page.mapping-step .mapping-suggested dt { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.mapping-lanes-page.mapping-step .mapping-suggested dd { margin: 0; color: var(--secondary); overflow-wrap: anywhere; }
+@media (min-width: 1101px) and (min-height: 1000px) {
+  .mapping-lanes-page.mapping-step .mapping-apply .disclosure-content { max-height: 176px; overflow-y: auto; scrollbar-width: thin; }
+}
+@media (min-width: 1101px) and (min-height: 1300px) {
+  .mapping-lanes-page.mapping-step .mapping-apply .disclosure-content { max-height: 360px; }
+}
+
+/* A mesh no part shows that the game draws as a plain shell says so in its chip. In a window with little room those
+   chips fold to two lines (sideRoom.ts) with a count that opens them. */
+.mapping-lanes-page.mapping-step .mapping-chip-mark { margin-left: 7px; padding: 0 5px; border: 1px solid rgba(var(--warn-rgb), .45); border-radius: 4px; color: var(--warn-text); font-size: 10.8px; font-weight: 500; }
+.mapping-lanes-page.mapping-step .mapping-chip[data-over] { display: none; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-lane button.mapping-more { display: none; min-height: 0; padding: 3px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--secondary); font-size: 12.8px; font-weight: 500; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-lane.folded button.mapping-more, .studio-workspace .mapping-lanes-page.mapping-step .mapping-lane[data-all] button.mapping-more { display: inline-flex; }
+.studio-workspace .mapping-lanes-page.mapping-step .mapping-lane button.mapping-more:hover { border-color: var(--accent-soft-border); color: var(--text); }
+/* Opened, they stand in the lane's rows; where the opened part needs the room (sideRoom.ts) they scroll in a box above
+   the lane's buttons. */
+.mapping-lanes-page.mapping-step .mapping-missing-chips { display: contents; }
+.mapping-lanes-page.mapping-step .mapping-missing-chips.mapping-scrolls { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; gap: 8px; }
+/* An opened part that scrolls ends under a whole row (sideRoom.ts): the strip covers what would show of the next one.
+   (It sticks at the box's own edge, 14 px of padding under the place it is measured from.) */
+.mapping-lanes-page.mapping-step .mapping-side > .mapping-drawer[style*="--part-rest"] { scroll-padding-bottom: var(--part-rest); }
+.mapping-lanes-page.mapping-step .mapping-side > .mapping-drawer[style*="--part-rest"]::after { content: ''; position: sticky; bottom: -14px; z-index: 2; flex: none; height: var(--part-rest); margin: 0 -16px; background: var(--surface-secondary); }
+.mapping-lanes-page.mapping-step .mapping-drawer-row.mapping-row-cut > .mapping-drawer-label { align-self: start; margin-top: 8px; }
+/* A lane too high for its window keeps its frame on the lanes' one scroll bar (sideRoom.ts): it stands still in a grid row
+   as high as it is in full while its cards pass. The first one shares that row with the slim lanes over it. */
+.mapping-lanes-page.mapping-step .mapping-lanes.holds-lane { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--held-lanes); align-content: start; }
+.mapping-lanes-page.mapping-step .mapping-lanes.holds-lane > .mapping-held { position: sticky; top: var(--held-at, 0px); align-self: start; margin-bottom: var(--held-below); }
+.mapping-lanes-page.mapping-step .mapping-lanes.holds-lane > .mapping-held-over { grid-area: 1 / 1; margin-top: var(--held-at); }
+.mapping-lanes-page.mapping-step .mapping-lanes.holds-lane > .mapping-held > .mapping-lane-cards { align-content: flex-start; overflow: hidden; margin: -3px; padding: 3px; }

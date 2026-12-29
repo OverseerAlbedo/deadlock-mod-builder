@@ -1,13 +1,9 @@
-/* Prepare model → Shape keys (layout A of the shape key mock-up): tokens only, so every theme follows. */
+/* Prepare model → Shape keys: tokens only, so every theme follows. */
 .sk-panel { display: grid; gap: 10px; }
 .sk-panel > p, .sk-panel .prep-fit-clear { margin: 0; }
-.sk-choices .studio-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-/* Chinese only: each card is at least as wide as its label's longest unbreakable part (min-content), so
-   保留保存时的形状 takes the width it needs instead of breaking inside; English keeps its layout. */
-:root:lang(zh) .sk-choices .studio-options { grid-template-columns: repeat(3, minmax(min-content, 1fr)); }
+.sk-choices .studio-options { display: grid; }
 .sk-choices .studio-option { padding: 8px 10px; gap: 8px; align-items: center; }
 .sk-choices .studio-option-title strong { font-size: 12.5px; line-height: 1.3; font-weight: 600; }
-:root:lang(zh) .sk-choices .studio-option-title strong { font-size: 12px; }
 /* A label breaks between its words, never inside "（静态）" / "(static)": Chinese keeps its
    characters together (keep-all) and breaks before the bracket; a word too long for the card still wraps. */
 .sk-choices .studio-option-title strong { word-break: keep-all; overflow-wrap: anywhere; }
@@ -30,9 +26,10 @@
 .sk-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); align-self: center; }
 /* The list scrolls in its own box beside the view (its height is measured: --sk-list-h). */
 /* The scroll bar as the app's other scrolling boxes have it (thin, no arrow buttons). The list is the
-   rows' container: the slider column is a share of the list, the same on every row. */
+   rows' container: the slider column is a share of the list, the same on every row. The scroll bar's
+   place is kept when a search leaves fewer rows than the list holds, so the sliders stay where they are. */
 .sk-list { height: var(--sk-list-h, 400px); border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); overflow-y: auto; overscroll-behavior: contain; min-height: 0;
-  scrollbar-width: thin; scrollbar-color: var(--border) transparent; container-type: inline-size; }
+  scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: var(--border) transparent; container-type: inline-size; }
 .sk-group-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: 8px; padding: 5px 10px; background: var(--elevated); border-bottom: 1px solid var(--border-subtle); font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--secondary); }
 :root:lang(zh) .sk-group-head { letter-spacing: 0; text-transform: none; font-size: 12px; }
 .sk-group-head small { font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
@@ -71,15 +68,26 @@
 .sk-caption .sk-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .sk-caption .sk-still { padding: 2px 9px; border-radius: 11px; border: 1px solid var(--border); background: var(--surface-secondary); color: var(--secondary); font-weight: 600; }
 
-/* Narrow (the frame's own breakpoint): stacked, one page scroll, the view shorter and kept in sight,
-   the group heads stick under it. Only while the Shape keys tab is open. A sticky box keeps clear of
-   its scroller's padding, so both offsets take the page's top padding back (else the list shows in a
-   strip above the stuck view). */
+/* Narrow (the frame's own breakpoint): stacked, one page scroll, the view shorter. Once the model that
+   follows the sliders is loaded, the view stays in sight as wide as the list, whose rows pass under it, and
+   the group heads stick under the view; without it nothing is held at the top but the heads. Only while the
+   Shape keys tab is open. A sticky box keeps clear of its scroller's padding, so the offsets take the page's
+   top padding back (else the list shows in a strip above the stuck view). */
 @container prep-studio (max-width: 960px) {
-  .prep-studio .prep-studio-grid:has(#prep-panel-shapes:not([hidden])) > .prep-studio-view { position: sticky; top: calc(-2px - var(--workspace-pad-top, 0px)); z-index: 3; }
+  .prep-studio .prep-studio-grid:has(.shape-keys-view) > .prep-studio-view { position: sticky; max-width: none; top: calc(-2px - var(--workspace-pad-top, 0px)); z-index: 3; }
   .prep-studio .prep-studio-grid:has(#prep-panel-shapes:not([hidden])) .prep-view .studio-view-foot { display: none; }
-  .prep-studio .prep-studio-grid:has(#prep-panel-shapes:not([hidden])) .prep-view .viewport { height: 230px; min-height: 0; }
+  .prep-studio .prep-studio-grid:has(#prep-panel-shapes:not([hidden])) { --sk-view-h: clamp(240px, 45dvh, 340px); }
+  .prep-studio .prep-studio-grid:has(#prep-panel-shapes:not([hidden])) .prep-view .viewport { height: var(--sk-view-h); min-height: 0; }
   .sk-notes-narrow { display: grid; }
   .sk-list { height: auto; overflow: visible; }
-  .sk-group-head { top: calc(276px - var(--workspace-pad-top, 0px)); }
+  .sk-group-head { top: calc(-1px - var(--workspace-pad-top, 0px)); }
+  .prep-studio-grid:has(.shape-keys-view) .sk-group-head { top: calc(var(--sk-view-h, 230px) + 46px - var(--workspace-pad-top, 0px)); }
 }
+/* The place's title, a small SHAPE KEY HANDLING label, the three choices stacked as
+   boxed cards, each with what the 3D view then shows. */
+.prep-studio .sk-choices-label { display: block; margin: 4px 0 8px; font-size: 10.5px; font-weight: 600; letter-spacing: 1.3px; text-transform: uppercase; color: var(--muted); }
+.prep-studio .sk-choices .studio-options { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.prep-studio .sk-choices .studio-option { align-items: flex-start; gap: 14px; padding: 16px 20px; border-radius: 12px; }
+.prep-studio .sk-choices .studio-option-title strong { font-size: 14.5px; }
+.prep-studio .sk-choices .studio-option-help { margin-top: 6px; font-size: 12.8px; line-height: 1.5; color: var(--secondary); }
+.prep-studio .prep-workspace .sk-choices .studio-option input[type=radio], .prep-workspace .prep-studio .sk-choices .studio-option input[type=radio] { margin-top: 2px; }

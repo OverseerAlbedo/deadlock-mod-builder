@@ -267,7 +267,7 @@ impl Dmx {
     }
     pub fn load_with_cancel(path: &Path, cancel: &CancellationToken) -> Result<Self> {
         let metadata = fs::metadata(path)
-            .map_err(|e| DmxError::at(0, format!("Cannot read {}: {e}", path.display())))?;
+            .map_err(|e| DmxError::at(0, format!("Cannot read {}: {e}", deadlock_core::safety::plain_path(path).display())))?;
         if !metadata.is_file() || metadata.len() > MAX_INPUT_BYTES as u64 {
             return Err(DmxError::at(0, "DMX must be a file no larger than 512 MiB"));
         }
@@ -572,6 +572,7 @@ impl Dmx {
                 joint_index_values: length(&["jointIndices", "blendindices$0"]),
                 has_skin_weights: weights > 0,
                 vertex_attributes: attrs,
+                materials: self.mesh_materials(e),
             });
         }
         if meshes.is_empty() {
@@ -614,6 +615,36 @@ impl Dmx {
                 .collect(),
             elements: self.elements.len(),
         })
+    }
+    /// The material paths of a mesh's face sets that hold faces, in the order of
+    /// the face sets, each once. A reference that leads nowhere is left out here;
+    /// `geometry_counts` reports it.
+    fn mesh_materials(&self, mesh: &Element) -> Vec<String> {
+        let mut materials = Vec::new();
+        for index in mesh.get("faceSets").and_then(|refs| self.integer_values(refs).ok()).unwrap_or_default() {
+            let Some(face) = usize::try_from(index).ok().and_then(|i| self.elements.get(i)) else { continue };
+            if face.get("faces").is_none_or(Value::is_empty) {
+                continue;
+            }
+            if let Ok(path) = self.face_set_material(face) {
+                if !materials.contains(&path) {
+                    materials.push(path);
+                }
+            }
+        }
+        materials
+    }
+    /// The material path a face set draws with, as [`DmxSummary::materials`] names
+    /// it; the face set's own name when it has no material.
+    fn face_set_material(&self, face: &Element) -> Result<String> {
+        let path = match face.get("material").and_then(Value::as_ref_index).filter(|&i| i >= 0) {
+            Some(m) => {
+                let m = self.elements.get(m as usize).ok_or_else(|| DmxError::at(0, "Face set references an out-of-range element"))?;
+                m.get("mtlName").and_then(Value::as_str).unwrap_or(&m.name)
+            }
+            None => &face.name,
+        };
+        Ok(path.replace('\\', "/"))
     }
     pub fn geometry_counts(&self) -> Result<GeometryCounts> {
         self.geometry_counts_with_cancel(&CancellationToken::new())
@@ -731,18 +762,9 @@ impl Dmx {
                 check()?;
                 let Some(face) = (index >= 0).then(|| self.elements.get(index as usize)).flatten() else { continue };
                 let Some(faces) = face.get("faces") else { continue };
-                let material = match face.get("material").and_then(Value::as_ref_index).filter(|&i| i >= 0) {
-                    Some(m) => {
-                        let m = self.elements.get(m as usize).ok_or_else(|| DmxError::at(0, "Face set references an out-of-range element"))?;
-                        match m.get("mtlName") {
-                            Some(Value::String(s)) => s.clone(),
-                            _ => m.name.clone(),
-                        }
-                    }
-                    None => face.name.clone(),
-                };
+                let material = self.face_set_material(face)?;
                 let counted = normal_facing(&self.integer_values(faces)?, &positions, &position_indices, &normals, &normal_indices)?;
-                let entry = facing.entry(material.replace('\\', "/")).or_default();
+                let entry = facing.entry(material).or_default();
                 entry.corners += counted.corners;
                 entry.opposed += counted.opposed;
             }
@@ -1009,6 +1031,8 @@ pub struct MeshSummary {
     pub joint_index_values: usize,
     pub has_skin_weights: bool,
     pub vertex_attributes: Vec<String>,
+    /// The material paths of its face sets that hold faces, each once, in their order.
+    pub materials: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct MaterialIdentity {

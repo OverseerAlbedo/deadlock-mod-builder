@@ -131,6 +131,52 @@ fn lying_sources_get_an_upright_rotation() {
     assert!(structure::orientation(&bones, &weighted, &expected).is_none());
 }
 
+/// Blender's Euler XYZ: about X, then Y, then Z.
+fn turned(bones: &[Bone], rotation: [f64; 3]) -> Vec<Bone> {
+    let about = |axis: usize, [x, y, z]: [f64; 3]| {
+        let (s, c) = rotation[axis].to_radians().sin_cos();
+        match axis { 0 => [x, y * c - z * s, y * s + z * c], 1 => [x * c + z * s, y, z * c - x * s], _ => [x * c - y * s, x * s + y * c, z] }
+    };
+    bones.iter().map(|b| Bone { position: about(2, about(1, about(0, b.position))), ..b.clone() }).collect()
+}
+
+#[test]
+fn a_turn_by_hand_goes_on_top_of_the_one_that_stands_a_lying_source_up() {
+    let files: [(fn([f64; 3]) -> [f64; 3], [f64; 3]); 5] = [
+        (y_up, [90., 0., 0.]), (|[x, y, z]| [x, y, -z], [180., 0., 0.]), (|[x, y, z]| [x, -z, y], [-90., 0., 0.]),
+        (|[x, y, z]| [z, y, -x], [0., -90., 0.]), (|[x, y, z]| [-z, y, x], [0., 90., 0.]),
+    ];
+    for (file, up) in files {
+        for (names, toes) in [(false, true), (true, false)] {
+            let (bones, weighted, _) = if names { rig(|key, _| key.replace("_L", ".L").replace("_R", ".R"), toes, false, false, file) } else { rig(generic, toes, false, false, file) };
+            let under = |asked: [f64; 3]| structure::upright_under(&turned(&bones, asked), &weighted, asked).unwrap();
+            let same = |found: Option<[f64; 3]>, expected: [f64; 3]| {
+                let found = found.unwrap_or_else(|| panic!("not stood up: {up:?}"));
+                // Compared by where they put the bones: a rotation can be written in more than one way.
+                for (a, b) in turned(&bones, found).iter().zip(turned(&bones, expected)) {
+                    assert!((0..3).all(|i| (a.position[i] - b.position[i]).abs() < 1e-5), "{up:?}: {found:?} is not {expected:?}");
+                }
+            };
+            for z in [90., -90., 30.5] {
+                assert_eq!(under([0., 0., z]).unwrap()[1].abs(), up[1].abs());
+                same(under([0., 0., z]), [up[0], up[1], z]);
+            }
+            if up[1] == 0. { assert_eq!(under([0., 0., 90.]), Some([up[0], 0., 90.])); }
+            // A turn that stands the source up itself stays, also with one about Z.
+            assert_eq!([under(up), under([up[0], up[1], 90.])], [None, None]);
+            // One that would tip the standing source over is left as it is.
+            for tipping in [[90., 0., 0.], [-90., 0., 0.], [0., 90., 0.]] {
+                assert_eq!(under(tipping), None, "{up:?} {tipping:?}");
+            }
+        }
+    }
+    // An upright source keeps every turn, also one that lays it down.
+    let (bones, weighted, _) = rig(generic, true, false, false, same);
+    for asked in [[0., 0., 90.], [90., 0., 0.], [0., 90., 45.]] {
+        assert_eq!(structure::upright_under(&turned(&bones, asked), &weighted, asked).unwrap(), None);
+    }
+}
+
 #[test]
 fn real_mmd_rigs_renamed_to_generic_names_keep_their_body_roles() {
     // Two of the rigs are optional test data (skipped with a note when absent); the parallel-leg rig is built in.

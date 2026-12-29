@@ -4,7 +4,7 @@ In this step you choose two things: the hero your mod replaces, and your model
 file. Everything after that is set up for you where it can be.
 
 ![Character & model with a hero and a model file chosen](../images/handbook-character-and-model.png)
-*Character & model with a hero and a model chosen; the Next step card points on.*
+*Character & model with a hero and a model chosen; Next step at the bottom points on.*
 
 ## Choose the hero
 
@@ -27,9 +27,16 @@ then shows a note: check the arms in game after your first build.
 1. Under **Your model**, click **Choose model file…**. You can also drag the
    file onto the window.
 2. Pick your Blender, FBX, glTF, GLB, MikuMikuDance (.pmx, .pmd) or DMX file.
-3. The first time, the app asks: "Is your gun in a separate file?"
-   - If your gun is in its own file, click **Choose gun file…** and pick it.
-   - Otherwise click **No, prepare now**.
+   A gun in a file of its own can be chosen here too, in **Gun from another
+   file (optional)**.
+3. The first time, the app opens the question **Your gun**:
+   - "Gun in the same file as your character? Click “Continue”: the app finds it
+     by itself."
+   - "Gun in a file of its own? Click “Choose gun file…” and it is prepared
+     together with your character."
+   - "You can check, add or change the gun later on the Gun tab."
+
+   Click **Continue** or **Choose gun file…**.
 
 What happens next:
 
@@ -38,19 +45,25 @@ What happens next:
 - A DMX file is already game-ready. It is read and goes to
   [Step 3: Appearance & weapons](appearance-and-weapons.md).
 
+Choosing another hero later keeps the choices about your model, such as its
+fit, moving parts, gun file and materials. Then prepare the model again.
+
 ## Name the project
 
 Type a name in **Project name**. Start with a letter or a number, in any
 language; use up to 41 characters, without `\ / : * ? " < > |`. Then click
 **Save** in the top bar.
 
-## The Next step card
+## Next step
 
-The card **Next step** always shows the one thing to do now, with a button:
+**Next step**, in the bar at the bottom, always shows the one thing to do now,
+with a button:
 **Choose character**, **Choose model file…**, **Go to Prepare model →**,
 **Go to Appearance & weapons →** or **Go to Build & install →**.
 
-**Setup progress** below it shows how many parts of the project are ready.
+**Setup progress** on the page shows how many parts of the project are ready.
+When a build would stop because of the prepared model, its **Replacement
+model** row says **Needs attention** and why, with a button to Prepare model.
 
 ## More on this page
 

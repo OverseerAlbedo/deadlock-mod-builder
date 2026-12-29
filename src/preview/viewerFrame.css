@@ -1,0 +1,41 @@
+/* The 3D views in the studio viewer frame (`framed` on Viewport and MovementViewport). Every rule
+   starts at .view-framed.view-framed, the class only a framed view carries, so the views without the frame and
+   every other page stay as they are. The kit's frame (studio/studioViewer.css) draws the column and
+   the dock; this file styles only what the views put inside them. The stage's height is the page's
+   (`.my-page .view-framed.view-framed .viewport` / `.movement-canvas { height: … }`). */
+.view-framed.view-framed { max-width: none; }
+.view-framed.view-framed .viewport, .view-framed.view-framed .movement-canvas { position: relative; border: 0; border-radius: 0; }
+
+/* A second small heading inside the Show column or the dock card (Look, Speed). */
+.view-framed.view-framed .view-framed-sub { margin-top: 6px; }
+
+/* The shading list in the Show column, full width like the column's buttons. */
+.view-framed.view-framed .studio-viewer-show select.view-framed-look { width: 100%; min-height: 32px; padding: 4px 8px; font-size: 12.5px; }
+
+/* A choice of a few values (Look: Solid | Textures; Speed): one segmented row, the chosen one filled,
+   so it reads as a choice and not as a row of actions. */
+.view-framed.view-framed .view-framed-choice { display: flex; min-width: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.view-framed.view-framed .studio-viewer-show .view-framed-choice button, .view-framed.view-framed .studio-dock-card .view-framed-choice button { flex: 1 1 0; width: auto; min-width: 0; min-height: 30px; margin: 0; padding: 3px 4px; border: 0; border-radius: 0; background: transparent; color: var(--secondary); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.view-framed.view-framed .studio-viewer-show .view-framed-choice button + button, .view-framed.view-framed .studio-dock-card .view-framed-choice button + button { border-left: 1px solid var(--border-subtle); }
+.view-framed.view-framed .studio-viewer-show .view-framed-choice button[aria-pressed=true], .view-framed.view-framed .studio-dock-card .view-framed-choice button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent-strong); }
+.view-framed.view-framed .studio-viewer-show .view-framed-choice button:hover:not(:disabled):not([aria-pressed=true]), .view-framed.view-framed .studio-dock-card .view-framed-choice button:hover:not(:disabled):not([aria-pressed=true]) { background: var(--hover); color: var(--text); }
+
+/* The pose line on the still view: a small pill at the stage's top left (the labels' legend sits at its foot). */
+.view-framed.view-framed .view-framed-pose { position: absolute; left: 10px; top: 8px; z-index: 1; max-width: calc(100% - 20px); padding: 2px 8px; border-radius: 6px; background: var(--surface-secondary); color: var(--secondary); font-size: 12px; pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Skin weights' bone list and its line, under the shading list. */
+.view-framed.view-framed .view-framed-weights { display: grid; gap: 4px; margin: 4px 0 0; }
+.view-framed.view-framed .view-framed-weights .field { margin: 0; }
+.view-framed.view-framed .view-framed-weights label { font-size: 12px; color: var(--secondary); }
+.view-framed.view-framed .view-framed-weights select { width: 100%; min-height: 30px; font-size: 12px; }
+.view-framed.view-framed .view-framed-weights .hint { margin: 0; font-size: 11.5px; }
+
+/* The movement dock's tiles: never one alone on a row. Eight across where they fit, else two rows of four (the
+   dock stays low in a narrow view). Only a dock with exactly eight tiles is placed this way. */
+.view-framed.view-framed .studio-dock-tiles:has(> :nth-child(8):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@container studio-viewer (min-width: 880px) {
+  .view-framed.view-framed .studio-dock-tiles:has(> :nth-child(8):last-child) { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+}
+@container studio-viewer (min-width: 680px) and (max-width: 760px) {
+  .view-framed.view-framed .studio-dock-tiles:has(> :nth-child(8):last-child) { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+}

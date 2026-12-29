@@ -195,6 +195,20 @@ pub enum Facing {
     /// point straight above the pelvis, there is no turn
     /// (`HeldPose::turn_skipped` says why).
     Toward(Option<[f64; 3]>),
+    /// As `Toward`, for a hero whom that screen shows leaning: the second
+    /// value turns the hero's own space (its turn about the vertical axis left
+    /// out) into the leaning one the screen shows, where the point is given.
+    /// The whole pose is stood upright there and then turned and placed as
+    /// for any other hero (over the game's pelvis, at the game's height, both
+    /// as they stand there). Where `Toward` gives no turn, there is none and
+    /// the pose leans with the hero.
+    TowardUpright([f64; 3], Q),
+}
+impl Facing {
+    /// How the screen leans the hero (`TowardUpright`).
+    fn lean(self) -> Option<Q> {
+        if let Facing::TowardUpright(_, lean) = self { Some(lean) } else { None }
+    }
 }
 
 /// At what height a held pose stands: ONE vertical move for the whole clip,
@@ -238,6 +252,10 @@ pub struct HeldPose {
     /// (degrees, positive to the left); 0 without one.
     #[serde(default, skip_serializing_if = "no_turn")]
     pub turned_degrees: f64,
+    /// `Facing::TowardUpright`: how far the hero leans on that screen, taken
+    /// out of the pose (degrees); 0 for any other.
+    #[serde(default, skip_serializing_if = "no_turn")]
+    pub stood_degrees: f64,
     /// Why a turn that was asked for did not run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_skipped: Option<String>,
@@ -446,6 +464,24 @@ fn relative(a: (Q, V), b: (Q, V)) -> (Q, V) {
     (normalize(product(conj(a.0), b.0)), rotate(conj(a.0), sub(b.1, a.1)))
 }
 
+/// The world places `w` as a screen that leans the hero by `lean` shows them.
+fn leaning(w: &[(Q, V)], lean: Option<Q>) -> Vec<(Q, V)> {
+    w.iter().map(|&(q, p)| lean.map_or((q, p), |l| (normalize(product(l, q)), rotate(l, p)))).collect()
+}
+/// The move and the turn of a held pose about `pivot` as they are in the
+/// hero's own space, from what they are to be on a screen that leans the hero
+/// by `lean`: the pose, upright there, leans back against it. Without a lean
+/// they are the same.
+fn stood(lean: Option<Q>, lift: V, turn: Option<(Q, V)>, pivot: V) -> (V, Option<(Q, V)>) {
+    let Some(lean) = lean else { return (lift, turn) };
+    let back = conj(lean);
+    let whole = turn.map_or(back, |(t, _)| normalize(product(back, t)));
+    (sub(rotate(back, add(pivot, lift)), pivot), Some((whole, pivot)))
+}
+fn lean_degrees(lean: Option<Q>) -> f64 {
+    lean.map_or(0., |l| rotate(l, [0., 0., 1.])[2].clamp(-1., 1.).acos().to_degrees())
+}
+
 /// The held pose's turn in radians (−π to π) from the made pose's world
 /// places `mine` and the game's `theirs` on the held frame, or 0 with the
 /// reason it was not turned.
@@ -455,7 +491,12 @@ fn held_turn(facing: Facing, names: &[String], mine: &[(Q, V)], theirs: &[(Q, V)
     let angle = match facing {
         Facing::AsMade => 0.,
         Facing::Turned(degrees) => degrees.to_radians(),
-        Facing::Toward(camera) => {
+        Facing::Toward(_) | Facing::TowardUpright(..) => {
+            let camera = match facing {
+                Facing::Toward(camera) => camera,
+                Facing::TowardUpright(camera, _) => Some(camera),
+                _ => None,
+            };
             let from = at("pelvis").map(|p| theirs[p].1);
             let toward = camera.zip(from).map(|(c, p)| [c[0] - p[0], c[1] - p[1]]).filter(|d| d[0].hypot(d[1]) > 1e-6);
             match (toward, at(SHOULDERS.0), at(SHOULDERS.1)) {
@@ -973,11 +1014,15 @@ pub fn author(skel: &Skeleton, clip: &Clip, export: &Export, still: &[(bool, boo
         // the pelvis over the game's pelvis, the head at the game's head
         // height. One move for the whole clip; no floor lift.
         let mine = worlds(skel, &frames[n - 1])?;
-        let theirs = &game[n - 1];
         // The turn: about the vertical axis through the pelvis as it stands
         // on this frame, so it changes neither the pelvis's place nor any
         // height, and the move below is the same with or without it.
-        let (angle, turn_skipped) = held_turn(options.facing, &skel.names, &mine, theirs);
+        let lean = options.facing.lean();
+        let (angle, turn_skipped) = held_turn(options.facing, &skel.names, &mine, &leaning(&game[n - 1], lean));
+        // Everything below is measured as the screen shows it (`Facing::TowardUpright`);
+        // without a lean that is the hero's own space.
+        let lean = lean.filter(|_| turn_skipped.is_none());
+        let theirs = &leaning(&game[n - 1], lean);
         let turn = (angle != 0.).then(|| ([0., 0., (angle / 2.).sin(), (angle / 2.).cos()], mine[pelvis].1));
         // The height: the head at the game's head height, or the lowest foot
         // point on the game's (`HeldHeight`); a vertical turn keeps heights.
@@ -988,10 +1033,11 @@ pub fn author(skel: &Skeleton, clip: &Clip, export: &Export, still: &[(bool, boo
         let height_skipped = (feet_asked && !by_feet).then(|| HELD_NO_FEET.to_string());
         let rise = offset_by(if by_feet { low(theirs) - low(&mine) } else { theirs[head].1[2] - mine[head].1[2] }, options.held_offset);
         let lift = [theirs[pelvis].1[0] - mine[pelvis].1[0], theirs[pelvis].1[1] - mine[pelvis].1[1], rise];
+        let (lift, turn) = stood(lean, lift, turn, mine[pelvis].1);
         let (moved, moved_grip) = build(lift, turn, &mut report)?;
         let after = worlds(skel, &moved[n - 1])?;
-        let feet_inches = if points.is_empty() { 0. } else { low(&after) - low(theirs) };
-        report.held_pose = Some(HeldPose { moved_inches: sub(after[pelvis].1, mine[pelvis].1), head_bone: skel.names[head].clone(), feet_inches, turned_degrees: angle.to_degrees(), turn_skipped, by_feet, height_skipped });
+        let feet_inches = if points.is_empty() { 0. } else { low(&leaning(&after, lean)) - low(theirs) };
+        report.held_pose = Some(HeldPose { moved_inches: sub(after[pelvis].1, mine[pelvis].1), head_bone: skel.names[head].clone(), feet_inches, turned_degrees: angle.to_degrees(), stood_degrees: lean_degrees(lean), turn_skipped, by_feet, height_skipped });
         frames = moved;
         report.off_hand = moved_grip;
     } else if options.floor_lift && !feet.is_empty() && export.bones.iter().any(|r| r.anchor.is_none() && driven[index.get(r.hero.as_str()).copied().unwrap_or(0)].is_some()) {
@@ -1152,8 +1198,12 @@ pub fn copy(skel: &Skeleton, clip: &Clip, source: &Clip, options: Options) -> Re
     };
     if let Some((pelvis, head)) = held {
         let mine = worlds(skel, &frames[n - 1])?;
-        let theirs = &game[n - 1];
-        let (angle, turn_skipped) = held_turn(options.facing, &skel.names, &mine, theirs);
+        let lean = options.facing.lean();
+        let (angle, turn_skipped) = held_turn(options.facing, &skel.names, &mine, &leaning(&game[n - 1], lean));
+        // Everything below is measured as the screen shows it (`Facing::TowardUpright`);
+        // without a lean that is the hero's own space.
+        let lean = lean.filter(|_| turn_skipped.is_none());
+        let theirs = &leaning(&game[n - 1], lean);
         let turn = (angle != 0.).then(|| ([0., 0., (angle / 2.).sin(), (angle / 2.).cos()], mine[pelvis].1));
         // The height: the head at the game's head height, or the lowest foot
         // point on the game's (`HeldHeight`); a vertical turn keeps heights.
@@ -1164,10 +1214,11 @@ pub fn copy(skel: &Skeleton, clip: &Clip, source: &Clip, options: Options) -> Re
         let height_skipped = (feet_asked && !by_feet).then(|| HELD_NO_FEET.to_string());
         let rise = offset_by(if by_feet { low(theirs) - low(&mine) } else { theirs[head].1[2] - mine[head].1[2] }, options.held_offset);
         let lift = [theirs[pelvis].1[0] - mine[pelvis].1[0], theirs[pelvis].1[1] - mine[pelvis].1[1], rise];
+        let (lift, turn) = stood(lean, lift, turn, mine[pelvis].1);
         place(&mut frames, lift, turn);
         let after = worlds(skel, &frames[n - 1])?;
-        let feet_inches = if points.is_empty() { 0. } else { low(&after) - low(theirs) };
-        report.held_pose = Some(HeldPose { moved_inches: sub(after[pelvis].1, mine[pelvis].1), head_bone: skel.names[head].clone(), feet_inches, turned_degrees: angle.to_degrees(), turn_skipped, by_feet, height_skipped });
+        let feet_inches = if points.is_empty() { 0. } else { low(&leaning(&after, lean)) - low(theirs) };
+        report.held_pose = Some(HeldPose { moved_inches: sub(after[pelvis].1, mine[pelvis].1), head_bone: skel.names[head].clone(), feet_inches, turned_degrees: angle.to_degrees(), stood_degrees: lean_degrees(lean), turn_skipped, by_feet, height_skipped });
     } else if options.floor_lift && !feet.is_empty() {
         let points: BTreeSet<usize> = feet.iter().flat_map(|&i| subtree(skel, i)).collect();
         let lowest = |frames: &[Vec<Local>]| -> Result<f64> {

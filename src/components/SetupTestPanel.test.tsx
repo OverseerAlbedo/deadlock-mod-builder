@@ -22,4 +22,11 @@ describe('Test my setup', () => {
     expect(go).toHaveBeenCalledWith('setup');
     expect(screen.getByRole('button', {name: 'Test again'})).toBeTruthy();
   });
+  it.each([['settings', true, false], ['settings', false, true], ['setup', true, true]])('leaves out a button that only opens Settings on Settings itself (%s, on Settings: %s)', async (page, inSettings, offered) => {
+    const result: SetupTest = {passed: false, steps: [{name: 'Paths in Settings', passed: false, detail: 'Settings has a wrong path.', error: {kind: 'validation', message: 'x', details: '', help: {cause: 'A path is wrong.', steps: ['Fix it.'], action: {label: 'The fix', page}}}}]};
+    render(<SetupTestPanel test={async () => result} busy={false} go={vi.fn()} inSettings={inSettings}/>);
+    fireEvent.click(screen.getByRole('button', {name: 'Test my setup'}));
+    expect(await screen.findByText('Fix it.')).toBeTruthy();
+    expect(Boolean(screen.queryByRole('button', {name: 'The fix'}))).toBe(offered);
+  });
 });

@@ -5,7 +5,7 @@
 use crate::app::{AppError, Application, Result};
 use deadlock_core::{safety, CancellationToken, TimingRecorder};
 use deadlock_project::Settings;
-use deadlock_tools::setup_checks::{field_checks, State};
+use deadlock_tools::setup_checks::{FieldCheck, State};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -82,28 +82,47 @@ fn random_hex() -> String {
 /// MMD model can be prepared.
 pub const BLENDER_NOT_SET: &str = "Blender is not set: Blender, FBX, glTF and MMD models cannot be prepared until it is.";
 pub const BLENDER_NOT_FOUND: &str = "Blender is not found at its path in Settings: Blender, FBX, glTF and MMD models cannot be prepared until it is.";
+/// These say `as Blender in Settings`, by which the page knows the field to open (`namesBlender`).
+pub const BLENDER_NOT_STARTED: &str = "The program chosen as Blender in Settings could not be started: Blender, FBX, glTF and MMD models cannot be prepared until it can.";
+pub const BLENDER_IS_OTHER: &str = "The program chosen as Blender in Settings is not Blender: Blender, FBX, glTF and MMD models cannot be prepared until blender.exe is chosen there.";
+/// Blender under another name, by the field's own line.
+pub const BLENDER_OTHER_NAME: &str = "The file chosen as Blender in Settings is not blender.exe: Blender, FBX, glTF and MMD models cannot be prepared until blender.exe is chosen there.";
+/// Every one of them goes through Prepare model, which refuses such a version.
+pub const BLENDER_NOT_SUPPORTED: &str = "The program chosen as Blender in Settings is of a version that the app does not support: Blender, FBX, glTF and MMD models cannot be prepared with it.";
 
-/// What the optional tools in Settings leave undone (empty when nothing).
-pub fn setup_notes(settings: &Settings) -> Vec<String> {
-    field_checks(settings)
-        .into_iter()
-        .filter(|c| c.field == "blender" && c.state == State::Warning)
-        .map(|_| if settings.blender.trim().is_empty() { BLENDER_NOT_SET } else { BLENDER_NOT_FOUND }.to_string())
+/// What the optional tools in Settings leave undone (empty when nothing), by `blender_check::field_checks`.
+pub fn setup_notes(settings: &Settings, checks: &[FieldCheck]) -> Vec<String> {
+    checks
+        .iter()
+        .filter(|c| c.field == "blender" && matches!(c.state, State::Warning | State::Problem))
+        .map(|c| {
+            use crate::blender_check::{NOT_BLENDER, NOT_STARTED, NOT_SUPPORTED};
+            match c.message.as_str() {
+                _ if settings.blender.trim().is_empty() => BLENDER_NOT_SET,
+                NOT_STARTED => BLENDER_NOT_STARTED,
+                NOT_BLENDER => BLENDER_IS_OTHER,
+                "This is not blender.exe." if c.state == State::Problem => BLENDER_IS_OTHER,
+                "This is not blender.exe." => BLENDER_OTHER_NAME,
+                line if line.contains(NOT_SUPPORTED) => BLENDER_NOT_SUPPORTED,
+                _ => BLENDER_NOT_FOUND,
+            }
+            .to_string()
+        })
         .collect()
 }
 
-/// Settings paths that stop a build. An optional tool that is not set does not fail the step;
+/// Settings paths that stop a build. Blender, which is optional, does not fail the step;
 /// the step's result names it (`setup_notes`).
-pub fn path_step(settings: &Settings) -> SetupTestStep {
-    let problems: Vec<String> = field_checks(settings)
-        .into_iter()
-        .filter(|c| c.state == State::Problem)
+pub fn path_step(settings: &Settings, checks: &[FieldCheck]) -> SetupTestStep {
+    let problems: Vec<String> = checks
+        .iter()
+        .filter(|c| c.state == State::Problem && c.field != "blender")
         .map(|c| {
             let name = FIELD_NAMES.iter().find(|(key, _)| *key == c.field).map_or(c.field.as_str(), |(_, name)| name);
             format!("{name}: {}", c.message)
         })
         .collect();
-    let notes = setup_notes(settings);
+    let notes = setup_notes(settings, checks);
     let outcome = if problems.is_empty() && notes.is_empty() {
         Ok("Every path in Settings points at the right file or folder.".to_string())
     } else if problems.is_empty() {
@@ -117,11 +136,12 @@ pub fn path_step(settings: &Settings) -> SetupTestStep {
 impl Application {
     pub fn test_setup(&self, settings: Settings) -> Result<SetupTest> {
         self.operation("Test my setup", |clock, token| {
-            let mut steps = vec![path_step(&settings)];
+            let checks = crate::blender_check::field_checks(&settings, true);
+            let mut steps = vec![path_step(&settings, &checks)];
             let (runner, _logs) = self.create_runner(clock, token)?;
             steps.push(step("Material compiler (Community SDK)", self.test_material(&settings, &runner, clock, token)));
             steps.push(step("Model compiler (Reduced CSDK 13 or model toolset)", self.test_model_compiler(&settings, &runner, clock, token)));
-            Ok(SetupTest { passed: steps.iter().all(|s| s.passed), steps, notes: setup_notes(&settings) })
+            Ok(SetupTest { passed: steps.iter().all(|s| s.passed), steps, notes: setup_notes(&settings, &checks) })
         })
         .map(|(result, _)| result)
     }
@@ -160,10 +180,10 @@ impl Application {
     }
 }
 
-/// A settings path as the user reads it: on Windows with one kind of separator
+/// A settings path as the user reads it: without Windows' mark for long paths, on Windows with one kind of separator
 /// (a path typed or detected with `/` keeps working, but reads oddly beside `\`).
 fn shown_path(path: &Path) -> String {
-    let text = path.display().to_string();
+    let text = safety::plain_path(path).display().to_string();
     if cfg!(windows) { text.replace('/', "\\") } else { text }
 }
 
@@ -210,14 +230,50 @@ mod tests {
         assert_eq!(result.notes, vec![BLENDER_NOT_SET.to_string()]);
         assert!(BLENDER_NOT_SET.contains("Blender, FBX, glTF and MMD models"));
         let set = Settings { blender: temp.path().join("missing/blender.exe").to_string_lossy().into_owned(), ..Settings::default() };
-        assert_eq!(setup_notes(&set), vec![BLENDER_NOT_FOUND.to_string()]);
+        assert_eq!(app.test_setup(set).unwrap().notes, vec![BLENDER_NOT_FOUND.to_string()]);
         let found = temp.path().join("Blender/blender.exe");
         std::fs::create_dir_all(found.parent().unwrap()).unwrap();
         std::fs::write(&found, b"x").unwrap();
+        // As a step that Blender itself answered leaves it.
+        deadlock_preparation::blender_answer::remember(&found, deadlock_preparation::blender_answer::Answer::Blender);
         let set = Settings { blender: found.to_string_lossy().into_owned(), ..Settings::default() };
-        assert!(setup_notes(&set).is_empty());
+        assert!(app.test_setup(set).unwrap().notes.is_empty());
         let shown = serde_json::to_value(SetupTest { passed: true, steps: vec![], notes: vec![] }).unwrap();
         assert!(shown.get("notes").is_none(), "{shown}");
+    }
+    /// Each line of the field has its note. A Blender under another name is not called another program.
+    #[test]
+    fn the_note_for_blender_gives_the_reason_of_the_field() {
+        let temp = tempfile::tempdir().unwrap();
+        let note = |path: &std::path::Path| {
+            let settings = Settings { blender: path.display().to_string(), ..Settings::default() };
+            setup_notes(&settings, &deadlock_tools::setup_checks::field_checks(&settings))
+        };
+        let file = temp.path().join("other.exe");
+        assert_eq!(note(&file), [BLENDER_NOT_FOUND]);
+        assert_eq!(note(temp.path()), [BLENDER_NOT_FOUND]);
+        std::fs::write(&file, b"x").unwrap();
+        assert_eq!(note(&file), [BLENDER_IS_OTHER]);
+        std::fs::create_dir_all(temp.path().join("5.2").join("scripts")).unwrap();
+        assert_eq!(note(&file), [BLENDER_OTHER_NAME]);
+    }
+    /// Another program at Blender is a note; any other wrong path fails the step, with or without it.
+    #[test]
+    fn a_wrong_blender_does_not_fail_the_paths_step_and_every_other_wrong_path_does() {
+        let check = |field: &str, state| FieldCheck { field: field.into(), state, message: "wrong".into(), fix: None, backend: None, layout: None };
+        let settings = Settings { blender: r"C:\Tools\blender.exe".into(), ..Settings::default() };
+        for state in [State::Problem, State::Warning] {
+            let step = path_step(&settings, &[check("pak", State::Ok), check("blender", state)]);
+            assert!(step.passed && step.detail.ends_with(BLENDER_NOT_FOUND), "{step:?}");
+        }
+        assert!(path_step(&settings, &[check("blender", State::Ok)]).detail.starts_with("Every path in Settings"));
+        for (field, name) in FIELD_NAMES.iter().filter(|(field, _)| *field != "blender") {
+            let step = path_step(&settings, &[check(field, State::Problem), check("blender", State::Problem)]);
+            assert!(!step.passed);
+            assert_eq!(step.error.unwrap().details, format!("{name}: wrong"));
+        }
+        // One run asks once: its step and its notes come from the same answer.
+        assert_eq!(include_str!("setup_test.rs").split("mod tests").next().unwrap().matches("field_checks(").count(), 1);
     }
     /// The details of "Paths in Settings" name every wrong path, the model compiler's too:
     /// the step still carries the help for wrong paths, and the next step its own.
@@ -241,6 +297,49 @@ mod tests {
 
 #[cfg(test)]
 mod real_tests {
+    /// The setup test's material at the longest paths, through the real compiler. DMB_CSDK_COPY: a copy of the Community SDK that
+    /// may be written to, never the one in use.
+    #[test]
+    #[ignore = "needs DMB_CSDK_COPY (a copy of the Community SDK) and writes into it"]
+    fn the_real_compiler_takes_paths_of_up_to_259_characters() {
+        use super::*;
+        let Ok(copy) = std::env::var("DMB_CSDK_COPY") else { return };
+        let settings = Settings { resourcecompiler: format!(r"{copy}\game\bin\win64\resourcecompiler.exe"), csdk: copy, ..Settings::default() };
+        let temp = tempfile::tempdir().unwrap();
+        let app = Application::new(temp.path().join("state")).unwrap();
+        let target_game = deadlock_tools::toolchain::sdk_game(&settings).unwrap();
+        let csdk = safety::resolve_path(Path::new(&settings.csdk)).unwrap();
+        let plain = |path: &Path| safety::plain_path(path).as_os_str().len();
+        let mut taken = vec![];
+        // The setup test's own colour becomes a texture named after the material, which is longer than it; a picture of the SDK does not.
+        let pictures = TEST_MATERIAL.replace("[1.000000 1.000000 1.000000 0.000000]", "materials/default/default_mask.tga");
+        assert_ne!(pictures, TEST_MATERIAL);
+        for (length, text) in [140, 255, 256, 258, 259, 260].map(|length| (length, pictures.as_str())).into_iter().chain([(140, TEST_MATERIAL), (232, TEST_MATERIAL), (255, TEST_MATERIAL)]) {
+            let addon = format!("dmb_setup_test_{}", &random_hex()[..8]);
+            let mut created = Created(vec![]);
+            let content = created.folder(safety::inside(&csdk, &format!("content/citadel_addons/{addon}")).unwrap());
+            let game = created.folder(safety::inside(&csdk, &format!("game/citadel_addons/{addon}")).unwrap());
+            let name = "w".repeat(length - plain(&content.join("materials/.vmat")));
+            let source = safety::inside(&content, &format!("materials/{name}.vmat")).unwrap();
+            let output = safety::inside(&game, &format!("materials/{name}.vmat_c")).unwrap();
+            assert_eq!((plain(&source), plain(&output)), (length, length - 1));
+            safety::atomic_write(&source, text.as_bytes()).unwrap();
+            let result = app.operation("Compile at a long path", |clock, token| {
+                let (runner, _logs) = app.create_runner(clock, token)?;
+                Ok(deadlock_tools::compiler::compile_resource(&runner, Path::new(&settings.resourcecompiler), &source, &output, Some(&target_game), clock, None, token)?)
+            });
+            println!("== {length}{}: {}", if text == TEST_MATERIAL { " own colour" } else { "" }, match &result { Ok((made, _)) => format!("compiled, uses {:?}", made.resource_references), Err(error) => format!("{error}") });
+            let mut folders = vec![content, game];
+            while let Some(folder) = folders.pop() {
+                for entry in std::fs::read_dir(folder).into_iter().flatten() {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() { folders.push(path) } else { println!("   {} characters, {} bytes: {}", plain(&path), path.metadata().unwrap().len(), path.file_name().unwrap().to_string_lossy()) }
+                }
+            }
+            taken.push((length, result.is_ok()));
+        }
+        assert_eq!(taken, [(140, true), (255, true), (256, true), (258, true), (259, true), (260, false), (140, true), (232, true), (255, false)]);
+    }
     /// Runs the setup test with the settings file in DMB_SETTINGS (run with --ignored).
     #[test]
     #[ignore = "needs the real tools"]

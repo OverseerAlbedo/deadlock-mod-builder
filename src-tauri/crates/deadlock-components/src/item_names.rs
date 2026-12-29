@@ -41,6 +41,8 @@ pub const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
 pub const NAMES_MISSING: &str = "The game's item names were not found beside the game archive (resource/localization/citadel_gc_mod_names, with an English file that holds item names). Check the Deadlock folder in Settings.";
 pub const UNKNOWN_ITEM: &str = "A renamed item is not in the game's item list now";
+/// A renamed item whose name is in the game's text of a season (`citadel_christmas_items`), which the app does not write.
+pub const SEASONAL_ITEM: &str = "The app cannot rename seasonal items yet, only replace their pictures";
 pub const NOT_CARRIED: &str = "The game's item names file could not be read and written back exactly";
 pub const GAME_NAMES_CHANGED: &str = "The game's item list changed since this mod was built: build the mod again before installing.";
 pub const ITEM_NAMES_CHANGED: &str = "Renamed items changed since this mod was built: build the mod again before installing.";
@@ -363,8 +365,15 @@ pub struct NamesReceipt {
     /// a build refuses them).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unknown: Vec<String>,
+    /// Those of `unknown` that the game names in the text of a season.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seasonal: Vec<String>,
 }
 impl NamesReceipt {
+    /// Why an item of `unknown` is left out.
+    pub fn left_out(&self, item: &str) -> &'static str {
+        if self.seasonal.iter().any(|s| s == item) { SEASONAL_ITEM } else { UNKNOWN_ITEM }
+    }
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty() && self.files.is_empty()
     }
@@ -378,7 +387,7 @@ impl NamesReceipt {
     }
     /// The notes Analyze shows.
     pub fn notes(&self) -> Vec<String> {
-        let mut out: Vec<String> = self.unknown.iter().map(|item| unknown_item(item)).collect();
+        let mut out: Vec<String> = self.unknown.iter().map(|item| unknown_item(self.left_out(item), item)).collect();
         for skipped in &self.skipped {
             out.push(format!("Item names: {} was not written ({}).", skipped.file, skipped.reason));
         }
@@ -391,8 +400,8 @@ impl NamesReceipt {
         out
     }
 }
-fn unknown_item(item: &str) -> String {
-    format!("{UNKNOWN_ITEM}: {item}. Remove its renamed item row in Extras → Items.")
+fn unknown_item(why: &str, item: &str) -> String {
+    format!("{why}: {item}. Remove its renamed item row in Extras → Items.")
 }
 /// Whether a packaged path (casefolded) is a names file of this kind.
 pub fn is_names_file(path: &str) -> bool {
@@ -419,6 +428,20 @@ pub fn language_files(folder: &Path) -> Option<Vec<(String, String)>> {
     out.sort_by_key(|(name, _)| casefold(name));
     Some(out)
 }
+/// The items (casefolded tokens) that the game names in the texts of a season beside the names
+/// folder (`citadel_<season>_items`, in English); none of a text that is not there or cannot be read.
+fn seasonal_items(folder: &Path) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for entry in folder.parent().and_then(|p| std::fs::read_dir(p).ok()).into_iter().flatten().flatten() {
+        let name = casefold(&entry.file_name().to_string_lossy());
+        if !name.starts_with("citadel_") || !name.ends_with("_items") {
+            continue;
+        }
+        let Ok(raw) = read_names(&entry.path().join(format!("{name}_{ENGLISH}.txt"))) else { continue };
+        out.extend(pairs(&String::from_utf8_lossy(&raw)).into_iter().filter(|p| p.in_tokens && is_item_token(&casefold(&p.key))).map(|p| casefold(&p.key)));
+    }
+    out
+}
 static FILE_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 /// How many names files this process has read (tests: a project without
 /// renamed items never reads them).
@@ -431,7 +454,7 @@ fn read_names(path: &Path) -> Result<Vec<u8>> {
     if std::fs::metadata(path).map_err(fail)?.len() > MAX_FILE_BYTES {
         return Err(fail(format!("{NOT_CARRIED}: {} is larger than 4 MiB.", path.display())));
     }
-    std::fs::read(path).map_err(fail)
+    crate::unread::read(path).map_err(fail)
 }
 /// The game's English names file of a folder, read (`NAMES_MISSING` without one that holds tokens).
 pub fn english(folder: &Path) -> Result<NamesFile> {
@@ -469,6 +492,10 @@ pub fn render(folder: &Path, rows: &[ItemNameRow], switches: Switches) -> Result
         })
         .cloned()
         .collect();
+    if !receipt.unknown.is_empty() {
+        let seasonal = seasonal_items(folder);
+        receipt.seasonal = receipt.unknown.iter().filter(|item| seasonal.contains(&casefold(item))).cloned().collect();
+    }
     let mut outputs = BTreeMap::new();
     for (name, language) in files {
         let raw = read_names(&folder.join(&name))?;
@@ -517,7 +544,7 @@ pub fn inspect(archive: &Path, rows: &[ItemNameRow]) -> Result<NamesReceipt> {
 pub fn stage(archive: &Path, rows: &[ItemNameRow], game: &Path) -> Result<NamesReceipt> {
     let rendered = render(&folder(archive), rows, switches())?;
     if let Some(item) = rendered.receipt.unknown.first() {
-        return Err(fail(unknown_item(item)));
+        return Err(fail(unknown_item(rendered.receipt.left_out(item), item)));
     }
     for (path, bytes) in &rendered.outputs {
         safety::atomic_write(&safety::inside(game, path)?, bytes.clone())?;

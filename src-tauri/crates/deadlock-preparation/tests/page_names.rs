@@ -51,7 +51,7 @@ fn messages_name_the_labels_the_page_shows() {
     for label in [page_names::MOVING_PARTS_TAB, page_names::USE_DETECTED_GROUPS, page_names::LOAD_AND_CHECK] { assert!(groups.contains(label), "{groups}"); }
     // The Blender copy of the moving-part selection raises the same text.
     let script = include_str!("../resources/blender/secondary_bones.py");
-    assert!(script.contains(&format!("raise ValueError('{groups}')")), "secondary_bones.py does not raise: {groups}");
+    assert!(script.contains(&format!("raise Refused('{groups}')")), "secondary_bones.py does not raise: {groups}");
     let one = following::stale_message(&["hair_a".into()]);
     assert_eq!(one, "The body-following match for hair_a no longer fits your body roles. On the Joint matches tab, press Refresh suggestions using my roles, or choose a target for hair_a.");
     let many = following::stale_message(&(0..7).map(|i| format!("b{i}")).collect::<Vec<_>>());

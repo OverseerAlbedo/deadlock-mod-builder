@@ -82,6 +82,10 @@ every match and in the hideout, so the change shows there on any hero, for
 whoever plays on this PC. See
 [Changes that reach beyond the hero](build-and-install.md#changes-that-reach-beyond-the-hero).
 
+**Explanations**: the box at the top of the pages that chooses how much
+explaining text you see, **Full** or **Short**. See
+[The app window](the-app-window.md#explanations-full-or-short).
+
 **Expert**: the mode that shows every page, table and tool. See
 [The app window](the-app-window.md).
 

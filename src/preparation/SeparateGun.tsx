@@ -7,10 +7,12 @@ import { nextSentence } from './models';
 import { api, basename, errorText, type WeaponModel } from '../api';
 import type { JsonValue, Project, VariantChoices } from '../models';
 import { changeCustomization } from '../components/customization';
+import { characterGunTurn } from './recordedTurn';
 import { weaponLike } from '../components/WeaponModels';
 import { SelectField } from '../components/CustomizationPages';
 import type { PreparationAnalysis, PreparationOptions, WeaponChoice, WeaponPreview } from './models';
 import { adjustments, nudge, previewShapes, withAdjustments, type Nudge } from './gun';
+import { pathKey } from '../paths';
 const WeaponViewport=lazy(()=>import('./WeaponViewport'));
 type Operate=(label:string,operation:()=>Promise<void>,cancel?:boolean)=>Promise<unknown>;
 const asOptions=(options:PreparationOptions)=>JSON.parse(JSON.stringify(options)) as Record<string,JsonValue>;
@@ -34,6 +36,32 @@ export function gunProjectPath(parent:string,model:string){
   return `${folder}${stem}.gun-${gun}.dmb.json`;
 }
 
+/** Whether two paths name the same gun model: a typed one can have other letters or the compiled ending. */
+const sameGun=(a:string|undefined,b:string|undefined)=>{const key=(path='')=>path.replace(/\\/g,'/').replace(/_c$/i,'').toLowerCase();return key(a)===key(b);};
+
+/** Whether `linked` is a gun project made beside ANOTHER project file (its `gunProjectPath`): a copy that Save as
+ * made before it left the gun project behind still links the first project's. It is never prepared again or saved
+ * over from here; this project makes its own beside its file. A weapon project with a name of the user's own is
+ * not such a file. */
+export function gunProjectOfAnother(linked:string,parent:string){
+  if(!/\.gun-[^\\/]*\.dmb\.json$/i.test(linked))return false;
+  const prefix=gunProjectPath(parent,'x.vmdl').replace(/x\.dmb\.json$/,'');
+  return !pathKey(linked).startsWith(pathKey(prefix));
+}
+
+/** Where the gun project of `parent` is written, and which gun project it starts from.
+ * `file`: never a file another project uses. Its own (linked here, made beside this project or not linked by any
+ * other project) is prepared again in place. `from`: a linked weapon project with a name of the user's own that
+ * another project links too (`linkedBy`): it stays as it is, and this project goes on with a copy of it. */
+export async function gunProjectFile(linked:string|undefined,parent:string,model:string,linkedBy:(file:string)=>Promise<string[]>):Promise<{file:string;own:boolean;from?:string}>{
+  const beside=linked!==undefined&&/\.gun-[^\\/]*\.dmb\.json$/i.test(linked);
+  if(linked!==undefined&&!gunProjectOfAnother(linked,parent)&&(beside||!(await linkedBy(linked)).length))return {file:linked,own:true};
+  const first=gunProjectPath(parent,model),from=linked!==undefined&&!beside?linked:undefined;
+  let file=first;
+  for(let count=2;(await linkedBy(file)).length;count++)file=first.replace(/\.dmb\.json$/,`-${count}.dmb.json`);
+  return {file,own:false,from};
+}
+
 /** The opened gun project; applied: its gun choice when last converted. */
 type Session={path:string;project:Project;analysis:PreparationAnalysis;applied:string};
 
@@ -44,12 +72,14 @@ export function SeparateGun({project,options,busy,operate,projectPath,saveProjec
   const english=project.hero_name||basename(project.original_model).replace(/\.vmdl(_c)?$/,''),hero=shownHero(project.hero_name)||english;
   const variants=project.customization.equipment?.variants??[];
   const linked=variants.find(v=>weaponLike(v.model??'')&&v.project);
-  const [models,setModels]=useState<WeaponModel[]|null>(null),[model,setModel]=useState(linked?.model??'');
+  // A copy made by Save as keeps which gun model it replaced, without the first project's gun project.
+  const left=variants.find(v=>weaponLike(v.model??'')&&!v.project);
+  const [models,setModels]=useState<WeaponModel[]|null>(null),[model,setModel]=useState(linked?.model??left?.model??'');
   const [session,setSession]=useState<Session|null>(null);
   const [preview,setPreview]=useState<{key:string;value?:WeaponPreview;error?:string}|null>(null);
   const asked=useRef(false);
   const gunFile=options.weapon_source??'';
-  async function discover(){await operate(`Could not find ${english}'s gun model`,async()=>{const list=await api.discoverWeaponModels(project);setModels(list);if(list.length&&!model)setModel(list[0].path.replace(/_c$/i,''));});}
+  async function discover(){await operate(`Could not find ${english}'s gun model`,async()=>{const list=await api.discoverWeaponModels(project);setModels(list);const held=list.find(found=>sameGun(found.path,model))??(model?undefined:list[0]);if(held)setModel(held.path.replace(/_c$/i,''));});}
   useEffect(()=>{if(!asked.current&&!busy&&!linked&&models===null){asked.current=true;void discover();}},[busy]);// eslint-disable-line react-hooks/exhaustive-deps
   /** Prepare (or prepare again) the gun project and link it; your gun is left off the character's body. */
   async function prepare(adjusted?:WeaponChoice){
@@ -58,12 +88,16 @@ export function SeparateGun({project,options,busy,operate,projectPath,saveProjec
       let parentPath=projectPath??undefined;
       if(!parentPath)parentPath=await saveProject?.();
       if(!parentPath)throw new Error('Save your project first, so the gun project can be saved next to it.');
-      const path=linked?.model===model&&linked.project?linked.project:gunProjectPath(parentPath,model);
-      const existing=linked?.model===model&&linked.project?(await api.openProject(linked.project).catch(()=>null))?.project:null;
+      // This project's own gun project is prepared again in place; one of another project is never written.
+      const parent=parentPath;
+      const {file:path,own:ownGun,from}=await gunProjectFile(linked&&sameGun(linked.model,model)&&linked.project?linked.project:undefined,parent,model,file=>api.projectLinkedBy(file,parent));
+      let existing=ownGun||from?(await api.openProject(from??path).catch(()=>null))?.project:null;
+      if(from&&existing)existing=(await api.saveProjectAs(path,existing,from)).document.project;
       let child=existing??await api.selectHero({...(await api.newProject()).project,name:Array.from(`${project.name||'character'}_gun`).slice(0,41).join('')},model);
       const source=gunFile||project.preparation_source;
-      child={...child,model_input_mode:'weapon',preparation_source:source,preparation_options:gunFile?{}:asOptions({scene:options.scene}),vpk_number:project.vpk_number,install:false,compile_model:true,build_vpk:true};
-      const childAnalysis=await api.preparationInspect(child,source,[0,0,0]);
+      const turn=await characterGunTurn(project,gunFile,options);
+      child={...child,model_input_mode:'weapon',preparation_source:source,preparation_options:gunFile?{}:asOptions({scene:options.scene,source_rotation:turn}),vpk_number:project.vpk_number,install:false,compile_model:true,build_vpk:true};
+      const childAnalysis=await api.preparationInspect(child,source,turn??[0,0,0]);
       const candidates=childAnalysis.analysis.weapons??[];
       // The gun the character uses (its own gun) or the gun file's (right-hand) gun.
       const own=options.weapon?.objects;
@@ -82,7 +116,7 @@ export function SeparateGun({project,options,busy,operate,projectPath,saveProjec
       setSession({path:saved.path??path,project:saved.project,analysis:childAnalysis,applied:JSON.stringify((saved.project.preparation_options as PreparationOptions).weapon)});
       // Link it into this mod, and leave your gun off the character's body.
       const equipment=project.customization.equipment??{};
-      const others=(equipment.variants??[]).filter(v=>v.model!==model);
+      const others=(equipment.variants??[]).filter(v=>!sameGun(v.model,model));
       const variant:VariantChoices={enabled:true,model,project:saved.path??path};
       const weapon=options.weapon?.objects?.length?{...options.weapon,enabled:true,action:'remove' as const}:options.weapon;
       updateProject(changeCustomization({...project,preparation_options:asOptions({...options,weapon,reviewed:false})},{equipment:{...equipment,enabled:true,variants:[...others,variant]}}));

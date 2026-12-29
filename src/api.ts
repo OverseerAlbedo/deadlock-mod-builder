@@ -6,12 +6,13 @@ import type { PlayerAnswer, PlayerControl, PlayerState, PlayerView } from './ext
 import type { PartBones } from './components/partBones';
 import type { EarlierLegWay, PreparationAnalysis, PreparationOptions, PreparationResult, ResumedPreparation, ReviewIssue, Suggestions, Vec3, WeaponPreview } from './preparation/models';
 import type { BuildResponse, InspectionResult, OriginalValidation, PrepareResult } from './build/models';
+import type { HandoffCheck } from './build/handoffState';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { withoutTranslations } from './errorDetails';
 import type { HeroCopy, SavedAs } from './models';
 import type { ItemPackKind, ItemsCheck, ItemsCounts, ItemsListRow, ItemsProjectState } from './models';
 import type { MapCheck, MapCounts, MapFit, MapPack, MapPictureList, MapProjectState } from './models';
-import type { Capabilities, InstalledMod, ModUpdateReport, TagsCheck, TagsResetDone, ThemePreset, AnalysisResult, Autosave, ErrorHelp, ErrorTranslations, FieldCheck, HeroRecord, LogEntry, PathKind, PhysicsChoices, PhysicsPreset, Project, ProjectDocument, Settings, SessionRecovery, SetupStatus, SetupTest, StorageClearRequest, StorageClearResult, StorageReport, TimingReport, TimingRun } from './models';
+import type { Capabilities, Counted, InstalledMod, ModUpdateReport, TagsCheck, TagsResetDone, ThemePreset, AnalysisResult, Autosave, ErrorHelp, ErrorTranslations, FieldCheck, HeroRecord, LogEntry, PathKind, PhysicsChoices, PhysicsPreset, Project, ProjectDocument, Settings, SessionRecovery, SetupStatus, SetupTest, StorageClearRequest, StorageClearResult, StorageReport, TimingReport, TimingRun } from './models';
 
 export const isDesktop = () => isTauri();
 /** An install: the installed file, and the line about the hero tags (the app's shared package) when there is one;
@@ -22,12 +23,14 @@ export interface ToolLogFile {path:string;bytes:number;kind:string}
 export interface NamePictureSource {source:string;traced:boolean;size?:[number,number];shrunk_from?:[number,number]}
 export interface WeaponModel {path:string;target:string;label:string;hero:string;supported:boolean;requires_model_project:boolean;kind?:string}
 export interface ToolLogPage {text:string;next_offset:number;eof:boolean}
+/** A list the backend sends as `{rows, unread}` (Rust `unread::Listed`), as the array itself with the number on it. */
+const counted = <T>(command:string,args:Record<string,unknown>):Promise<Counted<T>> => invoke<{rows:T[];unread:number}>(command,args).then(({rows,unread}) => Object.assign(rows,{unread}));
 let imageQueue:Promise<unknown>=Promise.resolve();
 export interface VpkSlots {configured_slot:number;configured_slot_occupied:boolean;configured_slot_own_install?:boolean;available_slot:number|null;occupied_slots:number[];previous_outputs:number[];scanned_folders:string[]}
 export const api = {
   previewImage: (path:string,maxDimension=1024) => {const result=imageQueue.then(()=>invoke<ArrayBuffer>('preview_image',{path,maxDimension}));imageQueue=result.catch(()=>undefined);return result;},
-  /** Size and modification time of each image (null where preview_image could not read it): tells the preview which textures changed. */
-  fileStamps: (paths:string[]) => invoke<({len:number;modified_ms:number}|null)[]>('file_stamps',{paths}),
+  /** Size and modification time of each image (null where preview_image could not read it), or of each model file with "prop": tells which changed. */
+  fileStamps: (paths:string[], kind?:'prop') => invoke<({len:number;modified_ms:number}|null)[]>('file_stamps',{paths,kind}),
   previewSource: (path:string) => invoke<ArrayBuffer>('preview_source',{path}),
   chooseFreeSlot: (project:Project) => invoke<{slot:number;filename:string;occupied_slots:number[];previous_outputs:number[];scanned_folders:string[]}>('choose_free_vpk_slot',{project}),
   /** Scan the game's addons folder and the project's output folder for VPK slots (fresh every call). */
@@ -39,7 +42,11 @@ export const api = {
   openOutput: (project:Project) => invoke<string>('open_output_folder',{project}),
   discoverComponents: (project:Project) => invoke<ComponentCatalog>('discover_components',{project}),
   discoverExtras: (project:Project) => invoke<ComponentCatalog>('discover_extras',{project}),
+  /** Whether lists with `unread` above zero can be read more fully now (asked when a tab is opened; no lease). */
+  extrasReadable: (project:Project) => invoke<boolean>('extras_readable',{project}),
   previewExtra: (request:ExtraPreviewRequest) => invoke<ArrayBuffer>('preview_extra',{request}),
+  /** Settings → App volume's test sound: one of Mina's voice lines from the game archive in Settings, as `previewExtra` gives a game sound (`audio/wav`). No lease, no project or Extras catalog needed; refused without a game archive. */
+  appVolumeSample: () => invoke<ArrayBuffer>('app_volume_sample'),
   /** Extras → Sounds editor: a replacement row rendered exactly as the build writes it (WAV body) with waveform peaks of the file, the result and the game's sound (`src/extras/soundEdit.ts`). No lease; the newest call wins (older ones fail with `superseded`). Needs `discoverExtras` first. */
   soundEditPreview: (request:import('./extras/soundEdit').SoundEditRequest) => invoke<ArrayBuffer>('sound_edit_preview',{request}),
   /** The game's items for Extras → Items, read when that tab opens and kept per game archive; `reload` reads them again. Pictures come from `previewExtra` with kind `items`. */
@@ -61,6 +68,8 @@ export const api = {
   /** The fit view: `[u32 header length][{mime_type, details: ObjectFitView}][data]` with the game object's meshes and (with `source`) the user's prepared preview mesh as preview packets in the game object's frame, plus the fit's transform. The first call per game object decompiles it (operation lease); later calls take no lease. */
   abilityObjectFit: (project:Project, target:string, source:string|null, fit:import('./extras/objectTypes').ObjectFit) => invoke<ArrayBuffer>('ability_object_fit',{project,target,source,fit}),
   abilityObjectMotion: (project:Project, target:string, clip:string|null) => invoke<ArrayBuffer>('ability_object_motion',{project,target,clip}),
+  /** For a page that opens: whether Analyze and a build take what was prepared or made for each saved ability object and each clip made from an animation. Files only, no lease. An error (no workspace yet) tells nothing about the rows. */
+  rowStates: (project:Project) => invoke<import('./rowStates').RowStates>('row_states',{project}),
   /** The game's own hero as a preview packet (`src/preview/packet.ts`) for Extras → Colors: LOD 0 meshes without skin, bones or vertex colours; each mesh adds `target` (its Colors row's `.vmat_c` or null), `node`, `body_group`, `default_hidden`, `hidden_reason` and `weapon` (true only for parts of the hero's weapon); the metadata adds `material_groups`, `rows_without_mesh` and `materials_without_row`. Needs `discoverExtras` first. */
   heroScene: (project:Project) => invoke<ArrayBuffer>('hero_scene',{project}),
   /** The prepared replacement model (`project.dmx`) for Extras → Colors: the ordinary preview packet, with `weapon: true` on the meshes of the fitted gun the preparation receipt names. */
@@ -89,6 +98,8 @@ export const api = {
   preparationSaveMappingPreset: (analysis:PreparationAnalysis,options:PreparationOptions) => invoke<void>('preparation_save_mapping_preset',{analysis,options}),
   /** A project prepared with another Feet on the floor way than a new preparation would use, or null (`earlierVersion.ts`). */
   preparationEarlierLegWay: (project:Project) => invoke<EarlierLegWay|null>('preparation_earlier_leg_way',{project}),
+  /** Whether Build's check of the saved model would pass now, and the error it would stop with. Reads only; never waits for a running operation. */
+  preparationHandoffCheck: (project:Project) => invoke<HandoffCheck>('preparation_handoff_check',{project}),
   /** `correction`: the review before a corrected scene is exported (Rust `service::correction_review_issues`). */
   preparationReview: (project:Project,analysis:PreparationAnalysis,options:PreparationOptions,correction?:boolean) => invoke<ReviewIssue[]>('preparation_review',correction?{project,analysis,options,correction}:{project,analysis,options}),
   preparationWeaponPreview: (project:Project,analysis:PreparationAnalysis,options:PreparationOptions) => invoke<WeaponPreview>('preparation_weapon_preview',{project,analysis,options}),
@@ -210,7 +221,7 @@ export const api = {
   /** The clip a row makes, played on the prepared character: the same binary packet as `clipPreview` (`which` "made"). No Blender, no lease; newest wins. */
   madeClipPreview: (project: Project, target: string, row: import('./models').ResourceReplacement) => invoke<ArrayBuffer>('made_clip_preview', { project, target, row }),
   /** Motion → Take it from another hero's animation: every roster hero but this one, each with whether its body can be carried onto this hero (lease-free, kept per game archive). */
-  takenClipHeroes: (project: Project) => invoke<import('./motion/takenTypes').SourceHero[]>('taken_clip_heroes', { project }),
+  takenClipHeroes: (project: Project) => counted<import('./motion/takenTypes').SourceHero>('taken_clip_heroes', { project }),
   /** Whether this hero's clip `target` can be taken from another hero at all: `refusal` is the engine's sentence when it cannot (a layer, or a clip stored in a form the app does not write). Lease-free. */
   takenClipCheck: (project: Project, target: string) => invoke<import('./motion/takenTypes').TakenClipCheck>('taken_clip_check', { project, target }),
   /** The other hero's clips for this hero's clip `target` (same name first, then group and direction) and the set it belongs to (lease-free). `hero` is the other hero's model path. */
@@ -220,12 +231,14 @@ export const api = {
   /** The clip a taken row makes, played on the prepared character: the same binary packet as `madeClipPreview` (`which` "taken"). No lease; newest wins. */
   takenClipPreview: (project: Project, target: string, row: import('./models').ResourceReplacement) => invoke<ArrayBuffer>('taken_clip_preview', { project, target, row }),
   preview: (path: string) => invoke<ArrayBuffer>('preview_dmx', { path }),
-  heroes: (allModels = false) => invoke<HeroRecord[]>('get_heroes', { allModels }),
+  heroes: (allModels = false) => counted<HeroRecord>('get_heroes', { allModels }),
   selectHero: (project: Project, path: string) => invoke<Project>('select_hero', { project, path }),
   /** Make a copy for another hero: a new, unsaved project (`deadlock_project::hero_copy`). */
   copyProjectForHero: (project: Project, path: string) => invoke<HeroCopy>('copy_project_for_hero', { project, path }),
   includedPhysics: (heroPath: string) => invoke<PhysicsChoices>('included_physics', { heroPath }),
   validateAssetPath: (path: string, kind: PathKind) => invoke<string>('validate_asset_path', { path, kind }),
+  /** For each path, whether nothing is there now (`src/extras/goneFiles.ts`): false for a file that is there, whatever its ending, and for one that cannot be read. No lease. */
+  filesGone: (paths: string[]) => invoke<boolean[]>('files_gone', { paths }),
   /** The SVG a name picture row names for a chosen file: an SVG as it is; a PNG traced once into an SVG the app keeps (takes the lease, waiting its turn). */
   namePictureSource: (path: string) => invoke<NamePictureSource>('name_picture_source', { path }),
   settings: () => invoke<Settings>('get_settings'),
@@ -247,9 +260,13 @@ export const api = {
   timingRun: (runId: string) => invoke<TimingReport>('read_timing_run', { runId }),
   logs: () => invoke<LogEntry[]>('get_log_entries'),
   logText: () => invoke<string>('get_log_text'),
+  /** Writes the error of a page or a bar that stopped into the session log, as an error. */
+  logPageError: (message: string) => invoke<void>('log_page_error', { message }),
   saveLog: (path: string) => invoke<void>('save_log', { path }),
   storageReport: (project: Project | null) => invoke<StorageReport>('storage_report', { project }),
   storageClear: (request: StorageClearRequest, project: Project | null) => invoke<{result: StorageClearResult; report: StorageReport | null}>('storage_clear', { request, project }),
+  /** The names of the other known projects that link this project file (`projectFile` is the project that asks). */
+  projectLinkedBy: (file: string, projectFile: string) => invoke<string[]>('project_linked_by', { file, projectFile }),
   storageFindProjects: (folder: string) => invoke<number>('storage_find_projects', { folder }),
 };
 

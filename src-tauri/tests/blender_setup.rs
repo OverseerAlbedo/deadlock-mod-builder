@@ -145,3 +145,27 @@ fn failed_blender_validation_preserves_the_previous_settings() {
         assert!(!app.is_busy());
     }
 }
+
+/// Prepare model's own view of the model or the gun names the wrong program as the reason.
+#[cfg(windows)]
+#[test]
+fn a_view_that_a_wrong_blender_path_stops_says_so() {
+    let temp = tempfile::tempdir().unwrap();
+    let app = Application::new(temp.path().join("state")).unwrap();
+    let no_program = temp.path().join("blender.exe");
+    fs::write(&no_program, b"no program").unwrap();
+    let other = Path::new(&std::env::var("SystemRoot").unwrap()).join("System32").join("where.exe");
+    for name in ["model.blend", "gun.fbx"] {
+        let source = temp.path().join(name);
+        fs::write(&source, b"model").unwrap();
+        for (blender, words) in [(&no_program, deadlock_desktop::preparation::BLENDER_NOT_STARTED), (&other, deadlock_desktop::preparation::NOT_BLENDER)] {
+            let mut settings = app.settings().unwrap();
+            settings.blender = blender.display().to_string();
+            app.save_settings(&settings).unwrap();
+            let error = app.preview_source(&source).unwrap_err();
+            assert_eq!((error.kind.as_str(), error.message.as_str()), ("validation", words), "{name}: {}", error.details);
+            assert!(error.details.contains(&settings.blender), "{}", error.details);
+            assert_eq!(error.help.unwrap().action.unwrap().page, "settings");
+        }
+    }
+}

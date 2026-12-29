@@ -40,4 +40,10 @@ describe('Complete log virtual view', () => {
     expect(visibleRange(10000,0,230)).toEqual({start:0,end:30});
     expect(visibleRange(10,0,230)).toEqual({start:0,end:10});
   });
+  it('puts more of the page above the bar, so the bar ends the page', () => {
+    render(<LogView entries={[]} copy={() => {}} save={() => {}} busy={false}><section id="more-output">More</section></LogView>);
+    const page = document.querySelector('.logs-studio')!;
+    expect(page.lastElementChild).toHaveClass('studio-action-bar');
+    expect(page.lastElementChild!.previousElementSibling).toHaveAttribute('id', 'more-output');
+  });
 });

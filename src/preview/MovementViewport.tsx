@@ -7,17 +7,21 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { surfaceSide } from './sides';
 import { sourceAlphaLook, sourceSide, textureAlphaKind, twoSided } from './sourceSurfaces';
 import { floatBuffer, indexBuffer, type PreviewScene } from './packet';
-import { JUMP_HEIGHT, MotionRig, sampleSkins, travel, type MotionClip, type MotionPacket, type PreviewNode, type Tuning, type Vec3 } from './motion';
+import { MotionRig, sampleSkins, travel, type MotionClip, type MotionPacket, type PreviewNode, type Tuning, type Vec3 } from './motion';
 import { ClothPlayback, ClothRig, switchMovingParts } from './clothRig';
 import { EASE_SECONDS, FALL_TOP_SPEED, JUMP_GRAVITY, MOTION_LABELS, clothJumpArc, clothMotion, speedsOf, type ClothMotion } from './clothMotion';
 import type { ClothPacket } from './clothPacket';
 import { PreviewBoundary } from './PreviewBoundary';
+import { clipRise, MOVEMENT_FROM, movementFrame } from './framing';
 import type { Project } from '../models';
 import { hiddenFaceLayer, shownFaceLayer, type TextureState } from './textures';
 import { TextureNote } from './TextureNote';
 import { t, tc, tp, useT } from '../i18n';
 import { useViewColors, useViewStage } from '../theme/ViewBackdrop';
 import { sentences as joinSentences } from '../build/words';
+import { Check } from '../components/CustomizationPages';
+import { DockCard, DockTiles, StudioViewer, ViewerDock, ViewerShow } from '../studio/StudioViewer';
+import './viewerFrame.css';
 // i18n-area: preview
 
 const LABELS: Record<string, string> = Object.fromEntries(MOTION_LABELS);
@@ -249,19 +253,22 @@ function Player({scene, packet, nodes, tuning, clip, playing, speed, simulate, t
   </>;
 }
 
-function Camera({scene}: {scene: PreviewScene}) {
-  const {camera, gl, invalidate} = useThree();
+/** The camera, framed for the shown clip (`rise`: how high it lifts the character); framed again when the clip or the view's size changes. */
+function Camera({scene, rise}: {scene: PreviewScene; rise: number}) {
+  const {camera, gl, invalidate, size} = useThree();
   useEffect(() => {
     const {min, max} = scene.metadata.bounds;
-    const center = new Vector3(...min).add(new Vector3(...max)).multiplyScalar(.5).add(new Vector3(0, 0, JUMP_HEIGHT * .25));
+    // Framed with room above the rest pose for this clip's own rise and raised arms, so it never leaves the view.
+    const frame = movementFrame(min as Vec3, max as Vec3, rise, camera instanceof PerspectiveCamera ? camera.fov : 35, size.width / Math.max(size.height, 1));
+    const center = new Vector3(...frame.center);
     const radius = Math.max(new Vector3(...max).distanceTo(new Vector3(...min)) * .5, .01) * 1.15;
     camera.up.set(0, 0, 1);
-    camera.position.copy(center).add(new Vector3(radius * 1.7, -radius * 2.2, radius * .4));
+    camera.position.copy(center).add(new Vector3(...MOVEMENT_FROM).normalize().multiplyScalar(frame.distance));
     if (camera instanceof PerspectiveCamera) { camera.near = radius / 1000; camera.far = radius * 100; camera.updateProjectionMatrix(); }
     const controls = new OrbitControls(camera, gl.domElement);
     controls.target.copy(center); controls.update(); invalidate();
     return () => controls.dispose();
-  }, [scene, camera, gl, invalidate]);
+  }, [scene, rise, camera, gl, invalidate, size.width, size.height]);
   return null;
 }
 
@@ -275,7 +282,7 @@ function Camera({scene}: {scene: PreviewScene}) {
 /** `cloth`: the game's cloth model from the last Analyze (simulated in place of the simple swing);
  * `clothNote`: the quiet line saying why the simple swing is shown, with Analyze again (`onAnalyze`)
  * when that is the fix. */
-export default function MovementViewport({scene, packet, nodes, tuning, project, shading = 'solid', onShading, shared, toolbarSlot, footSlot, labels: given, cloth = null, clothNote = null, onAnalyze, showLabels: heldLabels, onShowLabels}: {/** The labels' tick held by the caller (one choice for Still and Movement); absent, this view keeps its own. */showLabels?: boolean; onShowLabels?: (shown: boolean) => void; scene: PreviewScene; packet: MotionPacket; nodes: PreviewNode[]; tuning: Record<string, Tuning | undefined>; project?: Project; shading?: string; onShading?: (mode: string) => void; shared?: TextureState; toolbarSlot?: HTMLElement | null; footSlot?: HTMLElement | null; labels?: ModelLabelSet | null; cloth?: ClothPacket | null; clothNote?: {text: string; analyze: boolean} | null; onAnalyze?: () => void}) {
+export default function MovementViewport({scene, packet, nodes, tuning, project, shading = 'solid', onShading, shared, toolbarSlot, footSlot, labels: given, cloth = null, clothNote = null, onAnalyze, showLabels: heldLabels, onShowLabels, framed = false}: {/** The studio viewer frame (opt-in): the checks and the look in a Show column inside the view's right edge, the motions as dock tiles with Play and Speed at its foot, the notes in `footSlot`; `toolbarSlot` is then not used. Absent, the view is as before. */framed?: boolean; /** The labels' tick held by the caller (one choice for Still and Movement); absent, this view keeps its own. */showLabels?: boolean; onShowLabels?: (shown: boolean) => void; scene: PreviewScene; packet: MotionPacket; nodes: PreviewNode[]; tuning: Record<string, Tuning | undefined>; project?: Project; shading?: string; onShading?: (mode: string) => void; shared?: TextureState; toolbarSlot?: HTMLElement | null; footSlot?: HTMLElement | null; labels?: ModelLabelSet | null; cloth?: ClothPacket | null; clothNote?: {text: string; analyze: boolean} | null; onAnalyze?: () => void}) {
   const clips = packet.header.clips, stage = useViewStage(), view = useViewColors();
   // One cloth simulation per packet and skeleton; the sliders only rewrite its values.
   const clothRig = useMemo(() => {
@@ -288,6 +295,8 @@ export default function MovementViewport({scene, packet, nodes, tuning, project,
   const note = clothRig && !simulation ? {text: t('Moving parts swing by a simple approximation: the cloth data of the last Analyze does not fit this prepared model. Analyze again to see the game’s cloth simulation.'), analyze: true} : simulation ? null : clothNote;
   const [clip, setClip] = useState(clips.find(c => c.name === 'run')?.name ?? clips[0]?.name ?? '');
   const [playing, setPlaying] = useState(true), [speed, setSpeed] = useState(1), [simulate, setSimulate] = useState(true);
+  // How high the shown clip lifts the character, from the offsets the view draws (the cloth preview's or the simple swing's).
+  const rise = useMemo(() => { const shown = clips.find(c => c.name === clip); return shown ? clipRise(shown, simulation ? speedsOf(packet.header).speeds : null) : 0; }, [clips, clip, simulation, packet]);
   const textured = shading === 'textured' && Boolean(shared);
   const textures = textured && shared && Object.keys(shared.textures).length ? shared.textures : null;
   const materials = project?.materials, layers = project?.customization.face_layers;
@@ -345,6 +354,41 @@ export default function MovementViewport({scene, packet, nodes, tuning, project,
     {packet.header.own_arms_at_rest && <p className="hint movement-own-arms-note" role="note">{t('Your model’s own arms are shown at rest here: how they follow the hero’s hands could not be read. Prepare the model again to see them move.')}</p>}
     {note && <p className="hint movement-cloth-note" role="note">{note.text}{note.analyze && onAnalyze && <> <button type="button" className="compact" onClick={onAnalyze}>{t('Analyze again')}</button></>}</p>}
   </>;
+  const canvas = <div className="movement-canvas" {...stage}>
+    <Canvas frameloop="always" camera={{fov: 35}} dpr={[1, 1.5]}>
+      <hemisphereLight args={['#f4f7f9', view.ground, 1.4]}/>
+      <directionalLight position={[60, -40, 120]} intensity={1.8}/>
+      <directionalLight position={[-60, 50, 40]} intensity={.5}/>
+      <Camera scene={scene} rise={rise}/>
+      <Player scene={scene} packet={packet} nodes={nodes} tuning={tuning} clip={clip} playing={playing} speed={speed} simulate={simulate} textures={textures} face={face} posed={posed} cloth={simulation}/>
+      {labels && <ModelLabelTracker layer={layer} ids={labels.items.map(item => item.id)} anchor={anchor}/>}
+    </Canvas>
+    {labels && <ModelLabels layer={layer} set={labels}/>}
+  </div>;
+  // The viewer frame of the studio design (opt-in, `framed`): what is drawn and the look in a Show
+  // column inside the view's right edge, the motions as tiles in a dock at its foot with Play and
+  // Speed beside them; the notes go to the card's footer as above.
+  if (framed) {
+    const show = <ViewerShow label={t('Show')}>
+      <Check label={t('Moving parts')} value={simulate} onChange={setSimulate} disabled={false}/>
+      {given?.toggle && <Check label={given.toggle} value={showLabels} onChange={setShowLabels} disabled={false}/>}
+      {onShading && <><span className="studio-viewer-label view-framed-sub" aria-hidden="true">{t('Look')}</span>
+        <span className="view-framed-choice" role="group" aria-label={t('Look')}><button type="button" aria-pressed={!textured} onClick={() => onShading('solid')}>{t('Solid')}</button><button type="button" aria-pressed={textured} onClick={() => onShading('textured')}>{t('Textures')}</button></span></>}
+    </ViewerShow>;
+    const play = <DockCard title={t('Play')}>
+      <button type="button" aria-pressed={playing} onClick={() => setPlaying(!playing)}>{playing ? t('Pause') : t('Play')}</button>
+      <span className="studio-viewer-label view-framed-sub" aria-hidden="true">{t('Speed')}</span>
+      <span className="view-framed-choice" role="group" aria-label={t('Speed')}>{SPEEDS.map(s => <button key={s} type="button" aria-pressed={speed === s} onClick={() => setSpeed(s)}>{s}×</button>)}</span>
+    </DockCard>;
+    // A clip's source names are its tile's tooltip, not a line of the dock.
+    const dock = <ViewerDock title={t('Movement')} aside={play}>
+      <DockTiles label={t('Animation')} value={clip} onChange={setClip} tiles={ordered.map(c => ({id: c.name, label: LABELS[c.name] ? tc('motion', LABELS[c.name]) : c.name, title: c.sources.join(' → '), icon: <MotionIcon name={c.name}/>}))}/>
+    </ViewerDock>;
+    return <PreviewBoundary><div className="movement-preview view-framed">
+      <StudioViewer show={show} dock={dock}>{canvas}</StudioViewer>
+      {footSlot ? createPortal(notes, footSlot) : notes}
+    </div></PreviewBoundary>;
+  }
   return <PreviewBoundary><div className="movement-preview">
     {toolbarSlot ? createPortal(toolbar, toolbarSlot) : toolbar}
     <div className="movement-canvas" {...stage}>
@@ -352,7 +396,7 @@ export default function MovementViewport({scene, packet, nodes, tuning, project,
         <hemisphereLight args={['#f4f7f9', view.ground, 1.4]}/>
         <directionalLight position={[60, -40, 120]} intensity={1.8}/>
         <directionalLight position={[-60, 50, 40]} intensity={.5}/>
-        <Camera scene={scene}/>
+        <Camera scene={scene} rise={rise}/>
         <Player scene={scene} packet={packet} nodes={nodes} tuning={tuning} clip={clip} playing={playing} speed={speed} simulate={simulate} textures={textures} face={face} posed={posed} cloth={simulation}/>
         {labels && <ModelLabelTracker layer={layer} ids={labels.items.map(item => item.id)} anchor={anchor}/>}
       </Canvas>
@@ -360,4 +404,13 @@ export default function MovementViewport({scene, packet, nodes, tuning, project,
     </div>
     {footSlot ? createPortal(notes, footSlot) : notes}
   </div></PreviewBoundary>;
+}
+
+/** A small drawing for a motion's dock tile: a standing figure, with a mark for where it goes. */
+function MotionIcon({name}: {name: string}) {
+  const mark: Record<string, string> = {run: 'M19 12h5m-2-2 2 2-2 2', back: 'M9 12H4m2-2-2 2 2 2', left: 'M9 12H4m2-2-2 2 2 2', right: 'M19 12h5m-2-2 2 2-2 2', stop: 'M20 9v6', jump: 'M22 10V3m-2 2 2-2 2 2', fall: 'M22 3v7m-2-2 2 2 2-2'};
+  const legs = name === 'run' || name === 'back' ? 'M14 16l-3 6m3-6 4 5' : name === 'jump' ? 'M14 16l-3 4m3-4 3 4' : 'M14 16l-2 7m2-7 2 7';
+  return <svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="14" cy="6" r="2.4"/><path d={`M14 8.5v7.5m-4-5 4-1 4 1${name === 'jump' || name === 'fall' ? 'm-8 0-1-3m9 3 1-3' : ''}`}/><path d={legs}/>{mark[name] && <path d={mark[name]}/>}
+  </svg>;
 }

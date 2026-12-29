@@ -30,6 +30,10 @@
           "texcoord$1",
           "texcoord$1Indices",
           "vertexFormat"
+        ],
+        "materials": [
+          "models/a.vmat",
+          "models/b.vmat"
         ]
       }
     ],

@@ -24,6 +24,15 @@ Choose it when you want your character to look as in your file. This is the
 usual choice. Only with it you get the **Leg joints** choices and **Shorten the
 shins**.
 
+Under the cards, **Character size** makes the whole character smaller or
+larger, from 80% to 125%. At 100% the head joint stands as high above the
+ankles as the hero's; hair and hats are not counted, so a character with tall
+hair can look small beside the hero. At another size the hips, knees and ankles
+stay on the hero's joints only with a **Leg joints** choice that puts them there
+(**Hip joints, and legs on the hero's joints**, with or without resizing); see
+[Which choice: Leg joints](choose-leg-joints.md). Match hero proportions does
+not use it.
+
 ### Match hero proportions
 
 Each body region is fitted to the hero's joint positions. The hero's
@@ -41,8 +50,8 @@ project starts with. The card shows the word **default**. **Arms for new
 models**, just below it, does the same for the Arms rows. Projects you already
 have keep their own choice.
 
-The chip **Proportions** shows the choice in short: **Preserve, own arms**,
-**Preserve, arms fitted** or **Match hero**.
+The box **Proportions** shows the choice in short: **Preserve, own arms** or
+**Preserve, arms fitted** with the Character size, or **Match hero**.
 
 ## After changing it
 

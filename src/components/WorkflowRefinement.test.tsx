@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../models';
 import { BuildPage } from '../build/BuildPage';
@@ -7,7 +7,7 @@ import { PhysicsPage, ExtrasPage } from './CustomizationPages';
 import { MotionPage } from '../motion/MotionPage';
 import { FilePathInput } from './FilePathInput';
 import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
-const native = vi.hoisted(() => ({ validateAssetPath: vi.fn(), includedPhysics: vi.fn(), previewExtra: vi.fn() }));
+const native = vi.hoisted(() => ({ validateAssetPath: vi.fn(), includedPhysics: vi.fn(), previewExtra: vi.fn(), preparationHandoffCheck: vi.fn(async () => ({ state: 'passes' })) }));
 vi.mock('../api', async original => ({ ...await original<typeof import('../api')>(), api: native }));
 const initial = { ...reference.cases[1].expected, customization: { enabled: true, future_extension: { retained: 7 } } } as unknown as Project;
 beforeEach(() => { vi.clearAllMocks(); native.validateAssetPath.mockImplementation(async path => path); native.previewExtra.mockRejectedValue(new Error('Fixture preview unavailable')); });
@@ -22,12 +22,23 @@ const saved = () => JSON.parse(screen.getByTestId('project-state').textContent!)
 describe('Refined controls preserve the real project operations', () => {
   it('switches physics modes without losing the reference or unrelated settings', () => {
     render(<Customized page="physics" />);
-    expect(screen.getAllByRole('radio')).toHaveLength(3);
+    expect(within(screen.getByRole('radiogroup', { name: 'Physics mode' })).getAllByRole('radio')).toHaveLength(3);
     fireEvent.click(screen.getByRole('radio', { name: /Preserve original physics/ }));
     expect(saved().customization.physics).toMatchObject({ enabled: false, source: 'C:\\references\\tested.vmdl_c' });
     fireEvent.click(screen.getByRole('radio', { name: /Replacement cloth setup/ }));
     expect(saved().customization.physics?.enabled).toBe(true);
     expect(saved().customization.future_extension).toEqual({ retained: 7 });
+    // Expert shows Advanced cloth authoring open; Simple keeps it folded.
+    expect(screen.getByText('Advanced cloth authoring').closest('details')).toHaveAttribute('open');
+  });
+  it('names the reference before its file in the status row of Tested cloth setup', () => {
+    render(<Customized page="physics" />);
+    const chip = document.querySelector('.physics-cloth-values .cloth-selection-summary')!;
+    expect(chip).toHaveTextContent('tested.vmdl_c');
+    expect(chip.previousElementSibling).toHaveTextContent(/^Reference$/);
+  });
+  it('keeps Advanced cloth authoring folded in Simple', () => {
+    render(<PhysicsPage project={initial} update={vi.fn()} disabled={false} fail={vi.fn()} summary={null} expert={false}/>);
     expect(screen.getByText('Advanced cloth authoring').closest('details')).not.toHaveAttribute('open');
   });
   it('preserves saved clips when returning to original animations and exposes the graph settings', () => {
@@ -76,6 +87,7 @@ describe('Refined controls preserve the real project operations', () => {
     expect(screen.getByRole('button',{name:'Build mod'})).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Analyze project' })); expect(callbacks.inspect).toHaveBeenCalledOnce();
     view.rerender(<BuildPage {...props} fresh report={{model_enabled:false,icons:[],animations:[],effects:[],audio:[],clothing:null,native_compile_required:true,warnings:[],native_validated:false,in_game_validated:false}}/>);
+    fireEvent.click(screen.getByRole('tab', { name: /^Customize build/ }));
     fireEvent.click(screen.getByText('Output settings', { selector: 'summary > span' }));
     fireEvent.change(screen.getByLabelText('VPK slot'), { target: { value: '9' } });
     expect(callbacks.update.mock.calls.at(-1)?.[0].vpk_number).toBe(9);
@@ -87,6 +99,7 @@ describe('Refined controls preserve the real project operations', () => {
     fireEvent.click(screen.getByText('Replace existing output'));
     fireEvent.click(screen.getByLabelText('Replace an existing installed VPK at the selected slot'));
     fireEvent.click(screen.getByRole('button', { name: 'Build mod' })); expect(callbacks.build).toHaveBeenCalledWith(true, true);
+    fireEvent.click(screen.getByRole('tab', { name: /^Developer \/ compiler tools/ }));
     fireEvent.click(screen.getByText('Developer / compiler tools', { selector: 'summary > span' }));
     fireEvent.click(screen.getByRole('button', { name: 'Inspect compiler plan' }));
     fireEvent.click(screen.getByRole('button', { name: 'Compile original test' }));

@@ -142,7 +142,7 @@ describe('Smoother hips (Fit & review → Legs)',()=>{
     await setLanguage('zh-CN');
     render(<Harness/>);
     fireEvent.click(screen.getByRole('button',{name:'仅加载并检查'}));
-    await screen.findByRole('tablist');
+    await screen.findByRole('tablist',{name:'准备检查分区'});
     fireEvent.click(screen.getByRole('tab',{name:/适配与检查/}));
     fireEvent.click(screen.getByRole('tab',{name:/^腿部/}));
     expect(screen.getByRole('checkbox',{name:/大腿抬高时让髋部更平滑/})).not.toBeChecked();

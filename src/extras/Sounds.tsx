@@ -3,6 +3,7 @@
 // chosen variation. Tags, names, groups and families come from Rust discovery.
 // i18n-area: sounds
 import { useEffect, useMemo, useRef, useState } from "react";
+import { isCalled, useAskedRow } from "../askedRow";
 import { tc, tp, useLanguage, useT } from "../i18n";
 import type { Project, ResourceReplacement } from "../models";
 import type { ComponentCatalog } from "../components/AssetCatalog";
@@ -11,8 +12,12 @@ import { basename } from "../api";
 import { ExtraIcon } from "./Icons";
 import { ExtraDropzone } from "./Dropzone";
 import { ReplacementEditor } from "./ExtrasPage";
+import { Explain, useExplanations } from "../studio/Explanations";
 import { useExtraMedia } from "./media";
-import { assetItems, detailNumber, isSilenced, type AssetItem } from "./models";
+import { appOutput } from "../appVolume";
+import { FILE_GONE, isFileGone } from "./goneFiles";
+import { GAME_CHANGED, assetItems, changedByGame, detailNumber, isSilenced, keepReplacements, replacementStatus, type AssetItem } from "./models";
+import { GameChangedList } from "./GameChanged";
 import { SoundEditor, decibels, seconds } from "./SoundEditor";
 import { editValues, hasEdit, replaceAllWithPart } from "./soundEdit";
 import {
@@ -140,7 +145,7 @@ function RowAudio({
         if (stopped) return;
         node = context.createBufferSource();
         node.buffer = buffer;
-        node.connect(context.destination);
+        node.connect(appOutput(context));
         node.onended = () => {
           if (!stopped) latest.current.done();
         };
@@ -232,6 +237,8 @@ function SoundDetails({
                 {v.row
                   ? isSilenced(v.row)
                     ? t("{number} of {count} · silenced", { number: i + 1, count })
+                    : isFileGone(v.row.source)
+                    ? t("{number} of {count} · file not found", { number: i + 1, count })
                     : t("{number} of {count} · replaced", { number: i + 1, count })
                   : t("{number} of {count}", { number: i + 1, count })}
               </option>
@@ -338,6 +345,22 @@ export function Sounds({
   hero,
 }: SoundsProps) {
   const t = useT();
+  // Short: a "?" ends the line of what it explains (the empty preview's title, the edit button's row).
+  const short = useExplanations()[0] === "short";
+  const startExplain = <Explain label={t("Start with the original")}><ul>
+    <li>
+      <ExtraIcon name="check" size={16} />
+      {t("Preview before you change anything")}
+    </li>
+    <li>
+      <ExtraIcon name="check" size={16} />
+      {t("Drop a file or browse your computer")}
+    </li>
+    <li>
+      <ExtraIcon name="check" size={16} />
+      {t("Choose the part that plays, its volume and fades")}
+    </li>
+  </ul></Explain>;
   const [query, setQuery] = useState(""),
     [tags, setTags] = useState<TagKey[]>([]),
     [voice, setVoice] = useState<string[]>([]),
@@ -385,6 +408,7 @@ export function Sounds({
   useEffect(() => setPage(0), [query, tags, voice, replacedOnly, replaceableOnly, binding]);
   const selectedRow = all.find((r) => r.items.some((i) => i.key === selected)) ?? null;
   const selection = selectedRow?.items.find((i) => i.key === selected) ?? null;
+  const gameChanged = changedByGame(items, active);
 
   function changeRows(next: ResourceReplacement[], activate = true) {
     updateRef.current(changeCustomization(projectRef.current, { audio: next }, activate));
@@ -445,7 +469,7 @@ export function Sounds({
       setBinding(null);
     }
     setReport(null);
-    setSelected((row.items.find((i) => i.row) ?? first).key);
+    setSelected((row.items.find((i) => replacementStatus(i, active) === FILE_GONE) ?? changedByGame(row.items, active)[0] ?? row.items.find((i) => i.row) ?? first).key);
   }
   function toggleTag(tag: TagKey) {
     setTags((list) => (list.includes(tag) ? list.filter((other) => other !== tag) : [...list, tag]));
@@ -459,6 +483,19 @@ export function Sounds({
     setReplaceableOnly(false);
   }
   const filtered = Boolean(query || tags.length || replacedOnly || replaceableOnly);
+  // A failure's help leads to the sound its message names, once the hero's assets are there.
+  useAskedRow(catalog ? "Sound" : null, '.sounds-row-main[aria-pressed="true"]', (name) => {
+    const found = items.find((i) => isCalled(i.row, i.index, name));
+    if (!found) return false;
+    if (filtered || binding !== null) { clear(); setBinding(null); return false; }
+    const at = visible.findIndex((r) => r.items.some((i) => i.key === found.key));
+    if (at < 0) return false;
+    setReport(null);
+    setEditing(null);
+    setSelected(found.key);
+    setPage(Math.floor(at / SOUNDS_PAGE_SIZE));
+    return true;
+  });
   const nothing = !discovering && (catalog || replacedOnly) && visible.length === 0;
   // The editor: only for a sound in the catalog with a replacement file.
   const editable = (item: AssetItem | null) =>
@@ -476,6 +513,7 @@ export function Sounds({
           name={soundOf(edited.entry).name}
           target={edited.entry.target}
           row={row}
+          status={replacementStatus(edited, active)}
           disabled={disabled}
           commit={(next) => put(edited, next)}
           close={() => setEditing(null)}
@@ -598,6 +636,7 @@ export function Sounds({
             })}
           </div>
         )}
+        <GameChangedList count={gameChanged.length} disabled={disabled} keep={() => changeRows(keepReplacements(current(), gameChanged), false)} />
         {binding !== null ? (
           <div className="sounds-binding">
             <p className="extra-inline-note">
@@ -788,14 +827,15 @@ export function Sounds({
                 <button type="button" className="extra-primary" onClick={() => { setPlaying(""); setEditing(selection.key); }}>
                   {t("Edit the part, volume and fades")}
                 </button>
-                <small>
+                {short && !hasEdit(selection.row) && <Explain label={t("Edit the part, volume and fades")}>{t("Choose which part of your file plays, how loud, and how it fades.")}</Explain>}
+                {!(short && !hasEdit(selection.row)) && <small>
                   {hasEdit(selection.row)
                     ? (() => {
                         const v = editValues(selection.row);
                         return t("From {start} · {volume} · fade in {fadeIn}, fade out {fadeOut}", { start: seconds(v.start_seconds), volume: decibels(v.volume_db), fadeIn: seconds(v.fade_in_seconds), fadeOut: seconds(v.fade_out_seconds) });
                       })()
-                    : t("Choose which part of your file plays, how loud, and how it fades.")}
-                </small>
+                    : <Explain label={t("Edit the part, volume and fades")}>{t("Choose which part of your file plays, how loud, and how it fades.")}</Explain>}
+                </small>}
               </div>
             ) : null}
             remove={() => changeRows(current().filter((_, i) => i !== selection.index), false)}
@@ -829,22 +869,9 @@ export function Sounds({
               </div>
             </div>
             <span className="extras-eyebrow">{t("PREVIEW & REPLACE")}</span>
-            <h2>{t("Start with the original")}</h2>
+            {short ? <div className="extra-empty-title"><h2>{t("Start with the original")}</h2>{startExplain}</div> : <h2>{t("Start with the original")}</h2>}
             <p>{t("Choose a sound from the library to compare it with your replacement.")}</p>
-            <ul>
-              <li>
-                <ExtraIcon name="check" size={16} />
-                {t("Preview before you change anything")}
-              </li>
-              <li>
-                <ExtraIcon name="check" size={16} />
-                {t("Drop a file or browse your computer")}
-              </li>
-              <li>
-                <ExtraIcon name="check" size={16} />
-                {t("Choose the part that plays, its volume and fades")}
-              </li>
-            </ul>
+            {!short && startExplain}
           </div>
         )}
       </aside>
@@ -888,7 +915,7 @@ function SoundGroupRow({
           : tp(count, { one: "{count} variation", other: "{count} variations" })
       : fileName(first);
   const tone =
-    status === "Needs attention"
+    status === "Needs attention" || status === GAME_CHANGED || status === FILE_GONE
       ? "attention"
       : changedStatus(status)
         ? "changed"

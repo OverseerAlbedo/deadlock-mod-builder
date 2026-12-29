@@ -77,14 +77,14 @@ afterEach(async () => {
 });
 
 describe("Extras → Effects in Chinese", () => {
-  it("loads the effects, keeps the backend's names and notes, and recolors with a preset", async () => {
+  it("loads the effects, keeps the game's names, and recolors with a preset", async () => {
     await openEffects();
     expect(native.effectTrees).toHaveBeenCalledTimes(1);
     const list = within(screen.getByRole("listbox", { name: "特效" }));
-    // Group names and the "Also used by" note come from the backend as they are.
+    // A group is named as the game names its ability.
     expect(list.getByRole("group", { name: "Big Bomb" })).toBeVisible();
     const view = within(screen.getByRole("region", { name: "已选中的特效" }));
-    expect(view.getByText("Also used by: Another ability (Other hero). 你的更改在那里也会显示。")).toBeVisible();
+    expect(view.getByText("也被以下内容使用：Another ability（Other hero）。你的更改在那里也会显示。")).toBeVisible();
     expect(view.getByText("大小、亮度和不透明度对其无效：3D 模型没有此设置。")).toBeVisible();
     fireEvent.click(editor().getByRole("button", { name: "霓虹紫 #7D4DFF" }));
     await waitFor(() => expect(saved().customization.effect_edits).toEqual([{ target: BOMB, edit: { hue: 90 } }]));

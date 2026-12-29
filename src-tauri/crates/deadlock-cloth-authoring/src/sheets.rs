@@ -89,7 +89,8 @@ pub(crate) fn analyze(
     let sk = &bind.skeleton;
     let state = transforms::bind_state(sk)?;
     let lookup = sk.indices();
-    let named = |n: &str| sk.names.iter().position(|v| v.eq_ignore_ascii_case(n));
+    let hero = deadlock_preparation::hero_bones::HeroBones::new(sk);
+    let named = |n: &str| hero.any_case(n);
     let (Some(head), Some(pelvis)) = (named("head"), named("pelvis")) else { without_plan(parts, &BTreeSet::new()); return Ok(None) };
     let pos = |i: usize| -> [f64; 3] { std::array::from_fn(|r| state.world[i][r][3]) };
     let torso = norm(sub(pos(head), pos(pelvis)));

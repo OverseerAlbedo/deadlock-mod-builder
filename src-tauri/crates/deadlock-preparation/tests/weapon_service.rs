@@ -188,3 +188,28 @@ fn the_gun_file_gun_is_suggested_and_fitted_by_its_own_handle() {
     let held = service::weapon_preview(&hero, &with_file, &choices).unwrap().fit.source;
     assert_ne!(held.grip, measured.grip, "a gun already in the hand uses the hand");
 }
+
+#[test]
+fn a_gun_that_keeps_its_size_takes_the_character_size_in_use() {
+    let analysis = analysis(true);
+    let hero = project(ModelInputMode::RiggedHumanoid);
+    let scale = |fit: &str, mode: &str, size: Option<u32>| {
+        let mut choices = options(&analysis, json!({"enabled": true, "action": "replace", "objects": ["Pistol"], "fit": fit}));
+        choices.values.insert("fit_mode".into(), json!(mode));
+        if let Some(size) = size {
+            choices.values.insert("fit_character_size".into(), json!(size));
+        }
+        let plan = service::weapon_plan(&hero, &analysis, &choices).unwrap().unwrap();
+        let matrix = serde_json::to_value(&plan).unwrap()["matrix"].clone();
+        (0..3).map(|r| matrix[r][0].as_f64().unwrap().powi(2)).sum::<f64>().sqrt()
+    };
+    let preserve = "preserve_proportions";
+    let automatic = scale("keep_size", preserve, None);
+    assert_eq!(scale("keep_size", preserve, Some(100)), automatic);
+    for size in [80, 110, 125] {
+        assert!((scale("keep_size", preserve, Some(size)) / automatic - f64::from(size) / 100.).abs() < 1e-9, "{size}");
+        // Not used with Match hero proportions, nor by a gun as large as the original gun.
+        assert_eq!(scale("keep_size", "match_target", Some(size)), automatic);
+        assert_eq!(scale("match", preserve, Some(size)), scale("match", preserve, None));
+    }
+}

@@ -83,6 +83,10 @@ pub struct Sheet {
     pub height: u32,
     /// The CRC32 of the texture in the package's directory, 8 hex digits.
     pub crc32: String,
+    /// The CRC32 of other pictures the game puts on this sheet for a season, with the same
+    /// size and the same places.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_crc32: Vec<String>,
     /// Other textures of the material that stay the game's.
     #[serde(default)]
     pub companions: Vec<Companion>,
@@ -133,6 +137,12 @@ pub struct Place {
     pub count: u32,
 }
 
+impl Sheet {
+    /// Whether this CRC32 is the sheet's, with its usual pictures or with those of a season.
+    pub fn is_known(&self, crc32: &str) -> bool {
+        std::iter::once(&self.crc32).chain(&self.other_crc32).any(|known| known.eq_ignore_ascii_case(crc32))
+    }
+}
 impl Picture {
     pub fn width(&self) -> u32 {
         self.rect[2] - self.rect[0]
@@ -178,7 +188,8 @@ pub fn check_catalog(catalog: &Catalog) -> std::result::Result<(), String> {
         if !["hideout", "match_map"].contains(&sheet.group.as_str()) {
             return Err(format!("{t}: group {}", sheet.group));
         }
-        if sheet.width == 0 || sheet.height == 0 || sheet.crc32.len() != 8 || u32::from_str_radix(&sheet.crc32, 16).is_err() {
+        let crc32 = |v: &String| v.len() == 8 && u32::from_str_radix(v, 16).is_ok();
+        if sheet.width == 0 || sheet.height == 0 || !crc32(&sheet.crc32) || !sheet.other_crc32.iter().all(crc32) {
             return Err(format!("{t}: size or CRC32"));
         }
         if sheet.pictures.is_empty() {
@@ -229,11 +240,11 @@ fn locked() -> SheetState {
 }
 
 /// The guard, from the package's directory alone: the sheet's texture is in the
-/// package at its path with the list's CRC32. The size is checked when the
+/// package at its path with a CRC32 of the list. The size is checked when the
 /// sheet is read ([`read_sheet`]).
 pub fn sheet_state(archive: &Vpk, sheet: &Sheet) -> SheetState {
     match archive.entries.get(&casefold(&sheet.texture)) {
-        Some(entry) if format!("{:08x}", entry.crc).eq_ignore_ascii_case(&sheet.crc32) => SheetState::Ready,
+        Some(entry) if sheet.is_known(&format!("{:08x}", entry.crc)) => SheetState::Ready,
         _ => locked(),
     }
 }
@@ -734,7 +745,7 @@ impl crate::service::ComponentService<'_> {
         if self.settings.pak.is_empty() || !pak.is_file() {
             return Err(fail(MAP_NO_GAME));
         }
-        let archive = Vpk::open(pak).map_err(fail)?;
+        let archive = crate::unread::open_game(pak)?;
         match deadlock_tools::toolchain::select(self.settings, true) {
             Ok(toolset) => {
                 let mut compile = |target: &str, original: &[u8], picture: &[u8]| self.compile_map_sheet(&toolset, target, original, picture);

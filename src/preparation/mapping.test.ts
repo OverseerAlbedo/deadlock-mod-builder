@@ -38,6 +38,22 @@ describe('role and skin mapping consistency',()=>{
     const stale=applyFollowing({mapping:{arm:'other'}},[proposal('extra')]);expect(stale.mapping?.extra).toBeUndefined();
     const direct=assignTargets(changed,['extra'],'hand_L');expect(direct.mapping_anchors?.extra).toBeUndefined();
   });
+  it('gives the automatic match back whole when its target is chosen again',()=>{
+    const finger=(automatic:boolean)=>({source:'finger',target:'hand_R',group:'Fingers',label:'finger',reason:'',automatic:true,follow:{anchor:'hand',target:'hand_R',group:'Fingers',automatic,reason:''}});
+    const suggested=(mapping:Record<string,string>,anchors:Record<string,string>,automatic=true)=>({target:{roles:{},missing:[],errors:[],status:'',evidence:''},mapping,assistance:{policy:'test',entries:[finger(automatic)],labels:{},warnings:[],anchors}});
+    const start={source_roles:{hand_R:'hand'},mapping:{hand:'hand_R',finger:'hand_R',tip:'hand_R'},mapping_anchors:{finger:'hand',tip:'hand'}},fresh=suggested(start.mapping,start.mapping_anchors);
+    const away=assignTargets(start,['finger'],'arm_lower_R',fresh);expect(away.mapping_anchors).toEqual({tip:'hand'});
+    const back=assignTargets(away,['finger'],'hand_R',fresh);expect(back.mapping).toEqual(start.mapping);expect(back.mapping_anchors).toEqual(start.mapping_anchors);
+    // Several at once, and suggestions made again while the bone was elsewhere.
+    expect(assignTargets(assignTargets(start,['finger','tip'],'arm_lower_R',fresh),['finger','tip'],'hand_R',fresh).mapping_anchors).toEqual(start.mapping_anchors);
+    expect(assignTargets(away,['finger'],'hand_R',suggested(away.mapping!,{})).mapping_anchors).toEqual(start.mapping_anchors);
+    expect(assignTargets({...away,complete_mapping:true},['finger'],'hand_R',suggested(away.mapping!,{},false)).mapping_anchors).toEqual(start.mapping_anchors);
+    expect(assignTargets(away,['finger'],'hand_R',suggested(away.mapping!,{},false)).mapping_anchors).toEqual({tip:'hand'});
+    // A match that follows nothing, a body role's bone, and a joint that goes elsewhere now.
+    expect(assignTargets(away,['finger'],'hand_R',suggested(start.mapping,{})).mapping_anchors).toEqual({tip:'hand'});
+    expect(assignTargets(start,['hand'],'hand_R',suggested(start.mapping,{hand:'hand'})).mapping_anchors).toEqual(start.mapping_anchors);
+    expect(assignTargets({...away,mapping:{...away.mapping,hand:'hand_L'}},['finger'],'hand_R',fresh).mapping_anchors).toEqual({tip:'hand'});
+  });
   it('explicit offset upgrades retain the target and automatic suggestions require renewed review',()=>{
     const entry:MappingEntry={source:'extra',target:'arm_L',group:'helpers',label:'extra',reason:'review',automatic:false,follow:{anchor:'arm',target:'arm_L',group:'helpers',automatic:true,reason:'review'}};
     const next=applyFollowing({mapping:{arm:'arm_L',extra:'arm_L'}},[entry],true);expect(next.mapping_anchors).toEqual({extra:'arm'});

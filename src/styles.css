@@ -56,6 +56,8 @@ button:hover:not(:disabled) { background: var(--hover); border-color: var(--mute
 button:disabled { opacity: .48; cursor: default; }
 .primary { background: var(--primary-bg); color: var(--primary-text); border-color: var(--primary-bg); font-weight: 600; }
 .primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+/* "Try again" and, where that helps, "Open Settings" at the line of a failure. */
+.again-or-settings { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tertiary { background: transparent; border-color: transparent; color: var(--secondary); }
 .tertiary:hover:not(:disabled) { background: var(--selected); border-color: transparent; color: hsl(from #fff h s calc(var(--shade-flip-n) + var(--shade-sign) * l)); }
 button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible, .log-viewport:focus-visible {
@@ -125,6 +127,8 @@ strong { font-weight: 600; }
 .notice-toggle[aria-expanded=true] { color: var(--text); }
 /* Two lines before the cut: the sidebar is narrow and a title of a few letters says nothing. */
 .notice-title { flex: 1; min-width: 0; overflow: hidden; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; }
+/* An opened row shows its whole title. */
+.notice-toggle[aria-expanded=true] .notice-title { display: block; }
 .notice-time { flex-shrink: 0; color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 .notice-dismiss { flex-shrink: 0; min-height: 24px; width: 22px; padding: 0; font-size: 14px; line-height: 1; color: var(--muted); }
 /* The marks and colours of the field checks (.field-check-ok|warning|problem). */
@@ -144,12 +148,18 @@ strong { font-weight: 600; }
 .notice-message { color: var(--problem-text); }
 /* A failure in the column: a few lines at most; Show full details has the rest. */
 .notice-clamp { display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-/* A failure at the top of the page: one line (the whole error is one click away). */
+/* A failure at the top of the page: its message, whole (the rest of the error is one click away). */
 .error-line { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0 0 18px; padding: 6px 8px 6px 12px; border: 1px solid rgba(var(--problem-rgb), .35); border-radius: 5px; background: rgba(var(--problem-rgb), .1); font-size: 13px; }
-.error-line strong { color: var(--problem-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.error-line strong { color: var(--problem-text); min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
 .error-line-hint { color: var(--secondary); white-space: nowrap; }
 .error-line > button { flex-shrink: 0; min-height: 28px; padding: 2px 8px; font-size: 12.5px; }
 .error-line > button:first-of-type { margin-left: auto; }
+/* In the place of the sidebar or the top bar that stopped (components/PageBoundary.tsx): boxed like the error line. */
+.bar-stopped { display: flex; align-items: center; gap: 6px 10px; min-width: 0; padding: 5px 6px 5px 12px; border: 1px solid rgba(var(--problem-rgb), .35); border-radius: 5px; background: rgba(var(--problem-rgb), .1); font-size: 12.5px; line-height: 1.4; }
+.bar-stopped strong { color: var(--problem-text); min-width: 0; }
+.bar-stopped > span { color: var(--secondary); }
+.bar-stopped > button.tertiary { flex-shrink: 0; min-height: 28px; padding: 2px 10px; font-size: 12.5px; color: var(--text); border: 1px solid var(--border); border-radius: 5px; background: var(--surface-secondary); }
+.sidebar > .bar-stopped { flex-direction: column; align-items: flex-start; flex-shrink: 0; margin: 0 0 14px; padding: 10px; }
 .error-line-close { width: 28px; font-size: 15px; line-height: 1; }
 .notice-subtitle { color: var(--text); font-weight: 600; }
 .notice-found { color: var(--warn-text); }
@@ -264,7 +274,10 @@ details > pre { max-height: 360px; overflow: auto; }
 .path-editor input { flex: 1; }
 .path-editor .hint { margin-bottom: 0; }
 .selected-file { display: flex; align-items: center; gap: 16px; padding: 8px 10px 8px 14px; background: var(--elevated); border: 1px solid var(--border); border-radius: 5px; }
-.selected-file > .file-name { flex: 1; color: var(--text); }
+.selected-file > .file-name, .selected-file > .file-name-gone { flex: 1; color: var(--text); }
+/* A chosen file that is not on the disk now, or cannot be used: the word under its name. */
+.file-name-gone { display: grid; gap: 2px; min-width: 0; }
+.file-name-gone > small { color: var(--warn-text); font-size: 12px; font-weight: 600; }
 .selected-file .row { flex-wrap: nowrap; gap: 4px; }
 .selected-file + .path-editor:not([hidden]) { margin-top: 10px; }
 .path-value { min-width: 0; }
@@ -272,9 +285,12 @@ details > pre { max-height: 360px; overflow: auto; }
 .path-expanded { margin-top: 10px; padding: 12px; background: var(--surface); border: 1px solid var(--border); }
 .path-expanded code { display: block; font-size: 12px; }
 .path-expanded button { margin: 8px 0 0 -6px; }
-.statusbar { height: 40px; min-height: 40px; border-top: 1px solid var(--border); padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--secondary); }
+/* One height while working and idle, so the page above never moves when a job starts or ends. */
+.statusbar { height: 26px; min-height: 26px; border-top: 1px solid var(--border); padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--secondary); }
 .statusbar > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.statusbar button { min-height: 28px; padding: 3px 10px; font-size: 12px; }
+.statusbar button { height: 24px; min-height: 24px; padding: 0 10px; font-size: 11.5px; line-height: 1; white-space: nowrap; }
+.statusbar button:focus-visible { outline-offset: -2px; }
+.statusbar > .row { flex: none; flex-wrap: nowrap; white-space: nowrap; }
 .capability-notice { border: 1px solid hsl(from #5c5038 h s calc(var(--shade-flip-n) + var(--shade-sign) * l)); background: hsl(from #242119 h s calc(var(--shade-flip-n) + var(--shade-sign) * l)); padding: 12px 16px; margin-bottom: 22px; border-radius: 5px; }
 .capability-notice strong { color: hsl(from #e4d6b4 h s calc(var(--shade-flip-n) + var(--shade-sign) * l)); }
 .capability-notice p { font-size: 13px; margin-top: 4px; color: hsl(from #c4bca9 h s calc(var(--shade-flip-n) + var(--shade-sign) * l)); }
@@ -568,7 +584,7 @@ tr:hover td { background: var(--surface-secondary); }
 .statusbar-progress.failed .statusbar-progress-fill { background: linear-gradient(90deg, hsl(from #8a3a40 h s calc(var(--shade-flip-n) + var(--shade-sign) * l)), hsl(from #d65460 h s calc(var(--shade-flip-n) + var(--shade-sign) * l))); }
 @keyframes statusbar-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(360%); } }
 .statusbar-working > .statusbar-text { flex: 0 1 auto; max-width: 48%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
-.statusbar-idle { height: 26px; min-height: 26px; border-top-color: var(--border-subtle); color: var(--muted); font-size: 11.5px; }
+.statusbar-idle { border-top-color: var(--border-subtle); color: var(--muted); font-size: 11.5px; }
 .overview-identity { position: relative; display: grid; grid-template-columns: minmax(200px,1fr) minmax(230px,1.1fr) minmax(175px,.75fr); gap: 24px; padding: 20px; margin-bottom: 24px; background: var(--surface-secondary); border: 1px solid var(--border); border-radius: 6px; }
 .overview-identity > div { min-width: 0; }
 .hero-name { display: block; font-size: 19px; margin: 8px 0; }
@@ -772,8 +788,9 @@ button.storage-remove-selected:hover:not(:disabled), .studio-workspace button.st
 .setup-test-head .hint { margin: 0; }
 .setup-test-head > button { flex: none; }
 .setup-test .settings-check-summary { margin: 12px 0 8px; }
-.setup-test-steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
-.setup-test-steps li { display: grid; gap: 4px; font-size: 13.5px; }
+/* A long path in a step wraps inside it. */
+.setup-test-steps { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.setup-test-steps > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; font-size: 13.5px; }
 .setup-test-steps li.passed strong { color: var(--good-text); }
 .setup-test-steps li.failed strong { color: var(--problem-text); }
 .setup-test-steps li > span { color: var(--secondary); }

@@ -59,6 +59,12 @@ pub const FRAME_RATES: [u32; 4] = [30, 60, 120, 144];
 pub const HELPER_MISSING: &str = "The effect player is not installed with this copy of the app.";
 pub const HELPER_STOPPED: &str = "The effect player stopped unexpectedly.";
 pub const HELPER_STOPPED_AGAIN: &str = "The effect player stopped again.";
+/// The helper found a game file that no longer fits the packages' directories it read at its start
+/// (a game update); a new helper reads them anew.
+pub const GAME_FILES_CHANGED: &str = "The game's files changed while the preview was open, so the preview was started again.";
+pub const GAME_FILES_CHANGING: &str = "The game's files are changing, so the preview cannot read them yet. Try again when the game has finished updating.";
+/// The `code` with which the helper says so, in a refusal or before it exits.
+const CHANGED_CODE: &str = "gameFilesChanged";
 
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(30);
@@ -193,6 +199,8 @@ pub type EventSink = Arc<dyn Fn(Event) + Send + Sync>;
 pub struct Launch {
     pub exe: PathBuf,
     pub pak: String,
+    /// The identity of `pak` when the page's effects were read (`Source.archive_key`).
+    pub archive_key: String,
     /// Arguments after `serve --pak <pak>`.
     pub args: Vec<String>,
 }
@@ -382,6 +390,8 @@ struct Helper {
     pending: Arc<Mutex<HashMap<u64, mpsc::Sender<Value>>>>,
     next_id: u64,
     pak: String,
+    archive_key: String,
+    args: Vec<String>,
     driver: String,
     /// The view the helper has now.
     view: View,
@@ -390,6 +400,8 @@ struct Helper {
     threads: Vec<std::thread::JoinHandle<()>>,
     /// Set by the reader: an `error` status with `code: opengl` came.
     opengl: Arc<Mutex<Option<String>>>,
+    /// The helper said `CHANGED_CODE`: what it read at its start is out of date.
+    changed: Arc<AtomicBool>,
 }
 
 struct Current {
@@ -703,7 +715,7 @@ impl Shared {
             }
             Err(Failure::Gone(instance)) => {
                 // The helper stopped while loading: one restart, then this effect once more.
-                let recovered = self.recover(instance);
+                let recovered = self.recover(instance, true);
                 if !recovered {
                     return Ok(Answer::state(lock(&self.inner).state.clone()));
                 }
@@ -716,7 +728,7 @@ impl Shared {
                         return Ok(answer);
                     }
                     Err(Failure::Gone(instance)) => {
-                        self.recover(instance);
+                        self.recover(instance, true);
                         return Ok(Answer::state(lock(&self.inner).state.clone()));
                     }
                 }
@@ -853,7 +865,8 @@ impl Shared {
                 return Ok(Some(inner.state.clone()));
             }
             if let (Some(helper), Some(launch)) = (inner.helper.as_ref(), launch) {
-                if helper.pak == launch.pak {
+                // A helper keeps the directory of the archive it was started with.
+                if helper.pak == launch.pak && helper.archive_key == launch.archive_key {
                     return Ok(None);
                 }
             }
@@ -878,6 +891,7 @@ impl Shared {
         self.emit(Event::Starting);
         let view = lock(&self.inner).view.clone();
         let mut launch = launch.clone();
+        let args = launch.args.clone();
         launch.args.extend([
             "--size".into(),
             format!("{}x{}", view.width, view.height),
@@ -903,12 +917,14 @@ impl Shared {
         let instance = self.instances.fetch_add(1, Ordering::SeqCst) + 1;
         let pending: Arc<Mutex<HashMap<u64, mpsc::Sender<Value>>>> = Arc::new(Mutex::new(HashMap::new()));
         let opengl = Arc::new(Mutex::new(None));
+        let changed = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready_rx) = mpsc::channel::<Value>();
         let Process { stdin, mut stdout, stderr, control } = process;
         let weak: Weak<Shared> = Arc::downgrade(self);
         let reader = {
             let pending = pending.clone();
             let opengl = opengl.clone();
+            let changed = changed.clone();
             let weak = weak.clone();
             std::thread::Builder::new()
                 .name("effect-player-out".into())
@@ -936,6 +952,9 @@ impl Shared {
                                     if status["code"] == "opengl" {
                                         *lock(&opengl) = Some(status["message"].as_str().unwrap_or("OpenGL 4.6 is not available.").to_owned());
                                     }
+                                    if status["code"] == CHANGED_CODE {
+                                        changed.store(true, Ordering::SeqCst);
+                                    }
                                     let mut lines = lock(&shared.stderr);
                                     lines.push(format!("error status: {status}"));
                                 }
@@ -954,7 +973,7 @@ impl Shared {
                             let shared = shared.clone();
                             let _ = std::thread::Builder::new().name("effect-player-recover".into()).spawn(move || {
                                 let _work = lock(&shared.work);
-                                shared.recover(instance);
+                                shared.recover(instance, false);
                             });
                         }
                     }
@@ -981,7 +1000,7 @@ impl Shared {
                 })
                 .expect("thread")
         };
-        let mut helper = Helper { instance, stdin: Some(stdin), control, pending, next_id: 0, pak: launch.pak.clone(), driver: String::new(), view: View { fps: 30, ..view.clone() }, refused_fps: BTreeSet::new(), threads: vec![reader, drain], opengl };
+        let mut helper = Helper { instance, stdin: Some(stdin), control, pending, next_id: 0, pak: launch.pak.clone(), archive_key: launch.archive_key.clone(), args, driver: String::new(), view: View { fps: 30, ..view.clone() }, refused_fps: BTreeSet::new(), threads: vec![reader, drain], opengl, changed };
         let ready = ready_rx.recv_timeout(READY_TIMEOUT);
         match ready {
             Ok(status) => {
@@ -1017,7 +1036,7 @@ impl Shared {
                     self.emit(Event::Unavailable { reason: Unavailable::Opengl, message: message.clone() });
                     PlayerState::Unavailable { reason: Unavailable::Opengl, message }
                 } else {
-                    let message = format!("The effect player could not start{}.", code.map(|c| format!(" (exit code {c})")).unwrap_or_default());
+                    let message = if helper.changed.load(Ordering::SeqCst) { GAME_FILES_CHANGING.to_owned() } else { format!("The effect player could not start{}.", code.map(|c| format!(" (exit code {c})")).unwrap_or_default()) };
                     self.emit(Event::Failed { message: message.clone() });
                     PlayerState::Failed { message }
                 };
@@ -1027,14 +1046,17 @@ impl Shared {
         }
     }
 
-    /// The helper `instance` stopped unexpectedly: one restart per effect
+    /// The helper `instance` stopped unexpectedly, or what it read of the game is out of date
+    /// (`Helper.changed`; it still runs then and is stopped here): one restart per effect
     /// (playing the last effect again), else `failed`. Under the `work` lock.
+    /// `loads_next`: the caller loads an effect of its own next, so after a change of the game's
+    /// files the last one is not read again first.
     /// Returns whether a helper runs again.
-    fn recover(self: &Arc<Self>, instance: u64) -> bool {
-        let (launch_pak, restarts) = {
+    fn recover(self: &Arc<Self>, instance: u64, loads_next: bool) -> bool {
+        let (pak, archive_key, args, changed, restarts) = {
             let inner = lock(&self.inner);
             match inner.helper.as_ref() {
-                Some(h) if h.instance == instance => (h.pak.clone(), inner.restarts),
+                Some(h) if h.instance == instance => (h.pak.clone(), h.archive_key.clone(), h.args.clone(), h.changed.load(Ordering::SeqCst), inner.restarts),
                 // Already handled (or stopped on purpose).
                 _ => return inner.helper.is_some(),
             }
@@ -1045,7 +1067,7 @@ impl Shared {
         if let Some(mut helper) = helper {
             let deadline = Instant::now() + EXIT_GRACE;
             code = helper.control.try_wait();
-            while code.is_none() && Instant::now() < deadline {
+            while code.is_none() && !changed && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(20));
                 code = helper.control.try_wait();
             }
@@ -1063,24 +1085,33 @@ impl Shared {
             self.emit(Event::Unavailable { reason: Unavailable::Opengl, message });
             return false;
         }
-        if restarts >= 1 {
-            let message = HELPER_STOPPED_AGAIN.to_owned();
+        let failed = |message: &str| {
+            let message = message.to_owned();
             let mut inner = lock(&self.inner);
             inner.state = PlayerState::Failed { message: message.clone() };
             inner.current = None;
             drop(inner);
             self.emit(Event::Failed { message });
-            return false;
+            false
+        };
+        if restarts >= 1 {
+            return failed(if changed { GAME_FILES_CHANGING } else { HELPER_STOPPED_AGAIN });
         }
         lock(&self.inner).restarts += 1;
         let exe = self.last_exe();
         let Some(exe) = exe else { return false };
-        let launch = Launch { exe, pak: launch_pak, args: vec![] };
+        let launch = Launch { exe, pak, archive_key, args };
         match self.spawn(&launch) {
             Ok(Ok(())) => {}
+            // In the middle of an update a package may be missing altogether.
+            Ok(Err(PlayerState::Failed { .. })) if changed => return failed(GAME_FILES_CHANGING),
             _ => return false,
         }
-        self.emit(Event::Restarted { message: format!("{HELPER_STOPPED} It was started again{}.", code.map(|c| format!(" (exit code {c})")).unwrap_or_default()) });
+        let message = if changed { GAME_FILES_CHANGED.to_owned() } else { format!("{HELPER_STOPPED} It was started again{}.", code.map(|c| format!(" (exit code {c})")).unwrap_or_default()) };
+        self.emit(Event::Restarted { message });
+        if changed && loads_next {
+            return true;
+        }
         // Play the last effect again.
         let last = lock(&self.inner).last.clone();
         if let Some((target, files)) = last {
@@ -1158,7 +1189,8 @@ impl Shared {
         (have, (have != wanted).then(|| format!("This effect player cannot play at {wanted} frames per second here, so it plays at {have}.")))
     }
 
-    /// One command and its reply.
+    /// One command and its reply. A refusal because the game's files changed counts as `Gone`:
+    /// only a new helper can carry it out (`recover`).
     fn command(&self, mut command: Value, timeout: Duration) -> std::result::Result<Value, Failure> {
         let (rx, instance) = {
             let mut inner = lock(&self.inner);
@@ -1179,6 +1211,12 @@ impl Shared {
         };
         match rx.recv_timeout(timeout) {
             Ok(reply) if reply["ok"].as_bool() == Some(true) => Ok(reply),
+            Ok(reply) if reply["code"] == CHANGED_CODE => {
+                if let Some(helper) = lock(&self.inner).helper.as_ref().filter(|h| h.instance == instance) {
+                    helper.changed.store(true, Ordering::SeqCst);
+                }
+                Err(Failure::Gone(instance))
+            }
             Ok(reply) => Err(Failure::Refused(reply["error"].as_str().unwrap_or("The effect player refused the command.").to_owned(), reply)),
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 // A helper that does not answer is stopped (and handled as stopped).
@@ -1285,7 +1323,7 @@ impl Shared {
             }
             Err(Failure::Gone(instance)) => {
                 let _work = lock(&self.work);
-                self.recover(instance);
+                self.recover(instance, false);
                 answer.state = lock(&self.inner).state.clone();
             }
         }
@@ -1328,7 +1366,7 @@ impl Shared {
 enum Failure {
     /// `ok: false`: the helper's sentence.
     Refused(String, #[allow(dead_code)] Value),
-    /// The helper is gone (or never ran): its instance.
+    /// The helper is gone (or never ran), or has to go: its instance.
     Gone(u64),
 }
 
@@ -1360,17 +1398,20 @@ impl Application {
         let replacements = deadlock_components::service::effect_replacements(project)?;
         let exe = locate(&self.resource_directory());
         let settings = self.settings()?;
+        let folder = self.state_directory.join("effect-player");
+        // The helper's own copies of the game's files; it removes them itself, also those a crash left.
+        let copies = vec!["--cache".into(), folder.join("game-files").display().to_string()];
         Ok(Source {
             archive,
-            archive_key: key,
+            archive_key: key.clone(),
             model: project.original_model.clone(),
             catalog: Some(rows),
             user_files,
             rows: project.customization.effect_edits.clone().unwrap_or_default(),
             active: project.customization.active(),
             replacements,
-            launch: exe.map(|exe| Launch { exe, pak: settings.pak.clone(), args: vec![] }),
-            folder: self.state_directory.join("effect-player").join(format!("overlays-{}", std::process::id())),
+            launch: exe.map(|exe| Launch { exe, pak: settings.pak.clone(), archive_key: key, args: copies }),
+            folder: folder.join(format!("overlays-{}", std::process::id())),
         })
     }
     /// Extras → Effects: plays `target` with the page's current `edit` (saved or not).

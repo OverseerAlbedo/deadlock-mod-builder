@@ -8,7 +8,7 @@ in **Settings → Folders and tools**. New-user setup shows the same fields.
 
 ## Get the tools
 
-Open **Get programs and download links** at the top of the section. Each row
+Open **Get programs and download links** at the end of the section. Each row
 has a button that opens the publisher's page in your browser:
 
 | Tool | Button | What to do with it |
@@ -23,16 +23,18 @@ start)** for the Visual C++ runtime and WebView2.
 
 ## Fill in the paths
 
-1. Click **Detect tools**. The app looks in the usual places and fills in what
-   it finds.
+1. Click **Detect tools** at the top of the section. The app looks in the usual
+   places and fills in what it finds.
 2. If a tool is somewhere else, click **Search a folder…** and pick the folder,
    or use the field's **Browse…** button.
 3. Look at each field. A green check means the path is right. A red line says
    what is wrong. When the app knows the right path, it offers **Use …** to
    take it in one click, or **Fix all … marked paths** for every field at once.
-4. Click **Save settings** at the top right. Paths are used only after you save.
+4. Click **Save settings** in the bar at the bottom. Paths are used only after
+   you save.
 
-The fields:
+**Every build needs these** holds six of the fields; **Blender executable**
+stands below them, together with the model compiler and its test.
 
 - **Workspace folder**: where your projects are built. Detect tools fills in a
   good default.
@@ -40,7 +42,8 @@ The fields:
   right-click Deadlock → **Manage** → **Browse local files** to find it.
 - **Deadlock game archive**: the file `pak01_dir.vpk` inside `game\citadel`
   (not `pak01_000.vpk`).
-- **Blender executable**: `blender.exe`.
+- **Blender executable**: `blender.exe`. Needed to prepare Blender, FBX, glTF
+  and MMD models.
 - **Source 2 Viewer CLI**: `Source2Viewer-CLI.exe` (not `Source2Viewer.exe`).
 - **Community SDK**: the extracted Reduced CSDK 13 folder. The right folder
   holds `game` and `content` directly. The ZIP has a second folder of the same
@@ -50,7 +53,7 @@ The fields:
 
 ## Test my setup
 
-Click **Test my setup** under the fields. In about ten seconds it checks every
+Click **Test my setup** under **Model compiler**. In about ten seconds it checks every
 path, compiles one small test material and asks the model compiler which format
 it reads. Nothing is kept.
 
@@ -64,9 +67,9 @@ The sidebar's **Notifications** also say whether the test passed.
 
 ## Good to know
 
-- The entry **Folders and tools** in the Settings list shows how many paths need
+- The box **Folders and tools** at the top of Settings shows how many paths need
   fixing.
-- **Path check** at the bottom lists what the last **Check paths** found.
+- **Path check** below the fields lists what the last **Check paths** found.
 - Paths for older setups (Reduced CSDK 12 with a model toolset downloaded from
   Steam) are under **Settings → Advanced**. You do not need them with Reduced
   CSDK 13.

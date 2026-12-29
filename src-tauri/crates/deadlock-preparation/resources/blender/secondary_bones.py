@@ -4,6 +4,7 @@ import math
 import re
 import numpy as np
 from exact_bind import _local_matrix, _quaternion
+from refusals import Refused
 
 POLICY = 'preserve-source-physics-bones-v1'
 BINDING_POLICY = 'verified-rigid-body-bone-binding-v1'
@@ -33,7 +34,13 @@ CHEST_SHOULDER_SHARE = 0.5
 # or as several chains from one shared joint; the words WIDER_HINTS name moving
 # parts; and an unnamed breast pair may be a joint carrying several weighted bones,
 # while bones named as collarbones (COLLARBONE_HINTS) and unnamed pairs above such
-# a pair are never breasts. Same numbers as wider_detection.rs.
+# a pair are never breasts. A piece on a hand or foot is never a finger or toe
+# (digit_line): a bone of its line always named as one (DIGIT_HINTS: ASCII words
+# as whole name parts or, from five letters on, anywhere, the others anywhere;
+# PINYIN_DIGIT_HINTS ending name parts joined in a row), or an everyday word
+# (EVERYDAY_DIGIT_HINTS, PINYIN_EVERYDAY_DIGIT_HINTS) among fingers named the
+# same way (FINGER_NAME_HINTS), unless the line has a name of its own beside
+# those fingers (own_piece_name). Same numbers as wider_detection.rs.
 WIDER_DETECTION = True
 WIDER_HINTS = ('coat', 'sleeve')
 COLLARBONE_HINTS = ('clavicle', 'clav', 'collarbone', 'collar', '鎖骨', '锁骨')
@@ -43,6 +50,11 @@ LIMB_HANG_SHARE = 0.4
 LIMB_GAP = 0.1
 LIMB_TIP_GAP = 0.25
 EXTREMITY_DEGREES = 30.0
+DIGIT_HINTS = ('thumb', 'finger', 'pinky', 'pinkie', 'toe', 'toes', '指', '趾')
+PINYIN_DIGIT_HINTS = ('muzhi', 'shizhi', 'zhongzhi', 'wumingzhi', 'xiaozhi', 'shouzhi', 'jiaozhi')
+EVERYDAY_DIGIT_HINTS = ('index', 'middle', 'mid', 'ring', 'little')
+FINGER_NAME_HINTS = ('thumb', 'index', 'middle', 'mid', 'ring', 'pinky', 'pinkie', 'little')
+PINYIN_EVERYDAY_DIGIT_HINTS = ('zhi',)
 # The limb role a piece hangs from, and the two role joints whose line is that limb.
 LIMB_LINES = {role + side: (a + side, b + side) for side in ('_L', '_R') for role, a, b in (
     ('upperarm', 'upperarm', 'forearm'), ('forearm', 'forearm', 'hand'), ('hand', 'forearm', 'hand'),
@@ -236,6 +248,125 @@ def wider_named(name):
     anywhere in the name). Same as secondary_bones.rs wider_named."""
     n = name.lower()
     return any(h in n for h in WIDER_HINTS)
+
+
+def _ascii_lower(name):
+    return ''.join(chr(ord(c) + 32) if 'A' <= c <= 'Z' else c for c in name)
+
+
+def digit_words(name):
+    """The name parts the finger and toe rule reads: ASCII letters and digits
+    only (any other character separates), split on camel case, in lower case,
+    without trailing digits. Same as secondary_bones.rs digit_words."""
+    out, word, previous_lower = [], '', False
+    for c in name:
+        upper, lower, digit = 'A' <= c <= 'Z', 'a' <= c <= 'z', '0' <= c <= '9'
+        if not (upper or lower or digit):
+            if word:
+                out.append(word)
+            word, previous_lower = '', False
+            continue
+        if upper and previous_lower and word:
+            out.append(word)
+            word = ''
+        previous_lower = lower or digit
+        word += _ascii_lower(c)
+    if word:
+        out.append(word)
+    return [t for t in (t.rstrip('0123456789') for t in out) if t]
+
+
+def _digit_word(words, lower, hint):
+    """The ASCII word hint in a name: a whole name part, or from five letters on anywhere."""
+    return hint in words or (len(hint) >= 5 and hint in lower)
+
+
+def digit_named(name):
+    """Always named as a finger or a toe (DIGIT_HINTS, PINYIN_DIGIT_HINTS). Same
+    as secondary_bones.rs digit_named."""
+    words, lower = digit_words(name), _ascii_lower(name)
+    return (any(_digit_word(words, lower, h) if h.isascii() else h in name for h in DIGIT_HINTS)
+            or any(''.join(words[:j + 1]).endswith(h) for j in range(len(words)) for h in PINYIN_DIGIT_HINTS))
+
+
+def finger_words(name):
+    """The finger words (FINGER_NAME_HINTS) a name carries."""
+    words, lower = digit_words(name), _ascii_lower(name)
+    return {h for h in FINGER_NAME_HINTS if _digit_word(words, lower, h)}
+
+
+def zhi_named(name):
+    """A name part ends in the pinyin word PINYIN_EVERYDAY_DIGIT_HINTS."""
+    return any(w.endswith(h) for w in digit_words(name) for h in PINYIN_EVERYDAY_DIGIT_HINTS)
+
+
+def everyday_digit_named(name):
+    """Named with an everyday word that also names a finger
+    (EVERYDAY_DIGIT_HINTS, PINYIN_EVERYDAY_DIGIT_HINTS). Same as
+    secondary_bones.rs everyday_digit_named."""
+    return any(w in EVERYDAY_DIGIT_HINTS for w in finger_words(name)) or zhi_named(name)
+
+
+def finger_frame(name):
+    """The name parts of a bone named with finger words, without those words, in
+    order: what the names of one hand's fingers have in common (LeftHandRing1
+    and LeftHandIndex1: hand, left)."""
+    return sorted(w for w in digit_words(name) if not any(w == h or (len(h) >= 5 and h in w) for h in FINGER_NAME_HINTS))
+
+
+def own_piece_name(line, off):
+    """Whether a line with everyday finger words is a piece with a name of its
+    own after all: line are the names of its bones, off those of the other bones
+    below the hand or foot. Every bone of the line with a finger word also has a
+    name part (three letters or more: Ring_Chain, Middle_Tie) that no bone named
+    after another finger has; and either the hand has no fingers by name (no
+    digit_named bone, no two different finger words in names alike but for
+    them), or each everyday word of the line already names one of the hand's
+    fingers: another bone carries it in a name like that of a different finger
+    (finger_frame). Same as secondary_bones.rs own_piece_name."""
+    own = [(finger_words(n), finger_frame(n)) for n in line if finger_words(n)]
+    others = [(finger_words(n), finger_frame(n)) for n in off if finger_words(n)]
+    line_words = set().union(*(words for words, _ in own))
+    taken = {part for words, frame in others if words - line_words for part in frame}
+    if not all(any(len(part) >= 3 and part not in taken for part in frame) for _, frame in own):
+        return False
+    # The finger words of the bones named like a bone of a different finger.
+    fingers = {w for words, frame in others if any(like == frame and more - words for more, like in others) for w in words}
+    if not fingers and not any(digit_named(n) for n in off):
+        return True
+    return line_words <= fingers
+
+
+def digit_line(chain, branch, extremity, children):
+    """Whether the main line chain of the piece branch hanging from the hand or
+    foot extremity is a finger or toe: a bone of the line is named as one
+    (digit_named); or the line carries an everyday finger word
+    (EVERYDAY_DIGIT_HINTS) and another bone below the hand or foot, off the
+    line, carries a finger word the line does not (FINGER_NAME_HINTS), unless
+    the line has a name of its own (own_piece_name); or a name part of the line ends in zhi (PINYIN_EVERYDAY_DIGIT_HINTS) and a bone
+    below the hand or foot outside the piece has such a part too. Same as
+    secondary_bones.rs digit_line."""
+    if any(digit_named(b['name']) for b in chain):
+        return True
+    line_words = set().union(*(finger_words(b['name']) for b in chain))
+    everyday = any(w in EVERYDAY_DIGIT_HINTS for w in line_words)
+    zhi = any(zhi_named(b['name']) for b in chain)
+    if not everyday and not zhi:
+        return False
+    line, piece = {b['name'] for b in chain}, set(branch)
+    # Every bone below the hand or foot.
+    below, seen, following, at = [], {extremity}, list(children.get(extremity, [])), 0
+    while at < len(following):
+        name = following[at]
+        at += 1
+        if name in seen:
+            continue
+        seen.add(name)
+        below.append(name)
+        following.extend(children.get(name, []))
+    off = [n for n in below if n not in line]
+    return ((everyday and any(finger_words(n) - line_words for n in off) and not own_piece_name(line, off))
+            or (zhi and any(n not in piece and zhi_named(n) for n in below)))
 
 
 def collarbone_named(name):
@@ -712,7 +843,7 @@ def hanging_line(name, byname, children, roles, torso, split=True):
     return None
 
 
-def limb_piece(chain, branch, limb, byname, source_roles):
+def limb_piece(chain, branch, limb, byname, children, source_roles):
     """A piece hanging from the limb role limb (wider detection) hangs and stands
     clear of the limb: the end of its main line (chain) lies below its root by at
     least LIMB_HANG_SHARE of the line's length; every bone of the line after the
@@ -721,8 +852,9 @@ def limb_piece(chain, branch, limb, byname, source_roles):
     LIMB_GAP limb lengths of one of its joints, so twist and helper bones along
     the limb never count (not as the root of a piece either, unless it sits at
     one of the limb's joints); from a hand or foot it leaves the limb's direction by at least
-    EXTREMITY_DEGREES (never fingers or toes); and no bone of its branch belongs to
-    a gun. Same as secondary_bones.rs limb_piece."""
+    EXTREMITY_DEGREES and its line is no finger or toe (digit_line: a thumb
+    leaves the hand's direction too); and no bone of its branch belongs to a
+    gun. Same as secondary_bones.rs limb_piece."""
     first, second = (byname.get(source_roles.get(r)) for r in LIMB_LINES[limb])
     if first is None or second is None:
         return False
@@ -750,6 +882,9 @@ def limb_piece(chain, branch, limb, byname, source_roles):
     if off(positions[0]) < LIMB_GAP and LIMB_GAP < along(positions[0]) < 1 - LIMB_GAP:
         return False
     if limb.startswith(('hand_', 'foot_')):
+        extremity = source_roles.get(limb)
+        if extremity is None or digit_line(chain, branch, extremity, children):
+            return False
         d = [positions[-1][k] - positions[0][k] for k in range(3)]
         n = math.sqrt(sum(v*v for v in d))
         if n <= 1e-9 or math.degrees(math.acos(max(-1., min(1., sum(d[k]*unit[k] for k in range(3))/n)))) < EXTREMITY_DEGREES:
@@ -792,7 +927,7 @@ def hanging_chain(bone, byname, children, weighted, source_roles, wider=False):
                 and not any(n in roles for n in branch)
                 and distance(chain[0]['position'], chain[-1]['position']) >= 0.25*torso):
             return False
-        return limb is None or limb_piece(chain, branch, limb, byname, source_roles)
+        return limb is None or limb_piece(chain, branch, limb, byname, children, source_roles)
     chain, cursor = [bone], bone['name']
     while children.get(cursor):
         following = children[cursor]
@@ -1105,7 +1240,7 @@ def selection(options, bones, weighted, source_roles, target_roles, target, gun=
     choices = {g['root']: g for g in physics_groups(bones, weighted, source_roles, target_roles, breasts, butts,
                                                      CHEST_ANCHOR if chest_anchor is None else chest_anchor, wider, fans)}
     if any(root not in choices for root in roots):
-        raise ValueError('Some saved moving parts are no longer found in your model. On the Moving parts tab, press Use the detected groups (or Load and check only if you changed the model file).')
+        raise Refused('Some saved moving parts are no longer found in your model. On the Moving parts tab, press Use the detected groups (or Load and check only if you changed the model file).')
     groups = [choices[n] for n in sorted(roots)]
     # Each fitted gun carries its own charms (a copied gun's charms stay on the original gun).
     for hand in gun_hands(gun):
@@ -1127,14 +1262,14 @@ def selection(options, bones, weighted, source_roles, target_roles, target, gun=
     exported = exported_names(names)
     for name, output in exported.items():
         if output in target_names or len(output.encode('utf-8')) > 63 or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in output):
-            raise ValueError('A preserved physics bone has a conflicting or unsupported name: ' + name)
+            raise Refused('A preserved physics bone has a conflicting or unsupported name: ' + name)
     seen = {}
     for output in [b['name'] for b in target] + [exported[n] for n in sorted(exported)]:
         first = seen.setdefault(compiler_spelling(output), output)
         if first != output:
             # Named as the model names them: without the prefix of kept bones.
             shown = lambda name: name[len(PREFIX):] if name.startswith(PREFIX) else name
-            raise ValueError('Bones ' + shown(first) + ' and ' + shown(output) + ' would get the same name in the compiled model: '
+            raise Refused('Bones ' + shown(first) + ' and ' + shown(output) + ' would get the same name in the compiled model: '
                              'the model compiler writes every character other than A–Z, 0–9 and _ as _, so both become '
                              + compiler_spelling(shown(output)) + '. Open Prepare model and click Prepare model again so the '
                              'app gives them distinct names, or rename one of them in Blender.')

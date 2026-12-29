@@ -12,7 +12,7 @@ import { resetSessionView } from "./EffectPlayer";
 import { effectTrees, previewAll } from "./effectFixtures";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
 
-// The "Also used by" line of an effect: the backend's note as it comes, then the page's own
+// The "Also used by" line of an effect: who else uses it, then the page's own
 // sentence, read as two sentences in either language.
 const native = vi.hoisted(() => ({
   validateAssetPath: vi.fn(), previewExtra: vi.fn(), discoverExtras: vi.fn(), effectTrees: vi.fn(), effectPreview: vi.fn(), cancel: vi.fn(),
@@ -29,7 +29,7 @@ function Harness() {
   const [p, set] = useState(structuredClone(initial));
   return <ExtrasWorkspace project={p} update={set} disabled={false} catalog={catalog} fail={vi.fn()} reviewBuild={vi.fn()} discover={async () => undefined} />;
 }
-const noteLine = () => within(screen.getByRole("region", { name: /^(已选中的特效|Selected effect)$/ })).getByText(/^Also used by: /);
+const noteLine = () => within(screen.getByRole("region", { name: /^(已选中的特效|Selected effect)$/ })).getByText(/^(Also used by: |也被以下内容使用：)/);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -51,12 +51,12 @@ afterEach(async () => {
 });
 
 describe("Effects → the Also used by line", () => {
-  it("ends the backend's note with a full stop before the page's sentence, in Chinese and in English", async () => {
+  it("ends the list of users with a full stop before the page's sentence, in Chinese and in English", async () => {
     await act(() => setLanguage("zh-CN"));
     render(<Harness />);
     fireEvent.click(screen.getByRole("tab", { name: /^特效/ }));
     await screen.findByRole("option", { name: /Explode/ });
-    expect(noteLine().textContent).toBe("Also used by: Another ability (Other hero). 你的更改在那里也会显示。");
+    expect(noteLine().textContent).toBe("也被以下内容使用：Another ability（Other hero）。你的更改在那里也会显示。");
     await act(() => setLanguage("en"));
     expect(noteLine().textContent).toBe("Also used by: Another ability (Other hero). Your change shows there too.");
   });

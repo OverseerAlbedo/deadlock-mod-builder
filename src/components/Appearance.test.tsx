@@ -5,6 +5,7 @@ import type { AppearanceMaterial, Project } from '../models';
 import type { PreviewScene } from '../preview/packet';
 import { reviewedProject } from '../build/testFixtures';
 import { revealSection } from './workflowNavigation';
+import { StudioModeProvider } from '../studio/Explanations';
 import { addSurface, colorsEdits, freeRows, removeSurface, setSurface } from './surfaceRows';
 
 const probe = vi.hoisted(() => ({mounts: 0, props: null as Record<string, unknown> | null}));
@@ -41,7 +42,8 @@ describe('Appearance & weapons in the studio frame', () => {
   it('has four tabs and the four top-bar menus, and keeps the one 3D view mounted across tabs', async () => {
     render(<Page project={base} preview={scene()}/>);
     await screen.findByTestId('viewport');
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Materials 2 to review', 'Face nothing to set', 'Gun as in the model', 'Accessories & props none']);
+    // The boxes in the page's order, each with its state word and (hidden from screen readers) its mark.
+    expect(within(screen.getByRole('tablist', {name: 'Appearance & weapons sections'})).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Materials 2 to review!', 'Gun as in the model—', 'Face nothing to set—', 'Accessories & props none—']);
     for (const name of ['Model', 'Mesh options', 'Texture folder', 'Saved inputs']) expect(screen.getByRole('button', {name})).toHaveAttribute('aria-expanded', 'false');
     for (const name of [/^Face/, /^Gun/, /^Accessories/, /^Materials/, /^Gun/]) fireEvent.click(screen.getByRole('tab', {name}));
     expect(probe.mounts).toBe(1);
@@ -65,6 +67,20 @@ describe('Appearance & weapons in the studio frame', () => {
     fireEvent.click(screen.getByRole('tab', {name: /^Materials/}));
     expect(screen.getByTestId('viewport')).toBeInTheDocument();
     expect(probe.mounts).toBe(1);
+  });
+  it('names what a prepared model holds in the Gun box, never an empty line', async () => {
+    const gunBox = async (weapon?: object, mode?: string) => {
+      const view = render(<Page project={{...base, preparation_report: 'C:\\w\\report.json', preparation_options: weapon ? {weapon} : {}, ...(mode ? {model_input_mode: mode} : {})} as Project} preview={scene()} weapons={<div/>}/>);
+      await screen.findByTestId('viewport');
+      const text = within(screen.getByRole('tablist', {name: 'Appearance & weapons sections'})).getByRole('tab', {name: /^Gun/}).textContent;
+      view.unmount();
+      return text;
+    };
+    expect(await gunBox({enabled: true, action: 'replace'})).toBe('Gun your gun●');
+    // As the gun panel reads the choice: no action, or a choice turned off, keeps both guns; a gun model replaces.
+    for (const weapon of [{enabled: true, action: 'keep'}, {enabled: true}, {enabled: false, action: 'replace'}]) expect(await gunBox(weapon)).toBe('Gun both guns●');
+    expect(await gunBox(undefined, 'weapon')).toBe('Gun your gun●');
+    for (const weapon of [{enabled: true, action: 'remove'}, undefined]) expect(await gunBox(weapon)).toBe('Gun as in the model—');
   });
   it('shows how to choose a model openly before one is chosen', () => {
     const choose = vi.fn();
@@ -127,6 +143,8 @@ describe('Surface changes on the Materials tab', () => {
     render(<Page project={project([colored])} changes={changes}/>);
     fireEvent.click(screen.getByRole('button', {name: /outfit\.vmat/}));
     expect(changes).not.toHaveBeenCalled();
+    // Changes on top is the inspector's third small box.
+    fireEvent.click(screen.getByRole('tab', {name: /^Changes on top/}));
     // The colour is shown, not edited here; the button opens Extras → Colors.
     expect(screen.getByText('Tint · Hue +20° · 1 color range')).toBeInTheDocument();
     expect(screen.queryByLabelText(/Adjust colors/)).toBeNull();
@@ -143,7 +161,8 @@ describe('Surface changes on the Materials tab', () => {
     saved = changes.mock.lastCall![0] as Project;
     const {roughness: _, ...withoutRoughness} = colored;
     expect(rows(saved)).toEqual([{...withoutRoughness, opacity: 1, emission: 3}]);
-    // The material's own roughness is a different value, saved on the material.
+    // The material's own roughness is a different value, saved on the material (under the Surface box).
+    fireEvent.click(screen.getByRole('tab', {name: /^Surface/}));
     fireEvent.click(screen.getByRole('checkbox', {name: 'Override roughness'}));
     saved = changes.mock.lastCall![0] as Project;
     expect(saved.materials[a].roughness).toBe(.5);
@@ -153,6 +172,7 @@ describe('Surface changes on the Materials tab', () => {
     const changes = vi.fn();
     render(<Page project={project([])} changes={changes}/>);
     fireEvent.click(screen.getByRole('button', {name: /legs\.vmat/}));
+    fireEvent.click(screen.getByRole('tab', {name: /^Changes on top/}));
     fireEvent.click(screen.getByRole('checkbox', {name: 'Change metalness'}));
     expect(rows(changes.mock.lastCall![0] as Project)).toEqual([{enabled: true, target: c, metalness: 0}]);
     fireEvent.click(screen.getByRole('checkbox', {name: 'Change metalness'}));
@@ -162,6 +182,7 @@ describe('Surface changes on the Materials tab', () => {
     const openColors = vi.fn(), changes = vi.fn();
     render(<Page project={project([colored])} changes={changes} openColors={openColors}/>);
     fireEvent.click(screen.getByRole('button', {name: /outfit\.vmat/}));
+    fireEvent.click(screen.getByRole('tab', {name: /^Changes on top/}));
     fireEvent.click(screen.getByRole('button', {name: 'Edit color in Extras → Colors'}));
     expect(openColors).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole('checkbox', {name: 'Include surface changes'}));
@@ -201,6 +222,37 @@ describe('Surface changes on the Materials tab', () => {
     expect(rows(changes.mock.lastCall![0] as Project)).toEqual([colored, {enabled: true, target: ''}]);
     fireEvent.change(within(screen.getByRole('region', {name: 'Other saved surface changes'})).getByLabelText('Material 2'), {target: {value: b}});
     expect(rows(changes.mock.lastCall![0] as Project)).toEqual([colored, {enabled: true, target: b}]);
+  });
+  it('shows the inspector in three small boxes, all kept mounted, and a kept source material without Images', () => {
+    render(<Page project={{...base, materials: {...base.materials, [c]: {mode: 'keep', confirmed: false}}}}/>);
+    // Opens on the first material to review (hair.vmat): Images is open, the other two parts are there but hidden.
+    const parts = () => within(screen.getByRole('tablist', {name: 'Material settings'})).getAllByRole('tab');
+    expect(parts().map(tab => tab.querySelector('.studio-place-title')!.textContent)).toEqual(['Images', 'Surface', 'Changes on top']);
+    expect(parts()[0]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('0 of 7 set')).toBeInTheDocument();
+    expect(screen.getByLabelText('Surface preset')).not.toBeVisible();
+    fireEvent.keyDown(parts()[0], {key: 'ArrowRight'});
+    expect(screen.getByLabelText('Surface preset')).toBeVisible();
+    // The review tick and the walk stay under every part.
+    expect(screen.getByRole('checkbox', {name: 'I have reviewed this material choice'})).toBeVisible();
+    // A kept source VMAT has no images: its Surface part opens.
+    fireEvent.click(screen.getByRole('button', {name: /legs\.vmat/}));
+    expect(parts().map(tab => tab.querySelector('.studio-place-title')!.textContent)).toEqual(['Surface', 'Changes on top']);
+    expect(screen.getByLabelText('Material handling')).toBeVisible();
+  });
+  it('folds the explanations behind a "?" in Short and keeps the notes', () => {
+    localStorage.setItem('dmb.explanations', 'short');
+    try {
+      render(<StudioModeProvider expert><Page project={{...base, materials: {...base.materials, [c]: {mode: 'generate', confirmed: false, ambiguous: ['color'], candidates: {color: ['x.png', 'y.png']}, textures: {}}}}}/></StudioModeProvider>);
+      expect(screen.getByRole('radio', {name: 'Short'})).toHaveAttribute('aria-checked', 'true');
+      expect(screen.queryByText(/Analyze materials recovers image links/)).toBeNull();
+      // A line that holds a note (a material still needs a choice) is never folded.
+      expect(screen.getByText(/1 material still needs a choice between multiple images/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('tab', {name: /^Accessories/}));
+      expect(screen.queryByText(/uses a separate project so it keeps its own skeleton/)).toBeNull();
+      fireEvent.click(screen.getByRole('radio', {name: 'Full'}));
+      expect(screen.getByText(/uses a separate project so it keeps its own skeleton/)).toBeVisible();
+    } finally { localStorage.setItem('dmb.explanations', 'full'); }
   });
   it('row helpers keep every other key', () => {
     const saved = project([colored]);

@@ -9,19 +9,26 @@ import type { ClipGroup } from '../components/AssetCatalog';
 import type { PreviewScene } from '../preview/packet';
 import { AssetRows } from '../components/CustomizationPages';
 import { changeCustomization } from '../components/customization';
-import { StudioFrame, StudioTopBar } from '../studio/Studio';
+import { StudioActionBar, StudioFrame, StudioPageHead } from '../studio/Studio';
+import { Explanations } from '../studio/Explanations';
 import { StudioBarMenuButton, StudioBarMenuPanel, useStudioBarMenus } from '../studio/StudioBarMenu';
 import { StudioOptionCards } from '../studio/StudioChoices';
+import { useConfirmBox } from '../extras/confirmBox';
 import { ClipList, type ListFilter } from './ClipList';
 import type { Operate } from './MakeClip';
 import { takenOf, withoutTaken } from './takenRows';
 import { isAnimationFile, withoutMade } from './madeRows';
+import { isCalled, useAskedRow } from '../askedRow';
+import { OpenSettings } from '../components/OpenSettings';
+import { useGoneFiles } from '../extras/goneFiles';
 import { clipState, leftOffMenu, motionList } from './motionCatalog';
+import { stopLine } from './stopLine';
 import { useClipEditor, useMotionCatalog } from './useClipEditor';
 import './motion.css';
 
 export interface MotionPageProps {
   project: Project; update: (project: Project) => void; disabled: boolean; fail: (title: string, error: unknown) => void;
+  /** `disabled` only because the hero's assets are being read (see `useClipEditor`). */reading?: boolean;
   /** A game archive is set in Settings (the list can be read). */canDiscover?: boolean;
   /** The prepared character's preview, and how to load it (Show my character). */
   preview?: PreviewScene | null; load?: () => void; autoLoad?: () => Promise<boolean>; previewCurrent?: boolean;
@@ -73,7 +80,9 @@ export function MotionPage(props: MotionPageProps) {
   const rows = useMemo(() => project.customization.animations ?? [], [project.customization.animations]);
   // The list's own read: once per project and hero when the page is opened. It takes no operation
   // lease, so it also runs while a build, Analyze or asset load is going on.
-  const {catalog, error: listError, discovering, discover, listKey} = useMotionCatalog(project, canDiscover);
+  // With no hero chosen there is no list to read: the page says to choose one, as Select screen does.
+  const noHero = !project.original_model;
+  const {catalog, error: listError, cause: listCause, discovering, discover, listKey} = useMotionCatalog(project, canDiscover && !noHero);
   const list = useMemo(() => motionList(catalog, rows), [catalog, rows]);
   /** Clips of the hero's menu screens: listed on the Select screen page, not here. */
   const menuClips = catalog?.animations.filter(entry => entry.menu_screen && !leftOffMenu(entry, rows)).length ?? 0;
@@ -94,8 +103,15 @@ export function MotionPage(props: MotionPageProps) {
   // only after that click (its render's effects still pending), must not put the old group back.
   const pickGroup = (next: ClipGroup) => { opened.current = listKey; setGroup(next); };
   const pickClip = (target: string) => { opened.current = listKey; setChosen(target); };
+  // A failure's help leads to the animation its message names.
+  useAskedRow(catalog ? 'Animation' : null, '.clip-row.selected', name => {
+    const found = [...list.items, ...list.folded].find(i => isCalled(i.row, -1, name));
+    if (!found) return false;
+    setQuery(''); setFilter('all'); pickGroup(found.entry.group); pickClip(found.entry.target);
+    return true;
+  });
   const menus = useStudioBarMenus<'graph'>('motion');
-  const [confirming, setConfirming] = useState(false);
+  const confirm = useConfirmBox();
   const change = (next: ResourceReplacement[], activate = true) => update(changeCustomization(project, {animations: next}, activate));
   // This page's rows: the menu-screen clips' rows belong to the Select screen page, so the badge,
   // Switch all off and Remove all leave them alone (with the list not loaded, every row is this page's).
@@ -104,16 +120,19 @@ export function MotionPage(props: MotionPageProps) {
   const ownRows = rows.filter(ours);
   // "Switch all replacements off": the old "Preserve original animations" choice, exactly.
   const switchOff = () => update({...changeCustomization(project, {animations: rows.map(row => ours(row) ? {...row, enabled: false} : row)}, false), animation_policy: 'preserve'});
-  const removeAll = () => { setConfirming(false); change(rows.filter(row => !ours(row)), false); };
+  const removeAll = () => { confirm.setOpen(false); change(rows.filter(row => !ours(row)), false); };
   const active = ownRows.filter(row => row.enabled !== false && (row.source || takenOf(row)) && row.target);
   const replacedCount = project.customization.enabled ? active.length : 0;
   // The hero's name as the game has it; only shown (also inside the other hero panel's sentences).
   const hero = shownHero(project.hero_name) || project.original_model.split('/').pop()?.replace(/\.vmdl(_c)?$/, '') || t('The hero');
   // The selected clip, edited the shared way (fit, player, card and the three ways).
+  useGoneFiles(rows.map(row => row.source));
   const editor = useClipEditor({...props, item, catalog, heroName: hero, nothingReplaced: !replacedCount});
   const {fits} = editor;
   const notFitting = list.items.filter(i => clipState(project, i, fits) === 'does_not_fit').length;
-  const status = [hero, catalog ? tp(list.items.filter(i => i.entry.graph_named).length, {one: '{count} animation clips from your game', other: '{count} animation clips from your game'}) : discovering ? t('loading the animation list…') : null, notFitting ? tp(notFitting, {one: '{count} does not fit', other: '{count} does not fit'}) : null].filter(Boolean).join(' · ');
+  const stops = stopLine(project, list.items, fits);
+  const clipCount = catalog ? tp(list.items.filter(i => i.entry.graph_named).length, {one: '{count} animation clips from your game', other: '{count} animation clips from your game'}) : null;
+  const status = [noHero ? null : hero, catalog ? tp(list.items.filter(i => i.entry.graph_named).length, {one: '{count} animation clips from your game', other: '{count} animation clips from your game'}) : discovering ? t('loading the animation list…') : null, notFitting ? tp(notFitting, {one: '{count} does not fit', other: '{count} does not fit'}) : null].filter(Boolean).join(' · ');
   const policyNote = project.animation_policy !== 'preserve' ? <p className="clip-policy-note" role="note">{t('Advanced policy active: legacy animation references are disabled.')}</p> : null;
   const panel = menus.open === 'graph'
     ? <StudioBarMenuPanel base="motion" id="graph" title={t('Animation graph handling')} onClose={() => menus.close('graph')} className="motion-graph-panel">
@@ -124,34 +143,43 @@ export function MotionPage(props: MotionPageProps) {
       </div>
       {policyNote}
     </StudioBarMenuPanel>
-    : confirming ? <div className="motion-confirm" role="alertdialog" aria-label={t('Remove all replacements')}>
+    : confirm.open ? <div className="motion-confirm" role="alertdialog" tabIndex={-1} aria-label={t('Remove all replacements')} onKeyDown={confirm.onKeyDown}>
       <p>{ownRows.length === 1
-        ? <T text="<strong>Remove all {count} saved clip replacement?</strong> The hero plays the game’s own clips again; your files stay where they are." values={{count: ownRows.length}}/>
+        ? <T text="<strong>Remove your saved clip replacement?</strong> The hero plays the game’s own clip again; your files stay where they are."/>
         : <T text="<strong>Remove all {count} saved clip replacements?</strong> The hero plays the game’s own clips again; your files stay where they are." values={{count: ownRows.length}}/>}</p>
-      <button type="button" className="motion-danger" disabled={disabled} onClick={removeAll}>{t('Remove all')}</button>
-      <button type="button" className="tertiary" onClick={() => setConfirming(false)}>{t('Cancel')}</button>
+      <button type="button" className="studio-action-box motion-danger" disabled={disabled} onClick={removeAll}>{t('Remove all')}</button>
+      <button type="button" className="studio-action-box" autoFocus onClick={confirm.cancel}>{t('Cancel')}</button>
     </div> : null;
-  const listStatus = catalog ? null
+  const listStatus = noHero ? <p className="hint">{t('Choose the hero your mod replaces in Character & model first.')}</p>
+    : catalog ? null
     : discovering ? <p className="hint" role="status">{t('Loading the hero’s animations…')}</p>
-      : <div className="clip-list-empty" role="status"><p className="hint">{!canDiscover ? t('Choose the game’s pak01_dir.vpk in Settings to see the hero’s animations.') : listError ? t('The hero’s animation list could not be read: {reason}', {reason: listError}) : t('The hero’s animation list is not loaded.')}</p>{canDiscover && <button type="button" onClick={discover}>{listError ? t('Try again') : t('Load the animation list')}</button>}</div>;
-  return <StudioFrame label={t('Motion')} className="motion-page">
-    <h1 className="sr-only">{t('Motion')}</h1>
-    <StudioTopBar title={t('Motion')} badge={replacedCount ? tp(replacedCount, {one: '{count} clip replaced', other: '{count} clips replaced'}) : t('Original movement')} badgeTone={replacedCount ? undefined : 'ok'} status={status} below={panel}>
-      <StudioBarMenuButton base="motion" id="graph" open={menus.open === 'graph'} onToggle={() => { setConfirming(false); menus.toggle('graph'); }} label={t('Animation graph handling')} tone={project.animation_policy !== 'preserve' ? 'attention' : undefined}/>
-      {active.length > 0 && <button type="button" disabled={disabled} onClick={switchOff}>{t('Switch all replacements off')}</button>}
-      <button type="button" className="tertiary" disabled={disabled || !ownRows.length} onClick={() => { menus.setOpen(null); setConfirming(true); }}>{t('Remove all replacements…')}</button>
-    </StudioTopBar>
+      : <div className="clip-list-empty" role="status"><p className="hint">{!canDiscover ? t('Choose the game’s pak01_dir.vpk in Settings to see the hero’s animations.') : listError ? t('The hero’s animation list could not be read: {reason}', {reason: listError}) : t('The hero’s animation list is not loaded.')}</p>{canDiscover && <span className="again-or-settings"><button type="button" onClick={discover}>{listError ? t('Try again') : t('Load the animation list')}</button><OpenSettings error={listCause}/></span>}</div>;
+  const badge = replacedCount ? tp(replacedCount, {one: '{count} clip replaced', other: '{count} clips replaced'}) : t('Original movement');
+  return <StudioFrame label={t('Motion')} className="motion-page motion-studio">
+    <StudioPageHead cardWide sideTogether title={t('Motion')} hero={noHero ? undefined : hero}
+      text={<><span className={`studio-badge ${replacedCount ? '' : 'ok'}`}>{badge}</span> <span className="motion-head-status">{status}</span></>}
+      card={<div className="motion-head-tools">
+        <StudioBarMenuButton base="motion" id="graph" open={menus.open === 'graph'} onToggle={() => { confirm.setOpen(false); menus.toggle('graph'); }} label={t('Animation graph handling')} tone={project.animation_policy !== 'preserve' ? 'attention' : undefined}/>
+        {active.length > 0 && <button type="button" className="studio-action-box" disabled={disabled} onClick={switchOff}>{t('Switch all replacements off')}</button>}
+        <button type="button" ref={confirm.opener} className="studio-action-box" disabled={disabled || !ownRows.length} onClick={() => { menus.setOpen(null); confirm.setOpen(true); }}>{t('Remove all replacements…')}</button>
+      </div>}
+      explanations={<Explanations/>}/>
+    {panel && <div className="motion-head-below">{panel}</div>}
     {menus.open !== 'graph' && policyNote}
     {!project.customization.enabled && rows.length > 0 && <p className="hint motion-inactive">{t('Saved replacements are inactive while project customization is off. Enable it in Extras to include them.')}</p>}
+    {/* The menu screens' note: a strip across the page under its head. */}
+    {menuClips > 0 ? <p className="motion-elsewhere" role="note">{tp(menuClips, {one: 'The {count} animation of the hero’s menu screens is on the Select screen page.', other: 'The {count} animations of the hero’s menu screens (the hero selection screen and the shop) are on the Select screen page.'})}{openSelectScreen && <> <button type="button" className="studio-action-box compact" onClick={openSelectScreen}>{t('Open Select screen')}</button></>}</p> : null}
     <div className="motion-grid">
-      <ClipList project={project} items={list.items} folded={list.folded} fits={fits} selected={item?.entry.target ?? ''} select={pickClip} group={group} setGroup={pickGroup} filter={filter} setFilter={setFilter} query={query} setQuery={setQuery} status={listStatus}
-        note={menuClips > 0 ? <p className="motion-elsewhere" role="note">{tp(menuClips, {one: 'The {count} animation of the hero’s menu screens is on the Select screen page.', other: 'The {count} animations of the hero’s menu screens (the hero selection screen and the shop) are on the Select screen page.'})}{openSelectScreen && <> <button type="button" className="tertiary compact" onClick={openSelectScreen}>{t('Open Select screen')}</button></>}</p> : null}/>
+      <ClipList project={project} items={list.items} folded={list.folded} fits={fits} selected={item?.entry.target ?? ''} select={pickClip} group={group} setGroup={pickGroup} filter={filter} setFilter={setFilter} query={query} setQuery={setQuery} status={listStatus}/>
       <div className="motion-view-slot">{editor.player}</div>
       {editor.card}
     </div>
-    {list.others.length > 0 && <div className="motion-other-rows">
+    {list.others.length > 0 && <div id="motion-other-rows" className="motion-other-rows">
       <AssetRows kind="animations" only={list.others} title={t('Other saved rows')} project={project} update={next => update(withMadeSources(next))} disabled={disabled} fail={fail} catalog={catalog} discover={discover}/>
       <p className="hint">{sentences(t('Saved rows the list cannot show: a draft without a file or clip, a clip this hero does not have, or a second row for the same clip.'), !catalog ? t('The list is not loaded, so every saved row is here.') : '')}</p>
     </div>}
+    <StudioActionBar atFoot tone={stops ? 'attention' : replacedCount ? 'changed' : 'ok'} title={[badge, clipCount].filter(Boolean).join(' · ')} text={stops}>
+      {props.next && <button type="button" className="primary" onClick={props.next}>{t('Open Build & install')}</button>}
+    </StudioActionBar>
   </StudioFrame>;
 }

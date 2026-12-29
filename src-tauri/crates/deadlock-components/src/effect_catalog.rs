@@ -99,7 +99,7 @@ impl Names {
         let mut names = Self::default();
         let Some(folder) = archive.parent() else { return names };
         for file in NAME_FILES {
-            if let Ok(text) = std::fs::read_to_string(folder.join("resource").join("localization").join(file)) {
+            if let Ok(text) = crate::unread::read_to_string(&folder.join("resource").join("localization").join(file)) {
                 names.add_text(&text);
             }
         }
@@ -701,6 +701,8 @@ pub struct GameIndex {
     pub names: Names,
     pub children: ChildIndex,
     pub load_ms: f64,
+    /// How many of the game's files could not be read (`unread`): such an index is not kept.
+    pub unread: usize,
 }
 /// The archive's identity: its path, size and modification time.
 pub fn archive_key(archive: &Vpk) -> String {
@@ -711,18 +713,22 @@ pub fn archive_key(archive: &Vpk) -> String {
 }
 static GAME: Mutex<Option<Arc<GameIndex>>> = Mutex::new(None);
 /// The game index of `archive`, read once and kept until the archive changes
-/// (another file, size or modification time).
+/// (another file, size or modification time). One made while some of the
+/// game's files could not be read is not kept.
 pub fn game_index(archive: &Vpk, cancel: &CancellationToken) -> Result<Arc<GameIndex>> {
     let key = archive_key(archive);
     if let Some(index) = GAME.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|i| i.key == key) {
         return Ok(index.clone());
     }
     let started = std::time::Instant::now();
+    let since = crate::unread::Since::now(Some(archive));
     let definitions = Definitions::read(archive, cancel)?;
     let children = ChildIndex::scan(archive, cancel)?;
     let names = Names::beside(&archive.path);
-    let index = Arc::new(GameIndex { key, definitions, names, children, load_ms: started.elapsed().as_secs_f64() * 1000. });
-    *GAME.lock().unwrap_or_else(|e| e.into_inner()) = Some(index.clone());
+    let index = Arc::new(GameIndex { key, definitions, names, children, load_ms: started.elapsed().as_secs_f64() * 1000., unread: since.count(Some(archive)) });
+    if index.unread == 0 {
+        *GAME.lock().unwrap_or_else(|e| e.into_inner()) = Some(index.clone());
+    }
     Ok(index)
 }
 

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project, ResourceReplacement } from '../models';
+import { ARCHIVE, archiveUnread, expectBeside, FAILURES } from '../components/archiveUnread';
+import { SettingsDoor } from '../components/OpenSettings';
 import type { AnimationEntry } from '../components/AssetCatalog';
 import type { PreviewScene } from '../preview/packet';
 import { HistoryContext, type HistoryControls } from '../history/useProjectHistory';
@@ -11,11 +13,16 @@ import { includedExtras } from '../build/includedExtras';
 import { projectReadiness } from '../build/readiness';
 import { changesSince } from '../build/changes';
 import { MotionPage } from './MotionPage';
+import { MIRROR_KEY, setLanguage } from '../i18n';
+import { EFFECTS_UNREAD } from '../extras/effectTypes';
+import { gameFileHeld, HELD_CHINESE, HELD_DETAILS } from '../extras/gameFileHeld';
 import { forgetClipPackets } from './ClipPlayer';
 import { forgetMadeState } from './MakeClip';
 import { NO_SHARED_WAY, SAME_MOVE_LINE, TAKEN_INTRO, forgetTakenState } from './TakeClip';
+import { withTaken } from './takenRows';
 import type { MadeReport } from './makeTypes';
-import { TAKEN_BODY_NOT_CARRIED, TAKEN_OWN_BODY_NOT_CARRIED, TAKEN_SOURCE_ADDITIVE, TAKEN_SUPERSEDED, TAKEN_TARGET_ADDITIVE, TAKEN_TURN_OFF, type SourceHero, type TakenReport, type TakenSources } from './takenTypes';
+import { askHeroAnswersAgain } from '../selectscreen/heroAnswers';
+import { TAKEN_BODY_NOT_CARRIED, TAKEN_CAMERA_UNREAD, TAKEN_OWN_BODY_NOT_CARRIED, TAKEN_PART_TOO_LONG, TAKEN_SOURCE_ADDITIVE, TAKEN_SOURCE_UNREADABLE, TAKEN_SUPERSEDED, TAKEN_TARGET_ADDITIVE, TAKEN_TURN_OFF, type SourceHero, type TakenReport, type TakenSources } from './takenTypes';
 import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 
 const native = vi.hoisted(() => ({
@@ -120,6 +127,11 @@ async function chooseAnimation(name: string) {
   fireEvent.click(within(card()).getByRole('option', { name }));
 }
 
+/** Opens a fold as a click does; the page hears of it by the fold's own event. */
+async function openFold(fold: HTMLDetailsElement) {
+  await act(async () => { fold.open = true; await new Promise(resolve => setTimeout(resolve, 0)); });
+}
+
 beforeEach(() => {
   vi.clearAllMocks(); forgetClipPackets(); forgetMadeState(); forgetTakenState(); probe.mounts = 0; probe.unmounts = 0; events.length = 0; history = new ProjectHistory();
   native.motionCatalog.mockImplementation(async () => ({ hero_path: HERO, animations: ENTRIES }));
@@ -131,6 +143,25 @@ beforeEach(() => {
   native.takenClipSources.mockResolvedValue(SOURCES);
   native.takenClipReport.mockResolvedValue(REPORT);
   native.takenClipPreview.mockImplementation(async () => packet('dash_ground', 'taken'));
+});
+
+describe('A game animation in Explanations Short', () => {
+  it('folds its introduction into the first step’s “?”, and ends the state’s line with it while the check runs', async () => {
+    localStorage.setItem('dmb.explanations', 'short');
+    const answer = await native.takenClipCheck();
+    let ready = (_: unknown) => {};
+    native.takenClipCheck.mockReturnValue(new Promise(resolve => { ready = resolve; }));
+    await open(<Page initial={withRows([])}/>);
+    fireEvent.click(rowButton(/Dash ground/));
+    fireEvent.click(routeButton('A game animation'));
+    const waiting = within(card()).getAllByRole('button', { name: 'A game animation' }).find(button => button.textContent === '?')!;
+    expect(waiting.closest('.made-state-line')).toHaveTextContent('Checking whether this clip can be replaced with a game animation…');
+    await act(async () => { ready(answer); });
+    const mark = (await within(card()).findAllByRole('button', { name: 'Animation' })).find(button => button.textContent === '?')!;
+    expect(mark.closest('.made-step-line')).toHaveTextContent('Animation');
+    fireEvent.focus(mark);
+    expect(screen.getByRole('note')).toHaveTextContent(TAKEN_INTRO('Sample'));
+  });
 });
 
 describe('A game animation from another hero', () => {
@@ -292,6 +323,184 @@ describe('A game animation from another hero', () => {
     expect(saved().customization.animations).toEqual([kept]);
   });
 
+  describe('lists read while the game’s files could not be read', () => {
+    /** Another clip and back: the card of the first clip opens anew. */
+    const leaveAndReturn = async () => { fireEvent.click(rowButton(/Stand idle/)); await waitFor(() => expect(card('Stand idle')).toBeInTheDocument()); fireEvent.click(rowButton(/Dash ground/)); };
+    const lines = () => within(card()).getByText(/Dash is 3 animations/).closest('.taken-set') as HTMLElement;
+
+    it('Take all takes the whole set also while other files of the game cannot be read', async () => {
+      // An answer always holds every clip and the whole set; `unread` counts failed reads for what else a list tells.
+      native.takenClipSources.mockResolvedValue({ ...SOURCES, unread: 3 });
+      await open(<Page initial={withRows([])}/>);
+      fireEvent.click(rowButton(/Dash ground/));
+      await pickOther();
+      fireEvent.click(await within(card()).findByRole('button', { name: 'Take all 2 from Other' }));
+      expect(within(card()).queryByRole('button', { name: 'Try again' })).toBeNull();
+      expect(saved().customization.animations).toEqual([takenRow(), takenRow({}, 'dash_air_forward')]);
+      expect(lines()).toHaveTextContent('All 2 are taken from Other.');
+    });
+
+    describe('the turn towards the camera', () => {
+      const answer = (extra: Record<string, unknown>) => native.takenClipCheck.mockImplementation(async (_p: Project, t: string) => ({ target: t, refusal: null, places: ['hover'], ways: ['once', 'hold'], ...extra }));
+      const turn = () => within(card()).queryByRole('group', { name: 'Turn' });
+      const held = (extra = {}) => withRows([takenRow({ way: 'hold', hold_seconds: 0.5, ...extra })]);
+
+      it('says for a hero placed leaning that a pose left as it is made leans too, until the turn is chosen', async () => {
+        answer({ turn: true, leans: true });
+        await open(<Page initial={held()}/>);
+        await waitFor(() => expect(turn()).not.toBeNull());
+        const line = /stands leaning on the hero selection screen, and this pose leans as well\. Choose "Towards the camera" to stand it upright\./;
+        expect(card()).toHaveTextContent(line);
+        fireEvent.click(within(turn()!).getByRole('button', { name: 'Towards the camera' }));
+        expect(card()).not.toHaveTextContent(line);
+      });
+
+      it('says nothing of it for a hero who stands upright there', async () => {
+        answer({ turn: true });
+        await open(<Page initial={held()}/>);
+        await waitFor(() => expect(turn()).not.toBeNull());
+        expect(card()).not.toHaveTextContent(/stands leaning/);
+      });
+
+      it('is not offered while the camera could not be read, which the card says, and Try again asks for it', async () => {
+        answer({ unread: 1 });
+        await open(<Page initial={held()}/>);
+        expect(await within(card()).findByText(TAKEN_CAMERA_UNREAD)).toBeInTheDocument();
+        expect(turn()).toBeNull();
+        const shown = card();
+        await act(() => setLanguage('zh-CN'));
+        try { expect(shown).toHaveTextContent('无法读取英雄选择界面的镜头'); expect(shown).not.toHaveTextContent('The camera'); }
+        finally { await act(() => setLanguage('en')); localStorage.removeItem(MIRROR_KEY); }
+        native.takenClipCheck.mockClear();
+        answer({ turn: true, unread: 0 });
+        fireEvent.click(within(card()).getByRole('button', { name: 'Try again' }));
+        await waitFor(() => expect(turn()).not.toBeNull());
+        expect(native.takenClipCheck).toHaveBeenCalledTimes(1);
+        expect(within(card()).queryByText(TAKEN_CAMERA_UNREAD)).toBeNull();
+        expect(events).toEqual([]);
+      });
+
+      it('is not offered while the hero’s selection map is gone, which the card says like a map that is held', async () => {
+        // The whole answer of a check whose named map is not there: the clip can be replaced, `turn` is left out.
+        native.takenClipCheck.mockResolvedValue({ target: 'dash', refusal: null, places: ['hover'], ways: ['once', 'hold'], unread: 1 });
+        await open(<Page initial={held()}/>);
+        const line = await within(card()).findByText(TAKEN_CAMERA_UNREAD);
+        expect(line.closest('[role=status]')).toContainElement(within(card()).getByRole('button', { name: 'Try again' }));
+        expect(turn()).toBeNull();
+        // Still gone: the sentence stays, and so does the button.
+        fireEvent.click(within(card()).getByRole('button', { name: 'Try again' }));
+        await waitFor(() => expect(native.takenClipCheck.mock.calls.length).toBeGreaterThan(1));
+        expect(await within(card()).findByText(TAKEN_CAMERA_UNREAD)).toBeInTheDocument();
+        expect(events).toEqual([]);
+      });
+
+      it('is asked for again when the card opens next, and the answer without it is not kept', async () => {
+        answer({ unread: 1 });
+        await open(<Page initial={held()}/>);
+        await within(card()).findByText(TAKEN_CAMERA_UNREAD);
+        native.takenClipCheck.mockReturnValue(new Promise(() => undefined));
+        await leaveAndReturn();
+        expect(await within(card()).findByText('Checking whether this clip can be replaced with a game animation…')).toBeInTheDocument();
+        answer({ turn: true, unread: 0 });
+        await leaveAndReturn();
+        await waitFor(() => expect(turn()).not.toBeNull());
+      });
+
+      it('stays as it is saved while the camera could not be read', async () => {
+        answer({ unread: 1 });
+        await open(<Page initial={held({ turn: 'camera' })}/>);
+        await waitFor(() => expect(turn()).not.toBeNull());
+        expect(within(turn()!).getByRole('button', { name: 'Towards the camera' })).toHaveAttribute('aria-pressed', 'true');
+        expect(within(card()).queryByText(TAKEN_CAMERA_UNREAD)).toBeNull();
+        expect(events).toEqual([]);
+      });
+
+      it('is not spoken of for a clip that is not shown while the hero is hovered', async () => {
+        answer({ places: ['shop'], unread: 1 });
+        await open(<Page initial={held()}/>);
+        await within(card()).findByRole('list', { name: 'What you get' });
+        expect(turn()).toBeNull();
+        expect(within(card()).queryByText(TAKEN_CAMERA_UNREAD)).toBeNull();
+      });
+    });
+
+    it('a hero whose animations cannot be read: the app’s sentence with Try again, which asks for the heroes and the animations', async () => {
+      native.takenClipHeroes.mockResolvedValue(Object.assign([HEROES[1], { ...HEROES[1], hero: 'models/heroes_wip/third/third.vmdl', name: 'Third', usable: false, reason: `${TAKEN_SOURCE_UNREADABLE}: ${gameFileHeld().details}` }], { unread: 1 }));
+      native.takenClipSources.mockRejectedValue(gameFileHeld());
+      await open(<Page initial={withRows([])}/>);
+      fireEvent.click(rowButton(/Dash ground/));
+      fireEvent.click(routeButton('A game animation'));
+      fireEvent.click(await within(card()).findByRole('button', { name: 'Hero' }));
+      expect(await within(card()).findByRole('option', { name: 'Third' })).toHaveTextContent(TAKEN_SOURCE_UNREADABLE);
+      expect(card()).not.toHaveTextContent(HELD_DETAILS);
+      fireEvent.click(within(card()).getByRole('option', { name: 'Other' }));
+      expect(await within(card()).findByText(EFFECTS_UNREAD)).toBeInTheDocument();
+      expect(within(card()).getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+      expect(card()).not.toHaveTextContent(HELD_DETAILS);
+      const shown = card();
+      await act(() => setLanguage('zh-CN'));
+      try { expect(shown).toHaveTextContent(HELD_CHINESE); expect(shown).not.toHaveTextContent(EFFECTS_UNREAD); expect(shown).not.toHaveTextContent(HELD_DETAILS); }
+      finally { await act(() => setLanguage('en')); localStorage.removeItem(MIRROR_KEY); }
+      native.takenClipHeroes.mockClear(); native.takenClipSources.mockClear();
+      native.takenClipHeroes.mockResolvedValue([HEROES[1], { ...HEROES[1], hero: 'models/heroes_wip/third/third.vmdl', name: 'Third' }]);
+      native.takenClipSources.mockResolvedValue(SOURCES);
+      fireEvent.click(within(card()).getByRole('button', { name: 'Try again' }));
+      expect(await within(card()).findByRole('button', { name: 'Take all 2 from Other' })).toBeInTheDocument();
+      expect(within(card()).queryByRole('button', { name: 'Try again' })).toBeNull();
+      expect(native.takenClipHeroes).toHaveBeenCalledTimes(1);
+      expect(native.takenClipSources).toHaveBeenCalledTimes(1);
+      fireEvent.click(picker('Hero'));
+      expect(within(card()).getByRole('option', { name: 'Third' })).not.toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('a greyed hero is freed by Try again also before a hero is chosen, and the heroes stay listed meanwhile', async () => {
+      const third = { ...HEROES[1], hero: 'models/heroes_wip/third/third.vmdl', name: 'Third' };
+      native.takenClipHeroes.mockResolvedValue(Object.assign([HEROES[1], { ...third, usable: false, reason: `${TAKEN_SOURCE_UNREADABLE}.` }], { unread: 1 }));
+      await open(<Page initial={withRows([])}/>);
+      fireEvent.click(rowButton(/Dash ground/));
+      fireEvent.click(routeButton('A game animation'));
+      const note = 'Some of the game’s files could not be read, for example because the game is being updated, so some heroes may be greyed out for now.';
+      expect(await within(card()).findByText(note)).toBeInTheDocument();
+      let answer = (_: unknown) => {};
+      native.takenClipHeroes.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+      fireEvent.click(within(card()).getByRole('button', { name: 'Try again' }));
+      fireEvent.click(picker('Hero'));
+      expect(within(card()).getByRole('option', { name: 'Third' })).toHaveAttribute('aria-disabled', 'true');
+      await act(async () => { answer([HEROES[1], third]); });
+      expect(within(card()).getByRole('option', { name: 'Third' })).not.toHaveAttribute('aria-disabled', 'true');
+      expect(within(card()).queryByText(note)).toBeNull();
+      expect(native.takenClipSources).not.toHaveBeenCalled();
+    });
+
+    it('the check of the clip and the saved animation say the same with Try again', async () => {
+      native.takenClipCheck.mockRejectedValueOnce(gameFileHeld());
+      native.takenClipReport.mockRejectedValueOnce(gameFileHeld());
+      await open(<Page initial={withRows([takenRow()])}/>);
+      expect(await within(card()).findByText(`Whether this clip can be replaced with a game animation could not be checked here: ${EFFECTS_UNREAD}`)).toBeInTheDocument();
+      expect(card()).not.toHaveTextContent(HELD_DETAILS);
+      fireEvent.click(within(card()).getByRole('button', { name: 'Try again' }));
+      expect(await within(card()).findByText(EFFECTS_UNREAD)).toBeInTheDocument();
+      expect(card()).not.toHaveTextContent(HELD_DETAILS);
+      fireEvent.click(within(card()).getByRole('button', { name: 'Try again' }));
+      expect(await within(card()).findByRole('list', { name: 'What you get' })).toBeInTheDocument();
+      expect(within(card()).queryByText(EFFECTS_UNREAD)).toBeNull();
+      expect(events).toEqual([]);
+    });
+
+    it('a hero that could not be read can be chosen after the hero’s assets were read again, with the card open', async () => {
+      native.takenClipHeroes.mockResolvedValue([HEROES[0], { ...HEROES[1], usable: false, reason: `${TAKEN_SOURCE_UNREADABLE}.` }]);
+      await open(<Page initial={withRows([])}/>);
+      fireEvent.click(rowButton(/Dash ground/));
+      fireEvent.click(routeButton('A game animation'));
+      fireEvent.click(await within(card()).findByRole('button', { name: 'Hero' }));
+      expect(await within(card()).findByRole('option', { name: 'Other' })).toHaveAttribute('aria-disabled', 'true');
+      native.takenClipHeroes.mockResolvedValue(HEROES);
+      act(() => askHeroAnswersAgain());
+      await waitFor(() => expect(within(card()).getByRole('option', { name: 'Other' })).not.toHaveAttribute('aria-disabled', 'true'));
+      expect(events).toEqual([]);
+    });
+  });
+
   it('offers Take all again as soon as one animation of the set differs from what it would write', async () => {
     const both = [takenRow({ arms: 'own' }), takenRow({ timing: 'own_speed' }, 'dash_air_forward')];
     const setOf = () => within(card()).getByText(/Dash is 3 animations/).closest('.taken-set') as HTMLElement;
@@ -377,11 +586,252 @@ describe('A game animation from another hero', () => {
     expect(within(card()).getByRole('list', { name: 'What you get' })).toHaveTextContent('The body’s motion comes from Other: 1 bone (head)');
   });
 
+  describe('What you get while the report of another choice is read', () => {
+    const gets = () => within(card()).queryByRole('list', { name: 'What you get' });
+    /** The card with the first report in; every later report is answered by hand. */
+    async function held(initial: Project) {
+      await open(<Page initial={initial}/>);
+      await within(card()).findByRole('list', { name: 'What you get' });
+      const later: { resolve: (value: TakenReport) => void; reject: (error: unknown) => void }[] = [];
+      native.takenClipReport.mockImplementation(() => new Promise<TakenReport>((resolve, reject) => { later.push({ resolve, reject }); }));
+      return later;
+    }
+
+    it('shows its working line and none of the lines of the choice before, until the new report is in', async () => {
+      const later = await held(withRows([takenRow()]));
+      expect(gets()).toHaveTextContent('Played 1.5 times faster to fit');
+      expect(card()).not.toHaveTextContent('Reading what the app makes…');
+      fireEvent.click(within(card()).getByRole('button', { name: 'Play a part at its own speed' }));
+      expect(within(card()).getByRole('button', { name: 'Play a part at its own speed' })).toHaveAttribute('aria-pressed', 'true');
+      expect(gets()).toBeNull();
+      expect(within(card()).getByText('Reading what the app makes…')).toHaveAttribute('role', 'status');
+      // The sentences under the ways come from the report too; the field's limit is known from the lists, which arrive on their own.
+      for (const line of within(card()).queryAllByText(/of its 1\.53 s, at its own speed|times faster\.$/)) expect(line).not.toBeVisible();
+      await waitFor(() => expect(card()).toHaveTextContent('(0 to 0.50 s)'));
+      await waitFor(() => expect(later).toHaveLength(1));
+      await act(async () => { later[0].resolve({ ...REPORT, made: { ...MADE, plays_to: 1.0333, stretch: 1 } }); });
+      expect(gets()).toHaveTextContent('Plays at its own speed: 0.00 s to 1.03 s');
+      expect(card()).not.toHaveTextContent('Reading what the app makes…');
+    });
+
+    describe('an animation shorter than the clip', () => {
+      // Theirs: 0.8 s, for a clip of 1.03 s.
+      const SHORT = 'This animation (0.80 s) is shorter than the clip it replaces (1.03 s), so no part of it can fill the clip. Choose another way to play it.';
+      const PART = 'Play a part at its own speed', FIT = 'Fit it to this animation’s length';
+      const way = (name: string) => within(card()).getByRole('button', { name });
+      const refused = `${TAKEN_PART_TOO_LONG} (from 0.000 s this clip needs 1.033 s, the other hero's clip has 0.800 s)`;
+      beforeEach(() => {
+        native.takenClipSources.mockResolvedValue({ ...SOURCES, clips: SOURCES.clips.map(c => ({ ...c, seconds: 0.8 })) });
+        native.takenClipReport.mockImplementation(async (_p: Project, _t: string, row: ResourceReplacement) => {
+          if (row.taken?.timing === 'own_speed') throw { message: refused };
+          return { ...REPORT, made: { ...MADE, action_seconds: 0.8, plays_to: 0.8, stretch: 0.774 } };
+        });
+      });
+      it('says that no part of it can fill the clip, before that way is chosen and while it is, and takes no start', async () => {
+        await open(<Page initial={withRows([takenRow()])}/>);
+        await waitFor(() => expect(way(PART)).toHaveTextContent(SHORT));
+        expect(way(FIT)).not.toHaveTextContent(SHORT);
+        fireEvent.click(way(PART));
+        await waitFor(() => expect(card()).toHaveTextContent(TAKEN_PART_TOO_LONG));
+        expect(way(PART)).toHaveAccessibleDescription(SHORT);
+        expect(within(card()).getByRole('spinbutton', { name: 'Where the part starts (seconds)' })).toBeDisabled();
+        expect(card()).not.toHaveTextContent('(0 to 0.00 s)');
+      });
+      it('says it in Explanations Short too before that way is chosen, and no other sentence of a way not chosen', async () => {
+        localStorage.setItem('dmb.explanations', 'short');
+        await open(<Page initial={withRows([takenRow({ way: 'hold' })])}/>);
+        await waitFor(() => expect(way(PART)).toHaveTextContent(SHORT));
+        expect(way(PART)).toHaveAttribute('aria-pressed', 'false');
+        expect(way(PART)).toHaveAccessibleDescription(SHORT);
+        await within(card()).findByText('40 bones keep Sample’s own motion (fingers, cloth, other)');
+        expect(way(FIT)).toHaveTextContent(new RegExp(`^${FIT}$`));
+      });
+      it('lets a start that was saved before be taken back', async () => {
+        await open(<Page initial={withRows([takenRow({ timing: 'own_speed', start_seconds: 0.3 })])}/>);
+        const field = await within(card()).findByRole('spinbutton', { name: 'Where the part starts (seconds)' });
+        await waitFor(() => expect(field).toBeEnabled());
+        fireEvent.change(field, { target: { value: '0' } }); fireEvent.blur(field);
+        expect(saved().customization.animations?.[0].taken?.start_seconds ?? 0).toBe(0);
+        expect(field).toBeDisabled();
+      });
+    });
+
+    it('takes a start only once the animation’s length is known, from the list or from its report', async () => {
+      let list = (_: TakenSources) => {};
+      native.takenClipSources.mockImplementation(() => new Promise(done => { list = done; }));
+      const answers: ((value: TakenReport) => void)[] = [];
+      native.takenClipReport.mockImplementation(() => new Promise<TakenReport>(done => { answers.push(done); }));
+      await open(<Page initial={withRows([takenRow({ timing: 'own_speed' })])}/>);
+      const field = await within(card()).findByRole('spinbutton', { name: 'Where the part starts (seconds)' });
+      await waitFor(() => expect(answers).toHaveLength(1));
+      expect(field).toBeDisabled();
+      expect(field).toHaveValue(0);
+      // The list alone tells it, while the report is still read.
+      await act(async () => { list(SOURCES); });
+      expect(field).toBeEnabled();
+      expect(answers).toHaveLength(1);
+      field.focus();
+      fireEvent.change(field, { target: { value: '9' } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+      expect(saved().customization.animations?.[0].taken?.start_seconds).toBe(0.5);
+      expect(field).toHaveFocus();
+    });
+
+    it('knows the length from the last report while the next one is read, so the field stays on under the hand', async () => {
+      native.takenClipSources.mockImplementation(() => new Promise(() => undefined));
+      const later = await held(withRows([takenRow({ timing: 'own_speed' })]));
+      const field = within(card()).getByRole('spinbutton', { name: 'Where the part starts (seconds)' });
+      expect(field).toBeEnabled();
+      field.focus();
+      fireEvent.change(field, { target: { value: '0.2' } });
+      fireEvent.keyDown(field, { key: 'Enter' });
+      await waitFor(() => expect(later).toHaveLength(1));
+      expect(gets()).toBeNull();
+      expect(field).toBeEnabled();
+      expect(field).toHaveFocus();
+      fireEvent.change(field, { target: { value: '9' } });
+      fireEvent.blur(field);
+      expect(saved().customization.animations?.[0].taken?.start_seconds).toBe(0.5);
+    });
+
+    it('keeps the room of the lines it replaces, unseen, and the open list of bones, so that nothing below moves', async () => {
+      const later = await held(withRows([takenRow()]));
+      const list = gets()!, text = list.textContent, bones = list.querySelector('details')!;
+      bones.open = true;
+      const sentence = within(card()).getByText(/^All 1\.53 s in Sample’s 1\.03 s/);
+      fireEvent.click(within(card()).getByRole('button', { name: 'Play a part at its own speed' }));
+      // jsdom has no layout: the same elements with the same text, only invisible.
+      expect(list).toBeInTheDocument();
+      expect(list).not.toBeVisible();
+      expect(list.textContent).toBe(text);
+      expect(sentence).toBeInTheDocument();
+      expect(sentence).not.toBeVisible();
+      await waitFor(() => expect(later).toHaveLength(1));
+      await act(async () => { later[0].resolve({ ...REPORT, made: { ...MADE, plays_to: 1.0333, stretch: 1 } }); });
+      expect(gets()).toBe(list);
+      expect(list).toBeVisible();
+      expect(bones.open).toBe(true);
+    });
+
+    it('keeps the saved hero’s name when the hero list lacks the hero', async () => {
+      native.takenClipHeroes.mockResolvedValue([HEROES[0]]);
+      await held(withRows([takenRow()]));
+      expect(card()).toHaveTextContent('Taken from Other.');
+      fireEvent.click(within(card()).getByRole('button', { name: 'Keep Sample’s own' }));
+      expect(card()).toHaveTextContent('Taken from Other.');
+      expect(within(card()).getByRole('button', { name: 'From Other' })).toBeInTheDocument();
+    });
+
+    it('never names nobody: without any name yet it says the other hero', async () => {
+      native.takenClipHeroes.mockResolvedValue([HEROES[0]]);
+      native.takenClipReport.mockImplementation(() => new Promise<TakenReport>(() => undefined));
+      await open(<Page initial={withRows([takenRow()])}/>);
+      expect(await within(card()).findByText('Taken from the other hero.')).toBeInTheDocument();
+    });
+
+    it('says so in Chinese', async () => {
+      await held(withRows([takenRow()]));
+      await act(() => setLanguage('zh-CN'));
+      try {
+        expect(document.querySelector('.taken-gets')).not.toBeNull();
+        fireEvent.click(document.querySelectorAll<HTMLButtonElement>('.taken-way > button[aria-pressed="false"]')[0]);
+        expect(document.querySelector('.taken-gets')).not.toBeVisible();
+        expect(screen.getByText('正在读取本应用制作的内容…')).toBeInTheDocument();
+      } finally { await act(() => setLanguage('en')); localStorage.removeItem(MIRROR_KEY); }
+    });
+
+    it('shows only the reason when the new report cannot be made', async () => {
+      const later = await held(withRows([takenRow()]));
+      fireEvent.click(within(card()).getByRole('button', { name: 'Keep Sample’s own' }));
+      await waitFor(() => expect(later).toHaveLength(1));
+      await act(async () => { later[0].reject({ message: 'It cannot be made.' }); });
+      expect(card()).toHaveTextContent('It cannot be made.');
+      expect(gets()).toBeNull();
+      expect(card()).not.toHaveTextContent('Reading what the app makes…');
+    });
+  });
+
+  it('says in the interface language why the saved animation cannot be made, a camera that could not be read and any reason the backend translates', async () => {
+    const zh = '无法读取游戏的某些文件';
+    native.takenClipReport.mockRejectedValue({ kind: 'validation', message: TAKEN_CAMERA_UNREAD, details: '' });
+    native.takenClipSources.mockRejectedValue({ kind: 'validation', message: 'Some files could not be read', details: '', translations: { 'zh-CN': { message: zh } } });
+    await open(<Page initial={withRows([takenRow()])}/>);
+    expect(await within(card()).findByText(TAKEN_CAMERA_UNREAD)).toBeInTheDocument();
+    const shown = card();
+    await act(() => setLanguage('zh-CN'));
+    try {
+      expect(shown).toHaveTextContent('无法读取英雄选择界面的镜头');
+      expect(shown).not.toHaveTextContent('The camera');
+      expect(shown).toHaveTextContent(zh);
+      expect(shown).not.toHaveTextContent('Some files');
+    } finally { await act(() => setLanguage('en')); localStorage.removeItem(MIRROR_KEY); }
+  });
+
   it('drops a superseded answer quietly', async () => {
     native.takenClipReport.mockRejectedValueOnce({ message: TAKEN_SUPERSEDED });
     await open(<Page initial={withRows([takenRow()])}/>);
-    await waitFor(() => expect(native.takenClipReport).toHaveBeenCalledTimes(1));
+    // Asked again: the choice is still the card's own.
+    expect(await within(card()).findByRole('list', { name: 'What you get' })).toBeInTheDocument();
+    expect(native.takenClipReport).toHaveBeenCalledTimes(2);
     expect(card()).not.toHaveTextContent(TAKEN_SUPERSEDED);
+  });
+
+  it('a report that is replaced every time is not asked without end: the card says why, with Try again, in both languages', async () => {
+    // Bounded here too, so that a card that asks without end fails this test and does not hang it.
+    let asked = 0;
+    native.takenClipReport.mockImplementation(() => (++asked > 40 ? new Promise(() => undefined) : Promise.reject({ kind: 'cancelled', message: 'superseded' })));
+    await open(<Page initial={withRows([takenRow()])}/>);
+    expect(await within(card()).findByText('Other requests kept taking the place of this one.')).toBeInTheDocument();
+    expect(asked).toBeLessThan(6);
+    expect(card()).not.toHaveTextContent('Reading what the app makes…');
+    await act(() => setLanguage('zh-CN'));
+    try { expect(document.body).toHaveTextContent('其他请求一再取代了此请求。'); }
+    finally { await act(() => setLanguage('en')); localStorage.removeItem(MIRROR_KEY); }
+    native.takenClipReport.mockResolvedValue(REPORT);
+    fireEvent.click(within(card()).getByRole('button', { name: 'Try again' }));
+    expect(await within(card()).findByRole('list', { name: 'What you get' })).toBeInTheDocument();
+  });
+
+  it('the player asks a replaced clip again, a few times at most, then says why with Try again', async () => {
+    let asked = 0;
+    native.takenClipPreview.mockImplementation(() => (++asked > 40 ? new Promise(() => undefined) : Promise.reject({ kind: 'cancelled', message: 'superseded' })));
+    await open(<Page initial={withRows([takenRow()])} preview={scene}/>);
+    const player = screen.getByRole('region', { name: 'Clip player' });
+    await screen.findByTestId('clip-view');
+    fireEvent.click(within(player).getByRole('button', { name: 'Yours' }));
+    expect(await within(player).findByText(/Other requests kept taking the place of this one\./)).toBeInTheDocument();
+    expect(asked).toBeGreaterThan(1);
+    expect(asked).toBeLessThan(6);
+    native.takenClipPreview.mockImplementation(async () => packet('again', 'made'));
+    fireEvent.click(within(player).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByTestId('clip-view')).toHaveTextContent('again:made'));
+    expect(player).not.toHaveTextContent('Other requests');
+  });
+
+  it('a page that is closed asks for no further clip of its player', async () => {
+    const answers: ((value: ArrayBuffer) => void)[] = [];
+    native.takenClipPreview.mockImplementation(() => new Promise<ArrayBuffer>(resolve => { answers.push(resolve); }));
+    const page = await open(<Page initial={withRows([takenRow()])} preview={scene}/>);
+    await screen.findByTestId('clip-view');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Clip player' })).getByRole('button', { name: 'Yours' }));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    fireEvent.click(within(card()).getByRole('button', { name: 'Keep Sample’s own' }));
+    page.unmount();
+    await act(async () => { answers[0](packet('late', 'made')); });
+    expect(answers).toHaveLength(1);
+  });
+
+  it('a card that is closed asks for nothing more, so it does not take the place of the next card’s report', async () => {
+    const answers: ((value: TakenReport) => void)[] = [];
+    native.takenClipReport.mockImplementation(() => new Promise<TakenReport>(resolve => { answers.push(resolve); }));
+    await open(<Page initial={withRows([takenRow(), takenRow({}, 'dash_air_forward')])}/>);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    // One report runs and the next one waits; then the other clip is opened.
+    fireEvent.click(within(card()).getByRole('button', { name: 'Keep Sample’s own' }));
+    fireEvent.click(rowButton(/Dash air forward/));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    await act(async () => { answers[0](REPORT); });
+    expect(native.takenClipReport.mock.calls.map(call => call[1])).toEqual([target('dash_ground'), target('dash_air_forward')]);
   });
 
   it('plays the taken clip as Yours, one request at a time, keeping the one 3D view across the ways, an option and another clip', async () => {
@@ -439,7 +889,8 @@ describe('A game animation from another hero', () => {
     await open(<Page initial={withRows([takenRow()])}/>);
     await within(card()).findByRole('list', { name: 'What you get' });
     fireEvent.click(picker('Hero'));
-    fireEvent.click(within(card()).getByRole('option', { name: 'Third' }));
+    // The list of heroes may come after the report.
+    fireEvent.click(await within(card()).findByRole('option', { name: 'Third' }));
     await waitFor(() => expect(native.takenClipSources).toHaveBeenLastCalledWith(expect.anything(), target('dash_ground'), third.hero));
     expect(card()).toHaveTextContent('Your saved clip from Other stays in use until you choose an animation of Third.');
     expect(events).toEqual([]);
@@ -716,6 +1167,9 @@ describe('A game animation on a menu screen', () => {
     expect(way('Hold one moment')).toHaveAccessibleDescription(/^One moment of the animation is held still\./);
     expect(way(FIT)).toHaveAccessibleDescription('');
     expect(way(FIT)).toHaveAttribute('aria-pressed', 'false');
+    // The ways that are not chosen say what choosing them would do, not what the report of the chosen one holds.
+    await waitFor(() => expect(way(FIT)).toHaveTextContent('All 1.53 s in Sample’s 1.03 s: 1.5 times faster.'));
+    expect(way(PART)).toHaveTextContent('0.00 s to 1.03 s of its 1.53 s, at its own speed.');
     expect(way(PART)).toHaveAttribute('aria-pressed', 'false');
     // The moment: written once, when the slider is let go.
     const slider = within(way('Hold one moment').closest('.taken-way') as HTMLElement).getByRole('slider', { name: 'The moment held (seconds)' });
@@ -743,6 +1197,121 @@ describe('A game animation on a menu screen', () => {
     expect(way('Hold one moment')).toHaveAttribute('aria-pressed', 'false');
     expect(within(card()).queryByRole('slider', { name: 'The moment held (seconds)' })).toBeNull();
     expect(group('Turn')).toBeNull();
+  });
+
+  it.each([
+    [PART, { timing: 'own_speed', start_seconds: 0.333 }, true, 32],
+    [PART, { timing: 'own_speed', start_seconds: 0.333 }, false, 32],
+    [PART, { timing: 'own_speed' }, true, 32],
+    [FIT, {}, true, 32],
+    [FIT, {}, false, 32],
+    ['Play once, then stop at the end', { way: 'once', turn: 'camera' }, true, 32],
+    ['Hold one moment', { way: 'hold', hold_seconds: 0.333 }, true, 32],
+    ['Loop', { way: 'loop' }, true, 32],
+    ['As the game plays it', {}, true, 1],
+  ])('a way that is chosen already changes nothing when it is pressed again: %s, %o (length known: %s, frames %i)', async (name, taken, known, frames) => {
+    if (frames === 1) native.motionCatalog.mockImplementation(async () => ({ hero_path: HERO, animations: [clip('dash_ground', { frames: 1, duration: 0 }), ...ENTRIES.slice(1)] }));
+    offered({ places: ['hover'], ways: ['loop', 'once', 'hold'], turn: true });
+    if (!known) for (const read of [native.takenClipReport, native.takenClipSources]) read.mockImplementation(() => new Promise(() => undefined));
+    // (`withTaken`: the keys in the order of a saved file.)
+    await open(<Page initial={withRows([withTaken(takenRow(taken), {})])}/>);
+    await waitFor(() => expect(group('How it plays')).not.toBeNull());
+    if (known) await within(card()).findByRole('list', { name: 'What you get' });
+    expect(way(name)).toHaveAttribute('aria-pressed', 'true');
+    const before = saved(); events.length = 0;
+    fireEvent.click(way(name));
+    expect(saved()).toEqual(before);
+    expect(events).toEqual([]);
+    expect(history.nextUndo()).toBeFalsy();
+  });
+
+  it('moves the moment held only once the animation’s length is known', async () => {
+    offered({ places: ['hover'], ways: ['once', 'hold'] });
+    let list = (_: TakenSources) => {};
+    native.takenClipSources.mockImplementation(() => new Promise(done => { list = done; }));
+    native.takenClipReport.mockImplementation(() => new Promise<TakenReport>(() => undefined));
+    await open(<Page initial={withRows([takenRow({ way: 'hold', hold_seconds: 0.2 })])}/>);
+    const slider = await within(card()).findByRole('slider', { name: 'The moment held (seconds)' });
+    expect(slider).toBeDisabled();
+    expect(slider).toHaveValue('0.2');
+    await act(async () => { list(SOURCES); });
+    expect(slider).toBeEnabled();
+    expect(slider).toHaveValue('0.2');
+    expect(slider).toHaveAttribute('max', '1.533');
+  });
+
+  it('keeps the keyboard on the moment held: one write a step, one a drag, and it follows an undo', async () => {
+    offered({ places: ['hover'], ways: ['once', 'hold'] });
+    await open(<Page initial={withRows([takenRow({ way: 'hold', hold_seconds: 0 })])}/>);
+    await within(card()).findByRole('list', { name: 'What you get' });
+    const slider = within(card()).getByRole('slider', { name: 'The moment held (seconds)' });
+    slider.focus(); events.length = 0;
+    for (const at of [0.01, 0.02, 0.03]) {
+      fireEvent.keyDown(slider, { key: 'ArrowRight' });
+      fireEvent.change(slider, { target: { value: String(at) } });
+      fireEvent.keyUp(slider, { key: 'ArrowRight' });
+      expect(slider).toHaveFocus();
+      expect(takenNow().hold_seconds).toBe(at);
+    }
+    expect(events).toEqual(['write', 'write', 'write']);
+    fireEvent.click(screen.getByRole('button', { name: 'Test undo' }));
+    // The history takes quick steps together: the slider shows whatever moment is saved now.
+    expect(takenNow().hold_seconds).toBe(0);
+    expect(slider).toHaveValue('0');
+    // The animation's length comes from the list of animations, which arrives on its own.
+    await waitFor(() => expect(card()).toHaveTextContent('0.00 s of 1.53 s'));
+    events.length = 0;
+    for (const at of [0.2, 0.3, 0.4]) fireEvent.change(slider, { target: { value: String(at) } });
+    expect(events).toEqual([]);
+    fireEvent.pointerUp(slider);
+    fireEvent.blur(slider);
+    expect(events).toEqual(['write']);
+    expect(takenNow().hold_seconds).toBe(0.4);
+  });
+
+  it('keeps the keyboard on the start of the part after Enter, writes it as typed and once, and follows an undo', async () => {
+    await open(<Page initial={withRows([takenRow({ timing: 'own_speed' })])}/>);
+    await within(card()).findByRole('list', { name: 'What you get' });
+    const field = within(card()).getByRole('spinbutton', { name: 'Where the part starts (seconds)' });
+    field.focus(); events.length = 0;
+    fireEvent.change(field, { target: { value: '0.123' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue(0.12);
+    // Leaving the field afterwards does not write the shown, shorter number.
+    fireEvent.blur(field);
+    expect(events).toEqual(['write']);
+    expect(takenNow().start_seconds).toBe(0.123);
+    fireEvent.click(screen.getByRole('button', { name: 'Test undo' }));
+    expect(field).toHaveValue(0);
+  });
+
+  it('gives the list of bones back open after a choice that was refused', async () => {
+    await open(<Page initial={withRows([takenRow()])}/>);
+    const bones = () => card().querySelector<HTMLDetailsElement>('.taken-bones details');
+    await waitFor(() => expect(bones()).not.toBeNull());
+    expect(bones()!.open).toBe(false);
+    await openFold(bones()!);
+    native.takenClipReport.mockRejectedValueOnce({ message: 'It starts too late.' });
+    fireEvent.click(way(PART));
+    await within(card()).findByText('It starts too late.');
+    expect(bones()).toBeNull();
+    fireEvent.click(way(FIT));
+    await waitFor(() => expect(bones()).not.toBeNull());
+    expect(bones()!.open).toBe(true);
+  });
+
+  it('gives the other hero’s menu scene as the reason for high feet only for an animation of its menu screens', async () => {
+    native.takenClipReport.mockResolvedValue({ ...REPORT, made: { ...MADE, held_pose: { moved_inches: [0, 0, 0], head_bone: 'head', feet_inches: 20 } } });
+    const plain = 'The feet end 20 in above where Sample’s own pose has them: the pose may look seated or floating', scene = ', because Other’s own menu scene has something to sit or stand on';
+    const feet = () => card().querySelector('.taken-note.warn .made-text')?.textContent;
+    const first = await open(<Page initial={withRows([takenRow()])}/>);
+    await waitFor(() => expect(picker('Animation')).toHaveTextContent('Dash ground'));
+    await waitFor(() => expect(feet()).toBe(plain));
+    first.unmount(); forgetTakenState();
+    native.takenClipSources.mockResolvedValue({ ...SOURCES, clips: SOURCES.clips.map(c => (c.rank === 0 ? { ...c, menu_screen: 'held' as const } : c)) });
+    await open(<Page initial={withRows([takenRow()])}/>);
+    await waitFor(() => expect(feet()).toBe(plain + scene));
   });
 
   it('offers no turn where the app offers none', async () => {
@@ -912,5 +1481,28 @@ describe('The strip of a menu animation (layout A)', () => {
     expect(screen.getByText(/While the hero is hovered it plays again and again/)).toBeInTheDocument();
     expect(screen.getByText('At the pick it plays once, then the game’s own animation goes on.')).toBeInTheDocument();
     expect(screen.queryByText(/never loops there/)).toBeNull();
+  });
+});
+
+describe.each(FAILURES)('a failure whose help %s', (_, page, there) => {
+  const go = vi.fn();
+  const press = (button: HTMLElement | null) => { go.mockClear(); if (button) { fireEvent.click(button); expect(go).toHaveBeenCalledTimes(1); } };
+  const show = (rows: ResourceReplacement[]) => open(<SettingsDoor value={go}><Page initial={withRows(rows)}/></SettingsDoor>);
+  it('has Settings beside Try again, or not, at the check of the clip', async () => {
+    native.takenClipCheck.mockRejectedValue(archiveUnread(page));
+    await show([takenRow()]);
+    const line = await within(card()).findByText(`Whether this clip can be replaced with a game animation could not be checked here: ${ARCHIVE}`);
+    press(expectBeside(line.closest<HTMLElement>('.made-panel')!, there));
+  });
+  it('has it, or not, at the animations of the chosen hero', async () => {
+    native.takenClipSources.mockRejectedValue(archiveUnread(page));
+    await show([]); fireEvent.click(rowButton(/Dash ground/)); fireEvent.click(routeButton('A game animation'));
+    fireEvent.click(await within(card()).findByRole('button', { name: 'Hero' })); fireEvent.click(await within(card()).findByRole('option', { name: 'Other' }));
+    press(expectBeside((await within(card()).findByText(ARCHIVE)).parentElement!, there));
+  });
+  it('has it, or not, at the list of the heroes', async () => {
+    native.takenClipHeroes.mockRejectedValue(archiveUnread(page));
+    await show([]); fireEvent.click(rowButton(/Dash ground/)); fireEvent.click(routeButton('A game animation'));
+    press(expectBeside((await within(card()).findByText(new RegExp(ARCHIVE))).closest<HTMLElement>('.taken-set')!, there));
   });
 });

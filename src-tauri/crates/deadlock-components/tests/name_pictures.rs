@@ -499,7 +499,7 @@ fn the_build_writes_both_name_pictures_and_install_checks_them() {
     let localized = NamePictureRow { target: LOCALIZED.into(), ..row.clone() };
     assert!(names::stage(&game, MODEL, &[localized], &out, &cancel).unwrap_err().to_string().contains(names::NOT_THE_NAME));
     let stale = NamePictureRow { original_sha256: Some("0".repeat(64)), ..row.clone() };
-    assert!(names::stage(&game, MODEL, &[stale], &out, &cancel).unwrap_err().to_string().contains(names::GAME_CHANGED));
+    assert!(names::stage(&game, MODEL, &[stale], &out, &cancel).unwrap_err().to_string().contains(names::SAVED_FOR_ANOTHER));
     safety::atomic_write(&source, b"<svg><script/></svg>").unwrap();
     assert!(names::stage(&game, MODEL, &[row], &out, &cancel).unwrap_err().to_string().contains(names::ACTIVE_CONTENT));
 }

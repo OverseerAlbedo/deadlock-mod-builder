@@ -23,6 +23,9 @@ sealed class ServeOptions
     public int Msaa { get; private set; } = 4;
     public (byte R, byte G, byte B) Background { get; private set; } = (0x0b, 0x0c, 0x10);
     public float Exposure { get; private set; }
+    /// <summary>The folder for the copies of game files that are too large to keep in memory.</summary>
+    public string? Cache { get; private set; }
+
     public bool Verbose { get; private set; }
     public Version GLVersion { get; private set; } = ValveResourceFormat.Renderer.GLEnvironment.RequiredVersion;
 
@@ -45,6 +48,7 @@ sealed class ServeOptions
                 case "--msaa": o.Msaa = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                 case "--background": o.Background = Server.ParseColor(Next()); break;
                 case "--exposure": o.Exposure = float.Parse(Next(), CultureInfo.InvariantCulture); break;
+                case "--cache": o.Cache = Path.GetFullPath(Next()); break;
                 case "--verbose": o.Verbose = true; break;
                 // Test switch: request a context version, for example one that does not exist.
                 case "--gl-version": o.GLVersion = Version.Parse(Next()); break;
@@ -127,6 +131,9 @@ sealed class Server : IDisposable
     bool finished;
     bool dirty;
     bool quit;
+
+    // Whether a reply has said that the game's files changed (EffectLoader.Changed).
+    bool changeSaid;
     double readyAt;
     byte[] pixels = [];
     byte[] scratch = [];
@@ -213,6 +220,13 @@ sealed class Server : IDisposable
             writer.Close(TimeSpan.FromSeconds(1));
             return ExitCodes.OpenGLUnavailable;
         }
+        catch (GameFilesChangedException e)
+        {
+            Console.Error.WriteLine(e.Message);
+            writer.Status(new JsonObject { ["type"] = "error", ["fatal"] = true, ["code"] = Protocol.GameFilesChanged, ["message"] = e.Message });
+            writer.Close(TimeSpan.FromSeconds(1));
+            return ExitCodes.Failure;
+        }
         catch (Exception e)
         {
             var message = $"The effect player could not start: {e.Message}";
@@ -231,7 +245,7 @@ sealed class Server : IDisposable
         {
             var message = $"The effect player stopped: {e.GetType().Name}: {e.Message}";
             Console.Error.WriteLine(message);
-            writer.Status(new JsonObject { ["type"] = "error", ["fatal"] = true, ["code"] = "internal", ["message"] = message });
+            writer.Status(new JsonObject { ["type"] = "error", ["fatal"] = true, ["code"] = e is GameFilesChangedException ? Protocol.GameFilesChanged : "internal", ["message"] = message });
             code = ExitCodes.Failure;
         }
 
@@ -256,13 +270,14 @@ sealed class Server : IDisposable
             throw new FileNotFoundException($"The game archive {options.Pak} was not found.");
         }
 
-        loader = new EffectLoader(null, options.Pak, logger);
+        loader = new EffectLoader(null, options.Pak, logger, options.Cache);
         width = Math.Clamp(width, MinSize, MaxSize);
         height = Math.Clamp(height, MinSize, MaxSize);
         host = new RenderHost(loader, logger, width, height, options.GLVersion, options.Msaa, initializePrimary: true);
         host.Renderer.Postprocess.ExposureCompensation = exposure;
         Calibrate();
         Allocate();
+        loader.ThrowIfChanged();
         readyAt = clock.Elapsed.TotalMilliseconds;
 
         writer.Status(new JsonObject
@@ -317,6 +332,14 @@ sealed class Server : IDisposable
             if (quit || reader.Ended)
             {
                 break;
+            }
+
+            // Something the playing effect asked for only now is no longer in the game's files: what it
+            // shows would lack it. A command that failed for this has said so already, and what it left
+            // playing is whole.
+            if (!changeSaid)
+            {
+                loader!.ThrowIfChanged();
             }
 
             period = 1.0 / fps;
@@ -478,19 +501,27 @@ sealed class Server : IDisposable
         }
         catch (Exception e)
         {
+            // Whatever the library made of a file it did not get, the reason is the change.
+            var changed = command is "load" or "overlay" or "compare" && loader!.Changed != null;
+            if (changed)
+            {
+                e = new GameFilesChangedException();
+                changeSaid = true;
+            }
+
             var sentence = e switch
             {
-                CommandException => e.Message,
+                CommandException or GameFilesChangedException => e.Message,
                 System.Text.Json.JsonException or FormatException => $"The command could not be read: {e.Message}",
                 _ => $"The command failed: {e.GetType().Name}: {e.Message}",
             };
 
-            if (e is not CommandException)
+            if (e is not (CommandException or GameFilesChangedException))
             {
                 Console.Error.WriteLine($"[Error] {command}: {e}".Replace('\r', ' ').Replace('\n', ' '));
             }
 
-            writer.Status(new JsonObject
+            var refusal = new JsonObject
             {
                 ["type"] = "reply",
                 ["id"] = id,
@@ -499,7 +530,13 @@ sealed class Server : IDisposable
                 ["error"] = sentence,
                 ["generation"] = generation,
                 ["elapsedMs"] = Math.Round(clock.Elapsed.TotalMilliseconds - started, 1),
-            });
+            };
+            if (changed)
+            {
+                refusal["code"] = Protocol.GameFilesChanged;
+            }
+
+            writer.Status(refusal);
             return Redraw.None;
         }
     }
@@ -740,6 +777,7 @@ sealed class Server : IDisposable
             ["workingSetMB"] = Math.Round(process.WorkingSet64 / 1048576.0, 1),
             ["privateMB"] = Math.Round(process.PrivateMemorySize64 / 1048576.0, 1),
             ["managedMB"] = Math.Round(GC.GetTotalMemory(false) / 1048576.0, 1),
+            ["copiesMB"] = Math.Round((loader?.CopiedBytes ?? 0) / 1048576.0, 1),
             ["cpuSeconds"] = Math.Round(process.TotalProcessorTime.TotalSeconds, 3),
             ["uptimeSeconds"] = Math.Round(clock.Elapsed.TotalSeconds, 3),
             ["settings"] = Settings(),
@@ -861,6 +899,7 @@ sealed class Server : IDisposable
             }
 
             fitMs = timer.Elapsed.TotalMilliseconds - loadMs;
+            loader.ThrowIfChanged();
             RestartAll();
             finished = false;
             generation++;
@@ -943,6 +982,7 @@ sealed class Server : IDisposable
             }
 
             node = BuildNode(primary, system);
+            loader.ThrowIfChanged();
         }
         catch (Exception)
         {
@@ -1022,6 +1062,7 @@ sealed class Server : IDisposable
             }
 
             Reframe();
+            loader!.ThrowIfChanged();
             RestartAll();
             finished = false;
             generation++;

@@ -134,6 +134,8 @@ pub const CUSTOMIZATION_FIELDS: &[(&str, Carry)] = &[
 pub const PREPARATION_KEYS: &[(&str, Carry)] = &[
     ("source_roles", Carried),
     ("landmarks", Carried),
+    // The turn the user gave the model file ([x, y, z] in degrees), for its next check.
+    ("source_rotation", Carried),
     ("scene", Carried),
     ("weapon_source", Carried),
     ("physics_roots", Carried),
@@ -164,6 +166,8 @@ pub const PREPARATION_KEYS: &[(&str, Carry)] = &[
     ("face_mouth_shape", Dropped),
     ("fit_floor", Carried),
     ("fit_leg_joints", Carried),
+    // A percent of the automatic size, which is measured again for the other hero.
+    ("fit_character_size", Carried),
     // Smoother hips: the three hip fixes are the model's, not the hero's.
     ("fit_hip_helpers", Carried),
     ("fit_hip_blend", Carried),
@@ -205,6 +209,10 @@ pub struct HeroCopy {
 fn prepared_folder(hero_model: &str) -> Option<String> {
     let root = hero_model.rsplit_once('/').map(|(folder, _)| folder)?;
     Some(format!("{root}/materials/prepared/"))
+}
+/// Whether `path` is a material of a model prepared for the hero `hero_model`, not one of the game's.
+pub fn is_prepared_material(path: &str, hero_model: &str) -> bool {
+    prepared_folder(hero_model).is_some_and(|folder| path.starts_with(&folder))
 }
 /// A prepared material path of `from_model`'s folder moved to `to_model`'s folder (the
 /// readable name and the 8-digit identity stay); other paths are returned unchanged.
@@ -258,7 +266,7 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
         mesh_template: _, material_mapping: _, material_remap: _, skeleton_reference: _,
         expected_dmx_sha256: _, meshes, mesh_pieces, own_parts, materials, lod_strategy, ag2_mode, animation_policy,
         vpk_number: _, auto_decompile, auto_map, generate_materials, compile_model, build_vpk,
-        install, review_lods: _, allow_unskinned: _, auto_split, split_target, copied_report: _,
+        install, review_lods: _, allow_unskinned: _, auto_split, split_target, copied_report,
         resolved_source: _, resolved_textures: _, rebase_log: _,
     } = source.clone();
     let Customization {
@@ -285,7 +293,7 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
     if roles > 0 { carried(&mut report, format!("Body roles on your model's bones ({roles})")); }
     let parts = entries(&preparation_options, "physics_roots");
     if parts > 0 { carried(&mut report, format!("Moving parts ({})", plural(parts, "group", "groups"))); }
-    if ["fit_mode", "fit_floor", "fit_leg_joints", "fit_arm_joints", "fit_finger_curl", "fit_finger_joints", "fit_foot_turn", "fit_own_arms", "fit_hip_helpers", "fit_hip_blend", "fit_hip_push", "arm_skinning", "shape_key_mode"].iter().any(|k| options.values.contains_key(*k)) {
+    if ["fit_mode", "fit_floor", "fit_leg_joints", "fit_character_size", "fit_arm_joints", "fit_finger_curl", "fit_finger_joints", "fit_foot_turn", "fit_own_arms", "fit_hip_helpers", "fit_hip_blend", "fit_hip_push", "arm_skinning", "shape_key_mode"].iter().any(|k| options.values.contains_key(*k)) {
         carried(&mut report, "Fit and shape key choices".into());
     }
     if options.values.contains_key("scene") { carried(&mut report, "Scene object choices".into()); }
@@ -371,7 +379,8 @@ pub fn copy_for_hero(source: &Project, hero_name: &str, hero_path: &str, origina
         materials,
         lod_strategy, ag2_mode, animation_policy, auto_decompile, auto_map, generate_materials,
         compile_model, build_vpk, install, auto_split, split_target,
-        copied_report: preparation_report,
+        // A project given another hero and not prepared for it yet still carries the report before.
+        copied_report: if preparation_report.is_empty() { copied_report } else { preparation_report },
         ..base
     };
     HeroCopy { project, report }

@@ -42,7 +42,8 @@ pub(crate) fn plan(
 ) -> Result<JumpProtection> {
     let lookup = sk.indices();
     let pos = |name: &str| std::array::from_fn(|r| state.world[lookup[name]][r][3]);
-    let named = |name: &str| sk.names.iter().find(|n| n.eq_ignore_ascii_case(name));
+    let hero = deadlock_preparation::hero_bones::HeroBones::new(sk);
+    let named = |name: &str| hero.any_case(name).map(|i| sk.names[i].as_str());
     let body = named("head").zip(named("pelvis")).and_then(|(head, pelvis)| {
         let direction = sub(pos(head), pos(pelvis));
         let size = norm(direction);

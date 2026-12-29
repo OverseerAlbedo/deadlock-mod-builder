@@ -5,7 +5,7 @@ your model to that skeleton, so your character moves with the hero's
 animations. Most models are ready in one click. Your file is never changed.
 
 ![Prepare model after a check, with the Joint check view and the tabs](../images/handbook-prepare-model.png)
-*Prepare model after a check: the file and its state at the top, the Joint check view and the tabs below.*
+*Prepare model after a check: the file and its menus at the top, the boxes under it and the Joint check view.*
 
 ## Prepare in one click
 
@@ -32,8 +32,8 @@ down are turned upright by themselves.
 
 ## The page after a check
 
-The top bar shows your file's name and a short status: **Checked**, **Needs
-your choice** or **No skeleton**. Its menus:
+The card at the top of the page shows your file's name and a short status:
+**Checked**, **Needs your choice** or **No skeleton**. Its menus:
 
 - **Model file & orientation**: choose another file, or check it again.
 - The preparation mode, such as **Rigged humanoid**. The check sets it; change
@@ -45,12 +45,13 @@ your choice** or **No skeleton**. Its menus:
 
 ## The 3D view
 
-The 3D view stays on the left. Its switch has three views:
+The 3D view is on the left, with a **Show** column beside it for what the view
+draws, such as the wireframe. Its switch has three views:
 
 - **Your model**: your file as it is.
 - **Joint check**: your model with the joint matches. Click a label to select a
-  joint, and try **Turn head**, **Left arm**, **Left knee** and the other
-  movement tests.
+  joint. Under the view, **Try a movement** has poses such as **Turn head**,
+  **Left arm** and **Left knee**; **Rest pose** goes back.
 - **Result**: the converted model, after preparing.
 
 Drag to turn the view, scroll to zoom. **Reset view** brings it back.
@@ -58,20 +59,28 @@ Drag to turn the view, scroll to zoom. **Reset view** brings it back.
 
 ## The tabs
 
+The tabs are the row of boxes above the 3D view, in two groups. **You set**
+holds what you can choose; **Found automatically** holds what the app worked
+out by itself.
+
 | Tab | What it is for | Page |
 | --- | --- | --- |
-| **Body roles** | Which bone of your model is each body joint. | [Body roles and Joint matches](body-roles-and-joint-matches.md) |
-| **Moving parts** | Keep the hair, cloth and tail bones of your rig. | [Moving parts](prepare-moving-parts.md) |
-| **Joint matches** | Where every other bone of your model goes. | [Body roles and Joint matches](body-roles-and-joint-matches.md) |
 | **Gun** | Your gun in the hero's hand. | [Gun](prepare-gun.md) |
 | **Shape keys** | Which shape of your model is kept, or an expression set with a slider per key. Shows only when your model has shape keys. | [Shape keys](prepare-shape-keys.md) |
+| **Moving parts** | Keep the hair, cloth and tail bones of your rig. | [Moving parts](prepare-moving-parts.md) |
 | **Fit & review** | How your model is fitted to the hero. | [Fit & review](fit-and-review.md) |
+| **Body roles** | Which bone of your model is each body joint. | [Body roles and Joint matches](body-roles-and-joint-matches.md) |
+| **Joint matches** | Where every other bone of your model goes. | [Body roles and Joint matches](body-roles-and-joint-matches.md) |
 
-Each tab shows a short status, such as ✓ or **Needs your choice**. In Simple
-mode, Body roles and Joint matches show only when something needs a choice, or
-after you click **Edit matches**.
+Each box shows its current value or **Needs your choice**, and the page opens
+on the one that needs you. In Simple mode, a line saying that all bones are
+matched takes the place of Body roles and Joint matches until something needs a
+choice or you click **Edit matches**.
 
-## The buttons at the bottom
+## The bar at the bottom
+
+The bar says what comes next, such as **Ready to prepare**, and has the
+buttons:
 
 - **Check for problems**: checks your choices without converting.
 - **Prepare model**: checks, converts and uses the model in one click. If the
@@ -79,13 +88,18 @@ after you click **Edit matches**.
 - After preparing: **Preview the result** and **Continue to Appearance &
   weapons**.
 
-When you changed something after preparing, click **Prepare model again** on
+When you changed something after preparing, the bar offers **Prepare model**
+again. The page also says when your model file or one of its images changed on
+disk since then, and when a file you chose is gone (**File not found**). To
+prepare once more without a change, use **Prepare model again** on
 **Fit & review**.
 
 ## Prepared output
 
-After preparing, the card **Prepared output** lists the files the app made.
-**Show the result in the 3D view** switches the view to Result.
+After preparing, the card **Prepared output** shows the app's notes: **Worth a
+look** on top, and **What was done** folded below. **Prepared files** lists the
+files the app made. **Show the result in the 3D view** switches the view to
+Result.
 
 ## Coming back later
 

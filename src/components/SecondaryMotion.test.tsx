@@ -311,6 +311,30 @@ describe('Ear motion on the Physics tab',()=>{
    rerender(<SecondaryMotion project={plain} update={vi.fn()} disabled={false} report={report as never} fresh/>);
    expect(screen.getByLabelText('Ear motion')).toBeChecked();
  });
+ it('reads Off while an ear part is unticked, and On ticks the ears again, as the other switches do',()=>{
+   // One ear unticked on Moving parts: the switch reads Off (its only click is On), never writing Rigid for the unticked ear.
+   const unticked={...base,customization:{enabled:true,secondary_motion:{enabled:true,roots:['L_ear_01_jnt','L_hairB_01_jnt','Bang_Ear_Clip']}}} as unknown as Project;
+   const update=vi.fn();
+   const {rerender}=render(<SecondaryMotion project={unticked} update={update} disabled={false} report={null} fresh={false}/>);
+   chip('Ears');
+   expect(screen.getByLabelText('Ear motion')).not.toBeChecked();
+   fireEvent.click(screen.getByLabelText('Ear motion'));
+   expect(update).toHaveBeenLastCalledWith({part_kinds:{},roots:['L_ear_01_jnt','L_hairB_01_jnt','Bang_Ear_Clip','R_ear_01_jnt']});
+   // A project saved with Rigid on an unticked ear (Analyze refuses it): the switch reads Off and one click On clears it.
+   const stuck={...base,customization:{enabled:true,secondary_motion:{enabled:true,roots:['L_ear_01_jnt','L_hairB_01_jnt'],part_kinds:{L_ear_01_jnt:'rigid',R_ear_01_jnt:'rigid',L_hairB_01_jnt:'hair'}}}} as unknown as Project;
+   rerender(<SecondaryMotion project={stuck} update={update} disabled={false} report={null} fresh={false}/>);
+   expect(screen.getByLabelText('Ear motion')).not.toBeChecked();
+   fireEvent.click(screen.getByLabelText('Ear motion'));
+   const written=update.mock.lastCall![0] as {part_kinds:Record<string,string>;roots:string[]};
+   expect(written.part_kinds).toEqual({L_hairB_01_jnt:'hair'});
+   expect(written.roots).toEqual(expect.arrayContaining(['L_ear_01_jnt','R_ear_01_jnt']));
+   // With every ear ticked, Off writes Rigid for the ticked ears only.
+   const ticked={...base,customization:{enabled:true,secondary_motion:{enabled:true,roots:['L_ear_01_jnt','R_ear_01_jnt']}}} as unknown as Project;
+   rerender(<SecondaryMotion project={ticked} update={update} disabled={false} report={null} fresh={false}/>);
+   expect(screen.getByLabelText('Ear motion')).toBeChecked();
+   fireEvent.click(screen.getByLabelText('Ear motion'));
+   expect(update).toHaveBeenLastCalledWith({part_kinds:{L_ear_01_jnt:'rigid',R_ear_01_jnt:'rigid'}});
+ });
 });
 describe('The character preview beside the motion controls',()=>{
  it('keeps one preview mounted while the physics mode and the tab change',()=>{

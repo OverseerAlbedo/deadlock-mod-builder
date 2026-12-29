@@ -1,6 +1,6 @@
 // i18n-area: shell
 import { version as APP_VERSION } from "../package.json";
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { openFor, saveFor } from './dialogs';
 import { logFileName } from './logFileName';
@@ -15,7 +15,7 @@ import { ThemeBackdrop } from './theme/ThemeBackdrop';
 import { backdropChoices, backdropShown as backdropDrawn } from './theme/backdrop';
 import type { ThemePreset } from './models';
 import { defaultArms, defaultBreastMotion, defaultFit } from './models';
-import { saveBuildRecord } from './build/changes';
+import { builtAsItIs, saveBuildRecord } from './build/changes';
 import { nameList } from './build/words';
 import { shownSetupLine } from './setup/setupLines';
 import { runningText } from './operationText';
@@ -23,8 +23,14 @@ import type { Capabilities, FieldCheck, HeroRecord, LogEntry, ModelSummary, Proj
 import { stepName } from './components/stepNames';
 import { ProjectOverview } from './components/ProjectOverview';
 import { ExtrasPage, openPhysicsTab, PhysicsPage } from './components/CustomizationPages';
+import { openPageTab } from './helpPlaces';
+import { PassingMessage } from './components/PassingMessage';
+import { PreparedFilesNotice } from './components/PreparedFilesNotice';
+import { askRow, failedRow, type AskedRow } from './askedRow';
 import { MotionPage } from './motion/MotionPage';
 import { SelectScreenPage } from './selectscreen/SelectScreenPage';
+import { askHeroAnswersAgain } from './selectscreen/heroAnswers';
+import { heroAssetsLoaded } from './extras/assetRound';
 import { HeroTagsNotificationBody, markOneFileSeen, notificationTitle, OneFileBody, oneFileDue, oneFileSeen, oneFileTitle, outOfLine, refreshHeroTags, useHeroTags } from './build/heroTagsCheck';
 import { ItemsFileNotificationBody, itemsNotificationTitle, itemsOutOfLine, refreshItemsFile, useItemsFile } from './build/itemsFileCheck';
 import { MapTexturesNotificationBody, mapsNotificationTitle, mapsOutOfLine, refreshMapTexturesFile, useMapTexturesFile } from './build/mapTexturesCheck';
@@ -36,23 +42,33 @@ import { SetupPage } from './setup/SetupPage';
 import { SteamQrDialog } from './setup/SteamQrDialog';
 import { OnboardingPage } from './setup/OnboardingPage';
 import { PreparationPage } from './preparation/PreparationPage';
+import { keepStep, type ProjectStep } from './preparation/projectStep';
 import { useEarlierVersion } from './preparation/earlierVersion';
+import { isSaidOnPage } from './preparation/checkMissing';
+import { BarStopped, Drawn, PageBoundary } from './components/PageBoundary';
+import { writeNotice } from './build/writeFailure';
+import { ownLogText, pageErrorEntry, sendPageError, withoutTwice } from './pageErrorLog';
+import { onWindowLost, takeWindowLost } from './windowLost';
 import { EARLIER_VERSION } from './preparation/models';
 import { samePath } from './preparation/WeaponPanel';
 import { GUN_EXTENSIONS, isSourceModel, SOURCE_EXTENSIONS } from './preparation/sourceFormats';
 import { WeaponsSection } from './preparation/WeaponsSection';
 import { BuildPage } from './build/BuildPage';
-import { buildRefused, keptAnalysis, mappingChanged, mappingEdited, modelEnabled } from './build/readiness';
-import { nodesNeedingChoice } from './build/MeshMapping';
+import { buildRefused, keptAnalysis, mappingChanged, mappingEdited, modelEnabled, onlySaved, withFoundImages } from './build/readiness';
+import { preparedEvent } from './components/preparedEvent';
+import { nodesNeedingChoice, propsLeftOut } from './build/MeshMapping';
+import { handoffRefusal, useHandoffCheck, useKnownRefused } from './build/handoffState';
 import { meshesLeftOut } from './mapping/gameMeshes';
 import { MappingPage } from './mapping/MappingPage';
 import { STEP_NAMES } from './preparation/pageNames';
 import type { BuildResult, ProjectInspection, OriginalValidation, PreparedModel } from './build/models';
 import { Appearance } from './components/Appearance';
+import { useGoneSteps } from './goneSteps';
 import type { ComponentCatalog } from './components/AssetCatalog';
 import { ToolLogs } from './components/ToolLogs';
 import { LogView } from './components/LogView';
 import { Disclosure, ErrorNotice, NavIcon, PageTitle } from './components/Primitives';
+import { SettingsDoor } from './components/OpenSettings';
 import { AboutBuild, SettingsPage } from './components/SettingsPage';
 import { StorageSection } from './components/StorageSection';
 import type { SettingsSectionId } from './components/settingsSections';
@@ -63,16 +79,33 @@ import { TimingsPage, type TimingsView } from './components/TimingsPage';
 import { addEvent, alreadyListed, Badge, builtMessage, eventItems, shownDetails, shownHelp, topTitle, MoveToCsdk13, Notifications, readIgnored, usesCsdk12, writeIgnored, type AppEvent, type ErrorRecord, type NewEvent, type NotificationItem, type StateNotification } from './components/Notifications';
 import { revealSection } from './components/workflowNavigation';
 import { HistoryButtons, HistoryContext, useProjectHistory, useUndoKeys } from './history/useProjectHistory';
+import { sameContent } from './history/projectHistory';
+import { autosaveToOffer, declineAutosave, giveUpAutosaves, keepsAutosave, leftSaved } from './declinedAutosaves';
+import { turnOf } from './preparation/modelTurn';
+import { recordedTurnOf } from './preparation/recordedTurn';
+import { withKeptChoices } from './preparation/heroChange';
+import type { ChosenPlace } from './preparation/choicesChanged';
+import { heldLine, heldNote, sameHeld, type HeldChoices } from './preparation/heldChoices';
 import { copyMessages, HeroCopyNotice, type CopyNotice } from './components/HeroCopyNotice';
 import { formatDateTime, getLanguage, m, setLanguage, t, tp, useLanguage, windowsLanguage, type Language } from './i18n';
-import { shownHero, useGameNames, useGameNamesSource } from './i18n/gameNames';
+import { askGameNamesAgain, shownHero, useGameNames, useGameNamesSource } from './i18n/gameNames';
 import { decideLanguage, isFirstStart, launchFacts, markOfferSeen, offerSeen } from './i18n/startup';
 import { LanguageOffer } from './i18n/LanguagePicker';
+import { StudioModeProvider } from './studio/Explanations';
 
 /** How often a project with unsaved changes is autosaved. */
 export const AUTOSAVE_MS = 3 * 60 * 1000;
 /** The saved project file is current again: its autosaves are not needed. */
-const forgetAutosaves = (id: string) => { void Promise.resolve().then(() => api.clearAutosaves(id)).catch(() => undefined); };
+const forgetAutosaves = (id: string) => { autosaved.delete(id); earlierAutosaves.delete(id); inTurn(() => api.clearAutosaves(id)); };
+/** The projects autosaved since the app started and not forgotten since. */
+const autosaved = new Set<string>();
+/** The projects with an autosave of an earlier session on disk that was not restored: it may be the only copy of that work. */
+const earlierAutosaves = new Set<string>();
+/** Its changes were taken back: they are not offered again. The files go, unless one of an earlier session, or one that was given up, is among them. */
+const passAutosaves = (id: string) => { if (earlierAutosaves.has(id) || keepsAutosave(id)) { autosaved.delete(id); inTurn(async () => giveUpAutosaves(id)); } else forgetAutosaves(id); };
+/** Autosaves are written and removed one after the other: one being written is there to be removed. */
+let autosaves: Promise<unknown> = Promise.resolve();
+const inTurn = (task: () => Promise<unknown>) => { autosaves = autosaves.then(task).catch(() => undefined); };
 const GUIDE_SEEN = 'dmb.setupGuideSeen', GUIDE_SHOWN = 'dmb.setupGuideShownThisSession', GUIDE_DONE = 'dmb.setupGuideDone', UI_MODE = 'dmb.uiMode';
 /** Pages only Expert mode lists in the sidebar. */
 // Extras (icons, sounds, colors) stays in both modes; Motion and timings are Expert only.
@@ -84,16 +117,27 @@ function errorRecord(title: string, cause: unknown, ownDetails?: string): ErrorR
   const backend=typeof cause==='object'&&cause!==null&&'message' in cause&&typeof cause.message==='string';
   const message=backend?(cause as {message:string}).message:title;
   const record: ErrorRecord = {title:message, details:errorText(cause), help:errorHelp(cause)};
+  const row=failedRow(cause);
+  if (row) record.row = row;
   // The backend's title and help in the other interface languages (drawn in place of the English).
   const translations=errorTranslations(cause);
   if (translations) record.translations = translations;
+  // Without help the message can be general, and only the details say what stopped it: shown with it, not only under Technical details.
+  const words=backend&&!record.help?(cause as {details?:unknown}).details:'',said=typeof words==='string'?words.trim():'',at=said.indexOf(message);
+  const reason=(at<0?said:said.slice(at+message.length)).trim();
+  if (reason) record.reason = reason;
   // Without a message of the backend's the title is the app's own label (and `ownDetails` its own
   // sentence): those are drawn translated; the backend's words are drawn as they came.
   if (!backend || ownDetails) record.own = {...(!backend ? {title:{text:title}} : {}), ...(ownDetails ? {details:{text:ownDetails}} : {})};
   return record;
 }
+/** A failure's message that is about the added garment, not about the tested cloth model on the same tab. */
+const OF_THE_GARMENT = /\b(garment|clothing)\b/i;
 const errorKind = (cause: unknown) => typeof cause === 'object' && cause !== null && 'kind' in cause ? cause.kind : undefined;
 const isCancelled = (cause: unknown) => errorKind(cause) === 'cancelled';
+/** How long a setting waits before it looks again whether its turn has come. */
+const SAVE_TURN_MS = 250;
+const pause = (ms: number) => new Promise<void>(resolve => { window.setTimeout(resolve, ms); });
 /** The backend's "Another operation is running" guard: shown, never logged. */
 const isBusy = (cause: unknown) => errorKind(cause) === 'busy';
 /** Notification titles for the failures of the main operations (by the title `run` gives `fail`);
@@ -163,23 +207,52 @@ const NAV_GROUPS: {label: string; pages: Page[]}[] = [
   {label:m('Tools'),pages:['timings','logs','settings']},
 ];
 /** Steps that are done, shown with a check mark in the sidebar. */
-function stepsDone(project: Project | undefined, built: boolean, mapped = false): Set<Page> {
+function stepsDone(project: Project | undefined, built: boolean, mapped: boolean, refused: boolean, gone: ReturnType<typeof useGoneSteps>): Set<Page> {
   const done = new Set<Page>();
   if (!project) return done;
   if (project.original_model && (project.dmx || project.preparation_source)) done.add('project');
-  if (project.dmx) done.add('prepare');
-  if (project.dmx && Object.keys(project.materials).length) done.add('appearance');
+  if (project.dmx && !refused && !gone.prepare) done.add('prepare');
+  if (project.dmx && Object.keys(project.materials).length && !gone.appearance) done.add('appearance');
   if (mapped) done.add('mapping');
-  if (project.customization.secondary_motion?.enabled || project.customization.physics?.enabled) done.add('physics');
+  if ((project.customization.secondary_motion?.enabled || project.customization.physics?.enabled) && !gone.physics) done.add('physics');
   if (built) done.add('build');
   return done;
 }
+/** The Notifications row of a save that did not keep what waits on Prepare model for a check. */
+const SAVED_WITHOUT = 'saved-without';
+/** The Notifications rows of a missing check of the model file, which the page says itself (`saidOnPage`). */
+const CHECK_GONE = 'check-gone';
 export function App() {
   const [page, setPage] = useState<Page>('project');
   const [document, setDocument] = useState<ProjectDocument | null>(null);
   const documentRef=useRef(document);documentRef.current=document;
   const [settings, setSettings] = useState<Settings | null>(null);
   const [projectDirty, setProjectDirty] = useState(false);
+  // The project as it was last opened, started or saved (as sent and as saved: equal in content but for what saving fills in).
+  // It has unsaved changes while it differs from these, whichever way it came to be as it is; none are kept where no file holds it.
+  const savedProjects = useRef<readonly Project[]>([]);
+  const dirtyRef = useRef(projectDirty); dirtyRef.current = projectDirty;
+  const markSaved = (...projects: Project[]) => { savedProjects.current = projects; setProjectDirty(false); };
+  const markNeverSaved = () => { savedProjects.current = []; setProjectDirty(true); };
+  // What Prepare model holds for the next check of a model file, outside the project: it counts as unsaved, also right after saving.
+  // `preparePage`: another number makes the page anew.
+  const [held, setHeld] = useState<HeldChoices | null>(null), [preparePage, setPreparePage] = useState(0);
+  const heldRef = useRef(held); heldRef.current = held;
+  const hold = useCallback((next: HeldChoices | null) => setHeld(before => sameHeld(before, next) ? before : next), []);
+  /** Where a project takes the open one's place: Prepare model starts from it, also where it is the same project read again. What the
+   * page shows of a check of another file, and what it holds, belong to the project as it was. */
+  const newPreparePage = () => { setHeld(null); setPreparePage(count => count + 1); };
+  const markAgainstSaved = (project: Project) => {
+    const dirty = !savedProjects.current.some(saved => sameContent(saved, project));
+    setProjectDirty(dirty); dirtyRef.current = dirty;
+    // Back at the saved project: what was autosaved of the changes on the way is no unsaved work any more.
+    if (!dirty && autosaved.has(project.id)) passAutosaves(project.id);
+  };
+  /** Before another project takes this one's place, or the app closes: what is still unsaved was given up in the question before. */
+  const leaveProject = () => {
+    const id = documentRef.current?.project.id; if (!id) return;
+    if (dirtyRef.current) { giveUpAutosaves(id); autosaved.delete(id); } else leftSaved(id);
+  };
   const [savedSettings, setSavedSettings] = useState<Settings | null>(null);
   const savedRef=useRef(savedSettings);savedRef.current=savedSettings;
   const settingsDirty = settings !== null && (savedSettings === null || Object.keys(settings).some(key => settings[key as keyof Settings] !== savedSettings[key as keyof Settings]));
@@ -199,12 +272,12 @@ export function App() {
   useEffect(()=>()=>{textureStore.clear();viewChoices.clear();},[document?.project.id]);
   // `built`: the project a successful build checked after the analysis (that build ran its own analysis).
   // `refused`: a build since refused because something still needs a choice (cleared by the next Analyze).
-  const [inspection,setInspection]=useState<{report:ProjectInspection;project:string;built?:string;refused?:boolean}|null>(null);
-  // Whether the last Analyze saw the project as it is now (serialized once per change, not per render).
-  const fresh=useMemo(()=>Boolean(document&&inspection?.project===JSON.stringify(document.project)),[document,inspection]);
+  const [inspection,setInspection]=useState<{report:ProjectInspection;project:Project;built?:Project;refused?:boolean}|null>(null);
+  // Whether the last Analyze saw the project as it is now, in whatever order its entries came back (compared once per change, not per render).
+  const fresh=useMemo(()=>Boolean(document&&inspection&&sameContent(inspection.project,document.project)),[document,inspection]);
   // Build & install keeps the last analysis as a working list after project edits (readiness keptAnalysis).
-  const analyzedProject=useMemo(()=>inspection?JSON.parse(inspection.project) as Project:null,[inspection]);
-  const previousAnalysis=useMemo(()=>analyzedProject&&document&&!fresh?{analyzed:analyzedProject,verified:Boolean(inspection?.built)&&inspection?.built===JSON.stringify(document.project),refused:Boolean(inspection?.refused)}:null,[analyzedProject,document,inspection,fresh]);
+  const analyzedProject=inspection?.project??null;
+  const previousAnalysis=useMemo(()=>analyzedProject&&document&&!fresh?{analyzed:analyzedProject,verified:Boolean(inspection?.built)&&sameContent(inspection?.built,document.project),refused:Boolean(inspection?.refused)}:null,[analyzedProject,document,inspection,fresh]);
   // The last model report while it is for the project's prepared model and hero (current, or kept
   // after edits): Mesh mapping edits it, and Physics & preview reads its part counts and whether
   // the mapping changed since.
@@ -212,6 +285,8 @@ export function App() {
   // Physics & preview reached while the mapping still needs a choice, or changed since the last Analyze.
   // `inputs`: only the customization switch changed (a physics choice turns it on), which Analyze's mapping decision reads too.
   const mappingState=useMemo<'choice'|'changed'|'inputs'|null>(()=>!document||!mappingReport||!analyzedProject||!modelEnabled(document.project)?null:nodesNeedingChoice(mappingReport,document.project.meshes).length?'choice':mappingChanged(document.project,analyzedProject)?mappingEdited(document.project,analyzedProject)?'changed':'inputs':null,[document,mappingReport,analyzedProject]);
+  /** After a save of `sent`: an analysis (or a build's check) of exactly that project is one of the saved project. */
+  const keepAnalyzed=useCallback((sent:Project,saved:Project)=>{if(!onlySaved(sent,saved))return;setInspection(prev=>prev&&{...prev,project:sameContent(prev.project,sent)?saved:prev.project,...(prev.built&&sameContent(prev.built,sent)?{built:saved}:{})});},[]);
   const [buildResult,setBuildResult]=useState<BuildResult|null>(null);
   const [installed,setInstalled]=useState<string|null>(null);
   const [prepared,setPrepared]=useState<PreparedModel|null>(null);
@@ -228,7 +303,7 @@ export function App() {
   const [busy, setBusy] = useState<string | null>(null);
   const [cancellable, setCancellable] = useState(false);
   // Undo and Redo of the project's choices (one history; fences start it fresh after operations).
-  const writeProject = (project: Project) => { const current = documentRef.current; if (!current) return false; const next = {...current, project}; documentRef.current = next; setDocument(next); setProjectDirty(true); return true; };
+  const writeProject = (project: Project) => { const current = documentRef.current; if (!current) return false; const next = {...current, project}; documentRef.current = next; setDocument(next); markAgainstSaved(project); return true; };
   const projectHistory = useProjectHistory({read: () => documentRef.current?.project, write: writeProject, notify: message => setToast(message), blocked: Boolean(busy) || backendRunning});
   const history = projectHistory.controls;
   useUndoKeys(history);
@@ -239,6 +314,11 @@ export function App() {
   const eventId = useRef(0);
   const [focusEvent, setFocusEvent] = useState<string | null>(null);
   const pushEvent = useCallback((event: NewEvent) => { const id = `event-${++eventId.current}`; setEvents(current => addEvent(current, {...event, id, at: Date.now()})); return id; }, []);
+  /** Takes away the rows of something that is no longer so. */
+  const dropEvents = useCallback((operation: string) => setEvents(current => current.some(event => event.operation === operation) ? current.filter(event => event.operation !== operation) : current), []);
+  const checkBack = useCallback(() => dropEvents(CHECK_GONE), [dropEvents]);
+  // The rows go with the notice on the page: where the check is there again, and for another project.
+  useEffect(() => { checkBack(); }, [document?.project.id, document?.project.original_model, preparePage, checkBack]);
   /** An event that is not added again while the same one is still listed. */
   const pushOnce = useCallback((event: NewEvent) => { const id = `event-${++eventId.current}`, at = Date.now(); setEvents(current => alreadyListed(current, event) ? current : addEvent(current, {...event, id, at})); }, []);
   // A picture the 3D preview could not load: the hint under the view is replaced at the next load, so
@@ -304,14 +384,16 @@ export function App() {
     const record = errorRecord(title, cause, own && typeof cause === 'string' ? cause : undefined);
     // The step its notification names, also in front of the message at the top (not for the busy guard).
     const step = log ? FAILURE_TITLES[title] : undefined;
-    setError({record, logged: log, full: false, step});
-    if (log) setFocusEvent(pushEvent({kind: 'error', title: step ?? title, error: record, step}));
+    // Where the page says it with its button, the notification is enough beside it.
+    if (!log || !isSaidOnPage(cause)) setError({record, logged: log, full: false, step});
+    if (log) setFocusEvent(pushEvent({kind: 'error', title: step ?? title, error: record, step, ...(isSaidOnPage(cause) ? {operation: CHECK_GONE} : {})}));
   }, [pushEvent]);
   const fail = useCallback((title: string, cause: unknown) => showFailure(title, cause, !isBusy(cause) && !isCancelled(cause)), [showFailure]);
   const notify = useCallback((message: string) => setToast(message), []);
   /** A passing notice about a problem: the toast, and a row in Notifications that stays until it is
-   * dismissed (`line` English, `m()`). Confirmations, cancellations and the busy guard stay toasts only. */
-  const notifyProblem = useCallback((title: string, line: string) => { setToast(t(line)); pushOnce({kind: 'warning', title, project: documentRef.current?.project.name, lines: [line]}); }, [pushOnce]);
+   * dismissed (`line` English, `m()`). Confirmations, cancellations and the busy guard stay toasts only.
+   * `ofProject` false: it is about the app, so the open project's name is not over the line. */
+  const notifyProblem = useCallback((title: string, line: string, ofProject = true) => { setToast(t(line)); pushOnce({kind: 'warning', title, project: ofProject ? documentRef.current?.project.name : undefined, lines: [line]}); }, [pushOnce]);
   /** `keepError`: an automatic preview load keeps the failure line of the operation before it. */
   const run = useCallback(async <T,>(label: string, operation: () => Promise<T>, canCancel = false, refreshTimings=true, keepError=false): Promise<T | undefined> => {
     if (active.current) return undefined;
@@ -327,12 +409,18 @@ export function App() {
   // Live checks of the draft settings (files only; cheap). The one caller: Settings,
   // the guide and the Notifications use these.
   const [fieldChecks, setFieldChecks] = useState<FieldCheck[] | null>(null);
+  // Settings that were asked about already are asked about again at once (`askFields`): what a step has learned of a program
+  // since then is in the answer. An answer for other settings, or an older one for these, is not used.
+  const [fieldsAsked, setFieldsAsked] = useState(0), askedAbout = useRef<Settings | null>(null);
+  const askFields = () => setFieldsAsked(count => count + 1);
   useEffect(() => {
     if (!settings || !desktop) return;
     let current = true;
-    const timer = window.setTimeout(() => { void Promise.resolve().then(() => api.checkSettingFields(settings)).then(result => { if (current) setFieldChecks(result ?? null); }).catch(() => { if (current) setFieldChecks(null); }); }, 300);
+    const timer = window.setTimeout(() => { askedAbout.current = settings; void Promise.resolve().then(() => api.checkSettingFields(settings)).then(result => { if (current) setFieldChecks(result ?? null); }).catch(() => { if (current) setFieldChecks(null); }); }, askedAbout.current === settings ? 0 : 300);
     return () => { current = false; window.clearTimeout(timer); };
-  }, [settings, desktop]);
+  }, [settings, desktop, fieldsAsked]);
+  const toolsShown = page === 'settings' && settingsSection === 'tools';
+  useEffect(() => { if (toolsShown) askFields(); }, [toolsShown]);
   // Notifications: states cleared for this session
   // (until their condition goes away), and states ignored for good (kept on this PC).
   const [clearedStates, setClearedStates] = useState<Set<StateNotification>>(() => new Set());
@@ -361,7 +449,7 @@ export function App() {
     let releaseLogs: UnlistenFn | undefined; let releaseTimings: UnlistenFn | undefined;
     let timingPending=false, timingReading=false, timingRunning=false;
     const queued: LogEntry[] = [];
-    const merge = (incoming: LogEntry[]) => setLogs(current => [...new Map([...current, ...incoming].map(entry => [entry.sequence, entry])).values()].sort((a,b) => a.sequence-b.sequence).slice(-20000));
+    const merge = (incoming: LogEntry[]) => setLogs(current => withoutTwice([...new Map([...current, ...incoming].map(entry => [entry.sequence, entry])).values()].sort((a,b) => a.sequence-b.sequence)).slice(-20000));
     const timer = window.setInterval(() => { if (queued.length) merge(queued.splice(0)); }, 50);
     const timingTimer=window.setInterval(()=>{if((timingPending||timingRunning)&&!timingReading){timingPending=false;timingReading=true;void api.latestTimings().then(value=>{if(!disposed&&value){timingRunning=value.status==='running';setBackendRunning(timingRunning);setReport(value);}}).catch(cause=>{if(!disposed)showFailure(m('Could not refresh step timings'),cause,false);}).finally(()=>{timingReading=false;});}},200);
     void (async () => {
@@ -374,19 +462,20 @@ export function App() {
         // Fire and forget: an older or faked backend without the command leaves every choice shown.
         Promise.resolve().then(() => api.capabilities()).then(found => { if (!disposed) setCapabilities(found); }).catch(() => undefined);
         const [loadedSettings, loadedProject, retainedLogs, latestReport] = await Promise.all([api.settings(), api.newProject(), api.logs(), api.latestTimings()]);
-        if (!disposed) { setSettings(loadedSettings); setSavedSettings(loadedSettings); setDocument(loadedProject); projectHistory.controls.fence(); merge(retainedLogs); setReport(latestReport);setBackendRunning(latestReport?.status==='running');timingRunning=latestReport?.status==='running';
-        // After a crash, offer the newest autosave.
+        if (!disposed) { setSettings(loadedSettings); setSavedSettings(loadedSettings); setDocument(loadedProject); markSaved(loadedProject.project); projectHistory.controls.fence(); merge(retainedLogs); setReport(latestReport);setBackendRunning(latestReport?.status==='running');timingRunning=latestReport?.status==='running';
+        // After a crash, offer the newest autosave (not one declined before whose project was left saved since).
         const recovery = await Promise.resolve().then(() => api.sessionRecovery()).catch(() => null);
-        if (!disposed && recovery?.unclean) {
-          const latest = recovery.autosaves[0];
+        for (const {id} of recovery?.autosaves ?? []) earlierAutosaves.add(id);
+        if (!disposed && recovery && (takeWindowLost() || recovery.unclean)) {
+          const latest = autosaveToOffer(recovery.autosaves);
           if (latest) {
             let restore = false;
-            try { restore = await ask(t('Deadlock Mod Builder did not close normally. Restore the unsaved changes to “{name}” from {time}?', {name: latest.name || t('Untitled project'), time: formatDateTime(latest.saved_ms)}), {title:t('Restore unsaved changes'), kind:'warning', okLabel:t('Restore'), cancelLabel:t('Not now')}); } catch { restore = false; }
+            try { const words = {name: latest.name || t('Untitled project'), time: formatDateTime(latest.saved_ms)}; restore = await ask(recovery.memory_refused ? t('Deadlock Mod Builder did not close normally. A request for memory failed before that; the PC may have been out of memory. Restore the unsaved changes to “{name}” from {time}?', words) : t('Deadlock Mod Builder did not close normally. Restore the unsaved changes to “{name}” from {time}?', words), {title:t('Restore unsaved changes'), kind:'warning', okLabel:t('Restore'), cancelLabel:t('Not now')}); if (!restore) declineAutosave(latest); } catch { restore = false; }
             if (restore && !disposed) {
-              try { const restored = await api.restoreAutosave(latest.id, latest.file); documentRef.current = restored; setDocument(restored); setProjectDirty(true); projectHistory.controls.fence(); notify(t('Unsaved changes restored. Save the project to keep them.')); }
+              try { const restored = await api.restoreAutosave(latest.id, latest.file); earlierAutosaves.delete(latest.id); documentRef.current = restored; newPreparePage(); setDocument(restored); markNeverSaved(); projectHistory.controls.fence(); notify(t('Unsaved changes restored. Save the project to keep them.')); }
               catch (cause) { fail(m('The autosave could not be restored'), cause); }
             }
-          }
+          } else if (recovery.memory_refused) notifyProblem(m('The app did not close normally'), m('A request for memory failed in the last session, and nothing was recorded after it. The PC may have been out of memory.'), false);
           void Promise.resolve().then(() => api.dismissRecovery()).catch(() => undefined);
         } }
         // The setup guide opens by itself on first start, and once per session
@@ -411,19 +500,34 @@ export function App() {
     })();
     return () => { disposed = true; alive.current = false; releaseLogs?.();releaseTimings?.(); window.clearInterval(timer);window.clearInterval(timingTimer); };
   }, [desktop, fail, showFailure]);
+  /** Autosaves the project where it has unsaved changes; whether it had. */
+  const autosaveNow = useCallback(() => {
+    const current = documentRef.current; if (!desktop || !current || !dirtyRef.current) return false;
+    autosaved.add(current.project.id); inTurn(() => api.autosaveProject(current)); return true;
+  }, [desktop]);
+  /** A page or a bar stopped with an error (`PageBoundary`): what is unsaved is autosaved at once, and Notifications and Logs keep the error. */
+  const pageStopped = useCallback((page: string, cause: unknown, where: string) => {
+    autosaveNow();
+    setLogs(current => { const entry = pageErrorEntry(current, page, cause, where); return entry ? [...current, entry] : current; });
+    if (desktop) sendPageError(api.logPageError, page, cause, where);
+    const title = page === 'sidebar' ? m('The sidebar stopped because of an error') : page === 'topbar' ? m('The top bar stopped because of an error') : m('A page stopped because of an error'), said = cause instanceof Error ? cause.message : String(cause), stack = cause instanceof Error ? cause.stack ?? '' : '';
+    setFocusEvent(pushEvent({kind: 'error', title, project: documentRef.current?.project.name, error: {title, own: {title: {text: title}}, reason: said, details: [`Page: ${page}`, said, stack, where.trim()].filter(Boolean).join('\n'), help: null}}));
+  }, [autosaveNow, desktop, pushEvent]);
   // Autosave every few minutes while the project has unsaved changes.
-  const dirtyRef = useRef(projectDirty); dirtyRef.current = projectDirty;
   useEffect(() => {
     if (!desktop) return;
     const timer = window.setInterval(() => {
-      const current = documentRef.current;
-      if (current && dirtyRef.current) void Promise.resolve().then(() => api.autosaveProject(current)).catch(() => undefined);
+      autosaveNow();
     }, AUTOSAVE_MS);
+    onWindowLost(autosaveNow);
     return () => window.clearInterval(timer);
-  }, [desktop]);
+  }, [desktop, autosaveNow]);
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 4000); return () => window.clearTimeout(timer); }, [toast]);
 
-  const discardProject = useCallback(async () => !projectDirty || await ask(t('This project has unsaved changes. Discard them and continue?'), {title:t('Unsaved project'),kind:'warning',okLabel:t('Discard changes'),cancelLabel:t('Keep editing')}), [projectDirty]);
+  const askDiscard = (...lines: string[]) => ask(lines.filter(Boolean).join('\n\n'), {title:t('Unsaved project'),kind:'warning',okLabel:t('Discard changes'),cancelLabel:t('Keep editing')});
+  const discardProject = useCallback(async () => !projectDirty && !held || await askDiscard(heldNote(held), projectDirty ? t('This project has unsaved changes. Discard them and continue?') : t('Discard this and continue?')), [projectDirty, held]);
+  /** Before Prepare model goes back to the project's own model file. */
+  const discardHeld = useCallback(async () => !heldRef.current || await askDiscard(heldNote(heldRef.current), t('Discard this and continue?')), []);
   const saveProject = useCallback(async (saveAs = false) => {
     if (!document || active.current) return;
     await run(m('Could not save the project'), async () => {
@@ -432,26 +536,39 @@ export function App() {
       // Save as… of a saved project: to another file the backend saves a copy with its own id that
       // does not share this project's prepared files (to the same file it is a plain save).
       const value = saveAs && document.path ? await api.saveProjectAs(path, document.project, document.path) : {document:await api.saveProject(path, document.project),copy:false,prepare_again:false};
-      const saved = value.document;
-      setDocument(saved); setProjectDirty(false); forgetAutosaves(saved.project.id);
-      if (!value.copy) { notify(t('Project saved')); return; }
+      // The file leaves out the pictures Analyze found; the page keeps offering them.
+      const saved = {...value.document, project: withFoundImages(document.project, value.document.project)};
+      if (!value.copy) keepAnalyzed(document.project, saved.project);
+      setDocument(saved); markSaved(value.document.project, document.project, saved.project); forgetAutosaves(saved.project.id);
+      // The message goes after a few seconds; what was not saved stays to read in Notifications, opened there.
+      const waiting = heldRef.current, tellWaiting = () => { if (waiting) setFocusEvent(pushEvent({kind: 'warning', operation: SAVED_WITHOUT, title: m('Project saved'), project: saved.project.name, lines: [heldLine(waiting)]})); };
+      if (!value.copy) { notify(waiting ? t('Project saved. {note}', {note: heldNote(waiting)}) : t('Project saved')); tellWaiting(); return; }
       // The first project's file stays as it was saved; its unsaved changes are in the copy now.
       forgetAutosaves(document.project.id); history.fence();
       setSummary(null);setPreview(null);setInspection(null);setPrepared(null);setOriginalValidation(null);setBuildResult(null);setInstalled(null);
-      if (value.prepare_again) {
-        pushEvent({kind:'success',operation:'save-as',title:m('Saved as a copy'),project:saved.project.name,lines:[m('The copy has its own files: prepare the model again for it, and its ability objects, reload door and clips made from your animation if it has them. The project it was saved from is unchanged.')],open:{label:m('Open Prepare model'),page:'prepare'}});
-        notify(t('Saved as a copy. Prepare the model again for it, and its ability objects, reload door and clips made from your animation, if any.'));
-      } else notify(t('Project saved'));
+      // The gun project of the project it was saved from stays that project's (`save_copy::leave_gun_projects`).
+      const gun=m("Make its gun model again on Prepare model → Gun: the copy does not use the gun project of the project it was saved from, and until then it is built with the hero's own gun.");
+      if (value.prepare_again || value.gun_again) {
+        const lines=[...(value.prepare_again?[m('The copy has its own files: prepare the model again for it, and its ability objects, reload door and clips made from your animation if it has them. The project it was saved from is unchanged.')]:[]),...(value.gun_again?[gun]:[])];
+        pushEvent({kind:'success',operation:'save-as',title:m('Saved as a copy'),project:saved.project.name,lines,open:{label:m('Open Prepare model'),page:'prepare'}});
+        notify(!value.gun_again?t('Saved as a copy. Prepare the model again for it, and its ability objects, reload door and clips made from your animation, if any.')
+          :value.prepare_again?t('Saved as a copy. Prepare the model and its gun model again for it, and its ability objects, reload door and clips made from your animation, if any.')
+          :t('Saved as a copy. Make its gun model again on Prepare model → Gun.'));
+      } else notify(waiting ? t('Project saved. {note}', {note: heldNote(waiting)}) : t('Project saved'));
+      tellWaiting();
     });
-  }, [document, run, notify]);
+  }, [document, run, notify, pushEvent]);
+  // Once nothing waits for a check any more, the row that says so is no longer true.
+  useEffect(() => { if (!held) dropEvents(SAVED_WITHOUT); }, [held, dropEvents]);
   /** Save inside an operation that is already running (no second busy state); resolves to the saved path. */
   const saveDuringOperation = useCallback(async () => {
     const current = documentRef.current;
     if (!current) return undefined;
     const path = current.path ?? await saveFor('project',{title:t('Save project'),defaultPath:`${current.project.name}.dmb.json`,filters:[{name:t('Deadlock Mod Builder project'),extensions:['json']}]});
     if (!path) return undefined;
-    const saved = await api.saveProject(path, current.project);
-    setDocument(saved); setProjectDirty(false); forgetAutosaves(saved.project.id);
+    const written = await api.saveProject(path, current.project), saved = {...written, project: withFoundImages(current.project, written.project)};
+    keepAnalyzed(current.project, saved.project);
+    setDocument(saved); markSaved(written.project, current.project, saved.project); forgetAutosaves(saved.project.id);
     return saved.path ?? path;
   }, []);
   /** Open… (a file window), or a known project file such as one Installed mods names. */
@@ -462,14 +579,14 @@ export function App() {
       const path = chosen ?? await openFor('project',{title:t('Open project'),multiple:false,filters:[{name:t('Deadlock Mod Builder project'),extensions:['json']}]});
       if (typeof path !== 'string') return;
       const loaded = await api.openProject(path);
-      setDocument(loaded); history.fence(); setProjectDirty(false); setSummary(null);setPreview(null);setInspection(null);setPrepared(null);setOriginalValidation(null);setBuildResult(null);setInstalled(null); setPage('project'); notify(t('Project opened'));
+      leaveProject(); newPreparePage(); setDocument(loaded); history.fence(); markSaved(loaded.project); setSummary(null);setPreview(null);setInspection(null);setPrepared(null);setOriginalValidation(null);setBuildResult(null);setInstalled(null); setPage('project'); notify(t('Project opened'));
     });
   }, [run, discardProject, notify]);
   const newProject = useCallback(async () => {
     if (active.current) return;
     await run(m('Could not create a project'), async () => {
       if (!await discardProject()) return;
-      setDocument(await api.newProject()); history.fence(); setProjectDirty(false); setSummary(null);setPreview(null);setInspection(null);setPrepared(null);setOriginalValidation(null);setBuildResult(null);setInstalled(null); setPage('project');
+      const fresh = await api.newProject(); leaveProject(); newPreparePage(); setDocument(fresh); history.fence(); markSaved(fresh.project); setSummary(null);setPreview(null);setInspection(null);setPrepared(null);setOriginalValidation(null);setBuildResult(null);setInstalled(null); setPage('project');
     });
   }, [run, discardProject]);
   const analyze = useCallback(async (path: string) => {
@@ -491,7 +608,11 @@ export function App() {
     const current = documentRef.current;
     if (current && !current.project.preparation_options.weapon_source) {
       let wants = false;
-      try { wants = await ask(t('Is your gun in a separate file? Choose it now and it is prepared together with your character. You can also add it later on the Gun tab.'), {title:t('Gun file'), kind:'info', okLabel:t('Choose gun file…'), cancelLabel:t('No, prepare now')}); } catch { wants = false; }
+      try { wants = await ask([
+        t('Gun in the same file as your character? Click “Continue”: the app finds it by itself.'),
+        t('Gun in a file of its own? Click “Choose gun file…” and it is prepared together with your character.'),
+        t('You can check, add or change the gun later on the Gun tab.'),
+      ].join('\n\n'), {title:t('Your gun'), kind:'info', okLabel:t('Choose gun file…'), cancelLabel:t('Continue')}); } catch { wants = false; }
       if (wants) {
         try {
           const gun = await openFor('gun-file',{title:t('Choose the gun file'), multiple:false, filters:[{name:t('Gun file'), extensions:[...GUN_EXTENSIONS]}]});
@@ -559,13 +680,13 @@ export function App() {
     let disposed = false; let release: UnlistenFn | undefined;
     void getCurrentWindow().onCloseRequested(async event => {
       if (active.current||nativeActive.current) { event.preventDefault(); notify(t('Finish or cancel the current operation before closing.')); return; }
-      if (projectDirty || settingsDirty) {
+      if (projectDirty || settingsDirty || held) {
         event.preventDefault();
-        if (await ask(t('There are unsaved changes. Close without saving?'),{title:t('Unsaved changes'),kind:'warning',okLabel:t('Close without saving'),cancelLabel:t('Keep editing')})) await getCurrentWindow().destroy();
-      }
+        if (await ask([heldNote(held), projectDirty || settingsDirty ? t('There are unsaved changes. Close without saving?') : t('Close anyway?')].filter(Boolean).join('\n\n'),{title:t('Unsaved changes'),kind:'warning',okLabel:projectDirty||settingsDirty?t('Close without saving'):t('Close'),cancelLabel:t('Keep editing')})) { leaveProject(); await getCurrentWindow().destroy(); }
+      } else leaveProject();
     }).then(unlisten => { if (disposed) unlisten(); else release = unlisten; }).catch(cause => fail(m('Could not register close protection'), cause));
     return () => { disposed = true; release?.(); };
-  }, [desktop, projectDirty, settingsDirty, notify, fail]);
+  }, [desktop, projectDirty, settingsDirty, held, notify, fail]);
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || !desktop) return;
@@ -580,7 +701,7 @@ export function App() {
     return () => window.removeEventListener('keydown', keydown);
   }, [desktop, saveProject, openProject, newProject]);
 
-  async function discoverComponents(extrasOnly=false){if(!document)return;const requested=document.project;await run(m('Character asset discovery did not complete'),async()=>{const next=await (extrasOnly?api.discoverExtras(requested):api.discoverComponents(requested));if(documentRef.current?.project.id===requested.id&&documentRef.current.project.original_model===requested.original_model)setCatalog(next);notify(t('Character assets loaded.'));},true);}
+  async function discoverComponents(extrasOnly=false){if(!document)return;const requested=document.project;await run(m('Character asset discovery did not complete'),async()=>{const next=await (extrasOnly?api.discoverExtras(requested):api.discoverComponents(requested));if(documentRef.current?.project.id===requested.id&&documentRef.current.project.original_model===requested.original_model)setCatalog(next);heroAssetsLoaded(next,settings?.pak??'',catalog!==null);askHeroAnswersAgain();askGameNamesAgain();notify(t('Character assets loaded.'));},true);}
   async function saveOutfit(){if(!document)return;await run(m('Outfit could not be saved'),async()=>{const path=await saveFor('outfit-preset',{title:t('Save outfit preset'),defaultPath:`${document.project.name}.outfit.json`,filters:[{name:t('Outfit preset'),extensions:['json']}]});if(path){await api.outfitSave(document.project,path,document.project.name);notify(t('Outfit preset saved.'));}});}
   async function loadOutfit(){if(!document)return;await run(m('Outfit could not be loaded'),async()=>{const path=await openFor('outfit-preset',{title:t('Load outfit preset'),multiple:false,filters:[{name:t('Outfit preset'),extensions:['json']}]});if(typeof path==='string'){updateProject(await api.outfitLoad(document.project,path));setSummary(null);setPreview(null);notify(t('Outfit preset loaded. Review its choices.'));}});}
   // The slot status (which Build checks) is read again for the chosen slot: choosing the slot it already had (pak09
@@ -596,25 +717,28 @@ export function App() {
     const name=document.project.name;
     await run(m('Build did not complete'),async()=>{setBuildResult(null);
       // The build's own check refused what still needs a choice (readiness BUILD_REFUSALS): the kept list no longer allows Build until Analyze.
-      const value=await api.buildProject(document.project,overwriteOutput,overwriteInstall,document.path).catch(cause=>{if(buildRefused(cause))setInspection(prev=>prev?{...prev,refused:true,built:undefined}:prev);throw cause;});const analyzed=JSON.stringify(document.project);
+      const value=await api.buildProject(document.project,overwriteOutput,overwriteInstall,document.path).catch(cause=>{if(buildRefused(cause))setInspection(prev=>prev?{...prev,refused:true,built:undefined}:prev);throw cause;});const analyzed=document.project;
       // The build saves the project before and after building: into the user's own file when it has one, else into
       // the workspace. Only the user's own file makes the project saved; a project never saved by the user stays unsaved.
       const ownFile=document.path!==null;
-      setDocument({project:value.project,path:ownFile?value.path:null});history.fence();
-      if(ownFile)setProjectDirty(false);else if(analyzed!==JSON.stringify(value.project))setProjectDirty(true);
+      const built=withFoundImages(document.project,value.project);
+      setDocument({project:built,path:ownFile?value.path:null});history.fence();
+      if(ownFile)markSaved(value.project,built);else if(!sameContent(analyzed,built))setProjectDirty(true);
       // The build checked exactly the analyzed inputs; what it records in the project is not a change to analyze again.
       // From a kept analysis (Build & install) the build's own analysis passed: record what it checked.
-      setInspection(prev=>prev&&prev.project===analyzed?{...prev,project:JSON.stringify(value.project)}:prev?{...prev,built:JSON.stringify(value.project)}:prev);if(ownFile)forgetAutosaves(value.project.id);setBuildResult(value.result);if(value.result.installed){void refreshHeroTags();void refreshItemsFile();void refreshMapTexturesFile();}if(value.result.compiled||value.result.vpk)saveBuildRecord(value.project);notify(value.result.installed?t('Verified VPK installed.'):value.result.vpk?t('Verified VPK published.'):value.result.compiled?t('Compilation completed; no VPK was requested.'):t('Source preparation completed; no compilation was requested.'));
-      pushEvent({kind:'success',operation:'build',title:m('Build completed'),project:value.project.name||name,lines:[builtMessage(value.result),...(value.tags?[value.tags]:[]),...(value.items?[value.items]:[]),...(value.maps?[value.maps]:[])],paths:value.result.vpk?[{label:m('Output'),path:value.result.vpk}]:value.result.prepared?[{label:m('Files'),path:value.result.prepared}]:[],open:{label:m('Open Build & install'),page:'build'}});},true);}
+      setInspection(prev=>prev&&sameContent(prev.project,analyzed)?{...prev,project:built}:prev?{...prev,built}:prev);if(ownFile)forgetAutosaves(value.project.id);setBuildResult(value.result);if(value.result.installed){void refreshHeroTags();void refreshItemsFile();void refreshMapTexturesFile();}if(value.result.compiled||value.result.vpk)saveBuildRecord(value.project);notify(value.result.installed?t('Verified VPK installed.'):value.result.vpk?t('Verified VPK published.'):value.result.compiled?t('Compilation completed; no VPK was requested.'):t('Source preparation completed; no compilation was requested.'));
+      const {kind,lines:ownLines,...ownMore}=writeNotice(value);
+      pushEvent({kind,operation:'build',title:m('Build completed'),project:value.project.name||name,lines:[builtMessage(value.result),...ownLines],...ownMore,paths:value.result.vpk?[{label:m('Output'),path:value.result.vpk}]:value.result.prepared?[{label:m('Files'),path:value.result.prepared}]:[],open:{label:m('Open Build & install'),page:'build'}});},true);}
   async function installProject(selected:string|null,overwrite:boolean){if(!document)return;await run(m('Installation did not complete'),async()=>{const path=selected??await openFor('vpk',{title:t('Select VPK to validate and install'),multiple:false,filters:[{name:t('VPK archive'),extensions:['vpk']}]});if(typeof path!=='string')return;setInstalled(null);const value=await api.installProject(document.project,path,overwrite);setInstalled(value.path);
     // The last build's own VPK, installed now: its card and summary read installed.
     setBuildResult(last=>last&&last.vpk===path?{...last,installed:value.path}:last);notify(t('VPK validated and installed.'));void refreshHeroTags();void refreshItemsFile();void refreshMapTexturesFile();
-    pushEvent({kind:'success',operation:'install',title:m('Mod installed'),project:document.project.name,lines:[{text:m('The VPK was validated and installed as {file}.'),values:{file:basename(value.path)}},...(value.tags?[value.tags]:[]),...(value.items?[value.items]:[]),...(value.maps?[value.maps]:[])],paths:[{label:m('Installed'),path:value.path}],open:{label:m('Open Build & install'),page:'build'}});},true);}
+    const {kind,lines:ownLines,...ownMore}=writeNotice(value);
+    pushEvent({kind,operation:'install',title:m('Mod installed'),project:document.project.name,lines:[{text:m('The VPK was validated and installed as {file}.'),values:{file:basename(value.path)}},...ownLines],...ownMore,paths:[{label:m('Installed'),path:value.path}],open:{label:m('Open Build & install'),page:'build'}});},true);}
   /** The game's addons folder and the output folder, read again (Analyze, Build & install). */
   async function scanSlots(project=documentRef.current?.project){if(!project)return;const scan=++slotScan.current;try{const value=await api.vpkSlots(project);if(scan===slotScan.current)setSlots(value);}catch{if(scan===slotScan.current)setSlots(null);}}
   /** Analyze project; resolves to the new report, or null when it did not run or did not finish. */
   async function inspectProject():Promise<ProjectInspection|null>{if(!document)return null;let finished:ProjectInspection|null=null;await run(m('Project analysis did not complete'),async()=>{
-    setInspection(null);const value=await api.inspectProject(document.project);finished=value.report;updateProject(value.project);setInspection({report:value.report,project:JSON.stringify(value.project)});if('dmx' in value.report)setSummary({...value.report.dmx,path:value.project.dmx});await scanSlots();const review='needs_review' in value.report&&value.report.needs_review;notify(review?t('Review the analysis before building.'):t('Project analysis complete.'));
+    setInspection(null);const value=await api.inspectProject(document.project);finished=value.report;updateProject(value.project);setInspection({report:value.report,project:value.project});if('dmx' in value.report)setSummary({...value.report.dmx,path:value.project.dmx});await scanSlots();const review='needs_review' in value.report&&value.report.needs_review;notify(review?t('Review the analysis before building.'):t('Project analysis complete.'));
     // A report that waits for the user's choice is a warning (the same flag the Build page reads).
     pushEvent({kind:review?'warning':'success',operation:'analyze',title:m('Analysis finished'),project:value.project.name,lines:[review?m('Some items need your choice before building. Review them on Build & install.'):m('Project analysis complete.')],open:{label:m('Open Build & install'),page:'build'}});
   },true);return finished;}
@@ -638,15 +762,17 @@ export function App() {
     await run(m('Tool detection did not complete'),async()=>{
       const roots:string[]=[];
       if(extraRoot){const selected=await openFor('tools-folder',{title:t('Search for installed tools'),directory:true,multiple:false});if(typeof selected!=='string')return;roots.push(selected);}
-      const detected=await api.detectSettings(settings,roots);setSettings(detected);setSetupStatus(await api.setupStatus(detected));notify(t('Detection complete. Review and save settings.'));
+      const detected=await api.detectSettings(settings,roots);setSettings(detected);setSetupStatus(null);setSetupStatus(await api.setupStatus(detected));notify(t('Detection complete. Review and save settings.'));
     },true);
+    askFields();
   }
-  async function checkSetup(){if(settings)await run(m('Could not check tool paths'),async()=>{setSetupStatus(null);setSetupStatus(await api.setupStatus(settings));});}
-  async function verifySetup(){if(settings)await run(m('Could not save and check tools'),async()=>{setSetupStatus(null);const changed=toolsChanged(settings);await api.saveSettings(settings);setSavedSettings(settings);if(changed)setInspection(null);setSetupStatus(await api.setupStatus(settings));notify(t('Settings saved and tool locations checked.'));});}
+  async function checkSetup(){if(settings)await run(m('Could not check tool paths'),async()=>{setSetupStatus(null);setSetupStatus(await api.setupStatus(settings));});askFields();}
+  async function verifySetup(){if(settings)await run(m('Could not save and check tools'),async()=>{setSetupStatus(null);const changed=toolsChanged(settings);await api.saveSettings(settings);setSavedSettings(settings);if(changed)setInspection(null);setSetupStatus(await api.setupStatus(settings));notify(t('Settings saved and tool locations checked.'));});askFields();}
   /** Test my setup with the paths on screen (saved or not). */
   async function testSetup(){
     if(!settings)return undefined;
     const value=await run(m('Test my setup'),()=>api.testSetup(settings));
+    askFields();
     if(value?.passed)pushEvent({kind:'success',operation:'setup-test',title:m('Setup test passed'),lines:[m('Every check of Test my setup passed.'),...(value.notes??[])],open:{label:m('Open Settings'),page:'settings'}});
     else if(value){
       // The panel shows each failed step in place; the notification names them and keeps their details.
@@ -682,10 +808,14 @@ export function App() {
   // Physics & preview (Still and Movement) also leaves out your meshes no render node uses, as the
   // game does (`meshesLeftOut`: only with a model report and a finished mapping). Kept as one string
   // so the scene stays the same object while that list does not change.
-  const leftOut=document?meshesLeftOut(shownPreview,mappingReport,document.project.meshes).join('\n'):'';
+  const leftOut=document?meshesLeftOut(shownPreview,mappingReport,document.project.meshes,document.project.lod_strategy).join('\n'):'';
   const physicsPreview=useMemo(()=>withoutMeshes(shownPreview,leftOut?leftOut.split('\n'):[]),[shownPreview,leftOut]);
-  /** Saves one Appearance preference at once (not with the tool paths), as the theme is. Resolves to whether it was saved. */
+  // `runningShown`: what the page shows as running (with the settings an operation wrote already in place).
+  const waitingChoices=useRef<Partial<Settings>>({}),runningShown=useRef(false);
   chooseViewLook.current=look=>{void savePreference({view_backdrop:look});};
+  /** Saves one Appearance preference at once (not with the tool paths), as the theme is. Resolves to whether it was saved.
+   * While an operation runs the choice is shown and waits: the backend refuses a save beside one. It is written with
+   * the settings as they are by then; of several choices of one kind only the last is. */
   async function savePreference(values:Pick<Settings,'default_fit_mode'|'default_arms'|'default_breast_motion'|'auto_previews'|'language'|'theme_effect'|'theme_effect_strength'|'theme_effect_motion'|'theme_gradient'|'view_backdrop'>){
     if(!savedRef.current||!settings)return false;
     // The saved settings plus this choice (never the unsaved tool paths); the ref keeps two quick changes.
@@ -693,16 +823,35 @@ export function App() {
     const saved=savedRef.current;
     const before={default_fit_mode:saved.default_fit_mode,default_arms:saved.default_arms,default_breast_motion:saved.default_breast_motion,auto_previews:saved.auto_previews,language:saved.language,theme_effect:saved.theme_effect,theme_effect_strength:saved.theme_effect_strength,theme_effect_motion:saved.theme_effect_motion,theme_gradient:saved.theme_gradient,view_backdrop:saved.view_backdrop};
     const back=Object.fromEntries(Object.keys(values).map(key=>[key,before[key as keyof typeof before]]));
-    const next={...savedRef.current,...values};savedRef.current=next;
+    savedRef.current={...savedRef.current,...values};
     setSettings(current=>current?{...current,...values}:current);
     setSavedSettings(current=>current?{...current,...values}:current);
-    try{if(desktop)await api.saveSettings(next);return true;}
-    catch(cause){
-      savedRef.current={...savedRef.current,...back};
+    const waiting=waitingChoices.current;Object.assign(waiting,values);
+    const kinds=Object.keys(values) as (keyof typeof values)[];
+    for(let waited=false;;waited=true){
+      while(active.current||runningShown.current){waited=true;await pause(SAVE_TURN_MS);}
+      if(!alive.current)return false;
+      // Written together with a later choice.
+      if(!kinds.some(kind=>kind in waiting))return true;
+      const sent={...waiting};
+      if(waited){
+        // What ran may have saved the settings without this choice.
+        savedRef.current={...savedRef.current,...sent};
+        setSettings(current=>current?{...current,...sent}:current);
+        setSavedSettings(current=>current?{...current,...sent}:current);
+      }
+      const settle=()=>{for(const kind of Object.keys(sent) as (keyof typeof sent)[])if(waiting[kind]===sent[kind])delete waiting[kind];};
+      try{if(desktop)await api.saveSettings(savedRef.current);settle();return true;}
+      catch(cause){
+        if(isBusy(cause)){await pause(SAVE_TURN_MS);continue;}
+        settle();giveBack(cause);return false;
+      }
+    }
+    function giveBack(cause:unknown){
+      if(savedRef.current)savedRef.current={...savedRef.current,...back};
       setSettings(current=>current?{...current,...back}:current);
       setSavedSettings(current=>current?{...current,...back}:current);
       fail(m('The setting could not be saved'),cause);
-      return false;
     }
   }
   // The interface language (Settings → General → Language, the guide's first card, the offer):
@@ -732,9 +881,10 @@ export function App() {
     if(decision.offer&&!offerSeen()){markOfferSeen();setLanguageOffer(true);}
   },[savedSettings]);
   /** A change of the project. A hand edit is a step of the undo history; a change an operation
-   * makes (while `run` is active: preparing, Analyze, a loaded outfit …) is a fence. Choosing another
-   * hero is applied after its operation, as a step (`selectHero`). */
-  function updateProject(project:Project){const current=documentRef.current;if(!current)return;if(current.project!==document?.project){notifyProblem(m('Selection not applied'),m('Project changed while the selection was being checked. Please select it again.'));return;}const next={...current,project};documentRef.current=next;setDocument(next);setProjectDirty(true);if(active.current)history.fence();else projectHistory.record(current.project,project);}
+   * makes (while `run` is active: preparing, Analyze, a loaded outfit …) is a fence, unless the page
+   * says that it only changes choices (`step`, see `keepStep`). Choosing another hero is applied after its operation, as a
+   * step (`selectHero`). */
+  function updateProject(project:Project,step?:ProjectStep){const current=documentRef.current;if(!current)return;if(current.project!==document?.project){notifyProblem(m('Selection not applied'),m('Project changed while the selection was being checked. Please select it again.'));return;}const next={...current,project};documentRef.current=next;setDocument(next);markAgainstSaved(project);keepStep(projectHistory,current.project,project,active.current,step);}
   // Make a copy for another hero: what it carried (shown above Prepare model), and the source
   // to check once the copy's Prepare model page has mounted (it is keyed by the project id).
   // `model` is the hero the copy was made for: the notice shows only while the project still has that hero.
@@ -744,12 +894,18 @@ export function App() {
   useEffect(()=>{if(copyNotice&&document?.project.id!==copyNotice.id)setCopyNotice(null);},[copyNotice,document?.project.id]);
   /** A new, unsaved project for `hero` with this character's choices; this project is not changed. */
   async function copyForHero(hero:HeroRecord){if(!document||active.current)return;const original=document.project;await run(m('The copy for another hero could not be made'),async()=>{
-    if(projectDirty&&!await ask(t('This project has unsaved changes. The copy includes them, but the project file keeps only what was last saved. Make the copy anyway?'),{title:t('Unsaved project'),kind:'warning',okLabel:t('Make the copy'),cancelLabel:t('Keep editing')}))return;
-    const value=await api.copyProjectForHero(original,hero.path);
+    if((projectDirty||held)&&!await ask([held&&`${heldNote(held)} ${t('The copy does not get this either.')}`,projectDirty?t('This project has unsaved changes. The copy includes them, but the project file keeps only what was last saved. Make the copy anyway?'):t('Make the copy anyway?')].filter(Boolean).join('\n\n'),{title:t('Unsaved project'),kind:'warning',okLabel:t('Make the copy'),cancelLabel:t('Keep editing')}))return;
+    // The orientation that Prepare model shows for a project that holds none itself (`asked_turn`): the copy has no preparation to tell it.
+    let from=original;
+    if(original.preparation_report&&!turnOf(original.preparation_options)){
+      const turn=await recordedTurnOf(original);
+      if(turn)from={...original,preparation_options:{...original.preparation_options,source_rotation:turn}};
+    }
+    const value=await api.copyProjectForHero(from,hero.path);
     let project=value.project;
     // A free VPK slot for the copy (the original keeps its own); Build & install checks it again.
     try{const slot=await api.chooseFreeSlot(project);if(slot?.slot)project={...project,vpk_number:slot.slot};}catch{/* the default slot stays */}
-    const next={path:null,project};documentRef.current=next;setDocument(next);history.fence();setProjectDirty(true);
+    const next={path:null,project};newPreparePage();documentRef.current=next;setDocument(next);history.fence();markNeverSaved();
     setSummary(null);setPreview(null);setInspection(null);setPrepared(null);setOriginalValidation(null);setBuildResult(null);setInstalled(null);setSlots(null);
     const notice:CopyNotice={...value.report,to:project.hero_name};setCopyNotice({...notice,id:project.id,model:project.original_model});
     pushEvent({kind:'success',operation:'hero-copy',title:m('Copy made for {hero}'),titleValues:{hero:project.hero_name},project:project.name,lines:copyMessages(notice),open:{label:m('Open Prepare model'),page:'prepare'}});
@@ -760,19 +916,19 @@ export function App() {
   /** Another hero for this project. Choosing it writes no file, so it is a step of the undo
    * history (applied after the operation, not as a fence): Undo brings the old hero back with
    * its prepared model. */
-  async function selectHero(hero:HeroRecord){if(!document)return;const project=await run(m('Could not select the character'),()=>api.selectHero(document.project,hero.path));if(!project)return;updateProject(project);projectHistory.history.seal();setSummary(null);setPreview(null);notify(t('Character selected'));}
+  async function selectHero(hero:HeroRecord){if(!document)return;const project=await run(m('Could not select the character'),()=>api.selectHero(document.project,hero.path));if(!project)return;updateProject(withKeptChoices(document.project,project));projectHistory.history.seal();setSummary(null);setPreview(null);notify(t('Character selected'));}
   async function openReport() {
     await run(m('Could not open the timing report'), async () => {
       const path = await openFor('timing-report',{title:t('Open step timing report'),multiple:false,filters:[{name:t('Timing report'),extensions:['json']}]});
       if (typeof path === 'string') { setReport(await api.timings(path)); notify(t('Timing report opened')); }
     },false,false);
   }
-  async function copyLog() { await run(m('Could not copy the log'), async () => { await navigator.clipboard.writeText(await api.logText()); notify(t('Session log copied')); }); }
+  async function copyLog() { await run(m('Could not copy the log'), async () => { const text = await api.logText(); await navigator.clipboard.writeText(text+ownLogText(logs, text)); notify(t('Session log copied')); }); }
   async function saveLog() { await run(m('Could not save the log'), async () => { const path = await saveFor('log',{title:t('Save complete log'),defaultPath:logFileName(new Date())}); if (path) { await api.saveLog(path); notify(t('Full log saved')); } }); }
   async function persistSettings() { if (settings) await run(m('Could not save settings'), async () => { const changed = toolsChanged(settings); await api.saveSettings(settings); setSavedSettings(settings); if (changed) setInspection(null); notify(t('Settings saved')); }); }
   async function cancel() { try { await api.cancel(); notify(t('Cancellation requested')); } catch (cause) { fail(m('Could not cancel the operation'), cause); } }
   const backendBusy=backendRunning;
-  const running=Boolean(busy)||backendBusy;
+  const running=Boolean(busy)||backendBusy;runningShown.current=running;
   // Step timings → Run: the back end keeps the runs of the open project; the page lists them, read again when a
   // run ends, the project changes or the page opens.
   const timingProjectId=document?.project.id??null;
@@ -804,14 +960,38 @@ export function App() {
   // Shown in the interface language; the timing record keeps the name as it came.
   const runningStep=runningName===undefined?undefined:stepName(runningName);
   /** Opens a page from a message, a notification or an error's fix: Settings opens at Folders and tools, where every path is. */
-  function showPage(page:Page){if(page==='settings')setSettingsSection('tools');setPage(page);}
+  function showPage(page:Page){if(page==='settings'){setSettingsSection('tools');if(toolsShown)askFields();}setPage(page);}
   function navigate(page:Page, section?:string){showPage(page);if(section)requestAnimationFrame(()=>revealSection(section));}
   const unavailable = Boolean(busy) || backendBusy || !desktop;
+  // The hero's assets are being read (Select screen starts it when it opens): it writes nothing and needs nothing of the
+  // project but its hero, so a clip's card keeps its choices meanwhile, each an ordinary step of the history.
+  const readingAssets = desktop && busy==='Character asset discovery did not complete';
+  const updateClips = (project:Project)=>updateProject(project,readingAssets?'edit':undefined);
+  /** The notification of a finished preparation. */
+  const tellPrepared = (notes?: readonly string[]) => { const event = preparedEvent(documentRef.current?.project.name, notes), id = pushEvent(event); if (event.kind === 'warning') setFocusEvent(id); };
   // A model prepared with an earlier version of the app: the card on Prepare model and a dot on its step.
   const earlier = useEarlierVersion(document?.project);
-  const done = stepsDone(document?.project, Boolean(buildResult?.vpk || installed), Boolean(document && mappingReport && !nodesNeedingChoice(mappingReport, document.project.meshes).length));
-  // A help button opens a page, or a tab of it (`physics:parts`: Physics & preview → Moving parts).
-  const goPage = (target: string) => { const [page, tab] = target.split(':'); showPage(page as Page); if (tab && page === 'physics') openPhysicsTab(tab); };
+  // Build & install is done while the last build kept on this PC is of the project as it is now (without one, after a build
+  // or an install in this session), unless a build would now refuse the prepared model.
+  const kept = useMemo(() => document && builtAsItIs(document.project), [document?.project, buildResult]); // eslint-disable-line react-hooks/exhaustive-deps
+  const built = kept ?? Boolean(buildResult?.vpk || installed), handoff = useHandoffCheck(built ? document?.project : null, unavailable);
+  const goneSteps = useGoneSteps(document?.project);
+  // Prepare model is not done while the model in use has to be prepared again. Nothing is asked for the tick: it goes by the answer
+  // that a page (Character & model, Prepare model, Build & install) got last.
+  const refused = useKnownRefused(document?.project);
+  const done = stepsDone(document?.project, built && !handoffRefusal(handoff), Boolean(document && mappingReport && !nodesNeedingChoice(mappingReport, document.project.meshes).length && !propsLeftOut(mappingReport, document.project, fresh).length), refused, goneSteps);
+  // A help button opens a page, a tab of it (`physics:parts`: Physics & preview → Moving parts) or a view of the tab (`extras:effects:replace`).
+  // It shows the page from its top, whatever it was scrolled to before, or the place on it; `title`: the failure's message, whose row is chosen there.
+  const pageTop = () => { const area = window.document.querySelector('.workspace'); if (area) area.scrollTop = 0; };
+  // Every page opens at its top, whichever button led to it; a place on it is brought into sight after that.
+  useLayoutEffect(() => { pageTop(); }, [page]);
+  const goPage = (target: string, title?: string, row?: AskedRow) => { const [page, tab, view] = target.split(':'); showPage(page as Page); pageTop(); askRow(title, row); if (!tab) return; if (page === 'physics') { if (OF_THE_GARMENT.test(title ?? '')) openPhysicsTab(tab, 'garment'); else openPhysicsTab(tab); } else openPageTab(page, tab, view); };
+  /** Where a prop (`prop`: its number), the expression or the added garment is chosen (Prepare model's card names a change of them). */
+  const openPlace = (place: ChosenPlace, prop?: string) => {
+    askRow(prop && `attached prop ${prop}`);
+    if (place === 'garment') { goPage('physics:cloth'); openPhysicsTab('cloth', 'garment'); return; }
+    setPage('appearance'); pageTop(); requestAnimationFrame(() => window.document.querySelector<HTMLElement>(`.appearance-places [id$="-tab-${place === 'props' ? 'accessories' : 'face'}"]`)?.click());
+  };
   const clearState = (kind: StateNotification) => setClearedStates(current => new Set(current).add(kind));
   const stateItems: NotificationItem[] = settings && csdk12 && !clearedStates.has('csdk12') && !ignoredStates.includes('csdk12') ? [{id:'csdk12', kind:'warning', title:t('Reduced CSDK 12 in use'), dismiss:()=>clearState('csdk12'),
     body:<MoveToCsdk13 settings={settings} busy={unavailable} update={value=>{setSettings(value);setSetupStatus(null);}} go={goPage} notify={notify} fail={fail} found={csdkFound} setFound={setCsdkFound} ignore={()=>setIgnored([...ignoredStates.filter(kind=>kind!=='csdk12'),'csdk12'])}/>}] : [];
@@ -827,32 +1007,38 @@ export function App() {
   const showDetails = (event: AppEvent) => { if (!event.error) return; setError({record: event.error, logged: true, full: true, step: event.step}); window.document.querySelector('.workspace')?.scrollTo?.({top: 0}); };
   const notifications = [...stateItems, ...eventItems(events, {go: goPage, showDetails, dismiss: id => setEvents(current => current.filter(event => event.id !== id))})];
   const clearNotifications = () => { setEvents([]); setClearedStates(current => { const next = new Set(current); for (const item of stateItems) next.add(item.id as StateNotification); return next; }); };
-  return <HistoryContext.Provider value={history}><ViewLookProvider theme={shownTheme} choice={viewBackdropOf(settings?.view_backdrop)} choose={settings?chooseView:undefined}><ThemeBackdrop theme={shownTheme} choices={backdrop} busy={Boolean(busy)||backendRunning}/><div className={`app-shell${backdropShown?' backdrop-on':''}`}>
-    <aside className="sidebar"><div className="brand"><span className="brand-mark" aria-hidden="true"><BrandMark theme={shownTheme.icon} light={isLightTheme(shownTheme)}/></span><div>Deadlock<span>Mod Builder</span></div></div><nav aria-label={t('Main navigation')}>{NAV_GROUPS.map(group=>({group,items:navigation.filter(item=>group.pages.includes(item.id)&&(expert||!EXPERT_PAGES.includes(item.id))&&(item.id!=='onboarding'||!guideDone))})).filter(({items})=>items.length>0).map(({group,items})=><div className="nav-group" key={group.label}><div className="nav-group-label">{t(group.label)}</div>{items.map(item=>{const current=page===item.id||(page==='setup'&&item.id==='settings')||(page==='onboarding'&&item.id==='settings'&&guideDone);const finished=done.has(item.id);return <button key={item.id} className={`nav-item ${item.step?'nav-step':''} ${finished?'nav-done':''} ${current?'selected':''}`} aria-current={current?'page':undefined} onClick={()=>setPage(item.id)}>{item.step?<span className="nav-step-number" aria-hidden="true">{finished?'✓':item.step}</span>:<NavIcon type={item.icon}/>}{t(item.label)}{item.id==='prepare'&&earlier.mark&&<span className="nav-dot" role="img" title={t(EARLIER_VERSION.dot)} aria-label={t(EARLIER_VERSION.dot)}/>}</button>;})}</div>)}</nav><Notifications items={notifications} clear={clearNotifications} focus={focusEvent}/><div className="sidebar-bottom"><span className="version">{APP_VERSION}</span><button className="tertiary about-link" onClick={()=>{setSettingsSection('about');setPage('settings');requestAnimationFrame(()=>{const details=window.document.getElementById('app-about');if(details instanceof HTMLDetailsElement)details.open=true;details?.scrollIntoView?.({block:'start'});});}}>{t('About this build')}</button></div></aside>
-    <div className="workspace-shell"><header className="topbar"><div className="project-identity"><span>{document?.project.name ?? t('Project workspace')}</span>{projectDirty && <span className="dirty-indicator" aria-label={t('Unsaved project changes')}>●</span>}{document && <HistoryButtons controls={history}/>}<span className="muted">/ {page==='setup'?t('Model tool setup'):page==='onboarding'?t('New-user setup'):t(navigation.find(item => item.id === page)?.label ?? '')}</span></div><div className="row project-controls"><div className="segmented topbar-mode" role="radiogroup" aria-label={t('Interface mode')}>{([[false,m('Simple')],[true,m('Expert')]] as const).map(([value,label])=><button key={label} type="button" role="radio" aria-checked={expert===value} title={value?t('Every page, table and tool'):t('The six steps with recommended settings')} onClick={()=>setExpert(value)}>{t(label)}</button>)}</div><button className="topbar-button" disabled={unavailable} onClick={() => void newProject()}>{t('New')}</button><button className="topbar-button" disabled={unavailable} onClick={() => void openProject()}>{t('Open…')}</button><button className="topbar-button" disabled={unavailable || !document} onClick={() => void saveProject()}>{t('Save')}</button><button className="topbar-button" disabled={unavailable || !document} onClick={() => void saveProject(true)}>{t('Save as…')}</button></div></header>
-      <main className={`workspace page-${page} ${['project','appearance','mapping','physics','motion','select','build','timings','logs','settings'].includes(page)?'studio-workspace':''}`}>
+  /** One page in its place under `<main>`; `content` is nothing while the page is not made. */
+  const pageArea = (id: Page, content: ReactNode) => <PageBoundary page={id} shown={page === id} project={document?.project.id} unsaved={projectDirty || Boolean(held)} stopped={pageStopped}>{content}</PageBoundary>;
+  /** The sidebar or the top bar: `draw` makes it inside its own net, so an error in it leaves `plain` in its place. */
+  const barArea = (id: 'sidebar' | 'topbar', draw: () => ReactNode, plain: (again: () => void) => ReactNode) => <PageBoundary page={id} shown project={document?.project.id} unsaved={projectDirty || Boolean(held)} stopped={pageStopped} instead={plain}><Drawn draw={draw}/></PageBoundary>;
+  const saveButton = () => <button className="topbar-button" disabled={unavailable || !document} onClick={() => void saveProject()}>{t('Save')}</button>;
+  return <HistoryContext.Provider value={history}><SettingsDoor value={() => showPage('settings')}><ViewLookProvider theme={shownTheme} choice={viewBackdropOf(settings?.view_backdrop)} choose={settings?chooseView:undefined}><ThemeBackdrop theme={shownTheme} choices={backdrop} busy={Boolean(busy)||backendRunning}/><div className={`app-shell${backdropShown?' backdrop-on':''}`}>
+    {barArea('sidebar', () => <aside className="sidebar"><div className="brand"><span className="brand-mark" aria-hidden="true"><BrandMark theme={shownTheme.icon} light={isLightTheme(shownTheme)}/></span><div>Deadlock<span>Mod Builder</span></div></div><nav aria-label={t('Main navigation')}>{NAV_GROUPS.map(group=>({group,items:navigation.filter(item=>group.pages.includes(item.id)&&(expert||!EXPERT_PAGES.includes(item.id))&&(item.id!=='onboarding'||!guideDone))})).filter(({items})=>items.length>0).map(({group,items})=><div className="nav-group" key={group.label}><div className="nav-group-label">{t(group.label)}</div>{items.map(item=>{const current=page===item.id||(page==='setup'&&item.id==='settings')||(page==='onboarding'&&item.id==='settings'&&guideDone);const finished=done.has(item.id);return <button key={item.id} className={`nav-item ${item.step?'nav-step':''} ${finished?'nav-done':''} ${current?'selected':''}`} aria-current={current?'page':undefined} onClick={()=>setPage(item.id)}>{item.step?<span className="nav-step-number" aria-hidden="true">{finished?'✓':item.step}</span>:<NavIcon type={item.icon}/>}{t(item.label)}{item.id==='prepare'&&earlier.mark&&<span className="nav-dot" role="img" title={t(EARLIER_VERSION.dot)} aria-label={t(EARLIER_VERSION.dot)}/>}</button>;})}</div>)}</nav><Notifications items={notifications} clear={clearNotifications} focus={focusEvent}/><div className="sidebar-bottom"><span className="version">{APP_VERSION}</span><button className="tertiary about-link" onClick={()=>{setSettingsSection('about');setPage('settings');requestAnimationFrame(()=>{const details=window.document.getElementById('app-about');if(details instanceof HTMLDetailsElement)details.open=true;details?.scrollIntoView?.({block:'start'});});}}>{t('About this build')}</button></div></aside>, again => <aside className="sidebar"><BarStopped text={t('The sidebar stopped because of an error')} again={again}/><nav aria-label={t('Main navigation')}>{navigation.filter(item=>expert||!EXPERT_PAGES.includes(item.id)).map(item=><button key={item.id} className={`nav-item ${page===item.id?'selected':''}`} aria-current={page===item.id?'page':undefined} onClick={()=>setPage(item.id)}>{t(item.label)}</button>)}</nav></aside>)}
+    <div className="workspace-shell">{barArea('topbar', () => <header className="topbar"><div className="project-identity"><span>{document?.project.name ?? t('Project workspace')}</span>{(projectDirty || held) && <span className="dirty-indicator" aria-label={t('Unsaved project changes')} title={heldNote(held) || undefined}>●</span>}{document && <HistoryButtons controls={history}/>}<span className="muted">/ {page==='setup'?t('Model tool setup'):page==='onboarding'?t('New-user setup'):t(navigation.find(item => item.id === page)?.label ?? '')}</span></div><div className="row project-controls"><div className="segmented topbar-mode" role="radiogroup" aria-label={t('Interface mode')}>{([[false,m('Simple')],[true,m('Expert')]] as const).map(([value,label])=><button key={label} type="button" role="radio" aria-checked={expert===value} title={value?t('Every page, table and tool'):t('The six steps with recommended settings')} onClick={()=>setExpert(value)}>{t(label)}</button>)}</div><button className="topbar-button" disabled={unavailable} onClick={() => void newProject()}>{t('New')}</button><button className="topbar-button" disabled={unavailable} onClick={() => void openProject()}>{t('Open…')}</button>{saveButton()}<button className="topbar-button" disabled={unavailable || !document} onClick={() => void saveProject(true)}>{t('Save as…')}</button></div></header>, again => <header className="topbar"><BarStopped text={t('The top bar stopped because of an error')} again={again}/><div className="row project-controls">{saveButton()}</div></header>)}
+      <main className={`workspace page-${page} ${['project','appearance','mapping','physics','motion','select','build','timings','logs','settings'].includes(page)?'studio-workspace':''}`}><StudioModeProvider expert={expert}>
         {languageOffer && <LanguageOffer choose={next=>void chooseLanguage(next)} disabled={unavailable}/>}
         {!desktop && <div className="capability-notice"><strong>{t('Desktop connection required')}</strong><p>{t('This browser cannot access the Rust backend. Run the Tauri desktop application to open projects and analyze models.')}</p></div>}
         {settingsDirty && !['settings','onboarding','setup'].includes(page) && <div className="capability-notice"><strong>{t('Tool settings have unsaved changes')}</strong><p>{t('Save settings to use the tool paths you selected.')}</p><button disabled={unavailable} onClick={()=>void persistSettings()}>{t('Save settings')}</button></div>}
         {error && (error.full
-          ? <ErrorNotice {...error.record} shownTitle={topTitle(error.record, error.step)} shownDetails={shownDetails(error.record)} shownHelp={shownHelp(error.record.help, error.record.translations)} dismiss={() => setError(null)} go={target => { setError(null); showPage(target as Page); }} />
+          ? <ErrorNotice {...error.record} shownTitle={topTitle(error.record, error.step)} shownDetails={shownDetails(error.record)} shownHelp={shownHelp(error.record.help, error.record.translations)} dismiss={() => setError(null)} go={target => { setError(null); goPage(target, error.record.title, error.record.row); }} />
           : <div className="error-line" role="alert"><Badge kind="error"/><strong>{topTitle(error.record, error.step)}</strong>{error.logged && <span className="error-line-hint">{t('Details in Notifications.')}</span>}<button className="tertiary" onClick={() => setError({...error, full: true})}>{t('Show details')}</button><button className="tertiary error-line-close" aria-label={t('Close')} title={t('Close')} onClick={() => setError(null)}>×</button></div>)}
+        {page === 'appearance' && document?.project.dmx && <PreparedFilesNotice key={document.project.id} project={document.project} busy={unavailable} open={() => navigate('prepare')}/>}
         {copyNotice && document?.project.original_model===copyNotice.model && (page==='prepare'||page==='project') && <HeroCopyNotice notice={copyNotice} dismiss={()=>setCopyNotice(null)}/>}
-        {page === 'project' && (document ? <ProjectOverview document={document} report={inspection?.report??null} fresh={fresh} disabled={unavailable} update={updateProject} selectHero={hero=>void selectHero(hero)} copyForHero={hero=>void copyForHero(hero)} fail={fail} go={navigate} loadOutfit={()=>void loadOutfit()} saveOutfit={()=>void saveOutfit()} chooseModel={()=>void chooseModel()} prepareAgain={prepareAgain}/> : <><PageTitle title={t('Character & model')} subtitle={t('Choose the hero your mod replaces and the model you want to use.')}/><div className="empty-state"><h2>{desktop?t('Loading workspace…'):t('Open the desktop application')}</h2><p>{t('Project data comes from the Rust backend. No sample project is loaded.')}</p></div></>)}
-        {page === 'appearance' && <Appearance expert={expert} next={()=>navigate('physics')} openColors={()=>{setPage('extras');requestAnimationFrame(()=>window.document.getElementById('extras-tab-colors')?.click());}} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} weapons={document?<WeaponsSection project={document.project} update={updateProject} busy={unavailable} operate={run} refreshPreview={()=>void loadPreview(undefined,true)} openPreparation={prepareAgain} separate={{projectPath:document.path,saveProject:saveDuringOperation}}/>:undefined} report={inspection?.report??null} fresh={inspection?.project===JSON.stringify(document?.project)} openPreparation={()=>setPage('prepare')} document={document} summary={summary} choose={() => void chooseModel()} analyze={path => void analyze(path)} busy={unavailable} drag={drag ? t('Release to analyze {file}', {file: drag}) : null} update={updateProject} fail={fail} preview={shownPreview} loadPreview={()=>void loadPreview()} importPackage={()=>void importSourcePackage()} analyzeMaterials={()=>void analyzeMaterials()} />}
-        {page==='mapping'&&document&&<MappingPage key={document.project.id} expert={expert} project={document.project} update={updateProject} report={mappingReport} fresh={fresh} busy={unavailable} analyzing={busy==='Project analysis did not complete'} analyze={inspectProject} next={()=>navigate('physics')} preview={preview} previewCurrent={previewCurrent} load={()=>loadPreview(undefined,true)} autoLoad={autoLoadPreview} autoPreviews={autoPreviews} openPreparation={()=>setPage('prepare')}/>}
-        {document&&<div hidden={page!=='physics'}><PhysicsPage expert={expert} referencePresets={capabilities?.reference_presets??true} vindictaReference={capabilities?.vindicta_reference??true} preview={page==='physics'?<CharacterPreview project={document.project} preview={physicsPreview} load={()=>loadPreview(undefined,true)} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} busy={unavailable} report={inspection?.report??null} fail={fail} analyze={()=>inspectProject()} analyzing={busy==='Project analysis did not complete'} mapping={mappingState} openMapping={()=>navigate('mapping','mesh-mapping')}/>:null} openPreparation={()=>setPage('prepare')} openMapping={()=>navigate('mapping','mesh-mapping')} lastReport={mappingReport} next={()=>navigate('build')} report={inspection?.report??null} fresh={fresh} key={document.project.id} project={document.project} update={updateProject} disabled={unavailable} fail={fail} summary={summary}><ClothAuthoringPanel project={document.project} update={updateProject} busy={unavailable} operate={run} onPreview={path=>{void loadPreview(path);}}/></PhysicsPage></div>}
-        {page==='motion'&&document&&<MotionPage canDiscover={Boolean(settings?.pak)&&!settingsDirty} expert={expert} operate={run} openPreparation={()=>setPage('prepare')} openSelectScreen={()=>setPage('select')} preview={preview} load={()=>void loadPreview(undefined,true)} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} next={()=>navigate('build')} key={document.project.id} project={document.project} update={updateProject} disabled={unavailable} fail={fail}/>}
-        {page==='select'&&document&&<SelectScreenPage canDiscover={Boolean(settings?.pak)&&!settingsDirty} expert={expert} operate={run} openPreparation={()=>setPage('prepare')} catalog={catalog} discover={()=>discoverComponents(true)} discovering={busy==='Character asset discovery did not complete'} preview={preview} load={()=>void loadPreview(undefined,true)} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} next={()=>navigate('build')} key={`${document.project.id}:${document.project.original_model}`} project={document.project} update={updateProject} disabled={unavailable} fail={fail}/>}
-        {page==='extras'&&document&&<ExtrasPage expert={expert} catalog={catalog} discover={()=>discoverComponents(true)} discovering={busy==='Character asset discovery did not complete'} canDiscover={Boolean(settings?.pak)&&!settingsDirty} openSetup={()=>showPage('settings')} openPreparation={()=>setPage('prepare')} openSelectScreen={()=>setPage('select')} reviewBuild={()=>navigate('build')} operate={run} autoPreviews={autoPreviews} key={`${document.project.id}:${document.project.original_model}`} project={document.project} update={updateProject} disabled={unavailable} fail={fail}/>}
-        {document&&<div hidden={page!=='prepare'}><PreparationPage earlier={earlier.mark} keepEarlier={earlier.keep} expert={expert} defaultFit={defaultFit(savedSettings)} defaultArms={defaultArms(savedSettings)} defaultBreastMotion={defaultBreastMotion(savedSettings)} active={page==='prepare'} autoPreviews={autoPreviews} key={`${document.project.id}:${document.project.original_model}`} project={document.project} update={updateProject} busy={unavailable} operate={run} projectPath={document.path} saveProject={saveDuringOperation} next={()=>{pushEvent({kind:'success',operation:'prepare',title:m('Model prepared'),project:documentRef.current?.project.name,lines:[m('The model was prepared. Check the gun fit and the materials on Appearance & weapons.')],open:{label:m('Open Appearance & weapons'),page:'appearance'}});setPage('appearance');}}/></div>}
-        {page==='build'&&document&&<BuildPage expert={expert} analyzing={busy==='Project analysis did not complete'} go={navigate} project={document.project} update={updateProject} report={inspection?.report??null} fresh={fresh} previous={previousAnalysis} slots={slots} scanSlots={()=>void scanSlots()} prepared={prepared} original={originalValidation} busy={unavailable} inspect={()=>void inspectProject()} prepare={offline=>void prepareProject(offline)} validateOriginal={compile=>void validateOriginal(compile)} build={(output,install)=>void buildProject(output,install)} result={buildResult} install={(path,overwrite)=>void installProject(path,overwrite)} installed={installed} chooseFreeSlot={()=>void chooseFreeSlot()} openOutput={()=>void run(m('Output folder could not be opened'),async()=>{await api.openOutput(document.project);})} openProjectFile={path=>void openProject(path)}/>}
-        {page === 'timings' && <TimingsPage report={report} openReport={() => void openReport()} busy={unavailable} view={timingsView} onView={setTimingsView} runs={timingRuns} loadRun={runId => api.timingRun(runId)} onLoadFailure={cause => fail(m('Could not open the timing report'), cause)} />}
-        {page === 'logs' && <><LogView entries={logs} copy={() => void copyLog()} save={() => void saveLog()} busy={unavailable} /><ToolLogs busy={!desktop} fail={fail}/></>}
-        {page === 'settings' && <><SettingsPage fields={fieldChecks} savePreference={values=>void savePreference(values)} chooseLanguage={next=>void chooseLanguage(next)} ignoredNotifications={ignoredStates.length} showIgnoredNotifications={()=>setIgnored([])} expert={expert} theme={theme} chooseTheme={next=>void chooseTheme(next)} customThemes={customThemes} saveCustomThemes={presets=>void saveCustomThemes(presets)} guideShown={!guideDone} setGuideShown={shown=>setGuideDone(!shown)} go={page=>showPage(page as Page)} testSetup={testSetup} onboarding={()=>{setGuideDone(false);setPage('onboarding');}} modelSetup={()=>setPage('setup')} settings={settings} update={value => {setSettings(value);setSetupStatus(null);}} persist={() => void persistSettings()} busy={unavailable} dirty={settingsDirty} fail={fail} detect={extra=>void detectSettings(extra)} status={setupStatus} check={()=>void checkSetup()} section={settingsSection} chooseSection={setSettingsSection} version={APP_VERSION} storage={settings&&desktop&&<StorageSection settings={settings} update={value=>setSettings(value)} project={document?.project??null} busy={unavailable} dirty={settingsDirty} operate={run}/>} diagnostics={settings&&expert&&<Disclosure title={t('Tool diagnostics')} hint={t('Compiler candidates, configuration audits and Blender validation')}><ToolDiagnostics settings={settings} blenderSaved={path=>{setSettings(current=>current?{...current,blender:path}:current);setSavedSettings(current=>current?{...current,blender:path}:current);setSetupStatus(null);setInspection(null);}} disabled={unavailable} operate={run}/></Disclosure>} about={<AboutBuild version={APP_VERSION}/>}/></>}
-        {settings&&document&&<div hidden={page!=='onboarding'}><OnboardingPage fields={fieldChecks} chooseLanguage={next=>void chooseLanguage(next)} expert={expert} startStep={guideStep} active={page==='onboarding'} project={document.project} settings={settings} busy={unavailable} dirty={settingsDirty} status={setupStatus} updateSettings={value=>{setSettings(value);setSetupStatus(null);}} saveSettings={()=>void persistSettings()} testSetup={testSetup} verify={()=>void verifySetup()} detect={extra=>void detectSettings(extra)} check={()=>void checkSetup()} fail={fail} go={setPage} openProject={()=>void openProject()} chooseModel={()=>void chooseModel()} analyze={()=>{setPage('mapping');void inspectProject();}} finish={()=>{setGuideDone(true);setPage('project');}}/></div>}
-        {settings&&document&&<div hidden={page!=='setup'}><button className="tertiary" disabled={unavailable} onClick={()=>setPage('settings')}>{t('← Back to settings')}</button><SetupPage settings={settings} project={document.project} updateSettings={value=>{setSettings(value);setSetupStatus(null);}} saveSettings={async next=>{const changed=toolsChanged(next);await api.saveSettings(next);setSettings(next);setSavedSettings(next);setSetupStatus(null);if(changed)setInspection(null);}} busy={unavailable} operate={run}/></div>}
-      </main><footer className={`statusbar ${busy||backendBusy||finished?'statusbar-working':'statusbar-idle'}`}>{busy||backendBusy||finished?<div className={`statusbar-progress ${progress===null&&!finished?'indeterminate':''} ${finished??''}`} role="progressbar" aria-label={t('Progress')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={finished?100:progress===null?undefined:Math.round(progress*100)}><div className="statusbar-progress-fill" style={finished?{width:'100%'}:progress===null?undefined:{width:`${Math.max(2,progress*100)}%`}}/></div>:null}<span className="statusbar-text" aria-live="polite">{finished?(finished==='succeeded'?t('Done'):t('Stopped with an error')):busy||backendBusy?`${progress===null?'':`${Math.round(progress*100)}% · `}${runningStep??t(runningText(busy))}${remaining?` · ${timeLeftText(remaining)}`:''}`:desktop?t('Ready'):t('Desktop backend unavailable')}</span><div className="row">{settingsDirty && <span className="muted">{t('Settings unsaved')}</span>}{((busy&&cancellable)||(!busy&&backendBusy)) && <button onClick={() => void cancel()}>{t('Cancel')}</button>}</div></footer>
-    </div>{toast && <div className="toast" role="status">{toast}</div>}<SteamQrDialog/>
-  </div></ViewLookProvider></HistoryContext.Provider>;
+        {pageArea('project', page === 'project' && (document ? <ProjectOverview openHelp={goPage} document={document} report={inspection?.report??null} fresh={fresh} disabled={unavailable} update={updateProject} selectHero={hero=>void selectHero(hero)} copyForHero={hero=>void copyForHero(hero)} fail={fail} go={navigate} loadOutfit={()=>void loadOutfit()} saveOutfit={()=>void saveOutfit()} chooseModel={()=>void chooseModel()} prepareAgain={prepareAgain}/> : <><PageTitle title={t('Character & model')} subtitle={t('Choose the hero your mod replaces and the model you want to use.')}/><div className="empty-state"><h2>{desktop?t('Loading workspace…'):t('Open the desktop application')}</h2><p>{t('Project data comes from the Rust backend. No sample project is loaded.')}</p></div></>))}
+        {pageArea('appearance', page === 'appearance' && <Appearance expert={expert} next={()=>navigate('physics')} openColors={()=>{setPage('extras');requestAnimationFrame(()=>window.document.getElementById('extras-tab-colors')?.click());}} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} weapons={document?<WeaponsSection project={document.project} update={updateProject} busy={unavailable} operate={run} refreshPreview={()=>void loadPreview(undefined,true)} openPreparation={prepareAgain} separate={{projectPath:document.path,saveProject:saveDuringOperation}}/>:undefined} report={inspection?.report??null} fresh={fresh} openPreparation={()=>setPage('prepare')} document={document} summary={summary} choose={() => void chooseModel()} analyze={path => void analyze(path)} busy={unavailable} drag={drag ? t('Release to analyze {file}', {file: drag}) : null} update={updateProject} fail={fail} preview={shownPreview} loadPreview={()=>void loadPreview()} importPackage={()=>void importSourcePackage()} analyzeMaterials={()=>void analyzeMaterials()} />)}
+        {pageArea('mapping', page==='mapping'&&document&&<MappingPage key={document.project.id} expert={expert} project={document.project} update={updateProject} report={mappingReport} fresh={fresh} busy={unavailable} analyzing={busy==='Project analysis did not complete'} analyze={inspectProject} next={()=>navigate('physics')} preview={preview} previewCurrent={previewCurrent} load={()=>loadPreview(undefined,true)} autoLoad={autoLoadPreview} autoPreviews={autoPreviews} openPreparation={()=>setPage('prepare')}/>)}
+        {pageArea('physics', document&&<div hidden={page!=='physics'}><PhysicsPage expert={expert} referencePresets={capabilities?.reference_presets??true} vindictaReference={capabilities?.vindicta_reference??true} preview={page==='physics'?<CharacterPreview project={document.project} preview={physicsPreview} load={()=>loadPreview(undefined,true)} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} busy={unavailable} report={inspection?.report??null} fail={fail} analyze={()=>inspectProject()} analyzing={busy==='Project analysis did not complete'} mapping={mappingState} openMapping={()=>navigate('mapping','mesh-mapping')}/>:null} openPreparation={()=>setPage('prepare')} openMapping={()=>navigate('mapping','mesh-mapping')} lastReport={mappingReport} next={()=>navigate('build')} report={inspection?.report??null} fresh={fresh} key={document.project.id} project={document.project} update={updateProject} disabled={unavailable} fail={fail} summary={summary}><ClothAuthoringPanel project={document.project} update={updateProject} busy={unavailable} operate={run} onPreview={path=>{void loadPreview(path);}}/></PhysicsPage></div>)}
+        {pageArea('motion', page==='motion'&&document&&<MotionPage canDiscover={Boolean(settings?.pak)&&!settingsDirty} expert={expert} operate={run} openPreparation={()=>setPage('prepare')} openSelectScreen={()=>setPage('select')} preview={preview} load={()=>void loadPreview(undefined,true)} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} next={()=>navigate('build')} key={document.project.id} project={document.project} update={updateClips} disabled={unavailable} reading={readingAssets} fail={fail}/>)}
+        {pageArea('select', page==='select'&&document&&<SelectScreenPage canDiscover={Boolean(settings?.pak)&&!settingsDirty} expert={expert} operate={run} openPreparation={()=>setPage('prepare')} catalog={catalog} discover={()=>discoverComponents(true)} discovering={busy==='Character asset discovery did not complete'} preview={preview} load={()=>void loadPreview(undefined,true)} autoLoad={autoLoadPreview} previewCurrent={previewCurrent} next={()=>navigate('build')} key={`${document.project.id}:${document.project.original_model}`} project={document.project} update={updateClips} disabled={unavailable} reading={readingAssets} fail={fail}/>)}
+        {pageArea('extras', page==='extras'&&document&&<ExtrasPage expert={expert} catalog={catalog} discover={()=>discoverComponents(true)} discovering={busy==='Character asset discovery did not complete'} canDiscover={Boolean(settings?.pak)&&!settingsDirty} openSetup={()=>showPage('settings')} openPreparation={()=>setPage('prepare')} openSelectScreen={()=>setPage('select')} reviewBuild={()=>navigate('build')} operate={run} autoPreviews={autoPreviews} key={`${document.project.id}:${document.project.original_model}`} project={document.project} update={updateProject} disabled={unavailable} fail={fail}/>)}
+        {pageArea('prepare', document&&<div hidden={page!=='prepare'}><PreparationPage checkBack={checkBack} held={held} hold={hold} discardHeld={discardHeld} openPlace={openPlace} earlier={earlier.mark} keepEarlier={earlier.keep} expert={expert} defaultFit={defaultFit(savedSettings)} defaultArms={defaultArms(savedSettings)} defaultBreastMotion={defaultBreastMotion(savedSettings)} active={page==='prepare'} autoPreviews={autoPreviews} key={`${document.project.id}:${document.project.original_model}:${preparePage}`} project={document.project} update={updateProject} busy={unavailable} operate={run} projectPath={document.path} saveProject={saveDuringOperation} tell={tellPrepared} next={(notes?:readonly string[])=>{tellPrepared(notes);setPage('appearance');}}/></div>)}
+        {pageArea('build', page==='build'&&document&&<BuildPage expert={expert} analyzing={busy==='Project analysis did not complete'} building={busy==='Build did not complete'} go={navigate} openHelp={goPage} project={document.project} update={updateProject} report={inspection?.report??null} fresh={fresh} previous={previousAnalysis} slots={slots} scanSlots={()=>void scanSlots()} prepared={prepared} original={originalValidation} busy={unavailable} inspect={()=>void inspectProject()} prepare={offline=>void prepareProject(offline)} validateOriginal={compile=>void validateOriginal(compile)} build={(output,install)=>void buildProject(output,install)} result={buildResult} install={(path,overwrite)=>void installProject(path,overwrite)} installed={installed} chooseFreeSlot={()=>void chooseFreeSlot()} openOutput={()=>void run(m('Output folder could not be opened'),async()=>{await api.openOutput(document.project);})} openProjectFile={path=>void openProject(path)}/>)}
+        {pageArea('timings', page === 'timings' && <TimingsPage report={report} openReport={() => void openReport()} busy={unavailable} view={timingsView} onView={setTimingsView} runs={timingRuns} loadRun={runId => api.timingRun(runId)} onLoadFailure={cause => fail(m('Could not open the timing report'), cause)} />)}
+        {pageArea('logs', page === 'logs' && <LogView entries={logs} copy={() => void copyLog()} save={() => void saveLog()} busy={unavailable}><ToolLogs busy={!desktop} fail={fail}/></LogView>)}
+        {pageArea('settings', page === 'settings' && <><SettingsPage fields={fieldChecks} savePreference={values=>void savePreference(values)} chooseLanguage={next=>void chooseLanguage(next)} ignoredNotifications={ignoredStates.length} showIgnoredNotifications={()=>setIgnored([])} expert={expert} theme={theme} chooseTheme={next=>void chooseTheme(next)} customThemes={customThemes} saveCustomThemes={presets=>void saveCustomThemes(presets)} guideShown={!guideDone} setGuideShown={shown=>setGuideDone(!shown)} go={page=>showPage(page as Page)} testSetup={testSetup} onboarding={()=>{setGuideDone(false);setPage('onboarding');}} modelSetup={()=>setPage('setup')} settings={settings} update={value => {setSettings(value);setSetupStatus(null);}} persist={() => void persistSettings()} busy={unavailable} dirty={settingsDirty} fail={fail} detect={extra=>void detectSettings(extra)} status={setupStatus} check={()=>void checkSetup()} section={settingsSection} chooseSection={setSettingsSection} version={APP_VERSION} storage={settings&&desktop&&<StorageSection settings={settings} update={value=>setSettings(value)} project={document?.project??null} busy={unavailable} dirty={settingsDirty} operate={run}/>} diagnostics={settings&&expert&&<Disclosure title={t('Tool diagnostics')} hint={t('Compiler candidates, configuration audits and Blender validation')}><ToolDiagnostics settings={settings} blenderSaved={path=>{setSettings(current=>current?{...current,blender:path}:current);setSavedSettings(current=>current?{...current,blender:path}:current);setSetupStatus(null);setInspection(null);}} disabled={unavailable} operate={run}/></Disclosure>} about={<AboutBuild version={APP_VERSION}/>}/></>)}
+        {pageArea('onboarding', settings&&document&&<div hidden={page!=='onboarding'}><OnboardingPage fields={fieldChecks} chooseLanguage={next=>void chooseLanguage(next)} expert={expert} startStep={guideStep} active={page==='onboarding'} project={document.project} settings={settings} busy={unavailable} dirty={settingsDirty} status={setupStatus} updateSettings={value=>{setSettings(value);setSetupStatus(null);}} saveSettings={()=>void persistSettings()} testSetup={testSetup} verify={()=>void verifySetup()} detect={extra=>void detectSettings(extra)} check={()=>void checkSetup()} fail={fail} go={setPage} openFix={showPage} openProject={()=>void openProject()} chooseModel={()=>void chooseModel()} analyze={()=>{setPage('mapping');void inspectProject();}} finish={()=>{setGuideDone(true);setPage('project');}}/></div>)}
+        {pageArea('setup', settings&&document&&<div hidden={page!=='setup'}><button className="tertiary" disabled={unavailable} onClick={()=>setPage('settings')}>{t('← Back to settings')}</button><SetupPage settings={settings} project={document.project} updateSettings={value=>{setSettings(value);setSetupStatus(null);}} saveSettings={async next=>{const changed=toolsChanged(next);await api.saveSettings(next);setSettings(next);setSavedSettings(next);setSetupStatus(null);if(changed)setInspection(null);}} busy={unavailable} operate={run}/></div>)}
+      </StudioModeProvider></main><footer className={`statusbar ${busy||backendBusy||finished?'statusbar-working':'statusbar-idle'}`}>{busy||backendBusy||finished?<div className={`statusbar-progress ${progress===null&&!finished?'indeterminate':''} ${finished??''}`} role="progressbar" aria-label={t('Progress')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={finished?100:progress===null?undefined:Math.round(progress*100)}><div className="statusbar-progress-fill" style={finished?{width:'100%'}:progress===null?undefined:{width:`${Math.max(2,progress*100)}%`}}/></div>:null}<span className="statusbar-text" aria-live="polite">{finished?(finished==='succeeded'?t('Done'):t('Stopped with an error')):busy||backendBusy?`${progress===null?'':`${Math.round(progress*100)}% · `}${runningStep??t(runningText(busy))}${remaining?` · ${timeLeftText(remaining)}`:''}`:desktop?t('Ready'):t('Desktop backend unavailable')}</span><div className="row">{settingsDirty && <span className="muted">{t('Settings unsaved')}</span>}{((busy&&cancellable)||(!busy&&backendBusy)) && <button onClick={() => void cancel()}>{t('Cancel')}</button>}</div></footer>
+    </div>{toast && <PassingMessage text={toast}/>}<SteamQrDialog/>
+  </div></ViewLookProvider></SettingsDoor></HistoryContext.Provider>;
 }

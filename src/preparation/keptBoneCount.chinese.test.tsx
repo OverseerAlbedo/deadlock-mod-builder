@@ -32,4 +32,19 @@ describe('Kept bones count in Chinese', () => {
     expect(screen.getByText(`Kept bones: ${MAX_KEPT_BONES + 2} of ${MAX_KEPT_BONES}`)).toBeVisible();
     expect(screen.getByText('2 bones over the limit. Leaving groups out brings it down.')).toBeVisible();
   });
+  it('says how many groups were found since the choices were saved, before and after they are added', () => {
+    const options = {preserve_physics_bones: true, physics_roots: ['hair_a', 'tail_a']};
+    const {rerender} = render(<PhysicsBoneChoices groups={groups} options={options} busy={false} change={() => {}} found={{waiting: 2, added: [], barPrepares: true, add: () => {}}}/>);
+    expect(screen.getByText('保存选择之后新找到了 2 个组。“准备模型”会添加它们；你也可以点击“立即添加”，再取消勾选不需要的。')).toBeVisible();
+    expect(screen.getByRole('button', {name: '立即添加'})).toBeEnabled();
+    rerender(<PhysicsBoneChoices groups={groups} options={options} busy={false} change={() => {}} found={{waiting: 2, added: [], barPrepares: false, add: () => {}}}/>);
+    expect(screen.getByText('保存选择之后新找到了 2 个组。点击“立即添加”可添加它们，再取消勾选不需要的。')).toBeVisible();
+    rerender(<PhysicsBoneChoices groups={groups} options={options} busy={false} change={() => {}} found={{waiting: 0, added: ['hair_a', 'tail_a'], barPrepares: true, add: () => {}}}/>);
+    expect(screen.getByText('已添加保存选择之后新找到的 2 个组。不需要的可以取消勾选。')).toBeVisible();
+  });
+  it('says how many groups Use the detected groups adds', () => {
+    const options = {preserve_physics_bones: true, physics_roots: ['hair_a', 'gone_a', 'gone_b']};
+    render(<PhysicsBoneChoices groups={groups} options={options} busy={false} change={() => {}} detected={() => ({options, added: ['hair_b', 'tail_a']})}/>);
+    expect(screen.getByRole('alert')).toHaveTextContent('已保存的 2 个组不再被检测到：gone_a、gone_b。点击“使用检测到的组”可只保留现在找到的组；如果你更换了模型文件，请点击“仅加载并检查”。“使用检测到的组”还会添加保存选择之后新找到的 2 个组。');
+  });
 });

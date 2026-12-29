@@ -4,10 +4,10 @@ import type { FieldCheck, Project, Settings, SetupStatus, SetupTest } from '../m
 import { basename } from '../api';
 import { PageTitle, Section } from '../components/Primitives';
 import { PathValue } from '../components/Paths';
-import { SettingsPage } from '../components/SettingsPage';
+import { SettingsPage, pathCheckName } from '../components/SettingsPage';
 import { PrepIcon } from '../preparation/PreparationChrome';
-import { setupReadiness } from './setupReadiness';
-import { m, useT, type Language } from '../i18n';
+import { setupReadiness, type Needed } from './setupReadiness';
+import { m, t, useT, type Language } from '../i18n';
 import { T } from '../i18n/T';
 import { nameList, sentences } from '../build/words';
 import { LanguageCard } from '../i18n/LanguagePicker';
@@ -22,6 +22,8 @@ type Props = {
   /** Test my setup (compiles one test material and probes the model compiler). */
   testSetup?: () => Promise<SetupTest | undefined>;
   fail: (title: string, error: unknown) => void; go: (page: SetupDestination) => void;
+  /** Opens the page that the button of a failed check leads to (Settings: at the paths). */
+  openFix?: (page: SetupDestination) => void;
   openProject: () => void; chooseModel: () => void; analyze: () => void;
   /** Step to show when the guide opens by itself (1 = tools, when a path is wrong). */
   startStep?: number;
@@ -51,6 +53,12 @@ const FLOW: [string, string][] = [
   [m('Physics & preview'), m('Switch movement on or off and preview the character.')],
   [m('Build & install'), m('Analyze, build and install, then test in Deadlock.')],
 ];
+
+/** One entry of "Still needed" in the interface language, by the words of the path check or of the field. */
+function shownNeed({name, wrong}: Needed): string {
+  const own = pathCheckName(name), label = own === name ? t(name) : own;
+  return wrong ? t('{name} (wrong path)', {name: label}) : label;
+}
 
 /** The six main steps of the app, as a short map for new users. */
 function FlowMap() {
@@ -95,13 +103,13 @@ export function OnboardingPage(props: Props) {
           <li><T text="<strong>Source 2 Viewer CLI</strong>: download <code>cli-windows-x64.zip</code>, right-click → Extract All, for example to <code>{folder}</code>." values={{folder: String.raw`C:\Tools\Source2Viewer`}}/></li>
           <li><T text="<strong>Reduced CSDK 13</strong>: extract the whole ZIP to a short folder outside OneDrive, such as <code>{folder}</code>. The right folder directly contains <code>game</code> and <code>content</code> (the ZIP puts it inside a second <code>Reduced_CSDK_13</code> folder; Detect tools finds it)." values={{folder: String.raw`C:\CSDK13`}}/></li>
           <li><T text="Click <strong>Detect tools</strong>. It fills in what it finds and corrects common mix-ups."/></li>
-          <li><T text="Click <strong>Save and check tools</strong>, then <strong>Test my setup</strong>. Setup is finished when nothing is red."/></li>
+          <li><T text="Click <strong>Save and check tools</strong>, then <strong>Test my setup</strong>. Setup is finished when nothing is red; only a red Blender path does not hold it up, but you need Blender for Blender, FBX, glTF and MMD models."/></li>
         </ol>
         <p className="hint">{t('Reduced CSDK 13 compiles the textures, materials and the character. Older guides also list CSWIN64, Reduced CSDK 12, DepotDownloader or Counter-Strike 2 tools: none of them is needed with Reduced CSDK 13.')}</p>
       </Section>
-      <div className="prep-card setup-embedded-settings"><SettingsPage embedded expert={props.expert ?? true} verify={props.verify} testSetup={props.testSetup} go={page => go(page as Parameters<typeof go>[0])} modelSetup={() => go('setup')} settings={settings} update={props.updateSettings} persist={props.saveSettings} busy={busy} dirty={props.dirty} fail={props.fail} detect={props.detect} status={props.status} check={props.check} fields={props.fields} /></div>
+      <div className="prep-card setup-embedded-settings"><SettingsPage embedded expert={props.expert ?? true} verify={props.verify} testSetup={props.testSetup} go={page => (props.openFix ?? go)(page as SetupDestination)} modelSetup={() => go('setup')} settings={settings} update={props.updateSettings} persist={props.saveSettings} busy={busy} dirty={props.dirty} fail={props.fail} detect={props.detect} status={props.status} check={props.check} fields={props.fields} /></div>
       <section className={`prep-card setup-next ${readiness.ready ? 'setup-ready' : ''}`} aria-label={t('Finish app setup')}>
-        <div role="status" className="setup-next-status"><span className="prep-status-icon"><PrepIcon name={readiness.ready ? 'check' : 'review'} size={22}/></span><div><h2>{t(readiness.title)}</h2><p>{sentences(t(readiness.sentence), readiness.blenderNote ? t(readiness.blenderNote) : '')}</p>{props.status && readiness.missing.length > 0 && <p className="hint">{t('Still needed: {items}.', {items: nameList(readiness.missing)})}</p>}</div></div>
+        <div role="status" className="setup-next-status"><span className="prep-status-icon"><PrepIcon name={readiness.ready ? 'check' : 'review'} size={22}/></span><div><h2>{t(readiness.title)}</h2><p>{sentences(t(readiness.sentence), readiness.blenderNote ? t(readiness.blenderNote) : '')}</p>{props.status && readiness.needed.length > 0 && <p className="hint">{t('Still needed: {items}.', {items: nameList(readiness.needed.map(shownNeed))})}</p>}</div></div>
         <div className="row"><button className="prep-primary" disabled={busy || props.dirty} onClick={() => setStep(2)}>{t('Continue to first project')}<PrepIcon name="arrow" size={18}/></button><button className="prep-secondary" disabled={busy || props.dirty} onClick={() => go('project')}>{t('Done for now')}</button></div>
         <p className="hint">{t('Done for now returns to step 1 of the mod flow and keeps your current project.')}</p>
       </section>

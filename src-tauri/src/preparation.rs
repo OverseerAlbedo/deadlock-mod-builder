@@ -6,6 +6,7 @@ use deadlock_preparation::{
     algorithms::{self, Bone, ReviewIssue},
     blender::BlenderBridge,
     service::{self, Analysis, PreparationResult, PreparationService, Receipt},
+    source::{Chosen, OBJECT_FILE, OBJECT_USED},
 };
 use deadlock_project::{asset_paths, presets::OutfitPreset, PreparationOptions, Project};
 use deadlock_skeleton::Skeleton;
@@ -28,9 +29,50 @@ pub(crate) fn failure(error: deadlock_preparation::Error, cancel: &CancellationT
                 AppError::validation("Blender executable not found", error)
             }
             deadlock_preparation::Error::Core(error) => error.into(),
+            // One that no step has named yet is the model's.
+            deadlock_preparation::Error::TooLong(long) => long.refusal(&Chosen::Model.file(), &Chosen::Model.used()).into(),
+            // Its own sentence is the message, as in a refusal of the saved model.
+            error if error.to_string().contains(service::CHECK_MISSING) => CoreError::Integrity(error.to_string()).into(),
             other => AppError::validation("Preparation could not be completed", other),
         }
     }
+}
+/// The program that Settings names as Blender is the reason why a file could not be read, in the user's words (`troubleshooting.rs`).
+pub const BLENDER_NOT_STARTED: &str = "The program chosen as Blender in Settings could not be started";
+pub const NOT_BLENDER: &str = "The program chosen as Blender in Settings is not Blender";
+/// A step that failed in Blender: `message`, or that the program is not Blender or does not start, where that is the reason.
+pub(crate) fn blender_step_failed(message: &str, error: deadlock_preparation::Error, bridge: &deadlock_preparation::blender::BlenderBridge, cancel: &CancellationToken) -> AppError {
+    // The reason itself, found before Blender was asked. Of these steps only an object's copies the file and names it here.
+    if let (deadlock_preparation::Error::TooLong(long), false) = (&error, cancel.is_cancelled()) {
+        return long.refusal(OBJECT_FILE, OBJECT_USED).into();
+    }
+    let error = error.to_string();
+    wrong_program(&bridge.executable, bridge.executor.as_ref(), &format!("{message}: {error}"), cancel).unwrap_or_else(|| AppError::step_failed(message, error, cancel))
+}
+/// The error of a failed step whose reason is the program itself; `failed` is what the step said. None for Blender, and once cancelled.
+pub(crate) fn wrong_program(program: &Path, executor: &dyn deadlock_core::process::ToolExecutor, failed: &str, cancel: &CancellationToken) -> Option<AppError> {
+    use deadlock_preparation::blender::{fault, Fault};
+    if cancel.is_cancelled() {
+        return None;
+    }
+    let (fault, answer) = fault(program, executor)?;
+    let reason = match fault { Fault::NotStarted => BLENDER_NOT_STARTED, Fault::NotBlender => NOT_BLENDER };
+    Some(AppError::step_failed(reason, format!("{}\n{answer}\n{failed}", program.display()), cancel))
+}
+/// `failure` for the steps of Prepare model that run Blender.
+fn blender_failure(error: deadlock_preparation::Error, settings: &deadlock_project::Settings, runner: &Runner, cancel: &CancellationToken) -> AppError {
+    // What the app or Blender's own script says about the file or a choice is the reason itself.
+    let asked = deadlock_preparation::blender::may_be_the_program(&error).then(|| wrong_program(Path::new(&settings.blender), runner, &error.to_string(), cancel));
+    asked.flatten().unwrap_or_else(|| failure(error, cancel))
+}
+/// `failure` for what reads the check of the model file behind the receipt `report`: where that check is missing, with the
+/// orientation it was asked for.
+fn failure_of(report: &str, error: deadlock_preparation::Error, cancel: &CancellationToken) -> AppError {
+    let mut error = failure(error, cancel);
+    if error.message.contains(service::CHECK_MISSING) {
+        error.asked_turn = service::turn_of_check(Path::new(report));
+    }
+    error
 }
 fn text(path: &Path) -> Result<String> {
     asset_paths::text(path)
@@ -41,6 +83,8 @@ pub struct ResumedPreparation {
     pub analysis: Analysis,
     pub result: PreparationResult,
     pub report: PreparationReview,
+    /// The choices the saved preparation was made with; the project may hold others by now.
+    pub made_with: service::MadeWith,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PreparedMeshSummary {
@@ -85,6 +129,49 @@ impl From<&Receipt> for PreparationReview {
             in_game_validated: receipt.in_game_validated,
         }
     }
+}
+
+/// What Build's checks of the saved model (`service::check_handoff`, `face_clips::check_project`) say about a project now.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum HandoffCheck {
+    /// Build would not get as far as this check: no model replacement in this project, no model file
+    /// for it yet, or a project a build refuses before it (`Project::validate_action`).
+    Nothing,
+    Passes {
+        /// The user's own model file, where it has other content by now than the file the model was
+        /// prepared from (`own_file::changed`). A build still uses the prepared model as it is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        own_model_file_changed: Option<String>,
+        /// Images of the user's outside the model file, by the same rules (`own_file::changes`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        own_images_changed: Option<deadlock_preparation::own_file::ChangedImages>,
+        /// The model orientation asked for (degrees X, Y, Z), where the project itself holds none (`service::asked_turn`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        asked_turn: Option<[f64; 3]>,
+    },
+    /// Nothing is refused, but files to compare are only online, and the check downloads none: whether the
+    /// model is up to date is not known. A build reads them.
+    Unread {
+        /// Full paths, sorted, of the first ones, and how many there are (`own_file::Unread`).
+        files: Vec<String>,
+        count: usize,
+        /// As in `Passes`, where it can be told without the unread files.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        own_model_file_changed: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        own_images_changed: Option<deadlock_preparation::own_file::ChangedImages>,
+        /// The model orientation asked for (degrees X, Y, Z), where the project itself holds none (`service::asked_turn`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        asked_turn: Option<[f64; 3]>,
+    },
+    /// The error Build would stop with, with its help and translations.
+    Refused {
+        error: AppError,
+        /// As in `Passes`; absent where the project names another model file than the prepared one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        asked_turn: Option<[f64; 3]>,
+    },
 }
 
 impl Application {
@@ -280,7 +367,7 @@ impl Application {
             cancel.check()?;
             let reference=self.weapon_reference(&settings,&project,&skeleton,&model_text,clock,cancel);
             let service=self.preparation_service(&settings,&project,clock,runner)?.with_cancel(cancel.clone()).with_weapon_reference(reference);
-            let mut analysis=service.inspect(&project,&source,rotation,&compiled,skeleton).map_err(|e|failure(e,cancel))?;
+            let mut analysis=service.inspect(&project,&source,rotation,&compiled,skeleton).map_err(|e|blender_failure(e,&settings,&lease_runner,cancel))?;
             let mut complete=PreparationOptions::default();
             complete.values.insert("complete_mapping".into(),true.into());
             analysis.suggestions=self.preparation_suggest(&analysis,&complete)?;
@@ -306,6 +393,40 @@ impl Application {
     pub fn preparation_earlier_leg_way(&self, project: &Project) -> Result<Option<deadlock_preparation::leg_way::EarlierLegWay>> {
         deadlock_preparation::leg_way::earlier(project)
             .map_err(|e| AppError::validation("The prepared model's leg way could not be checked", e))
+    }
+    /// Whether Build's check of the saved model would pass, for the checklist of Build & install.
+    /// The answers are `service::check_handoff`'s and `face_clips::check_project`'s own. It only reads the saved preparation and its
+    /// files, so it takes no lease and never waits for a running operation. The page asks by itself, so no file is downloaded
+    /// for it (`check_handoff_from_disk`): one that is only online is named as unread.
+    pub fn preparation_handoff_check(&self, project: &Project) -> HandoffCheck {
+        // A project that is not valid is refused for another reason, first; `check_handoff` reads
+        // the extras too and would give that reason as if it were the saved model's.
+        if !project.customization.model_enabled() || project.dmx.is_empty() || project.validate_action().is_err() {
+            return HandoffCheck::Nothing;
+        }
+        let refused = |error: AppError| {
+            let another = error.message.contains(deadlock_preparation::choices::MODEL_FILE_CHANGED);
+            HandoffCheck::Refused { error, asked_turn: if another { None } else { service::asked_turn(project) } }
+        };
+        let answer = |unread: deadlock_preparation::own_file::Unread| {
+            let changes = deadlock_preparation::own_file::changes(project);
+            let (own_model_file_changed, own_images_changed, asked_turn) = (changes.model, changes.images, service::asked_turn(project));
+            match unread.count {
+                0 => HandoffCheck::Passes { own_model_file_changed, own_images_changed, asked_turn },
+                count => HandoffCheck::Unread { files: unread.files, count, own_model_file_changed, own_images_changed, asked_turn },
+            }
+        };
+        match service::check_handoff_from_disk(project) {
+            // The angles of the clips a build makes are compared later, in a build that compiles.
+            Ok(unread) if project.compile_model => match deadlock_components::face_clips::check_project(project) {
+                Ok(()) => answer(unread),
+                Err(error) => refused(error.into()),
+            },
+            Ok(unread) => answer(unread),
+            // As `deadlock_pipeline::build` hands the refusal on.
+            Err(deadlock_preparation::Error::Core(error)) => refused(error.into()),
+            Err(other) => refused(CoreError::Integrity(other.to_string()).into()),
+        }
     }
     pub fn preparation_review(
         &self,
@@ -347,18 +468,19 @@ impl Application {
             // Keep the model's own arms: the hero's arms in its own animations, read once here.
             // Not read: the conversion fits the arms to the hero and says why.
             let own_arms=!correction&&deadlock_preparation::service::own_arms_use(&project,&analysis,&options,correction).ok()==Some(deadlock_preparation::own_arms::Use::On);
-            let poses=if own_arms{
+            let mut service=self.preparation_service(&settings,&project,clock,runner)?.with_cancel(cancel.clone());
+            if own_arms{
+                let mut reason=deadlock_preparation::own_arms::Fallback::Poses;
                 match self.step(clock,"Read the hero's arm movement",||{
                     cancel.check()?;
-                    let archive=deadlock_vpk::Vpk::open(&settings.pak).map_err(|_|AppError::validation("The hero's animations could not be read",deadlock_preparation::own_arms::NO_POSES))?;
-                    deadlock_pipeline::own_arms_poses::sample(&archive,&project.original_model,&skeleton,&deadlock_preparation::own_arms::hero_roles(&analysis.target,&options),cancel).map_err(|e|AppError::validation("The hero's animations could not be read",e))
+                    deadlock_pipeline::own_arms_poses::from_game(Path::new(&settings.pak),&project.original_model,&skeleton,&deadlock_preparation::own_arms::hero_roles(&analysis.target,&options),cancel)
+                        .map_err(|(why,error)|{reason=why;AppError::validation("The hero's animations could not be read",error)})
                 }){
-                    Ok(poses)=>Some(poses),
-                    Err(error)=>{cancel.check()?;self.append_log("warning",&format!("The hero's animations could not be read for the model's own arms, so its arms are fitted to the hero: {error}"))?;None}
+                    Ok(poses)=>service=service.with_arm_poses(Some(poses)),
+                    Err(error)=>{cancel.check()?;self.append_log("warning",&format!("The hero's animations could not be read for the model's own arms, so its arms are fitted to the hero: {error}"))?;service=service.without_arm_poses(reason);}
                 }
-            }else{None};
-            let service=self.preparation_service(&settings,&project,clock,runner)?.with_cancel(cancel.clone()).with_arm_poses(poses);
-            let result=service.prepare(&project,&analysis,options,correction,&compiled).map_err(|e|failure(e,cancel))?;
+            }
+            let result=service.prepare(&project,&analysis,options,correction,&compiled).map_err(|e|blender_failure(e,&settings,&lease_runner,cancel))?;
             cancel.check()?;
             // Older unaccepted results of this run are replaced by this one.
             drop(lease);
@@ -378,7 +500,7 @@ impl Application {
             let _lease=deadlock_pipeline::workspace::WorkspaceLease::acquire(&root)?;
             let allowed=asset_paths::resolve(&root.join("humanoid_preparation")).map_err(|e|AppError::validation("Preparation workspace could not be resolved",e))?;
             for path in [&result.dmx,&result.blend,&result.report]{let path=asset_paths::resolve(Path::new(path)).map_err(|e|AppError::validation("Preparation result path could not be resolved",e))?;if !path.starts_with(&allowed)||!path.is_file(){return Err(AppError::validation("Prepared result is outside this project workspace",text(&path)?));}}
-            let accepted=self.step(clock,"Verify and accept prepared model",||{cancel.check()?;let p=service::handoff(&project,&result).map_err(|e|failure(e,cancel))?;service::check_handoff(&p).map_err(|e|failure(e,cancel))?;cancel.check()?;Ok(p)})?;
+            let accepted=self.step(clock,"Verify and accept prepared model",||{cancel.check()?;let p=service::handoff(&project,&result).map_err(|e|failure_of(&result.report,e,cancel))?;service::check_handoff(&p).map_err(|e|failure(e,cancel))?;cancel.check()?;Ok(p)})?;
             drop(_lease);
             let run=Path::new(&accepted.preparation_report).parent().and_then(Path::parent).map(Path::to_path_buf);
             self.prune_preparation(&settings,&[&accepted],run.as_deref());
@@ -414,9 +536,10 @@ impl Application {
             self.step(clock, "Resolve saved preparation and review", || {
                 cancel.check()?;
                 let (analysis, result, report) =
-                    service::resume(&project).map_err(|e| failure(e, cancel))?;
+                    service::resume(&project).map_err(|e| failure_of(&project.preparation_report, e, cancel))?;
                 cancel.check()?;
                 Ok(ResumedPreparation {
+                    made_with: service::MadeWith::of(&analysis, &report),
                     analysis,
                     result,
                     report: PreparationReview::from(&report),
@@ -429,7 +552,10 @@ impl Application {
         self.operation("Open prepared character in Blender",|clock,cancel|{
             let settings=self.settings()?;
             let root=deadlock_pipeline::workspace::root(&settings,&project)?;
-            self.step(clock,"Open workspace correction scene",||{cancel.check()?;let spec=deadlock_preparation::blender::correction_command(Path::new(&settings.blender),Path::new(&project.preparation_blend),&root.join("humanoid_preparation")).map_err(|e|failure(e,cancel))?;let mut child=Command::new(&spec.program).args(&spec.args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e|AppError::io("Blender could not open the correction scene",e))?;std::thread::spawn(move||{let _=child.wait();});Ok(())})?;
+            // Not known yet as Blender: asked first, since another program would start and show nothing.
+            let program=Path::new(&settings.blender);
+            let (runner,_observer)=self.create_runner(clock,cancel)?;
+            self.step(clock,"Open workspace correction scene",||{cancel.check()?;let spec=deadlock_preparation::blender::correction_command(Path::new(&settings.blender),Path::new(&project.preparation_blend),&root.join("humanoid_preparation")).map_err(|e|failure(e,cancel))?;use deadlock_preparation::blender_answer::{known,Answer};if !matches!(known(program),Some(Answer::Blender|Answer::Unsupported(_))){if let Some(error)=wrong_program(program,&runner,"The accepted Blender file was not opened.",cancel){return Err(error);}cancel.check()?;}let mut child=Command::new(&spec.program).args(&spec.args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e|AppError::validation(BLENDER_NOT_STARTED,format!("{}\n{e}",settings.blender)))?;std::thread::spawn(move||{let _=child.wait();});Ok(())})?;
             self.append_log("info","Prepared scene opened in Blender with automatic script execution disabled. Save corrections, then use Re-export corrected character.")
         }).map(|(value,_)|value)
     }
@@ -529,6 +655,11 @@ pub mod commands {
         background(move || app.preparation_earlier_leg_way(&project)).await
     }
     #[tauri::command]
+    pub async fn preparation_handoff_check(state: AppState<'_>, project: Project) -> Result<HandoffCheck> {
+        let app = state.inner().clone();
+        background(move || Ok(app.preparation_handoff_check(&project))).await
+    }
+    #[tauri::command]
     pub async fn preparation_review(
         state: AppState<'_>,
         project: Project,
@@ -612,5 +743,99 @@ pub mod commands {
     ) -> Result<Project> {
         let app = state.inner().clone();
         background(move || app.outfit_load(project, &path)).await
+    }
+}
+
+#[cfg(all(test, windows))]
+mod wrong_blender_tests {
+    use super::*;
+
+    /// What a model, and an object's view, say in an ever deeper Workspace folder, with the game's archive and the real tools
+    /// (all read only). The game's materials fit up to 152 characters; Blender's scripts for a model need a shorter folder.
+    #[test]
+    #[ignore = "needs DMB_PAK, DMB_S2V (Source2Viewer-CLI.exe) and DMB_BLENDER"]
+    fn a_model_in_a_deep_workspace_folder_names_what_is_too_long() {
+        let (Ok(pak), Ok(viewer), Ok(blender)) = (std::env::var("DMB_PAK"), std::env::var("DMB_S2V"), std::env::var("DMB_BLENDER")) else { return };
+        let temp = tempfile::tempdir().unwrap();
+        let app = Application::new(temp.path().join("state")).unwrap();
+        let mut settings = app.settings().unwrap();
+        (settings.pak, settings.source2viewer, settings.blender) = (pak, viewer, blender);
+        let home = asset_paths::resolve(temp.path()).unwrap().display().to_string();
+        let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/deadlock-preview/tests/fixtures/gltf/basic.glb").display().to_string();
+        let mut object = None;
+        for (length, words) in [(80, ""), (149, "The Workspace folder is too long for Blender: "), (152, "The Workspace folder is too long for Blender: "), (153, "The path of hazev2_headsmoke_invis.vmat is too long for the game's tools: it has 260 characters"), (170, "The path of hazev2_head.vmat is too long for the game's tools: it has 266 characters")] {
+            settings.workspace = format!(r"{home}\{}", "w".repeat(length - home.len() - 1));
+            app.save_settings(&settings).unwrap();
+            let mut project = Project::default();
+            project.original_model = "models/heroes_staging/haze/haze.vmdl_c".into();
+            let said = |error: AppError| (error.message, error.help.and_then(|help| help.action).map_or(String::new(), |action| action.page));
+            let model = app.preparation_inspect(project.clone(), model.clone(), [0.; 3]).err().map(said);
+            println!("{length} model: {model:?}");
+            assert!(model.map_or(words.is_empty(), |(message, page)| !words.is_empty() && message.starts_with(words) && page == "settings"), "{length}");
+            // An object's view decompiles the game's object and its picture; it runs no Blender.
+            let target = object.get_or_insert_with(|| {
+                let catalog = app.ability_object_catalog(project.clone(), false).unwrap();
+                deadlock_components::ability_objects::allowed_in(&catalog).into_iter().next().unwrap()
+            });
+            let view = app.ability_object_fit(project, target.clone(), None, Default::default()).err().map(said);
+            println!("{length} view of {target}: {view:?}");
+            assert!(view.map_or(length < 170, |(message, page)| length == 170 && message.contains(" is too long for the game's tools: it has ") && page == "settings"), "{length}");
+        }
+    }
+    /// Another program would start and show nothing, or stop at once: it is not taken for Blender.
+    #[test]
+    fn the_accepted_blender_file_is_not_opened_with_another_program() {
+        let temp = tempfile::tempdir().unwrap();
+        let app = Application::new(temp.path().join("state")).unwrap();
+        let mut settings = app.settings().unwrap();
+        settings.workspace = temp.path().join("workspace").display().to_string();
+        let mut project = Project::default();
+        project.original_model = "models/heroes/a/a.vmdl_c".into();
+        let folder = deadlock_pipeline::workspace::root(&settings, &project).unwrap().join("humanoid_preparation");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("prepared.blend"), b"BLENDER-v").unwrap();
+        project.preparation_blend = folder.join("prepared.blend").display().to_string();
+        let (no_program, other) = (temp.path().join("text").join("blender.exe"), temp.path().join("other").join("blender.exe"));
+        for path in [&no_program, &other] { std::fs::create_dir_all(path.parent().unwrap()).unwrap(); }
+        std::fs::write(&no_program, b"no program").unwrap();
+        std::fs::copy(PathBuf::from(std::env::var("SystemRoot").unwrap()).join("System32").join("where.exe"), &other).unwrap();
+        for (program, words) in [(&no_program, BLENDER_NOT_STARTED), (&other, NOT_BLENDER)] {
+            settings.blender = program.display().to_string();
+            app.save_settings(&settings).unwrap();
+            let error = app.preparation_open_blend(project.clone()).unwrap_err();
+            assert_eq!((error.kind.as_str(), error.message.as_str()), ("validation", words));
+            assert!(error.details.contains(&settings.blender), "{}", error.details);
+            assert_eq!(error.help.unwrap().action.unwrap().page, "settings");
+        }
+        // A program that answered as Blender is not asked again; it is only started.
+        deadlock_preparation::blender_answer::remember(&other, deadlock_preparation::blender_answer::Answer::Blender);
+        app.preparation_open_blend(project).unwrap();
+    }
+    /// A step of Prepare model that the program chosen as Blender stopped says so; what is said of the file stays.
+    #[test]
+    fn a_step_that_a_wrong_blender_stops_names_the_program() {
+        let temp = tempfile::tempdir().unwrap();
+        let cancel = CancellationToken::new();
+        let runner = Runner::new(temp.path().join("log"), cancel.clone(), Default::default()).unwrap();
+        let no_program = temp.path().join("blender.exe");
+        std::fs::write(&no_program, b"no program").unwrap();
+        let other = PathBuf::from(std::env::var("SystemRoot").unwrap()).join("System32").join("where.exe");
+        for (program, words) in [(&no_program, BLENDER_NOT_STARTED), (&other, NOT_BLENDER)] {
+            let settings = deadlock_project::Settings { blender: program.display().to_string(), ..Default::default() };
+            // As the first Blender step of a check answers (`service::inspect`).
+            let stopped = || deadlock_preparation::blender::validate(program, &runner).unwrap_err();
+            let error = blender_failure(stopped(), &settings, &runner, &cancel);
+            assert_eq!((error.kind.as_str(), error.message.as_str()), ("validation", words));
+            assert!(error.details.contains(&settings.blender), "{}", error.details);
+            assert_eq!(error.help.unwrap().action.unwrap().page, "settings");
+            // The file's own reason is not covered by it.
+            let file = blender_failure(deadlock_preparation::Error::Validation("The gun file has no scene.".into()), &settings, &runner, &cancel);
+            assert_eq!(file.message, "Preparation could not be completed");
+            let cancelled = CancellationToken::new();
+            cancelled.cancel();
+            assert_eq!(blender_failure(deadlock_preparation::Error::Core(CoreError::Cancelled), &settings, &runner, &cancelled).kind, "cancelled");
+        }
+        // Checking and preparing both answer this way.
+        assert_eq!(include_str!("preparation.rs").split("mod wrong_blender_tests").next().unwrap().matches("|e|blender_failure(e,&settings,&lease_runner,cancel)").count(), 2);
     }
 }

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { MotionFineTune, MovingParts } from './SecondaryMotion';
+import { MotionFineTune, MovingParts, lastPiece } from './SecondaryMotion';
 import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 import type { Project } from '../models';
 import { inspected } from '../build/testFixtures';
@@ -75,5 +75,14 @@ describe('Moving parts: parts that are not simulated', () => {
     setup([group('hair', 4)], [part('hair', 'hair')]);
     expect(screen.queryByRole('radio', { name: /Not simulated/ })).toBeNull();
     expect(screen.queryByText('Not simulated')).toBeNull();
+  });
+});
+
+describe('Where a note ends', () => {
+  it('keeps the last word, or the last two characters of a text without spaces, with the "?"', () => {
+    const last = (text: string) => text.slice(lastPiece(text));
+    expect(last('Nothing is analyzed when this page opens.')).toBe('opens.');
+    expect(last('打开此页面时不会进行分析。')).toBe('析。');
+    expect(last('来自 VRM 的设置会在下一次分析和构建时应用到这些部件上。')).toBe('上。');
   });
 });

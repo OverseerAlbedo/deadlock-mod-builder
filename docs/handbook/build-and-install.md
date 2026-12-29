@@ -4,29 +4,40 @@ In this step the app checks your project, makes the mod (a VPK file) and puts
 it in the game's `addons` folder.
 
 ![Build & install with the Project checklist all Ready](../images/handbook-build-and-install.png)
-*Build & install: every row of the checklist Ready, and Build mod waiting.*
+*Build & install: every row of the checklist Ready, and Build mod waiting in the bar at the foot.*
+
+The parts of the page are boxes near its top. **This build** has **Project
+checklist** and **Customize build**; after an analysis, **Found
+automatically** has **Analysis details**; **Game and tools** has **Installed
+mods** and, in Expert mode, **Developer / compiler tools**. Click a box to
+open its part. **Build mod** is always in the bar at the bottom.
 
 ## Build your mod
 
 1. Look at the **Project checklist**. Each row (**Character**, **Replacement
    model**, **Compatibility**, **Materials**, **Model mapping**, **Mesh
    processing**, **Physics**, **Motion**, **Output**) says **Ready** or **Needs
-   attention**, with a button to the right page.
-2. Click **Analyze** on the **Compatibility** row. The app reads the project and
-   the hero's game files. This takes a little while the first time.
-3. Fix what the card **Build decision** lists. Each issue has a button, such as
+   attention**, with a button to the right page. When you open the page, the
+   **Replacement model** row can say **Checking…** first; **Build mod** waits
+   for that answer. When something changed since the model was prepared, the
+   row says what, and its button leads to the page that fixes it.
+2. Click **Analyze project**. The app reads the project and the hero's game
+   files. This takes a little while the first time.
+3. Fix what the list of open items names. Each item has a button, such as
    **Configure mappings** or **Choose free slot**. The detail-level item also
    has its own tick, **I have reviewed the detail levels**: the same tick as
    on **Mesh mapping** → **Detail levels**, so you can tick it here. The item
    about meshes without skin weights has one too, **I have reviewed the meshes
    without skin weights**: the same choice as **Allow unskinned geometry** under
    **Appearance & weapons** → **Mesh options**.
-4. When it says **Ready to build**, click **Build mod**.
+4. When it says **Ready to build**, click **Build mod** in the bar at the
+   bottom. While the build runs, the bar reads **Building the mod…**.
 5. The app compiles the model and materials, packs the VPK, checks it and
    installs it. **Ctrl+B** does the same from any page when nothing blocks it.
 
 When it is done, a notification says "The mod was built and installed in the
-game as …".
+game as …". If hero tags, item changes or map texture changes could not be
+applied after the install, a warning says which, why and where to apply them.
 
 ## The VPK slot
 
@@ -55,9 +66,10 @@ selected slot** ticked.
 
 ## What changed since the last build
 
-The card **Changes since the last build** lists what you changed since the
-last build, such as Materials or Hero tags. **Extras included** counts the
-extras that go into the mod.
+**Since the last build**, beside the checklist or under it in a narrower
+window, says when that build was and lists what you changed since, such as
+Materials or Hero tags. In the same place, **Output** names the file the build
+makes, and **Extras included** counts the extras that go into the mod.
 
 ## Check it in the game
 
@@ -69,8 +81,8 @@ After a build, **Last completed build** lists what to look at in a match:
 - hair, cloth, tails and other moving parts;
 - clipping through the body.
 
-**Check in game** at the top jumps to this list. **Open output folder** opens
-the folder with the built files.
+After a build, **Check in game** at the top of the page jumps to this list, and
+**Open output folder** opens the folder with the built files.
 
 A good build and the previews do not replace a look in a match.
 
@@ -136,8 +148,8 @@ use are not in this list; their pages mark them.
 
 ## Installed mods
 
-At the bottom of the page, **Installed mods** lists every VPK in the game's
-`addons` folder. See
+The box **Installed mods**, under **Game and tools**, lists every VPK in the
+game's `addons` folder. See
 [Installed mods and the hero tags file](installed-mods.md).
 
 > **If it goes wrong**

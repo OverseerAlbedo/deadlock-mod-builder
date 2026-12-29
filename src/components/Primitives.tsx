@@ -3,6 +3,7 @@ import { useState as useCopyState } from 'react';
 import type { ErrorHelp, StepStatus } from '../models';
 import { scrubUser } from '../api';
 import { withoutIntegrityHead } from '../errorDetails';
+import { shownIntakeReason } from './fieldTitles';
 import { mc, t, tc, useT } from '../i18n';
 // i18n-area: common
 
@@ -28,8 +29,8 @@ export function StateLabel({ tone, children, title }: PropsWithChildren<{ tone: 
   const icon = { ready: '✓', attention: '!', error: '×', neutral: '—', working: '●' }[tone];
   return <span className={`state-label state-${tone}`} title={title ?? (typeof children === 'string' ? children : undefined)}><span aria-hidden="true">{icon}</span><span>{children}</span></span>;
 }
-export function Disclosure({ title, hint, children, id, open }: PropsWithChildren<{ title: string; hint?: string; id?: string; open?: boolean }>) {
-  return <details className="disclosure" id={id} open={open}><summary><span>{title}</span>{hint && <>{' '}<small>{hint}</small></>}</summary><div className="disclosure-content">{children}</div></details>;
+export function Disclosure({ title, hint, attention = false, children, id, open }: PropsWithChildren<{ title: string; hint?: string; /** The hint says what stops a build. */ attention?: boolean; id?: string; open?: boolean }>) {
+  return <details className="disclosure" id={id} open={open}><summary><span>{title}</span>{hint && <>{' '}<small className={attention ? 'attention' : undefined}>{hint}</small></>}</summary><div className="disclosure-content">{children}</div></details>;
 }
 export function Field({ label, value, onChange, hint, disabled = false }: {
   label: string; value: string; onChange: (value: string) => void; hint?: string; disabled?: boolean;
@@ -42,7 +43,7 @@ export function Field({ label, value, onChange, hint, disabled = false }: {
 /** `shownTitle` / `shownDetails` / `shownHelp`: what is drawn when it differs from what is copied (the
  * app's own words, or the backend's translation, in the interface language); Copy for support always
  * copies `title`, `help` and `details`. */
-export function ErrorNotice({ title, details, dismiss, help, go, shownTitle = title, shownDetails = details, shownHelp = help }: { title: string; details: string; dismiss?: () => void; help?: ErrorHelp | null; go?: (page: string) => void; shownTitle?: string; shownDetails?: string; shownHelp?: ErrorHelp | null }) {
+export function ErrorNotice({ title, details, reason, dismiss, help, go, shownTitle = title, shownDetails = details, shownHelp = help }: { title: string; details: string; /** What stopped it, where there is no help to say it. */ reason?: string; dismiss?: () => void; help?: ErrorHelp | null; go?: (page: string) => void; shownTitle?: string; shownDetails?: string; shownHelp?: ErrorHelp | null }) {
   useT();
   const [copied, setCopied] = useCopyState(false);
   // Copied text never carries the Windows user name; it is meant to be shared.
@@ -53,6 +54,7 @@ export function ErrorNotice({ title, details, dismiss, help, go, shownTitle = ti
       {shownHelp.steps.length > 0 && <><p className="error-help-title">{t('What to do')}</p><ol>{shownHelp.steps.map((step, index) => <li key={help.steps[index] ?? step}>{step}</li>)}</ol></>}
       {help.action && go && <button className="primary" onClick={() => { go(help.action!.page); }}>{shownHelp.action?.label ?? help.action.label}</button>}
     </div>}
+    {reason && !help && <div className="error-help"><p className="error-cause">{shownIntakeReason(reason)}</p></div>}
     <details><summary>{t('Technical details')}</summary><pre>{withoutIntegrityHead(shownDetails, title)}</pre></details></div>;
 }
 export function NavIcon({ type }: { type: 'project' | 'model' | 'time' | 'log' | 'settings' }) {

@@ -110,11 +110,11 @@ describe('Where the pattern shows', () => {
 
 describe('Text that sits straight on the workspace', () => {
   it('fades the pattern in below a page heading that is not a page title, and keeps it from behind the section list and the bottom bars', () => {
-    document.body.innerHTML = '<main class="workspace"><div class="prep-workspace"><header class="prep-heading">Prepare model</header><nav class="settings-nav">General</nav><footer class="extras-bottom-bar">0 active changes</footer></div></main>';
+    document.body.innerHTML = '<main class="workspace"><div class="prep-workspace"><header class="prep-heading">Prepare model</header><div class="settings-places">General</div><footer class="extras-bottom-bar">0 active changes</footer></div></main>';
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
       if (this.classList.contains('workspace')) return box(200, 60, 800, 600);
       if (this.classList.contains('prep-heading')) return box(230, 90, 700, 80);
-      if (this.classList.contains('settings-nav')) return box(230, 200, 200, 300);
+      if (this.classList.contains('settings-places')) return box(230, 200, 200, 300);
       if (this.classList.contains('extras-bottom-bar')) return box(230, 600, 700, 50);
       return box(0, 0, 0, 0);
     });
@@ -123,9 +123,20 @@ describe('Text that sits straight on the workspace', () => {
     expect(area.cutouts).toEqual([{x: 230, y: 200, w: 200, h: 300}, {x: 230, y: 600, w: 700, h: 50}]);
     document.body.innerHTML = '';
   });
+  it('keeps the pattern from behind Settings\' head as well as its row of section boxes (the page has no studio frame)', () => {
+    document.body.innerHTML = '<main class="workspace"><div class="settings-studio"><header class="page-title studio-head">Settings</header><div class="settings-places">General</div></div></main>';
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.classList.contains('workspace')) return box(200, 60, 800, 600);
+      if (this.classList.contains('studio-head')) return box(230, 90, 700, 100);
+      if (this.classList.contains('settings-places')) return box(230, 200, 700, 90);
+      return box(0, 0, 0, 0);
+    });
+    expect(patternArea(document).cutouts).toEqual([{x: 230, y: 90, w: 700, h: 100}, {x: 230, y: 200, w: 700, h: 90}]);
+    document.body.innerHTML = '';
+  });
   it('gives those places the studio frame\'s fill, so their text reads as the frame\'s text does', () => {
     const css = readFileSync('src/theme/themeBackdrop.css', 'utf8');
-    const rule = css.match(/[^}]*\{[^}]*\}/g)!.find(block => block.includes('.app-shell.backdrop-on .settings-nav'))!;
+    const rule = css.match(/[^}]*\{[^}]*\}/g)!.find(block => block.includes('.app-shell.backdrop-on .settings-places'))!;
     for (const area of QUIET_AREAS.split(', ')) expect(rule).toContain(`.app-shell.backdrop-on ${area}`);
     expect(rule).toContain('72%');
   });

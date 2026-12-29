@@ -442,7 +442,7 @@ pub fn decode_source(source: &[u8], extension: &str, cancel: &CancellationToken)
 /// Decodes the user's file for a sound edit straight from disk, without
 /// reading it into memory first (up to `EDIT_MAX_FILE_BYTES`).
 pub fn decode_source_file(path: &std::path::Path, extension: &str, cancel: &CancellationToken) -> Result<SourceAudio> {
-    deadlock_vpk::check_unlinked_path(path, false).map_err(fail)?;
+    deadlock_vpk::check_unlinked_path(path, false).map_err(crate::file_fail)?;
     let meta = std::fs::metadata(path).map_err(fail)?;
     if !meta.is_file() {return Err(fail("Choose an existing replacement file."));}
     if extension == "vsnd_c" {return Ok(from_samples(samples(&crate::read_file(path)?, cancel)?));}

@@ -11,6 +11,7 @@ import { presetNote } from '../presetNotes';
 import { asOptions } from '../preparationShared';
 import { MissingSkeletonNotice, type SkeletonChoice } from './MissingSkeletonNotice';
 import { BUTTON_NAMES, TAB_NAMES } from '../pageNames';
+import { ExplainedLine } from './ExplainedLine';
 /** The raw inspection, serialized only once the panel is opened (it can be several MB). */
 function RawInspection({value}:{value:unknown}){
   const t=useT();
@@ -34,8 +35,7 @@ export function foundSummary(analysis:PreparationAnalysis,unmapped:number,prepar
 /** The Preparation mode menu: the select, as it was in "What we found in your model". */
 export function ModePanel({project,busy,invalidate,update,options}:{project:Project;busy:boolean;invalidate:()=>void;update:(project:Project)=>void;options:PreparationOptions}){
   const t=useT();
-  return <div className="prep-mode-panel"><SelectField label={t('Preparation mode')} value={project.model_input_mode} values={modeChoices(project).map(([value,label])=>[value,t(label)] as const)} onChange={model_input_mode=>{invalidate();update({...project,model_input_mode,preparation_options:asOptions({...options,reviewed:false})});}} disabled={busy}/>
-    <p className="hint">{t('Each check sets this from your model; change it only when the check chose the wrong kind of model.')}</p></div>;
+  return <div className="prep-mode-panel"><ExplainedLine label={t('Preparation mode')} explanation={<p className="hint">{t('Each check sets this from your model; change it only when the check chose the wrong kind of model.')}</p>}><SelectField label={t('Preparation mode')} value={project.model_input_mode} values={modeChoices(project).map(([value,label])=>[value,t(label)] as const)} onChange={model_input_mode=>{invalidate();update({...project,model_input_mode,preparation_options:asOptions({...options,reviewed:false})});}} disabled={busy}/></ExplainedLine></div>;
 }
 /** What the check found that needs a look, shown openly under the top bar (never in a menu): the
  * summary sentence when joints are unmatched or the file has no skeleton, and the missing-skeleton

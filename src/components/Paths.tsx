@@ -1,6 +1,7 @@
 // i18n-area: settings
 import { useEffect, useId, useState, type KeyboardEventHandler } from 'react';
 import { basename } from '../api';
+import { FILE_GONE } from '../extras/goneFiles';
 import { useT } from '../i18n';
 
 /** A chosen path: its file name, opening to the whole path with a copy button. `empty`: shown when there is none (the caller's own text; Not selected by default). */
@@ -17,7 +18,9 @@ export function PathValue({ path, empty }: { path?: string | null; empty?: strin
 }
 
 /** Presentation only. Callers retain their existing path validation and commit rules. */
-export function CompactPathField({ label, value, committed = value, update, browse, disabled, placeholder, onBlur, onKeyDown, checking = false, folder = false, fullPath = false }: {
+export function CompactPathField({ label, value, committed = value, update, browse, disabled, placeholder, onBlur, onKeyDown, checking = false, folder = false, fullPath = false, gone = false, mark = '' }: {
+  /** The chosen file is not on the disk now (the page asks: `useGoneFiles`). */ gone?: boolean;
+  /** Why the chosen file cannot be used, in the interface language. */ mark?: string;
   label: string; value: string; committed?: string; update: (value: string) => void;
   browse: () => void | Promise<void>; disabled: boolean; placeholder?: string;
   onBlur?: () => void; onKeyDown?: KeyboardEventHandler<HTMLInputElement>; checking?: boolean; folder?: boolean;
@@ -26,6 +29,7 @@ export function CompactPathField({ label, value, committed = value, update, brow
 }) {
   const t = useT(), id = useId(), [expanded, setExpanded] = useState(false);
   const selected = Boolean(committed);
+  const name = selected && <span className={fullPath ? "file-name full-path" : "file-name"} title={committed}>{fullPath ? committed : basename(committed)}</span>;
   async function choose() { await browse(); setExpanded(false); }
   if (folder && !selected) return <div className="path-control folder-path-control">
     <label htmlFor={id}>{label}</label><div className="folder-picker"><div><strong>{t('Drop a folder here')}</strong><p>{t('No texture folder selected')}</p></div><button disabled={disabled} aria-label={t('Browse {label}', {label})} onClick={()=>void choose()}>{checking?t('Checking…'):t('Browse…')}</button></div>
@@ -33,7 +37,7 @@ export function CompactPathField({ label, value, committed = value, update, brow
   </div>;
   return <div className="path-control">
     <label htmlFor={id} onClick={() => setExpanded(true)}>{label}</label>
-    {selected && <div className="selected-file"><span className={fullPath ? "file-name full-path" : "file-name"} title={committed}>{fullPath ? committed : basename(committed)}</span><div className="row"><button className="tertiary" disabled={disabled} aria-expanded={expanded} aria-controls={`${id}-editor`} onClick={() => setExpanded(!expanded)}>{expanded ? t('Hide path') : t('Edit path')}</button><button disabled={disabled} aria-label={t('Browse {label}', {label})} onClick={() => void choose()}>{checking ? t('Checking…') : folder ? t('Change folder') : t('Replace…')}</button></div></div>}
+    {selected && <div className="selected-file">{gone || mark ? <span className="file-name-gone">{name}<small>{gone ? t(FILE_GONE) : mark}</small></span> : name}<div className="row"><button className="tertiary" disabled={disabled} aria-expanded={expanded} aria-controls={`${id}-editor`} onClick={() => setExpanded(!expanded)}>{expanded ? t('Hide path') : t('Edit path')}</button><button disabled={disabled} aria-label={t('Browse {label}', {label})} onClick={() => void choose()}>{checking ? t('Checking…') : folder ? t('Change folder') : t('Replace…')}</button></div></div>}
     <div id={`${id}-editor`} className="path-editor" hidden={selected && !expanded}>
       <div className="row"><input id={id} value={value} disabled={disabled} placeholder={placeholder} onFocus={() => setExpanded(true)} onChange={event => update(event.target.value)} onBlur={onBlur} onKeyDown={onKeyDown} />{!selected && <button disabled={disabled} aria-label={t('Browse {label}', {label})} onClick={() => void choose()}>{checking ? t('Checking…') : t('Browse…')}</button>}</div>
       {selected && <p className="hint">{t('Full path — select to copy, or edit to change the source.')}</p>}

@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { act,fireEvent,render,screen,within } from '@testing-library/react';
 import { beforeEach,describe,expect,it,vi } from 'vitest';
 import { PreparationPage } from './PreparationPage';
-import { FitPanel } from './panels/FitPanel';
+import { FitPanel, ownArmsMadeLine } from './panels/FitPanel';
 import { FLOOR_CHOICES,ownArmsBlocked,ownArmsFallbackLine,ownArmsExtremeHero,type PreparationAnalysis,type PreparationOptions,type PreparedBone,type Vec3 } from './models';
 import { changesSince } from '../build/changes';
+import { MIRROR_KEY,setLanguage } from '../i18n';
 import type { DefaultArms, Project } from '../models';
 import sourceFixture from '../../src-tauri/crates/deadlock-preparation/tests/fixtures/reference.json';
 import projectFixture from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
@@ -130,10 +131,16 @@ describe('The own arms on the page before and after converting',()=>{
   });
   const noop=()=>undefined,later=async()=>undefined;
   const props={hero:'Hero',weaponOnly:false,busy:false,changeExpression:noop,floorChoices:FLOOR_CHOICES,floor:'ankles' as const,floorDefaultWay:'ankles' as const,setFloorReset:noop,legsOnJoints:false,floorConflict:false,floorReset:false,preserving:true,legJoints:'pelvis' as const,changeLegJoints:noop,legMeasured:null,expert:false,followingCount:0,reviewed:false,savePreset:later,savedPreset:'',presetKey:'',review:later,prepareModel:later,group:'proportions' as const,setGroup:noop};
+  it('does not say that a model has no skeleton where the preparation mode leaves it out',()=>{
+    render(<FitPanel {...props} changeOptions={noop as never} analysis={analysis} result={null} options={{fit_mode:'preserve_proportions',fit_own_arms:true}} project={{...checkedBefore,model_input_mode:'unrigged_humanoid'} as Project}/>);
+    expect(analysis.analysis.bones.length).toBeGreaterThan(0);
+    expect(screen.getByRole('status')).toHaveTextContent('Your model’s own arms need its skeleton, and the Preparation mode in use leaves it out, so the app fits the arms to the hero.');
+  });
   it('fits the arms to the hero where the own arms cannot be made, says why, and keeps the choice',()=>{
     const changeOptions=vi.fn();
     const own={fit_mode:'preserve_proportions' as const,fit_own_arms:true};
-    const {unmount}=render(<FitPanel {...props} changeOptions={changeOptions} analysis={analysis} result={null} options={own} project={{...checkedBefore,model_input_mode:'unrigged_humanoid'} as Project}/>);
+    const bare={...analysis,analysis:{...analysis.analysis,bones:[]}} as PreparationAnalysis;
+    const {unmount}=render(<FitPanel {...props} changeOptions={changeOptions} analysis={bare} result={null} options={own} project={{...checkedBefore,model_input_mode:'unrigged_humanoid'} as Project}/>);
     expect(radios('Arms')[0]).toBeDisabled();
     expect(chosen('Arms')).toBe('fitted');
     expect(screen.getByRole('status')).toHaveTextContent('Your model’s own arms need a skeleton, and this model has none, so the app fits the arms to the hero.');
@@ -166,6 +173,15 @@ describe('The own arms on the page before and after converting',()=>{
     // That conversion's arms are the fitted ones: the chip says so.
     expect(screen.getByRole('tab',{name:/^Proportions/})).toHaveTextContent('Preserve, arms fitted');
   });
+  it('says that game files could not be read, and not to check Settings',async()=>{
+    const result={...output,own_arms_fallback:{reason:'game_unread' as const,detail:null}};
+    render(<FitPanel {...props} changeOptions={vi.fn()} analysis={analysis} result={result} options={{fit_mode:'preserve_proportions',fit_own_arms:true}} project={checkedBefore}/>);
+    expect(screen.getByRole('status')).toHaveTextContent('Some of the game’s files could not be read, for example because the game is being updated, so your model’s own arms could not be made and the app fitted the arms to the hero. Prepare the model again when the game is ready.');
+    expect(screen.getByRole('status')).not.toHaveTextContent('Settings');
+    await act(()=>setLanguage('zh-CN'));
+    try{expect(ownArmsFallbackLine('game_unread','the hero')).toMatch(/^无法读取游戏的某些文件，例如因为游戏正在更新/);}
+    finally{await act(()=>setLanguage('en'));localStorage.removeItem(MIRROR_KEY);}
+  });
   it('says when the own hands could not reach the hero’s hands',()=>{
     const result={...output,own_arms_fallback:{reason:'reach' as const,detail:'left 8.2 in, right 5.4 in'}};
     render(<FitPanel {...props} changeOptions={vi.fn()} analysis={analysis} result={result} options={{fit_mode:'preserve_proportions',fit_own_arms:true}} project={checkedBefore}/>);
@@ -176,13 +192,19 @@ describe('The own arms on the page before and after converting',()=>{
     render(<FitPanel {...props} changeOptions={vi.fn()} analysis={analysis} result={null} options={{fit_mode:'preserve_proportions',fit_arm_joints:false}} project={checkedBefore}/>);
     expect(screen.getByText('As saved: your model’s arm lengths, with Align arms to hero joints off (Arms & hands). The hands do not follow the hero’s hands.')).toBeVisible();
   });
-  it('tells what the last conversion made',()=>{
-    const result={...output,own_arms:{shoulders_inches:10.3,hero_shoulders_inches:14.2,parts_on_arms:8}};
-    const {unmount}=render(<FitPanel {...props} changeOptions={vi.fn()} analysis={analysis} result={result} options={{fit_mode:'preserve_proportions',fit_own_arms:true}} project={checkedBefore}/>);
-    expect(screen.getByRole('status',{name:'Own arms made'})).toHaveTextContent('This conversion: your model’s shoulders are 10.3 in apart (14.2 in on the hero), and its own arms follow the hero’s hands. 8 moving parts hang from them.');
-    unmount();
+  it('tells what the last conversion made, in the bottom bar with Proportions and Arms & hands',async()=>{
+    native.preparationConvert.mockResolvedValue({...output,own_arms:{shoulders_inches:10.3,hero_shoulders_inches:14.2,parts_on_arms:8}});
+    render(<Harness/>);pick();await check();openPanel('Fit & review');
+    expect(current()).toMatchObject({fit_mode:'preserve_proportions',fit_own_arms:true});
+    await prepared();
+    const line='This conversion: your model’s shoulders are 10.3 in apart (14.2 in on the hero), and its own arms follow the hero’s hands. 8 moving parts hang from them.';
+    expect(screen.getAllByRole('status',{name:'Own arms made'})).toHaveLength(1);
+    expect(screen.getByRole('status',{name:'Own arms made'})).toHaveTextContent(line);
+    openGroup('Arms & hands');
+    expect(screen.getByRole('status',{name:'Own arms made'})).toHaveTextContent(line);
     // Not shown once the fitted arms are chosen (the result is then from another choice).
-    render(<FitPanel {...props} changeOptions={vi.fn()} analysis={analysis} result={result} options={{fit_mode:'preserve_proportions',fit_own_arms:false}} project={checkedBefore}/>);
+    expect(ownArmsMadeLine(checkedBefore,page,{fit_mode:'preserve_proportions',fit_own_arms:false},{...output,own_arms:{shoulders_inches:10.3,hero_shoulders_inches:14.2,parts_on_arms:8}} as never)).toBeNull();
+    openGroup('Proportions');choose('fitted','Arms');
     expect(screen.queryByRole('status',{name:'Own arms made'})).toBeNull();
   });
   it('is one Model fitting change in the undo and changes wording',()=>{

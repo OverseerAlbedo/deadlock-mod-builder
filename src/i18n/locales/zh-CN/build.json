@@ -183,6 +183,7 @@
   "Leg joints": "腿部关节",
   "Arm skinning": "手臂蒙皮",
   "Gun choice": "枪械选择",
+  "Model orientation": "模型朝向",
   "Gun file": "枪械文件",
   "Moving parts kept": "保留的活动部件",
   "Moving part types": "活动部件类型",
@@ -238,6 +239,9 @@
     "other": "更新 {count} 个模组"
   },
   "Every VPK in the game's addons folder, named by what is inside it: the heroes and the kind of change are read from the paths in each file, so the list stays right when a mod loader renames or renumbers files. Mods built before the game update of October 16, 2026 show the camera 90 degrees off in a match; those can be updated in place here, whichever tool made them, and the previous files are kept as backups.": "游戏 addons 文件夹中的每个 VPK，都按其内容命名：英雄和更改类型是从每个文件内的路径读取的，因此即使模组加载器重命名或重新编号文件，列表也依然正确。在 2026 年 10 月 16 日游戏更新之前构建的模组，在对局中镜头会偏转 90 度；无论是由哪个工具制作的，都可以在这里就地更新，之前的文件会保留为备份。",
+  "Updated before it stopped: {list}. The previous files are in the app's backups folder.": "停止前已更新：{list}。之前的文件位于本应用的备份文件夹中。",
+  "What to do": "解决方法",
+  "Not updated: {list}.": "未更新：{list}。",
   "Updated {list}. Start the game and check the camera in a match; the previous files are in the app's backups folder.": "已更新 {list}。请启动游戏并在对局中检查镜头；之前的文件位于本应用的备份文件夹中。",
   "#|{file} ({count} models)": {
     "other": "{file}（{count} 个模型）"
@@ -417,20 +421,34 @@
   "Holds no game file: this project’s changes are in the app’s own files": "不含任何游戏文件：此项目的更改都在本应用自己的文件中",
   "keep original": "保留原样",
   "disable": "停用",
-  "Map source meshes to each original render node. A render node can use several source meshes; tick every mesh it should show. Saved mappings are rechecked during preparation.": "将源网格映射到每个原版渲染节点。一个渲染节点可以使用多个源网格；请勾选它应显示的每个网格。已保存的映射会在准备时重新检查。",
   "<strong>Suggested mapping</strong> for {count} render node without a choice: {list}.": "为 {count} 个尚未选择的渲染节点提供<strong>建议的映射</strong>：{list}。",
-  "<strong>Suggested mapping</strong> for {count} render node: {list}.": "为 {count} 个渲染节点提供<strong>建议的映射</strong>：{list}。",
   "<strong>Suggested mapping</strong> for {count} render nodes without a choice: {list}.": "为 {count} 个尚未选择的渲染节点提供<strong>建议的映射</strong>：{list}。",
-  "<strong>Suggested mapping</strong> for {count} render nodes: {list}.": "为 {count} 个渲染节点提供<strong>建议的映射</strong>：{list}。",
-  "Apply suggested mapping": "应用建议的映射",
-  "<strong>Not used by any render node, so missing in game:</strong> {names}": "<strong>没有任何渲染节点使用，因此游戏中会缺失：</strong>{names}",
+  "<strong>Suggested mapping</strong>: {list}.": "<strong>建议的映射</strong>：{list}。",
+  "adds {count} of your meshes that no part shows to {part}": "将没有任何部件显示的 {count} 个网格添加到 {part}",
+  "adds {meshes}": "添加 {meshes}",
+  "#|For {count} render nodes without a choice: {list}.": {
+    "other": "对于 {count} 个尚未选择的渲染节点：{list}。"
+  },
+  "#|{part} and its {count} lower-detail levels": {
+    "other": "{part} 及其 {count} 个低细节层级"
+  },
+  "#|{count} lower-detail levels of {part}": {
+    "other": "{part} 的 {count} 个低细节层级"
+  },
+  "{part} will show {count} of your meshes": "{part} 将显示你的 {count} 个网格",
+  "{count} more will show your meshes": "另有 {count} 个将显示你的网格",
+  "{count} will keep the hero’s original": "{count} 个将保留英雄原样",
+  "{count} will be switched off": "{count} 个将停用",
+  "#|{count} of the hero’s own pieces stay beside your meshes.": {
+    "other": "英雄自身的 {count} 个部件会保留在你的网格旁。"
+  },
+  "What each part gets": "每个部件得到的内容",
+  "#|Add the other {count} to {node} and its lower-detail levels": {
+    "other": "将其余 {count} 个添加到 {node} 及其低细节层级"
+  },
   "#|Add them to {node} and its lower-detail levels": {
     "other": "将它们添加到 {node} 及其低细节层级"
   },
-  "Original render node": "原版渲染节点",
-  "Replacement meshes": "替换网格",
-  "Lower detail": "低细节",
-  "Suggested": "建议",
   "Action for {node}": "{node} 的操作",
   "Map replacement meshes": "映射替换网格",
   "Keep original": "保留原版",
@@ -444,6 +462,9 @@
     "other": "{count} 个网格映射需要你选择。"
   },
   "Configure mappings": "配置映射",
+  "#|No part of the hero shows your attached props: {names}. Add them in Mesh mapping.": {
+    "other": "英雄的任何部分都没有显示你附加的道具：{names}。请在“网格映射”中添加它们。"
+  },
   "#|Moving-part bones kept from your rig are only in meshes left out of the build: {names}. Add them in Mesh mapping.": {
     "other": "从你的骨架保留的活动部件骨骼只存在于未加入构建的网格中：{names}。请在“网格映射”中添加它们。"
   },
@@ -594,6 +615,7 @@
   "Open Mesh mapping": "打开“网格映射”",
   "VPK slot, compile, package and install": "VPK 槽位、编译、打包和安装",
   "Finger joints": "手指关节",
+  "Character size": "角色大小",
   "Foot direction": "脚的朝向",
   "Smoother hips": "更平滑的髋部",
   "Hero tags": "英雄标签",
@@ -805,6 +827,9 @@
   "#|Deadlock was updated and changed {count} picture sheets the map textures file holds. This version of the app does not know where their pictures are now: Apply map texture changes writes the file again without them, and their pictures show the game’s own.": {
     "other": "Deadlock 已更新，并更改了地图纹理文件中的 {count} 张图集。此版本的应用不知道其中的图片现在在哪里：“应用地图纹理更改”会重新写入该文件但不含这些图集，它们的图片会显示游戏原版。"
   },
+  "#|The game changed {count} picture sheets that your map texture changes are on, and the app knows where their pictures are now. Apply map texture changes paints yours on them.": {
+    "other": "游戏更改了你的地图纹理更改所在的 {count} 张图集，应用知道其中的图片现在在哪里。“应用地图纹理更改”会把你的图片绘制上去。"
+  },
   "#|Changes of {projects} were taken back, but they are still in the file, so they still show in the game until you apply the map texture changes.": {
     "other": "{projects} 的更改已撤回，但它们仍在文件中，因此在你应用地图纹理更改之前，它们仍会在游戏中显示。"
   },
@@ -843,7 +868,7 @@
   "each row: the sheet’s texture (materials/… or models/hideout/materials/…, .vtex_c) and the picture’s rectangle; one sheet is written once with every project’s pictures painted in": "每一行：图集的贴图（materials/… 或 models/hideout/materials/…，.vtex_c）和图片的矩形；一张图集只写入一次，所有项目的图片都画在里面",
   "Your map texture changes stay in your projects. A project’s changes are written into this file when you click Apply map texture changes on its Map textures tab or install its mod; when two projects change the same picture, the one applied later shows.": "你的地图纹理更改保存在你的项目中。当你在项目的“地图纹理”页点击“应用地图纹理更改”或安装该项目的模组时，它的更改会写入这个文件；两个项目更改同一张图片时，显示较晚应用的那个。",
   "Use the game’s own takes one change back at once; its project keeps it, marked as taken back, and applies it again only when you ask on its Map textures tab.": "“使用游戏原版”会立即撤回一项更改；它的项目会保留这项更改并标记为已撤回，只有当你在其“地图纹理”页要求时才会重新应用。",
-  "After a game update that changes a picture sheet, the app leaves that sheet out of its file: its pictures show the game’s own until a version of the app knows the new sheet.": "游戏更新更改了某张图集后，本应用会把这张图集排除在它的文件之外：在新版本的应用认识新图集之前，其中的图片显示游戏原版。",
+  "When a game update changes a picture sheet and the app knows the new one, Apply map texture changes paints your pictures on it again. A sheet the app does not know yet is left out of the file: its pictures show the game’s own until a version of the app knows it.": "游戏更新更改了某张图集而应用认识新图集时，“应用地图纹理更改”会把你的图片重新绘制上去。应用还不认识的图集不会写入文件：在新版本的应用认识它之前，其中的图片显示游戏原版。",
   "A map texture pack you gave away cannot bring itself up to date: make it again after a game update.": "你发给别人的地图纹理包无法自行更新：游戏更新后请重新制作。",
   "Map textures": "地图纹理",
   "Not in this mod file. Apply map texture changes, or installing it, puts them into the app’s map textures file.": "它不在此模组文件中：点击“应用地图纹理更改”或安装此模组时，会写入本应用的地图纹理文件。",
@@ -915,5 +940,85 @@
   "Original lower LODs may restore original appearance at a distance.": "原版的较低细节级别可能会在远处恢复原版外观。",
   "Disabled lower LOD meshes may disappear at a distance.": "被禁用的较低细节级别网格在远处可能会消失。",
   "Check every custom LOD mapping for appearance and performance.": "请检查每个自定义细节级别映射的外观和性能。",
-  "DMX source positions; indexed entries are a conservative seam warning, not Valve's compiled count": "DMX 源顶点位置；索引条目是对接缝的保守提醒，而不是 Valve 编译后的数量"
+  "DMX source positions; indexed entries are a conservative seam warning, not Valve's compiled count": "DMX 源顶点位置；索引条目是对接缝的保守提醒，而不是 Valve 编译后的数量",
+  "Automatic motion: the bone {bone} of the moving part {part} has no length, so it moves with the bone above it.": "自动摆动：活动部件 {part} 的骨骼 {bone} 没有长度，所以随上方的骨骼一起移动。",
+  "{clip} is saved with Towards the camera, but the app finds no camera for this hero's selection screen in the game's files: it is built as the animation is made.": "{clip} 保存时选择了“朝向镜头”，但应用在游戏文件中找不到这个英雄选择界面的镜头：构建时保持动画原来的朝向。",
+  "{clip} is saved with Towards the camera, but the shoulders of its pose do not show which way it faces: it is built as the animation is made.": "{clip} 保存时选择了“朝向镜头”，但从该姿势的双肩看不出它朝向哪一边：构建时保持动画原来的朝向。",
+  "Automatic motion: {count} bones have no length, so each moves with the bone above it: {list}.": "自动摆动：{count} 根骨骼没有长度，所以各自随上方的骨骼一起移动：{list}。",
+  "Build & install sections": "构建与安装的各部分",
+  "This build": "本次构建",
+  "Found automatically": "自动找到",
+  "Game and tools": "游戏与工具",
+  "Nothing blocks the build": "没有阻止构建的问题",
+  "Open Prepare model": "打开“准备模型”",
+  "Could not be checked": "无法检查",
+  "Some of the game’s files could not be read, for example because the game is being updated, so its hero models were not all compared with the game’s.": "无法读取游戏的某些文件，例如因为游戏正在更新，因此其中的英雄模型没有全部与游戏自带的模型比较。",
+  "Some of the game’s files could not be read, for example because the game is being updated.": "无法读取游戏的某些文件，例如因为游戏正在更新。",
+  "The app’s items file was left as it is.": "应用的物品文件保持原样。",
+  "The app’s map textures file was left as it is.": "应用的地图纹理文件保持原样。",
+  "The item changes are not applied yet.": "物品更改尚未应用。",
+  "The map texture changes are not applied yet.": "地图纹理更改尚未应用。",
+  "One of the game’s files is missing, or another program has it open. Both happen while Steam updates the game.": "游戏的某个文件缺失，或正被另一个程序打开。Steam 更新游戏时这两种情况都会出现。",
+  "Wait until Steam has finished updating the game.": "请等待 Steam 完成游戏更新。",
+  "Then apply the changes again.": "然后重新应用这些更改。",
+  "If it still happens, let Steam verify the game files.": "如果仍然出现，请让 Steam 验证游戏文件。",
+  "The app’s hero tags file was left as it is.": "应用的英雄标签文件保持原样。",
+  "The hero tags are not applied yet.": "英雄标签尚未应用。",
+  "Apply them again on Extras → Items.": "请在“附加内容 → 物品”中重新应用。",
+  "Apply them again on Extras → Map textures.": "请在“附加内容 → 地图纹理”中重新应用。",
+  "When the reason is gone, rebuild the tags file under Installed mods on Build & install, or install the mod again.": "原因消除后，请在“构建与安装”的“已安装的模组”中重新生成标签文件，或重新安装该模组。",
+  "Open Extras": "打开“附加内容”",
+  "Items: no item change is applied now, so the app's items file was removed.": "物品：现在没有应用任何物品更改，因此应用的物品文件已移除。",
+  "Items: the app's items file is switched off in a mod manager, so the app leaves it alone and the item changes are not applied.": "物品：应用的物品文件已在模组管理器中停用，因此应用不会改动它，物品更改没有应用。",
+  "Map textures: no map texture change is applied now, so the app's map textures file was removed.": "地图纹理：现在没有应用任何地图纹理更改，因此应用的地图纹理文件已移除。",
+  "Map textures: the app's map textures file is switched off in a mod manager, so the app leaves it alone and the map texture changes are not applied.": "地图纹理：应用的地图纹理文件已在模组管理器中停用，因此应用不会改动它，地图纹理更改没有应用。",
+  "Hero tags: no installed mod sets tag words or colors now, so the app's shared package was removed.": "英雄标签：现在没有已安装的模组设置标签文字或颜色，因此应用的共享文件已移除。",
+  "Hero tags: the app's shared package is switched off in a mod manager, so the app leaves it alone and the tag words and colors are not applied.": "英雄标签：应用的共享文件已在模组管理器中停用，因此应用不会改动它，标签文字和颜色没有应用。",
+  "Items: the app's items file {file} now holds {pictures} item picture and {names} item name of {projects}.": "物品：本应用的物品文件 {file} 现在包含 {projects} 的 {pictures} 张物品图片和 {names} 个物品名称。",
+  "Items: the app's items file {file} now holds {pictures} item picture and {names} item names of {projects}.": "物品：本应用的物品文件 {file} 现在包含 {projects} 的 {pictures} 张物品图片和 {names} 个物品名称。",
+  "Map textures: the app's map textures file {file} now holds {pictures} map picture on {sheets} sheet of {projects}.": "地图纹理：本应用的地图纹理文件 {file} 现在包含 {projects} 的 {pictures} 张地图图片，分布在 {sheets} 张图集上。",
+  "Map textures: the app's map textures file {file} now holds {pictures} map picture on {sheets} sheets of {projects}.": "地图纹理：本应用的地图纹理文件 {file} 现在包含 {projects} 的 {pictures} 张地图图片，分布在 {sheets} 张图集上。",
+  "Items: the app's items file {file} now holds {pictures} item pictures and {names} item name of {projects}.": "物品：本应用的物品文件 {file} 现在包含 {projects} 的 {pictures} 张物品图片和 {names} 个物品名称。",
+  "Items: the app's items file {file} now holds {pictures} item pictures and {names} item names of {projects}.": "物品：本应用的物品文件 {file} 现在包含 {projects} 的 {pictures} 张物品图片和 {names} 个物品名称。",
+  "Map textures: the app's map textures file {file} now holds {pictures} map pictures on {sheets} sheet of {projects}.": "地图纹理：本应用的地图纹理文件 {file} 现在包含 {projects} 的 {pictures} 张地图图片，分布在 {sheets} 张图集上。",
+  "Map textures: the app's map textures file {file} now holds {pictures} map pictures on {sheets} sheets of {projects}.": "地图纹理：本应用的地图纹理文件 {file} 现在包含 {projects} 的 {pictures} 张地图图片，分布在 {sheets} 张图集上。",
+  "Hero tags: the app's shared package {file} now holds the {parts} of the installed mods.": "英雄标签：本应用的英雄标签文件 {file} 现在包含已安装模组的{parts}。",
+  "tag words": "标签文字",
+  "tag and icon colors": "标签与图标颜色",
+  "name area": "名称区域",
+  "tag words and the tag and icon colors": "标签文字以及标签与图标颜色",
+  "tag words and the name area": "标签文字和名称区域",
+  "tag and icon colors and the name area": "标签与图标颜色以及名称区域",
+  "tag words, the tag and icon colors and the name area": "标签文字、标签与图标颜色以及名称区域",
+  "Items:": "物品：",
+  "Map textures:": "地图纹理：",
+  "Hero tags:": "英雄标签：",
+  "An older copy of the items file could not be removed because the game holds it ({files}): close the game and apply the item changes again.": "游戏正占用物品文件的一个旧副本，无法移除（{files}）：请关闭游戏，然后重新应用物品更改。",
+  "An older copy of the map textures file could not be removed because the game holds it ({files}): close the game and apply the map texture changes again.": "游戏正占用地图纹理文件的一个旧副本，无法移除（{files}）：请关闭游戏，然后重新应用地图纹理更改。",
+  "An older copy could not be removed because the game holds it ({files}): close the game and install again.": "游戏正占用一个旧副本，无法移除（{files}）：请关闭游戏，然后重新安装。",
+  "Items: a file could not go back to its name and stays at {path} (its name: {name}).": "物品：有一个文件无法恢复原名，仍位于 {path}（原名：{name}）。",
+  "Map textures: a file could not go back to its name and stays at {path} (its name: {name}).": "地图纹理：有一个文件无法恢复原名，仍位于 {path}（原名：{name}）。",
+  "A file could not go back to its name and stays at {path} (its name: {name}).": "有一个文件无法恢复原名，仍位于 {path}（原名：{name}）。",
+  "These loaded files hold the same item files as the app's items file: {files}.": "以下已加载的文件与本应用的物品文件含有相同的物品文件：{files}。",
+  "These loaded files hold the same map pictures as the app's map textures file: {files}.": "以下已加载的文件与本应用的地图纹理文件含有相同的地图图片：{files}。",
+  "The game shows only one package's hero text, and the app's package now comes before the hero text of {files}.": "游戏只显示一个文件中的英雄文字，现在本应用的文件排在以下文件的英雄文字之前：{files}。",
+  "Tag words read back from mods built by an older version of the app: {names}. Build them again to keep them as they are.": "已从旧版本应用构建的模组中读回标签文字：{names}。请重新构建它们，以保持其现状。",
+  "The game changed this item's picture after the change was applied, so it was left out: {picture} ({project}). Apply that project's item changes again.": "应用更改后，游戏更改了此物品的图片，因此已将其略过：{picture}（{project}）。请重新应用该项目的物品更改。",
+  "A stored item picture is missing from the app's state folder, so it was left out: {picture} ({project}). Apply that project's item changes again.": "本应用的状态文件夹中缺少一张已存储的物品图片，因此已将其略过：{picture}（{project}）。请重新应用该项目的物品更改。",
+  "Item names: {file} was not written ({reason}).": "物品名称：未写入 {file}（{reason}）。",
+  "The app could not keep what it wrote into its items file ({path}): {error}.": "本应用无法保存它写入物品文件的内容的记录（{path}）：{error}。",
+  "The app could not keep what it wrote into its map textures file ({path}): {error}.": "本应用无法保存它写入地图纹理文件的内容的记录（{path}）：{error}。",
+  "The app could not keep what it wrote ({path}): {error}.": "本应用无法保存它写入的内容的记录（{path}）：{error}。",
+  "Left out: {what}": "已略过：{what}",
+  "A renamed item is not in the game's item list now: {item}.": "有一个已重命名的物品现在不在游戏的物品列表中：{item}。",
+  "The app cannot rename seasonal items yet, only replace their pictures: {item}.": "本应用还不能重命名季节性物品，只能替换它们的图片：{item}。",
+  "A hero tag is not in the game's English hero text now: {item}.": "有一个英雄标签现在不在游戏的英文英雄文字中：{item}。",
+  "{picture}: This map picture is not in this version's list of map pictures.": "{picture}：此地图图片不在此版本的地图图片列表中。",
+  "{picture}: This map picture is not in this version of the app, so it was left out.": "{picture}：此版本的应用中没有此地图图片，因此已将其略过。",
+  "{picture}: The game changed this picture sheet. This version of the app does not know where its pictures are now.": "{picture}：游戏更改了此图集。此版本的应用不知道其中的图片现在位于何处。",
+  "{picture}: A stored map picture is missing from the app's state folder, so it was left out.": "{picture}：本应用的状态文件夹中缺少一张已存储的地图图片，因此已将其略过。",
+  "{sheet}: Stored uncompressed, about four times the game's size: {cause}.": "{sheet}：以未压缩方式存储，大小约为游戏原文件的四倍：{cause}。",
+  "Hero tags are not applied: {why}": "英雄标签未应用：{why}",
+  "The game's hero definitions could not be read, so the app's shared package was left as it is.": "无法读取游戏的英雄定义，因此本应用的英雄标签文件保持原样。",
+  "The game's English hero text could not be read, so the app's shared package was left as it is.": "无法读取游戏的英文英雄文字，因此本应用的英雄标签文件保持原样。"
 }

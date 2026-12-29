@@ -43,10 +43,19 @@ fn the_switch_and_numbers_are_the_same_in_rust_python_and_typescript() {
     assert!(has_line(script, &format!("LIMB_GAP = {LIMB_GAP:?}")));
     assert!(has_line(script, &format!("LIMB_TIP_GAP = {LIMB_TIP_GAP:?}")));
     assert!(has_line(script, &format!("EXTREMITY_DEGREES = {EXTREMITY_DEGREES:?}")));
+    let tuple = |words: &[&str]| format!("({}{})", words.iter().map(|h| format!("'{h}'")).collect::<Vec<_>>().join(", "), if words.len() == 1 { "," } else { "" });
+    let digit_words = [("DIGIT_HINTS", &DIGIT_HINTS[..]), ("PINYIN_DIGIT_HINTS", &PINYIN_DIGIT_HINTS[..]), ("EVERYDAY_DIGIT_HINTS", &EVERYDAY_DIGIT_HINTS[..]),
+        ("FINGER_NAME_HINTS", &FINGER_NAME_HINTS[..]), ("PINYIN_EVERYDAY_DIGIT_HINTS", &PINYIN_EVERYDAY_DIGIT_HINTS[..])];
+    for (name, words) in digit_words {
+        assert!(has_line(script, &format!("{name} = {}", tuple(words))), "secondary_bones.py has other {name}");
+    }
     let page = include_str!("../../../../src/preparation/secondary-bones.ts");
     assert!(has_line(page, &format!("export const WIDER_DETECTION={SWITCH};")), "secondary-bones.ts has another WIDER_DETECTION");
     assert!(has_line(page, &format!("export const WIDER_HINTS=[{}];", HINTS.iter().map(|h| format!("'{h}'")).collect::<Vec<_>>().join(","))));
     assert!(has_line(page, &format!("export const COLLARBONE_HINTS=[{}];", COLLARBONE_HINTS.iter().map(|h| format!("'{h}'")).collect::<Vec<_>>().join(","))));
+    for (name, words) in digit_words {
+        assert!(has_line(page, &format!("export const {name}=[{}];", words.iter().map(|h| format!("'{h}'")).collect::<Vec<_>>().join(","))), "secondary-bones.ts has other {name}");
+    }
     for (name, value) in [("SIDE_PIECE_BONES", SIDE_PIECE_BONES as f64), ("SIDE_PIECE_REACH", SIDE_PIECE_REACH), ("LIMB_HANG_SHARE", LIMB_HANG_SHARE),
         ("LIMB_GAP", LIMB_GAP), ("LIMB_TIP_GAP", LIMB_TIP_GAP), ("EXTREMITY_DEGREES", EXTREMITY_DEGREES)] {
         assert!(has_line(page, &format!("export const {name}={value};")), "secondary-bones.ts has another {name}");
@@ -169,15 +178,167 @@ fn the_near_misses_sit_close_to_their_limits() {
         assert!(roots(&near, true).contains(&root.to_owned()), "{root}");
         assert!(!roots(&near, false).contains(&root.to_owned()), "{root}");
     }
-    // The finger points along the arm (EXTREMITY_DEGREES): pointing down, it moves.
+    // The finger points along the arm (EXTREMITY_DEGREES): pointing down, the
+    // same chain moves once it is not named as a finger (DIGIT_HINTS).
     let mut source = c.source.clone();
     for b in source.iter_mut().filter(|b| b.name.starts_with("Finger_L_") && b.name != "Finger_L_0") {
         let at: f64 = b.name[9..].parse().unwrap();
         b.position = [0.53, 0., 1.03 - 0.06 * at];
     }
-    let near = Case { source, weighted: c.weighted.clone(), roles: c.roles.clone() };
+    let near = Case { source: source.clone(), weighted: c.weighted.clone(), roles: c.roles.clone() };
     assert!(!on.contains(&"Finger_L_0".to_owned()));
-    assert!(roots(&near, true).contains(&"Finger_L_0".to_owned()));
+    assert!(!roots(&near, true).contains(&"Finger_L_0".to_owned()));
+    let renamed = |n: &str| n.replace("Finger_L_", "Strand_L_");
+    for b in source.iter_mut() { b.name = renamed(&b.name); b.parent = b.parent.as_deref().map(renamed); }
+    let near = Case { source, weighted: c.weighted.iter().map(|n| renamed(n)).collect(), roles: c.roles.clone() };
+    assert!(roots(&near, true).contains(&"Strand_L_0".to_owned()));
+}
+
+/// A chain on a hand or foot named as a finger or toe is never a moving part,
+/// whatever its shape: the same chains with other names move.
+#[test]
+fn fingers_and_toes_are_never_moving_parts() {
+    let data = fixture();
+    let d = &data["digits"];
+    let c = case(d);
+    assert_eq!(roots(&c, false), strings(&d["roots_off"]));
+    assert_eq!(roots(&c, true), strings(&d["roots_on"]));
+    // Renamed without a finger or toe word, each digit chain is found as it stands.
+    let digits = strings(&d["digit_roots"]);
+    let names: BTreeMap<String, String> = digits.iter().enumerate()
+        .flat_map(|(at, root)| chain_of(&c.source, root).into_iter().enumerate().map(move |(k, n)| (n, format!("Piece{at}_{k}")))).collect();
+    let neutral = |n: &str| names.get(n).cloned().unwrap_or_else(|| n.to_owned());
+    let source: Vec<Bone> = c.source.iter().map(|b| { let mut b = b.clone(); b.name = neutral(&b.name); b.parent = b.parent.as_deref().map(neutral); b }).collect();
+    let renamed = Case { source, weighted: c.weighted.iter().map(|n| neutral(n)).collect(), roles: c.roles.clone() };
+    let found = roots(&renamed, true);
+    for at in 0..digits.len() { assert!(found.contains(&format!("Piece{at}_0")), "{} renamed: {found:?}", digits[at]); }
+    // The words that always name a finger or toe, in the languages the detectors
+    // know (the everyday words: everyday_words_name_a_finger_only_among_fingers_named_the_same_way).
+    for name in ["Thumb_L_1", "Bip001LFinger0", "Bip01 R Finger12", "Pinky3.R", "LeftToeBase", "toes_l",
+        "親指_1", "小指先.R", "拇指_L", "脚趾_R", "ShiZhi_L", "Wumingzhi_R"] {
+        assert!(secondary::digit_named(name), "{name}");
+    }
+    for name in ["Strand_L_0", "Pennon_L_0", "Earring_L", "Spring_R", "Wrist_Ribbon", "Spur_R_0", "Bracelet_L", "Zhiwu_L",
+        "LeftHandIndex2", "f_middle.01.L", "ring_02_r"] {
+        assert!(!secondary::digit_named(name), "{name}");
+    }
+}
+
+/// A project that kept a finger root as a moving part before fingers were left
+/// out stops with the one message that names the fix (Use the detected
+/// groups), and prepares once that root is dropped: the finger then follows
+/// the hand.
+#[test]
+fn a_saved_finger_root_asks_for_the_detected_groups() {
+    let data = fixture();
+    let d = &data["digits"];
+    let c = case(d);
+    let options = |roots: &[&str]| -> deadlock_project::PreparationOptions {
+        serde_json::from_value(serde_json::json!({"source_roles": d["roles"], "target_roles": d["roles"], "preserve_physics_bones": true,
+            "automatic_secondary_motion": true, "physics_roots": roots})).unwrap()
+    };
+    let error = secondary::selection(&c.source, &c.weighted, &c.source, &options(&["Strand_L_0", "Thumb_L_0"])).unwrap_err().to_string();
+    assert!(error.contains(&secondary::stale_groups_message()), "{error}");
+    // Prepare model's check shows it first, as the issue the page fixes in one click.
+    let issues = deadlock_preparation::algorithms::review_issues(&c.source, &c.source, &c.weighted, "rigged_humanoid", "rigged_humanoid", &options(&["Strand_L_0", "Thumb_L_0"]));
+    let physics: Vec<_> = issues.iter().filter(|i| i.tab == "physics bones").collect();
+    assert_eq!(physics.len(), 1, "{issues:?}");
+    assert_eq!(physics[0].kind.as_deref(), Some(secondary::STALE_GROUPS_KIND));
+    let plan = secondary::selection(&c.source, &c.weighted, &c.source, &options(&["Strand_L_0"])).unwrap().unwrap();
+    assert_eq!(plan.groups.iter().map(|g| g.root.as_str()).collect::<Vec<_>>(), ["Strand_L_0"]);
+    assert!(!plan.groups.iter().any(|g| g.source_bones.iter().any(|b| b.starts_with("Thumb"))));
+}
+
+/// The fixture case `everyday_digits` with its five finger chains renamed after
+/// the scheme `scheme` (`None`: as they stand, named without a finger word).
+fn with_fingers(d: &Value, scheme: Option<&str>) -> Case {
+    let c = case(d);
+    let Some(scheme) = scheme else { return c };
+    let templates: Vec<Option<String>> = serde_json::from_value(d["finger_names"][scheme].clone()).unwrap();
+    let rename = |n: &str| -> Option<Option<String>> {
+        let rest = n.strip_prefix("Lace")?;
+        let (finger, joint) = rest.split_once('_')?;
+        let template = templates[finger.parse::<usize>().ok()?].as_ref();
+        Some(template.map(|t| t.replace('#', joint)))
+    };
+    // Some(None): the hand has no such finger, its chain is left out.
+    let keep = |n: &str| !matches!(rename(n), Some(None));
+    let name = |n: &str| match rename(n) { Some(Some(new)) => new, _ => n.to_owned() };
+    let source = c.source.iter().filter(|b| keep(&b.name)).map(|b| {
+        let mut b = b.clone(); b.name = name(&b.name); b.parent = b.parent.as_deref().map(name); b
+    }).collect();
+    Case { source, weighted: c.weighted.iter().filter(|n| keep(n)).map(|n| name(n)).collect(), roles: c.roles }
+}
+fn sorted(mut roots: Vec<String>) -> Vec<String> { roots.sort(); roots }
+
+/// A piece on a hand or foot named with an everyday word that also names a
+/// finger (index, middle, mid, ring, little, a pinyin name part ending in zhi)
+/// moves unless the hand's other bones are fingers named the same way; fingers
+/// named in the common schemes never move.
+#[test]
+fn everyday_words_name_a_finger_only_among_fingers_named_the_same_way() {
+    let data = fixture();
+    let d = &data["everyday_digits"];
+    // As they stand every chain has the shape of a moving piece.
+    let c = with_fingers(d, None);
+    assert_eq!(roots(&c, false), strings(&d["roots_off"]));
+    assert_eq!(sorted(roots(&c, true)), strings(&d["roots_on"]));
+    let expected: BTreeMap<String, Vec<String>> = serde_json::from_value(d["roots_with_fingers"].clone()).unwrap();
+    for (scheme, roots_on) in &expected {
+        let c = with_fingers(d, Some(scheme));
+        assert_eq!(&sorted(roots(&c, true)), roots_on, "{scheme}");
+        assert!(roots(&c, false).is_empty(), "{scheme}");
+    }
+}
+
+/// Fingers that hang from one palm bone are one piece: its main line runs down
+/// one finger, and the other fingers inside the piece name it a finger.
+#[test]
+fn a_palm_carrying_fingers_named_by_words_is_no_moving_part() {
+    let data = fixture();
+    let d = &data["everyday_digits"];
+    let palm = &d["palm"];
+    let left_out = palm["left_out"].as_str().unwrap();
+    let variants: BTreeMap<String, Value> = serde_json::from_value(palm["variants"].clone()).unwrap();
+    for (variant, v) in &variants {
+        let mut d = d.clone();
+        d["finger_names"] = serde_json::json!({ "palm": v["finger_names"] });
+        let named = v["finger_names"].is_array();
+        // The fingers hang from the palm, the chain left out goes with every bone below it.
+        let below = chain_of(&case(&d).source, left_out);
+        let bones: Vec<Value> = std::iter::once(palm["bone"].clone()).chain(d["bones"].as_array().unwrap().iter().filter_map(|b| {
+            let name = b["name"].as_str().unwrap();
+            if below.iter().any(|n| n == name) { return None; }
+            let mut b = b.clone();
+            if name.starts_with("Lace") && b["parent"] == "Hand_L" { b["parent"] = "Palm_L".into(); }
+            Some(b)
+        })).collect();
+        let weighted: Vec<Value> = d["weighted"].as_array().unwrap().iter().filter(|n| !n.as_str().is_some_and(|n| below.iter().any(|b| b == n))).cloned()
+            .chain(std::iter::once("Palm_L".into())).collect();
+        d["bones"] = bones.into();
+        d["weighted"] = weighted.into();
+        let c = with_fingers(&d, named.then_some("palm"));
+        assert_eq!(sorted(roots(&c, true)), strings(&v["roots"]), "{variant}");
+    }
+}
+
+/// How the finger and toe rule reads single names, the same in Rust, Python
+/// and TypeScript: any character other than an ASCII letter or digit separates
+/// name parts.
+#[test]
+fn finger_and_toe_words_are_read_alike_in_every_copy() {
+    let data = fixture();
+    let names = &data["everyday_digits"]["names"];
+    for name in strings(&names["always"]) { assert!(secondary::digit_named(&name), "{name}"); }
+    for name in strings(&names["everyday"]) { assert!(!secondary::digit_named(&name) && secondary::everyday_digit_named(&name), "{name}"); }
+    for name in strings(&names["none"]) { assert!(!secondary::digit_named(&name) && !secondary::everyday_digit_named(&name), "{name}"); }
+}
+
+/// The bones of the chain at `root` (it and every bone below it, one line).
+fn chain_of(source: &[Bone], root: &str) -> Vec<String> {
+    let mut out = vec![root.to_owned()];
+    while let Some(next) = source.iter().find(|b| b.parent.as_deref() == Some(out.last().unwrap().as_str())) { out.push(next.name.clone()); }
+    out
 }
 
 fn fan_groups(c: &Case, wider: bool, fans: bool) -> BTreeMap<String, Vec<String>> {

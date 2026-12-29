@@ -6,13 +6,18 @@ import { T } from '../i18n/T';
 import { sentences } from '../build/words';
 import { openFor } from '../dialogs';
 import { api } from '../api';
+import { shownReason } from '../components/Notifications';
 import { extensions } from '../components/FilePathInput';
 import type { FitReport } from './motionTypes';
-import { seconds, shortPath, STATE_WORDS, type ClipItem, type ClipState } from './motionCatalog';
+import { fitReason, shownCheck } from './fitTexts';
+import { fileIsThere, GONE_REPLACE, isFileGone } from '../extras/goneFiles';
+import { seconds, shortPath, STATE_WORDS, STOPS, type ClipItem, type ClipState } from './motionCatalog';
 import { ReachBadge } from '../components/ReachBadge';
 import { rowBadge } from '../components/reach';
 import { nameList } from '../build/words';
 import { shownHero, useGameNames } from '../i18n/gameNames';
+import { StudioNote, StudioStep, StudioValue } from '../studio/StudioGrammar';
+import { LongExplain, useShortExplanations } from './ClipExplain';
 
 /** A fit check's status (English; shown with `tc('fit status', word)`). */
 const STATUS_WORDS = {pass: mc('fit status', 'checked'), fail: mc('fit status', 'does not fit'), not_checked: mc('fit status', 'not checked'), after_compile: mc('fit status', 'checked at build')} as const;
@@ -36,7 +41,7 @@ function useClipFile(disabled: boolean, choose: (path: string) => void, fail: (t
   async function commit(path: string) {
     if (latest.current.disabled || latest.current.checking) return;
     setChecking(true);
-    try { latest.current.choose(await api.validateAssetPath(path.trim(), 'animation')); }
+    try { const taken = await api.validateAssetPath(path.trim(), 'animation'); fileIsThere(taken); latest.current.choose(taken); }
     catch (error) { latest.current.fail(m('Could not use this file as a clip'), error); }
     finally { setChecking(false); }
   }
@@ -62,7 +67,7 @@ function ReplaceDrop({disabled, choose, fail}: {disabled: boolean; choose: (path
   const file = useClipFile(disabled, choose, fail);
   return <div className="clip-drop" ref={file.node} data-native-drop={disabled ? undefined : 'animation'}>
     <p>{t('Drop a compiled clip (.vnmclip_c) here, or a .vnmclip that names your animation DMX')}</p>
-    <button type="button" disabled={disabled || file.checking} onClick={() => void file.browse()}>{file.checking ? t('Checking…') : t('Choose a file…')}</button>
+    <button type="button" className="studio-action-box" disabled={disabled || file.checking} onClick={() => void file.browse()}>{file.checking ? t('Checking…') : t('Choose a file…')}</button>
   </div>;
 }
 
@@ -88,9 +93,9 @@ function ReplacementFile({path, label, disabled, choose, remove, fail}: {path: s
       ? <input className="clip-file-input mono" aria-label={label} value={draft} autoFocus onChange={event => setDraft(event.target.value)} onBlur={commit} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); commit(); } else if (event.key === 'Escape') { setDraft(path); setEditing(false); } }}/>
       : <span className="clip-file-name mono" title={path}><span className="clip-file-start">{start}</span><span className="clip-file-end">{end}</span></span>}
     <span className="clip-file-actions">
-      <button type="button" disabled={disabled || file.checking} onClick={() => setEditing(!editing)}>{editing ? t('Done') : t('Edit path')}</button>
-      <button type="button" disabled={disabled || file.checking} onClick={() => void file.browse()}>{file.checking ? t('Checking…') : t('Replace…')}</button>
-      <button type="button" className="tertiary" disabled={disabled} onClick={remove}>{t('Remove')}</button>
+      <button type="button" className="studio-action-box" disabled={disabled || file.checking} onClick={() => setEditing(!editing)}>{editing ? t('Done') : t('Edit path')}</button>
+      <button type="button" className="studio-action-box" disabled={disabled || file.checking} onClick={() => void file.browse()}>{file.checking ? t('Checking…') : t('Replace…')}</button>
+      <button type="button" className="studio-action-box clip-danger" disabled={disabled} onClick={remove}>{t('Remove')}</button>
     </span>
   </div>;
 }
@@ -98,12 +103,12 @@ function ReplacementFile({path, label, disabled, choose, remove, fail}: {path: s
 function FitList({fit}: {fit: FitReport | 'checking' | Error | undefined}) {
   const t = useT();
   if (fit === undefined || fit === 'checking') return <p className="hint" role="status">{t('Checking the file against the game’s clip…')}</p>;
-  if (fit instanceof Error) return <p className="hint" role="status">{t('The fit could not be checked here: {reason} The build checks it again.', {reason: fit.message})}</p>;
+  if (fit instanceof Error) return <p className="hint" role="status">{t('The fit could not be checked here: {reason} The build checks it again.', {reason: shownReason(fit.cause)})}</p>;
   return <>
     <ul className="clip-checks" aria-label={t('Fit checks')}>
       {fit.checks.map(check => <li key={check.id} className={check.status}>
         <span className="clip-check-mark" aria-hidden="true">{MARKS[check.status]}</span>
-        <span className="clip-check-label">{check.label}</span>
+        <span className="clip-check-label">{shownCheck(check.label)}</span>
         <span className="clip-check-status">{tc('fit status', STATUS_WORDS[check.status])}</span>
       </li>)}
     </ul>
@@ -111,7 +116,7 @@ function FitList({fit}: {fit: FitReport | 'checking' | Error | undefined}) {
       ? fit.kind === 'authored'
         ? <div className="clip-verdict quiet" role="status"><T text="<strong>Checked after compiling, at build.</strong> The steps before compiling pass; the build compiles your clip and refuses it if it does not fit."/></div>
         : <div className="clip-verdict ok" role="status"><T text="<strong>Fits:</strong> only the poses differ from the game’s clip."/></div>
-      : <div className="clip-verdict attention" role="status"><T text="<strong>The build stops on a clip that does not fit.</strong> {reason} The game reads sounds, effects and movement from these values, so only the poses may differ. Make the clip again, or switch it off below." values={{reason: fit.reason}}/></div>}
+      : <div className="clip-verdict attention" role="status"><T text="<strong>The build stops on a clip that does not fit.</strong> {reason} The game reads sounds, effects and movement from these values, so only the poses may differ. Make the clip again, or switch it off above." values={{reason: fit.reason && fitReason(fit.reason)}}/></div>}
   </>;
 }
 
@@ -122,8 +127,8 @@ function FitList({fit}: {fit: FitReport | 'checking' | Error | undefined}) {
 export type ReplacementRoute = 'file' | 'make' | 'taken';
 const ROUTES: readonly [ReplacementRoute, string][] = [['file', m('A compiled clip file')], ['make', m('Make it from my animation')], ['taken', m('A game animation')]];
 
-export function ClipCard({item, state, fit, nothingReplaced, disabled, fail, choose, remove, include, next, route = 'file', setRoute, makePanel, takenPanel, clothNote}: {
-  item: ClipItem | null; state: ClipState; fit: FitReport | 'checking' | Error | undefined; nothingReplaced: boolean; disabled: boolean;
+export function ClipCard({item, state, reason, fit, nothingReplaced, disabled, fail, choose, remove, include, next, route = 'file', setRoute, makePanel, takenPanel, clothNote}: {
+  item: ClipItem | null; state: ClipState; /** Why it is refused (the badge's tooltip). */ reason?: string; fit: FitReport | 'checking' | Error | undefined; nothingReplaced: boolean; disabled: boolean;
   fail: (title: string, error: unknown) => void; choose: (path: string) => void; remove: () => void; include: (on: boolean) => void;
   next?: () => void;
   /** The shown route; flipping it writes nothing. Without `setRoute` the switch is not shown. */
@@ -132,11 +137,12 @@ export function ClipCard({item, state, fit, nothingReplaced, disabled, fail, cho
   makePanel?: ReactNode;
   /** "A game animation", shown on the taken route: given the card's note and its way on, which it
    * shows at its own end (the note above its last line, the way on at that line's end). */
-  takenPanel?: (slots: {after: ReactNode; link: ReactNode}) => ReactNode;
+  takenPanel?: (slots: {after: ReactNode; link: ReactNode; about: ReactNode}) => ReactNode;
   /** The note that the hero's cloth can stay behind under this replacement (`ClothNote`), when it can. */
   clothNote?: ReactNode;
 }) {
   const t = useT();
+  const short = useShortExplanations();
   useGameNames();
   if (!item) return <section className="studio-card clip-card" aria-label={t('Clip')}><p className="hint">{t('Choose a clip from the list to see it, replace it or check a replacement.')}</p></section>;
   const {entry, row} = item;
@@ -145,54 +151,64 @@ export function ClipCard({item, state, fit, nothingReplaced, disabled, fail, cho
   const made =Boolean(row?.made), taken = Boolean(row?.taken);
   const shownRoute: ReplacementRoute = setRoute ? route : 'file';
   const elsewhere = t('An animation in a Blender, FBX or glTF file can be made into this clip instead (Make it from my animation), or the move taken from an animation already in the game (A game animation).');
-  const tone = state === 'replaced' ? 'changed' : state === 'does_not_fit' ? 'attention' : state === 'off' ? 'quiet' : 'ok';
-  const switcher = setRoute && <div className="clip-tabs" role="group" aria-label={t('How the replacement is made')}>
-    {ROUTES.map(([id, label]) => <button key={id} type="button" aria-pressed={shownRoute === id} onClick={() => setRoute(id)}>{t(label)}</button>)}
+  const tone = state === 'replaced' ? 'changed' : STOPS.includes(state) ? 'attention' : state === 'off' ? 'quiet' : 'ok';
+  // The file way's explanation: in Short its "?" ends the tabs' line (never a line of its own); in Full the line under the file box.
+  const fileText = sentences(row && !made && !taken
+    ? t('A compiled clip (.vnmclip_c), or a .vnmclip that names your animation DMX, made for this hero’s skeleton.')
+    : t('The clip must be made for this hero’s skeleton, with the same length, events and root motion as the original: only the poses may differ.'), setRoute ? elsewhere : '');
+  const fileExplain = <LongExplain label={t('A compiled clip file')}>{fileText}</LongExplain>;
+  const fileOnTabs = short && Boolean(setRoute) && shownRoute === 'file';
+  const fileLine = fileOnTabs ? null : <div className="hint clip-explain-line">{fileExplain}</div>;
+  const tabs = setRoute && <div className="clip-tabs" role="group" aria-label={t('How the replacement is made')}>
+    {ROUTES.map(([id, label]) => <button key={id} type="button" aria-pressed={shownRoute === id} onClick={() => setRoute(id)}>{t(label)}</button>)}{fileOnTabs && fileExplain}
   </div>;
   // A saved row is used by the next build: the way on to Build & install ends the card's last line.
-  const link = row && next ? <button type="button" className="tertiary clip-build-link" onClick={next}>{t('Open Build & install')} <span aria-hidden="true">→</span></button> : null;
+  const link = row && next ? <button type="button" className="studio-action-box clip-build-link" onClick={next}>{t('Open Build & install')} <span aria-hidden="true">→</span></button> : null;
   const foot = <>{clothNote}{link && <div className="clip-foot"><span className="clip-foot-grow"/>{link}</div>}</>;
+  // About this clip: in the right column of a taken animation, above the last line of a made one, else at the end.
+  const about = <details className="clip-fold clip-about-fold">
+    <summary><span>{t('About this clip')}</span> <span className="clip-fold-values"><StudioValue>{seconds(entry.duration)}</StudioValue><StudioValue>{tp(entry.frames, {one: '{count} frame', other: '{count} frames'})}</StudioValue><StudioValue>{tp(entry.tracks, {one: '{count} bone track', other: '{count} bone tracks'})}</StudioValue></span></summary>
+    <dl className="clip-about">
+      <dt>{t('Length')}</dt><dd>{seconds(entry.duration)} · {tp(entry.frames, {one: '{count} frame', other: '{count} frames'})}</dd>
+      <dt>{t('Bone tracks')}</dt><dd>{entry.tracks}</dd>
+      <dt>{t('Events')}</dt><dd>{entry.events}</dd>
+      {entry.additive && <><dt>{tc('clip about', 'Kind')}</dt><dd>{t('An additive layer (the game plays it over another pose)')}</dd></>}
+      {entry.ends_where_starts && <><dt>{t('Ends')}</dt><dd>{t('Ends where it starts')}</dd></>}
+      <dt>{t('Clip name')}</dt><dd className="mono">{entry.label}</dd>
+    </dl>
+  </details>;
   return <section className="studio-card clip-card" aria-label={t('Clip {name}', {name: shownClipName(entry.name)})}>
     <div className="clip-card-head">
       <h3>{shownClipName(entry.name)}</h3>
-      <span className="clip-card-marks">{users.length > 0 && CLIP_BADGE && <ReachBadge kind={CLIP_BADGE}/>}<span className={`studio-badge ${tone}`}>{tc('clip state', STATE_WORDS[state])}</span></span>
+      <span className="clip-card-marks">{users.length > 0 && CLIP_BADGE && <ReachBadge kind={CLIP_BADGE}/>}<span className={`studio-badge ${tone}`} title={reason}>{tc('clip state', STATE_WORDS[state])}</span></span>
       {row && <CardSwitch label={t('Include in build')} value={row.enabled ?? true} onChange={include} disabled={disabled}/>}
     </div>
     <p className="mono clip-path" title={entry.target}><span dir="ltr">{shortPath(entry.target)}</span></p>
     {users.length > 0 && <p className="hint clip-also-used">{t(ALSO_USED_BY, {heroes: nameList(users.map(shownHero))})}</p>}
-    {switcher}
+    {tabs}
     {!row && nothingReplaced && <div className="clip-verdict ok"><T text="<strong>Original movement, ready to keep.</strong> Your character uses the hero’s own animations; nothing needs to be done on this page."/></div>}
-    {shownRoute === 'taken' ? takenPanel?.({after: clothNote, link}) : shownRoute === 'make' ? <>
+    {shownRoute === 'taken' ? takenPanel?.({after: clothNote, link, about}) : shownRoute === 'make' ? <>
       {makePanel}
+      {about}
       {foot}
     </> : row && !made && !taken ? <>
       <ReplacementFile path={row.source ?? ''} label={t('Replacement clip for {name}', {name: shownClipName(entry.name)})} disabled={disabled} choose={choose} remove={remove} fail={fail}/>
-      <p className="hint">{sentences(t('A compiled clip (.vnmclip_c), or a .vnmclip that names your animation DMX, made for this hero’s skeleton.'), setRoute ? elsewhere : '')}</p>
-      <h4>{t('Does it fit the original?')}</h4>
-      <FitList fit={fit}/>
-      {authoredSource(row.source) && <p className="hint clip-untried">{t(AUTHORED_UNTRIED)}</p>}
+      {fileLine}
+      <StudioStep title={t('Does it fit the original?')}/>
+      {isFileGone(row.source) ? <p className="made-line attention" role="status">{t(GONE_REPLACE)}</p> : <FitList fit={fit}/>}
+      {authoredSource(row.source) && <StudioNote>{t(AUTHORED_UNTRIED)}</StudioNote>}
       {foot}
     </> : <>
-      {!row && <h4>{t('Replace this clip')}</h4>}
-      {made && <p className="hint">{t('This clip is made from your animation now. A compiled clip file chosen here replaces that.')}</p>}
-      {taken && <p className="hint">{t('This clip is taken from a game animation now. A compiled clip file chosen here replaces that.')}</p>}
+      {!row && <StudioStep title={t('Replace this clip')}/>}
+      {made && <StudioNote>{t('This clip is made from your animation now. A compiled clip file chosen here replaces that.')}</StudioNote>}
+      {taken && <StudioNote>{t('This clip is taken from a game animation now. A compiled clip file chosen here replaces that.')}</StudioNote>}
       <ReplaceDrop disabled={disabled} choose={choose} fail={fail}/>
-      <p className="hint">{sentences(t('The clip must be made for this hero’s skeleton, with the same length, events and root motion as the original: only the poses may differ.'), setRoute ? elsewhere : '')}</p>
+      {fileLine}
       {foot}
     </>}
-    {item.derived && <p className="hint">{t('The game also keeps a full-pose copy of this clip that its compiler derived from it; that copy stays the game’s.')}</p>}
-    {item.unnamed && <p className="hint">{t('No animation graph of this hero names this clip.')}</p>}
-    <details className="clip-fold clip-about-fold">
-      <summary><span>{t('About this clip')}</span> <small>{seconds(entry.duration)} · {tp(entry.frames, {one: '{count} frame', other: '{count} frames'})} · {tp(entry.tracks, {one: '{count} bone track', other: '{count} bone tracks'})}</small></summary>
-      <dl className="clip-about">
-        <dt>{t('Length')}</dt><dd>{seconds(entry.duration)} · {tp(entry.frames, {one: '{count} frame', other: '{count} frames'})}</dd>
-        <dt>{t('Bone tracks')}</dt><dd>{entry.tracks}</dd>
-        <dt>{t('Events')}</dt><dd>{entry.events}</dd>
-        {entry.additive && <><dt>{tc('clip about', 'Kind')}</dt><dd>{t('An additive layer (the game plays it over another pose)')}</dd></>}
-        {entry.ends_where_starts && <><dt>{t('Ends')}</dt><dd>{t('Ends where it starts')}</dd></>}
-        <dt>{t('Clip name')}</dt><dd className="mono">{entry.label}</dd>
-      </dl>
-    </details>
+    {item.derived && <StudioNote>{t('The game also keeps a full-pose copy of this clip that its compiler derived from it; that copy stays the game’s.')}</StudioNote>}
+    {item.unnamed && <StudioNote>{t('No animation graph of this hero names this clip.')}</StudioNote>}
+    {shownRoute !== 'taken' && shownRoute !== 'make' && about}
   </section>;
 }
 

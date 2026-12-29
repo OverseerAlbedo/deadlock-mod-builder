@@ -214,16 +214,17 @@ pub fn merge(record: &ItemsRecord) -> Vec<Winner> {
 }
 /// What the winners hold, the pictures read from the store; a picture that is
 /// not stored, or whose game picture changed since it was applied (`game`:
-/// target → the game's picture SHA-256 now, `None` when not known), is left
-/// out with a line.
-fn contents(place: &Place, record: &ItemsRecord, winners: &[Winner], game: &dyn Fn(&str) -> Option<String>) -> (Contents, Vec<String>) {
+/// target → the game's picture SHA-256 now, `None` when the game has none), is
+/// left out with a line. An error when a game picture cannot be read: whether
+/// the change still belongs to it is not known.
+fn contents(place: &Place, record: &ItemsRecord, winners: &[Winner], game: &dyn Fn(&str) -> Result<Option<String>, String>) -> Result<(Contents, Vec<String>), String> {
     let (mut out, mut notes) = (Contents::default(), vec![]);
     for winner in winners {
         let Some(project) = record.projects.get(&winner.project) else { continue };
         match winner.kind {
             ChangeKind::Picture => {
                 let Some(row) = project.pictures.iter().find(|r| deadlock_core::text::casefold(&r.target) == winner.key) else { continue };
-                if game(&row.target).is_some_and(|now| now != row.original_sha256) {
+                if game(&row.target)?.is_some_and(|now| now != row.original_sha256) {
                     notes.push(format!("{PICTURE_CHANGED}: {} ({}). Apply that project's item changes again.", row.target, project.name));
                     continue;
                 }
@@ -239,15 +240,24 @@ fn contents(place: &Place, record: &ItemsRecord, winners: &[Winner], game: &dyn 
             }
         }
     }
-    (out, notes)
+    Ok((out, notes))
 }
 fn shared_package_sha(bytes: &[u8]) -> String {
     deadlock_core::safety::digest_reader(&mut &bytes[..], &CancellationToken::new()).unwrap_or_default()
 }
-/// The game's own picture's SHA-256 per target, from its `pak01_dir.vpk` (none when it cannot be opened).
-fn game_pictures(archive: &Path) -> impl Fn(&str) -> Option<String> {
-    let vpk = deadlock_vpk::Vpk::open(archive).ok();
-    move |target: &str| vpk.as_ref().and_then(|v| v.read(&deadlock_core::text::casefold(target)).ok()).map(|raw| shared_package_sha(&raw))
+/// The game's own picture's SHA-256 per target, from its `pak01_dir.vpk` (`None` when there is no
+/// package or it has no such picture; the reason when it is there and cannot be read).
+fn game_pictures(archive: &Path) -> impl Fn(&str) -> Result<Option<String>, String> {
+    let vpk = match deadlock_vpk::Vpk::open(archive) {
+        Ok(vpk) => Ok(Some(vpk)),
+        Err(error) if deadlock_components::unread::held(&error) => Err(error.to_string()),
+        Err(_) => Ok(None),
+    };
+    move |target: &str| {
+        let Some(vpk) = vpk.as_ref().map_err(Clone::clone)? else { return Ok(None) };
+        let Some(entry) = vpk.entries.get(&deadlock_core::text::casefold(target)) else { return Ok(None) };
+        vpk.read(&entry.path).map(|raw| Some(shared_package_sha(&raw))).map_err(|e| e.to_string())
+    }
 }
 
 /// What the last write did (no `path`: no items file is in place).
@@ -277,7 +287,9 @@ pub fn rewrite(place: &Place, cancel: &CancellationToken) -> Option<String> {
 fn write_file(place: &Place, record: &ItemsRecord, mut notes: Vec<String>, cancel: &CancellationToken) -> Option<String> {
     let winners = merge(record);
     let game = game_pictures(&place.archive);
-    let (contents, left_out) = contents(place, record, &winners, &game);
+    let Ok((contents, left_out)) = contents(place, record, &winners, &game) else {
+        return Some(format!("{NOT_APPLIED}: {}. {LEFT_AS_IS_SENTENCE}", deadlock_components::unread::UNREAD));
+    };
     notes.extend(left_out);
     let work = place.state.join("items-file-work");
     if let Err(error) = fs::create_dir_all(&work) {
@@ -334,7 +346,7 @@ pub fn summary(outcome: &Outcome, record: &ItemsRecord, winners: &[Winner], note
     }
     if let Outcome::Written(w) = outcome {
         for item in &w.names.unknown {
-            more.push(format!("Left out: {}: {item}.", deadlock_components::item_names::UNKNOWN_ITEM));
+            more.push(format!("Left out: {}: {item}.", w.names.left_out(item)));
         }
         for skipped in &w.names.skipped {
             more.push(format!("Item names: {} was not written ({}).", skipped.file, skipped.reason));
@@ -406,7 +418,7 @@ pub fn apply_project(place: &Place, project: &Project, project_file: Option<&Pat
         Ok(vec![])
     } else {
         (|| -> deadlock_core::Result<Vec<Picture>> {
-            let archive = deadlock_vpk::Vpk::open(&place.archive).map_err(|e| CoreError::Integrity(format!("{} ({e})", deadlock_components::item_icons::ITEM_ICONS_UNREADABLE)))?;
+            let archive = deadlock_components::unread::open_installed(&place.archive)?;
             let work = tempfile::Builder::new().prefix("items-apply-").tempdir_in(ensure(&place.state.join("items-file-work"))?).map_err(|e| CoreError::io("Create the items file's work folder", e))?;
             switch::compile_pictures(&archive, &picture_rows, work.path(), cancel)
         })()
@@ -538,7 +550,7 @@ pub fn make_pack(place: &Place, dest: &Path, kind: PackKind, cancel: &Cancellati
     let record = load(place).map_err(CoreError::Integrity)?;
     let winners = merge(&record);
     let game = game_pictures(&place.archive);
-    let (contents, notes) = contents(place, &record, &winners, &game);
+    let (contents, notes) = contents(place, &record, &winners, &game).map_err(|e| CoreError::Integrity(format!("{}\n{e}", deadlock_components::unread::UNREAD)))?;
     let work = ensure(&place.state.join("items-file-work"))?;
     let pack = items_package::pack(dest, Some(&place.addons), &place.archive, &contents, kind, &work, cancel)?;
     Ok((pack, notes))
@@ -742,9 +754,14 @@ pub fn check(place: &Place, found: &dyn Fn(&str, Option<&str>) -> bool, older: &
     let recorded = kept.as_ref().and_then(|k| k.path.clone());
     if let Some(path) = &recorded {
         let game = game_pictures(&place.archive);
-        let picture_changed = kept_winners.iter().filter(|w| w.kind == ChangeKind::Picture).any(|w| {
-            record.projects.get(&w.project).and_then(|p| p.pictures.iter().find(|r| deadlock_core::text::casefold(&r.target) == w.key)).is_some_and(|r| game(&r.target).is_some_and(|now| now != r.original_sha256))
-        });
+        let mut picture_changed = false;
+        for winner in kept_winners.iter().filter(|w| w.kind == ChangeKind::Picture) {
+            let Some(row) = record.projects.get(&winner.project).and_then(|p| p.pictures.iter().find(|r| deadlock_core::text::casefold(&r.target) == winner.key)) else { continue };
+            match game(&row.target) {
+                Ok(now) => picture_changed |= now.is_some_and(|now| now != row.original_sha256),
+                Err(_) => return unknown(format!("{}. {LEFT_AS_IS_SENTENCE}", deadlock_components::unread::UNREAD)),
+            }
+        }
         if kept.as_ref().is_some_and(|k| items_package::names_stale(&place.archive, &k.base)) || picture_changed {
             reasons.push(Reason::GameUpdated);
         }

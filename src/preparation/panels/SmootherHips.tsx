@@ -2,6 +2,7 @@
 import { m, useT } from '../../i18n';
 import { Check } from '../../components/CustomizationPages';
 import { HIP_FIX_KEYS, type HipFixKey, type PreparationOptions } from '../models';
+import { Explain } from '../../studio/Explanations';
 
 /** Each hip fix of Hip details: its title and one short line (English here, translated where drawn). */
 const HIP_FIXES:Record<HipFixKey,{title:string;help:string}>={
@@ -37,14 +38,14 @@ export function SmootherHips({options,busy,rigged,ownBones,ownArms,shins,changeO
       <input type="checkbox" checked={all} disabled={disabled} ref={element=>{if(element)element.indeterminate=some;}} onChange={event=>set(HIP_FIX_KEYS,event.target.checked)}/>
       <span className="prep-fit-arm-title"><strong>{t('Smoother hips when a thigh rises high')}</strong><small className="studio-option-badge ok">{t('recommended')}</small></span>
     </label>
-    <p className="hint">{t('Keeps the shape of the top of the thigh by the hip when the thigh is raised; without it, that part can stand out or dent in. Prepare the model again after changing it.')}</p>
+    <Explain label={t('Smoother hips when a thigh rises high')}><p className="hint">{t('Keeps the shape of the top of the thigh by the hip when the thigh is raised; without it, that part can stand out or dent in. Prepare the model again after changing it.')}</p></Explain>
     {rigged&&!all&&<p className="prep-fit-note prep-fit-hips-advice" role="note">{t('Recommended: tick Smoother hips, then prepare the model again.')}</p>}
     {!rigged&&<p className="hint">{t('Applies to models with their own skeleton.')}</p>}
     <details className="prep-fit-hip-details">
-      <summary>{t('Hip details')}</summary>
+      <summary>{t('Hip details')}<small className="prep-fit-hip-count">{t('{on} of {count} on',{on:chosen.length,count:HIP_FIX_KEYS.length})}</small></summary>
       {HIP_FIX_KEYS.map(key=><div key={key} className="prep-fit-hip-fix">
         <Check label={t(HIP_FIXES[key].title)} value={options[key]===true} disabled={disabled} onChange={on=>set([key],on)}/>
-        <p className="hint">{t(HIP_FIXES[key].help)}</p>
+        <Explain label={t(HIP_FIXES[key].title)}><p className="hint">{t(HIP_FIXES[key].help)}</p></Explain>
         {key==='fit_hip_push'&&rigged&&!ownBones&&<p className="hint prep-fit-hip-none" role="note">{t('Not with the current choices: choose Proportions → Arms → {arms}, or Feet → {shins}.',{arms:ownArms,shins})}</p>}
       </div>)}
     </details>

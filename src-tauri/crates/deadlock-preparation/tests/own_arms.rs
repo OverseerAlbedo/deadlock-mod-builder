@@ -295,7 +295,8 @@ fn a_hero_with_extreme_proportions_is_known_before_blender_runs() {
     // With the own arms the worker fits a hero with only short legs as an ordinary hero, as here.
     assert!(script.contains("    own_lengths = [e for e in extremes if own_arms and e == 'legs']\n    extremes = [e for e in extremes if e not in own_lengths]\n"));
     let worker = include_str!("../resources/blender/worker.py");
-    assert_eq!(worker.matches("foot_turn=feet, own_arms=fit_own_arms)").count(), 3, "every fit the worker makes is told about the own arms");
+    assert_eq!(worker.matches("foot_turn=feet, own_arms=fit_own_arms)").count(), 4, "every fit the worker makes is told about the own arms");
+    assert_eq!(worker.matches("**sized, foot_turn=feet, own_arms=fit_own_arms)").count(), 3, "every fit of the sized model is told its Character size; the fourth is the automatic size");
     // The page knows it before the check runs (the own arms row is not offered for such a hero).
     let models = include_str!("../../../../src/preparation/models.ts");
     let page = format!("export const OWN_ARMS_EXTREME_LIMITS=[{long_arm:.2},{asymmetry:.2},{short_legs:.2}] as const;");
@@ -397,4 +398,52 @@ fn own_arms_that_cannot_reach_the_heros_hands_are_not_made() {
     let mut meshes = vec![mesh("body", &[&[("arm_upper_L", 1.), ("arm_upper_R", 1.), ("hand_L", 1.), ("hand_R", 1.), ("arm_lower_L", 1.), ("arm_lower_R", 1.)]])];
     let error = own_arms::apply(&mut skeleton, &mut meshes, &short, &poses, &BTreeSet::new(), &BTreeSet::new(), &BTreeMap::new()).unwrap_err().to_string();
     assert!(error.contains(own_arms::OUT_OF_REACH), "{error}");
+}
+
+/// Own arms out of reach at a Character size away from the automatic one: whether the
+/// automatic size would reach is read from the size record of the fit.
+#[test]
+fn own_arms_out_of_reach_by_the_character_size_are_told_from_those_out_of_reach_anyway() {
+    let skeleton = hero();
+    let poses = poses(&skeleton);
+    let meshes = || vec![mesh("body", &[&[("arm_upper_L", 0.5), ("arm_lower_L", 0.5)], &[("hand_L", 1.), ("finger_middle_0_L", 0.)], &[("arm_upper_R", 1.), ("arm_lower_R", 1.), ("hand_R", 1.)]])];
+    let none = BTreeSet::new();
+    let roles = BTreeMap::new();
+    let apply = |fit: &Value| own_arms::apply(&mut skeleton.clone(), &mut meshes(), fit, &poses, &none, &none, &roles);
+    let reaches = |fit: &Value| own_arms::reaches_at_automatic_size(skeleton.clone(), own_arms::skin_only(&meshes()), fit, &poses, &none, &none, &roles);
+    // The arms that reach, made smaller about the height of the ankles (0 here), as a size
+    // of 60% makes them: out of reach by the size alone.
+    let sized = |mut fit: Value, percent: f64| {
+        for map in fit["maps"].as_object_mut().unwrap().values_mut() {
+            for (r, row) in map.as_array_mut().unwrap().iter_mut().enumerate().take(3) {
+                for (c, cell) in row.as_array_mut().unwrap().iter_mut().enumerate() {
+                    *cell = json!((cell.as_f64().unwrap() + if (r, c) == (2, 3) { 1. } else { 0. }) * percent / 100.);
+                }
+            }
+        }
+        fit["character_size"] = json!({"percent": percent, "offset_inches": [0., 0., -1.]});
+        fit
+    };
+    assert!(apply(&fit()).is_ok());
+    let small = sized(fit(), 60.);
+    let error = apply(&small).unwrap_err().to_string();
+    assert!(error.contains(own_arms::OUT_OF_REACH), "{error}");
+    assert!(reaches(&small));
+    // Arms half as long do not reach at the automatic size either.
+    let mut short = fit();
+    for (name, source) in short["source"].as_object_mut().unwrap() {
+        if !name.starts_with("Clav") {
+            source[1][3] = json!(source[1][3].as_f64().unwrap() / 2.);
+        }
+    }
+    assert!(!reaches(&sized(short, 90.)));
+    // Without the record (the automatic size), or without its offset, the size is not blamed.
+    assert!(!reaches(&fit()));
+    let mut unknown = small.clone();
+    unknown["character_size"]["offset_inches"] = Value::Null;
+    assert!(!reaches(&unknown));
+    // The meshes it reads: every bone that carries skin, no geometry.
+    let slim = own_arms::skin_only(&meshes());
+    assert_eq!(slim[0].weights.len(), 1);
+    assert!(slim[0].weights[0].iter().any(|(n, _)| n == "hand_L") && slim[0].weights[0].iter().all(|(n, _)| n != "finger_middle_0_L"));
 }

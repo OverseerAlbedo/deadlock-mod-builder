@@ -16,6 +16,7 @@ the jaw following the hero and the app moving the mouth); nothing here runs then
 import numpy as np
 
 import made_lids
+from refusals import Refused
 
 POLICY='mouth-from-shape-key-v1'
 # The preparation choice (faceInGame.ts MOUTH_SHAPE_CHOICE, hero_copy.rs).
@@ -105,11 +106,11 @@ def add(weights,points,blend,captured,to_world,unit_scale,target_matrices,degree
     """The skin rows with the jaw shares made from the key, and the receipt."""
     moves=captured['moves']
     if len(moves)!=len(points):
-        raise ValueError(CANNOT+captured['shape']+': the mesh has a different number of points than the shape key'
+        raise Refused(CANNOT+captured['shape']+': the mesh has a different number of points than the shape key'
                          ' (a modifier changes it).'+WAY_OUT)
     jaw=next((n for n in JAW if n in target_matrices),None)
     if jaw is None or HEAD not in target_matrices:
-        raise ValueError(CANNOT+captured['shape']+': the hero has no jaw bone of its own.'+WAY_OUT)
+        raise Refused(CANNOT+captured['shape']+': the hero has no jaw bone of its own.'+WAY_OUT)
     world=(moves@np.asarray(to_world,dtype=float).T)*unit_scale
     hero=np.einsum('vij,vj->vi',np.asarray(blend)[:,:3,:3],world)
     eyes=[next((n for n in names if n in target_matrices),None) for names in EYES]
@@ -126,7 +127,7 @@ def add(weights,points,blend,captured,to_world,unit_scale,target_matrices,degree
     pivot=np.asarray(target_matrices[jaw].translation,dtype=float)
     w,arc,moving=shares(np.asarray(points,dtype=float),hero,pivot,axis,degrees)
     if not (w>0).any():
-        raise ValueError(CANNOT+captured['shape']+': it does not open the mouth (no point it moves comes nearer'
+        raise Refused(CANNOT+captured['shape']+': it does not open the mouth (no point it moves comes nearer'
                          ' when the jaw turns down).'+WAY_OUT)
     out=list(weights);to_head=0
     for v,row in enumerate(out):

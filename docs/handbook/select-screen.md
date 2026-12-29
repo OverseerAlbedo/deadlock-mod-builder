@@ -4,15 +4,15 @@ The **Select screen** page changes what the hero select screen shows of your
 hero. It is in the sidebar under **More customization**. Choose the hero on
 [Step 1: Character & model](character-and-model.md) first.
 
-![The Select screen page with its numbered drawing and legend](../images/handbook-select-screen.png)
-*Select screen: the drawing with its five numbered parts and the legend beside it.*
+![The Select screen page with its numbered drawing and its five boxes](../images/handbook-select-screen.png)
+*Select screen: the small drawing with its five numbers, and a box for each of them.*
 
-## The drawing at the top
+## The drawing and the five boxes
 
-The card **What changes on the hero select screen** shows a small drawing of
-the screen with five numbered parts. Click a number to jump to its card. Each
-line of the legend says what is in use now, such as "the game's own" or
-"2 changed".
+A small drawing of the screen at the top of the page marks the five things you
+can change. The five boxes under it carry the same numbers. Click a box, or its
+part of the drawing, to open it; one is open at a time. Each box says what is
+in use now, such as "the game's own" or "2 changed".
 
 | # | Part | What it is | Page |
 | --- | --- | --- | --- |
@@ -22,10 +22,9 @@ line of the legend says what is in use now, such as "the game's own" or
 | 4 | **Hero tags** | The three short words under the name. | [Hero tags](hero-tags.md) |
 | 5 | **Ability pictures** | The circles under the tags. | [Roster and ability pictures](ability-pictures.md) |
 
-The cards below follow the same order.
-
-The badge next to the page's title says how many changes you made, or **As the
-game has it**.
+The bar at the bottom says how many changes you made, or **As the game has
+it**, and has **Open Build & install**. A box is marked when something in it
+needs you, for example when the file of one of your pictures is not found.
 
 ## What stays elsewhere
 

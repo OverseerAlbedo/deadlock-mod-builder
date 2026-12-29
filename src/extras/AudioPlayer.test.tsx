@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AudioPlayer } from "./AudioPlayer";
+import { forgetAppOutput, setAppVolume } from "../appVolume";
 const sources: {
   start: ReturnType<typeof vi.fn>;
   stop: ReturnType<typeof vi.fn>;
@@ -63,6 +64,8 @@ const bytes = new ArrayBuffer(8);
 beforeEach(() => {
   sources.length = 0;
   gains.length = 0;
+  forgetAppOutput();
+  localStorage.removeItem("dmb.appVolume");
   resume = () => Promise.resolve();
   vi.stubGlobal("AudioContext", Context);
 });
@@ -106,7 +109,8 @@ it("auditions actual gain, updates a playing sound, mutes, and stops other playe
   fireEvent.click(screen.getByRole("button", { name: "Play original" }));
   await waitFor(() => expect(sources).toHaveLength(2));
   expect(sources[0].stop).toHaveBeenCalledTimes(1);
-  expect(gains[1].gain.value).toBe(1);
+  // gains[1] is the app volume's master gain, made on the first play.
+  expect(gains[2].gain.value).toBe(1);
   fireEvent.change(screen.getByLabelText("Seek original"), {
     target: { value: "1.25" },
   });
@@ -142,4 +146,37 @@ it("does not start a pending audition after the asset is closed or a build begin
   next.rerender(<AudioPlayer bytes={bytes} label="replacement" disabled />);
   await act(async () => release());
   expect(sources).toHaveLength(0);
+});
+it("plays through the app volume after the row's own volume, which the app volume never changes", async () => {
+  const played = async (appPercent: number) => {
+    sources.length = 0;
+    gains.length = 0;
+    forgetAppOutput();
+    setAppVolume(appPercent);
+    const view = render(<AudioPlayer bytes={bytes} label="replacement" volume={80} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Play replacement" })).toBeEnabled());
+    const bars = view.container.querySelector("svg")!.innerHTML;
+    fireEvent.click(screen.getByRole("button", { name: "Play replacement" }));
+    await waitFor(() => expect(sources).toHaveLength(1));
+    const [level, master] = gains;
+    const result = { level: level.gain.value, master: master.gain.value, bars, caution: screen.queryByText(/Peaks will clip/) !== null };
+    // Source → the row's volume → limiter → the app volume → the speakers.
+    expect(sources[0].connect).toHaveBeenCalledWith(level);
+    expect(master.connect).toHaveBeenCalledTimes(1);
+    expect(master.connect.mock.calls[0][0]).not.toBe(level);
+    // A change of the app volume is heard at once by the playing sound, only on the master.
+    setAppVolume(50);
+    expect(master.gain.setTargetAtTime).toHaveBeenLastCalledWith(0.5, 0, expect.any(Number));
+    expect(level.gain.setTargetAtTime).not.toHaveBeenCalled();
+    view.unmount();
+    return result;
+  };
+  const low = await played(20), full = await played(100);
+  expect(low.master).toBeCloseTo(0.2);
+  expect(full.master).toBe(1);
+  // The row's own volume, its waveform and its clipping note are the same at 20 % and at 100 %.
+  expect(low.level).toBe(0.8);
+  expect(full.level).toBe(0.8);
+  expect(low.bars).toBe(full.bars);
+  expect(low.caution).toBe(full.caution);
 });

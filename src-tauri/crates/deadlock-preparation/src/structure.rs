@@ -9,7 +9,10 @@
 //! in the names when they agree, otherwise from the toes' forward direction.
 //! Every proposal is re-checked by the ordinary `identify` hierarchy, side and
 //! spacing tests; nothing here bypasses review or conversion validation.
-use crate::algorithms::{self, Bone, ROLES};
+use crate::{
+    algorithms::{self, Bone, ROLES},
+    automap,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -749,12 +752,56 @@ pub fn detect(bones: &[Bone], weighted: &[String]) -> Option<Detection> {
     detect_with_up(bones, weighted, [0., 0., 1.])
 }
 
+/// Whether the bones stand upright (Z up), by the roles their names prove or by their structure.
+fn upright(bones: &[Bone], weighted: &[String], named: &BTreeMap<String, String>) -> bool {
+    named.len() == ROLES.len() && algorithms::identify(bones, named).is_ok_and(|r| r.errors.is_empty())
+        || detect(bones, weighted).is_some()
+}
+
+/// The matrix (row-major) of a rotation in degrees, as Blender's Euler XYZ: about X first, then Y, then Z.
+fn matrix_of(rotation: [f64; 3]) -> [[f64; 3]; 3] {
+    let [(sx, cx), (sy, cy), (sz, cz)] = rotation.map(|v| v.to_radians().sin_cos());
+    [
+        [cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx],
+        [sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx],
+        [-sy, cy * sx, cy * cx],
+    ]
+}
+/// The reverse of `matrix_of`; where Y is a quarter turn, X is 0.
+fn rotation_of(m: &[[f64; 3]; 3]) -> [f64; 3] {
+    let level = m[0][0].hypot(m[1][0]);
+    let (x, z) = if level > 1e-6 { (m[2][1].atan2(m[2][2]), m[1][0].atan2(m[0][0])) } else { (0., (-m[0][1]).atan2(m[1][1])) };
+    // Rounded to a millionth of a degree; adding 0 leaves no negative zero.
+    [x, (-m[2][0]).atan2(level), z].map(|v| (v.to_degrees() * 1e6).round() / 1e6 + 0.)
+}
+
+/// The rotation for a source that lies down and was turned by hand without standing it up:
+/// first the quarter turn that stands it upright, then the turn by hand (`asked`).
+/// `bones` are those of the source turned by `asked`. `None` where they stand already, where the
+/// source as it is needs no quarter turn, and where the two turns together leave it lying.
+pub fn upright_under(bones: &[Bone], weighted: &[String], asked: [f64; 3]) -> crate::Result<Option<[f64; 3]>> {
+    let moved = |m: &[[f64; 3]; 3], bones: &[Bone]| -> Vec<Bone> {
+        bones.iter().map(|b| Bone { position: apply(m, b.position), ..b.clone() }).collect()
+    };
+    let roles = |bones: &[Bone]| automap::roles(bones, weighted, &BTreeMap::new()).map(|found| found.roles);
+    if upright(bones, weighted, &roles(bones)?) {
+        return Ok(None);
+    }
+    let by_hand = matrix_of(asked);
+    let column = |m: &[[f64; 3]; 3], i: usize| [m[0][i], m[1][i], m[2][i]];
+    let back = [column(&by_hand, 0), column(&by_hand, 1), column(&by_hand, 2)];
+    let source = moved(&back, bones);
+    let Some(turn) = orientation(&source, weighted, &roles(&source)?) else { return Ok(None) };
+    let (first, _) = rotation_for(turn.up);
+    let both = by_hand.map(|row| [0, 1, 2].map(|i| dot(row, column(&first, i))));
+    let standing = moved(&both, &source);
+    Ok(upright(&standing, weighted, &roles(&standing)?).then(|| rotation_of(&both)))
+}
+
 /// When the source is not upright, return the quarter-turn rotation that makes it so.
 /// Named roles are tried first; structural recognition is the fallback.
 pub fn orientation(bones: &[Bone], weighted: &[String], named: &BTreeMap<String, String>) -> Option<Detection> {
-    let upright_names = named.len() == ROLES.len()
-        && algorithms::identify(bones, named).is_ok_and(|r| r.errors.is_empty());
-    if upright_names || detect(bones, weighted).is_some() {
+    if upright(bones, weighted, named) {
         return None;
     }
     for up in UP_CANDIDATES.iter().skip(1) {

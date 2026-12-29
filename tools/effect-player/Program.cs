@@ -28,7 +28,7 @@ static class Program
 {
     const string Usage = """
         effect-player serve --pak <pak01_dir.vpk> [--size 640x480] [--fps 30] [--quality 80] [--msaa 4]
-            [--background 0b0c10] [--exposure <stops>] [--verbose]
+            [--background 0b0c10] [--exposure <stops>] [--cache <folder>] [--verbose]
             (commands on stdin, frames and status on stdout; see README)
         effect-player render --pak <pak01_dir.vpk> --effect <particles/...vpcf_c> --out <folder>
             [--overlay <vpk>] [--size 640x480] [--fps 30] [--seconds 3] [--speed 1]
@@ -42,6 +42,7 @@ static class Program
         effect-player models --pak <pak01_dir.vpk> --effect <path> [--overlay <vpk>]
         effect-player compare --pak <pak01_dir.vpk> --overlay <vpk> [--verbose]
         effect-player image-stats --out <folder of frames> [--background 0b0c10]
+        effect-player self-check --out <folder>
         effect-player --version
 
         Exit codes: 0 ok, 1 failure, 2 usage, 3 OpenGL 4.6 not available, 4 effect not found.
@@ -69,7 +70,7 @@ static class Program
         Options options;
         try
         {
-            options = Options.Parse(args[1..], needsPak: args[0] != "image-stats");
+            options = Options.Parse(args[1..], needsPak: args[0] is not ("image-stats" or "self-check"));
         }
         catch (ArgumentException e)
         {
@@ -89,6 +90,7 @@ static class Program
                 "models" => ModelMaterials(options),
                 "compare" => CompareOverlay(options),
                 "image-stats" => ImageStats(options),
+                "self-check" => SelfCheck.Run(options.Out),
                 _ => UsageError($"Unknown command {args[0]}."),
             };
         }

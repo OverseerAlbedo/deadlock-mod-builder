@@ -5,7 +5,8 @@ model's. You point at a color on the character, click it and choose its new
 color.
 
 The badge at the top says which: **Game hero** (no replacement model) or
-**Your model**.
+**Your model**. The character is on the left, the list **Materials** beside it
+and the color controls on the right.
 
 ![The Colors tab with one color range recolored on the character](../images/handbook-colors.png)
 *Colors: one color range of a material recolored, shown at once on the character.*
@@ -30,7 +31,7 @@ Up to 8 color ranges per material. **Fine-tune this range** sets exactly which
 colors it picks and how much they change. **Set a range by hand** adds a range
 you set yourself.
 
-A black, grey or white spot has no hue of its own, so it is given the new
+A black, gray or white spot has no hue of its own, so it is given the new
 color. A material whose image is one flat color has no color to pick out: use
 **Whole material** or **Tint** for it.
 
@@ -40,7 +41,7 @@ color. A material whose image is one flat color has no color to pick out: use
 material. Each says in one line what it does now.
 
 **Hue shift**, **Saturation** and **Brightness** change every color of the
-material. For black clothes, set **Brightness** to 0 %.
+material. For black clothes, set **Brightness** to 0%.
 
 ## Tint
 
@@ -50,8 +51,9 @@ original tint** takes it back.
 ## See the result
 
 - **Character** or **Texture**: the model, or the flat image.
-- **Colors shown**: **Game** (or **Original**) or **Yours**.
-- **Undo**, **Redo** and **Reset all colors…** are at the top.
+- **Game** (or **Original**) or **Yours**: whose colors the character shows.
+- **Undo**, **Redo** and **Reset all colors…** are in the row above the
+  character.
 
 ## Good to know
 
@@ -67,3 +69,5 @@ original tint** takes it back.
 >
 > - The guide has more in [Colors](../MODEL_PREPARATION.md#colors).
 > - A color range that picks nothing stops the build; remove it or pick again.
+> - A material says **Changed by a game update**: check your color on it, then
+>   click **Keep my color** or reset it.

@@ -1,0 +1,166 @@
+/* Build & install in the studio design (BuildPage.tsx). Every rule is scoped under `.build-studio`, the
+   page's root, so nothing here reaches another page. Theme tokens only. The Project checklist box is the
+   main view: the decision band (and the last build) across the top, the checklist table beside the
+   Output, Since the last build and Beyond this hero column. */
+
+.build-studio.build-studio { container-type: inline-size; min-width: 0; }
+.build-studio.build-studio .build-places { margin: 0 0 16px; }
+.build-studio.build-studio .build-panel-body { display: grid; gap: 16px; min-width: 0; }
+
+/* The decision band: the items side by side as cards, the kept list's Analyze row across. */
+.studio-workspace .build-studio.build-studio .build-action-panel { margin: 0; border-radius: 12px; }
+.studio-workspace .build-studio.build-studio .build-blockers { padding: 16px 18px 18px; }
+.studio-workspace .build-studio.build-studio .build-blockers h2 { margin: 0; font-size: 16px; line-height: 1.4; }
+.studio-workspace .build-studio.build-studio .build-action-panel.has-blockers .build-blockers h2 { color: var(--warn-text); }
+.studio-workspace .build-studio.build-studio .review-issues { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 10px; margin: 12px 0 0; padding: 0; }
+.studio-workspace .build-studio.build-studio .review-issues li { display: flex; flex-flow: row wrap; align-items: center; gap: 8px 12px; margin: 0; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); line-height: 1.5; }
+.studio-workspace .build-studio.build-studio .review-issues li:last-child { border-bottom: 1px solid var(--border-subtle); }
+.studio-workspace .build-studio.build-studio .review-issues li > span:first-child { flex: 1 1 240px; min-width: 0; }
+.studio-workspace .build-studio.build-studio .review-issues li > button { margin-left: auto; }
+.studio-workspace .build-studio.build-studio .review-issues li > button + button { margin-left: 0; }
+.studio-workspace .build-studio.build-studio .review-issues .review-ack { flex-basis: 100%; order: 3; }
+.studio-workspace .build-studio.build-studio .review-issues li.review-item-analyze { grid-column: 1 / -1; border-style: dashed; background: transparent; }
+/* One item on the list (the Analyze row is not one): it takes the whole row, its sentence as wide as the row leaves, its button at the end. */
+.studio-workspace .build-studio.build-studio .review-issues li:is(:only-child, :first-child:has(+ .review-item-analyze)) { grid-column: 1 / -1; }
+.studio-workspace .build-studio.build-studio .review-issues li:is(:only-child, :first-child:has(+ .review-item-analyze)) > span:first-child { max-width: none; }
+/* Two or three items over the Analyze row share the whole width, as they do without that row (it spans every column, so the empty ones would stay). */
+@container (min-width: 830px) { .studio-workspace .build-studio.build-studio .review-issues:has(> li:nth-child(2) + .review-item-analyze) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 1220px) { .studio-workspace .build-studio.build-studio .review-issues:has(> li:nth-child(3) + .review-item-analyze) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.studio-workspace .build-studio.build-studio .issue-symbol { margin-right: 8px; }
+
+/* The last completed build: the paths, the size with its note, and what to check in the game, side by side. */
+.studio-workspace .build-studio.build-studio .build-last { margin: 0; padding: 16px 18px; border: 1px solid var(--studio-border); border-radius: 12px; background: var(--studio-card); }
+.build-studio.build-studio .build-last > .section-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 12px; }
+.build-studio.build-studio .build-last > .section-heading h2 { margin: 0; font-size: 16px; }
+.build-studio.build-studio .build-last-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.build-studio.build-studio .build-last-body { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(240px, 1fr); gap: 14px 28px; align-items: start; }
+.build-studio.build-studio .build-last-body:has(.build-size) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr) minmax(220px, .85fr); }
+.build-studio.build-studio .build-last-body .summary-list.build-size { display: block; }
+.build-studio.build-studio .build-last-body .build-size > dt { margin-bottom: 4px; font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; }
+.build-studio.build-studio .build-last-body .summary-list { min-width: 0; margin: 0; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 22px; line-height: 1.5; }
+.build-studio.build-studio .build-last-body .check-in-game { margin: 0; }
+
+/* The checklist beside the side column. */
+.studio-workspace .build-studio.build-studio .build-main { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr); gap: 16px; align-items: start; margin: 0; }
+.studio-workspace .build-studio.build-studio .review-validation { padding: 16px 18px; }
+.studio-workspace .build-studio.build-studio .review-validation > .section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 6px 12px; margin-bottom: 6px; }
+.studio-workspace .build-studio.build-studio .review-validation > .section-heading h2 { margin: 0; font-size: 16px; }
+.studio-workspace .build-studio.build-studio .validation-table tbody tr.build-row-attention th,
+.studio-workspace .build-studio.build-studio .validation-table tbody tr.build-row-attention td { background: rgba(var(--warn-rgb), .07); }
+.studio-workspace .build-studio.build-studio .validation-table th, .studio-workspace .build-studio.build-studio .validation-table td { padding: 9px 10px; }
+.studio-workspace .build-studio.build-studio .validation-table button { min-height: 32px; }
+.studio-workspace .build-studio.build-studio .mapping-link { margin: 14px 0 0; }
+.studio-workspace .build-studio.build-studio .build-side { position: static; display: grid; gap: 12px; min-width: 0; }
+.studio-workspace .build-studio.build-studio .output-summary { margin: 0; padding: 16px 18px; }
+.studio-workspace .build-studio.build-studio .output-summary strong { font-size: 16px; }
+.studio-workspace .build-studio.build-studio .build-changes { margin: 0; padding: 12px 16px; border-radius: 12px; }
+.studio-workspace .build-studio.build-studio .beyond-hero { padding: 14px 16px; border: 1px solid var(--studio-border); border-radius: 12px; background: var(--studio-card); }
+
+/* The other boxes: the section, open, its line as the panel's heading. */
+.build-studio.build-studio .build-panel-section { margin: 0; }
+.build-studio.build-studio .build-panel-section > summary { cursor: default; list-style: none; }
+.build-studio.build-studio .build-panel-section > summary::-webkit-details-marker { display: none; }
+.build-studio.build-studio .build-panel-section > summary:hover { background: transparent; }
+.build-studio.build-studio .build-panel-section > summary > span { font-size: 15px; font-weight: 600; }
+.build-studio.build-studio .build-panel-section > summary small { margin-left: 0; }
+/* The panel's content starts on its heading's left edge (the summary's own padding), also a panel inside a panel; a small space under its last part keeps it clear of the edge.
+   Its first and last parts add no margin of their own to that space, so Customize build and the developer tools end well above the bar in a maximized window on a 1920 x 1080 screen, also when every place box above them has a value of two lines. */
+.studio-workspace .build-studio.build-studio .build-panel-section > .disclosure-content { padding: 14px 20px 12px; }
+@media (max-width: 780px) { .studio-workspace .build-studio.build-studio .build-panel-section > .disclosure-content { padding-left: 16px; padding-right: 16px; } }
+.studio-workspace .build-studio.build-studio .build-panel-section > .disclosure-content > .section { margin: 0 0 16px; }
+.studio-workspace .build-studio.build-studio .build-panel-section > .disclosure-content > :first-child { margin-top: 0; }
+.studio-workspace .build-studio.build-studio .build-panel-section > .disclosure-content > :last-child, .studio-workspace .build-studio.build-studio .build-panel-section > .disclosure-content > .section > :last-child { margin-bottom: 0; }
+.studio-workspace .build-studio.build-studio .build-panel-section > .disclosure-content > .hint { max-width: none; }
+.build-studio.build-studio .installed-section { margin: 0; }
+
+/* The head card after a build: the build's line and its two actions, no box inside the card. */
+.build-studio.build-studio .studio-head-card .last-build { padding: 0; border: 0; background: transparent; gap: 6px 10px; }
+.build-studio.build-studio .build-head-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+
+/* The bottom bar: the decision line on the left, Re-analyze boxed beside the green Build mod. */
+.build-studio.build-studio .studio-action-bar.attention .studio-action-text > strong { color: var(--warn-text); }
+.studio-workspace .build-studio.build-studio .studio-action-bar .build-primary { min-height: 44px; padding-inline: 26px; font-size: 15px; }
+
+/* Narrow: the side column goes under the checklist, the last build's two halves stack. */
+@container (max-width: 1600px) {
+  .build-studio.build-studio .build-last-body:has(.build-size) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+  .build-studio.build-studio .build-last-body:has(.build-size) .check-in-game { grid-column: 1 / -1; }
+}
+@container (max-width: 1100px) {
+  .studio-workspace .build-studio.build-studio .build-main { grid-template-columns: minmax(0, 1fr); }
+  .studio-workspace .build-studio.build-studio .build-side { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); align-items: start; }
+  .build-studio.build-studio .build-last-body, .build-studio.build-studio .build-last-body:has(.build-size) { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 640px) {
+  .studio-workspace .build-studio.build-studio .review-validation, .studio-workspace .build-studio.build-studio .build-last, .studio-workspace .build-studio.build-studio .build-blockers { padding: 12px; }
+}
+
+/* Short: the slot's file, its state and the "?" are one line; a long state wraps inside itself, so the "?" always ends it. */
+.studio-workspace .build-studio.build-studio .build-slot-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.studio-workspace .build-studio.build-studio .build-slot-line > * { min-width: 0; margin: 0; }
+.studio-workspace .build-studio.build-studio .build-slot-line > :is(.mono, .studio-explain) { flex: none; }
+.studio-workspace .build-studio.build-studio .build-slot-line > .state-label { white-space: normal; }
+
+/* A developer section in Short: the "?" ends the heading's line, beside its title; the buttons stay at the right. */
+.studio-workspace .build-studio.build-studio .build-explained > .section-heading { justify-content: flex-start; gap: 8px 10px; }
+.studio-workspace .build-studio.build-studio .build-explained > .section-heading > :last-child { margin-left: auto; }
+.studio-workspace .build-studio.build-studio .build-explained > .section-heading:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+
+/* The checklist's rows as boxes, the look of the Moving parts list: a box per row, the column names above them. */
+.studio-workspace .build-studio.build-studio .review-validation .table-scroll { overflow: visible; border: 0; border-radius: 0; }
+/* No scroll bar of its own: the rows fit the column (Details takes what is left), and the page scrolls. */
+.studio-workspace .build-studio.build-studio .validation-table { min-width: 0; border-collapse: separate; border-spacing: 0 7px; margin: -7px 0; }
+.studio-workspace .build-studio.build-studio .validation-table thead th { padding: 2px 10px 0; border: 0; background: transparent; font-size: 11px; font-weight: 600; letter-spacing: 1.2px; color: var(--secondary); }
+.studio-workspace .build-studio.build-studio .validation-table tbody th,
+.studio-workspace .build-studio.build-studio .validation-table tbody td { border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); background: var(--surface); }
+.studio-workspace .build-studio.build-studio .validation-table tbody tr > :first-child { border-left: 1px solid var(--border-subtle); border-radius: 10px 0 0 10px; padding-left: 12px; }
+.studio-workspace .build-studio.build-studio .validation-table tbody tr > :last-child { border-right: 1px solid var(--border-subtle); border-radius: 0 10px 10px 0; padding-right: 12px; }
+.studio-workspace .build-studio.build-studio .validation-table tbody tr:hover > * { border-color: var(--border); background: var(--surface); }
+.studio-workspace .build-studio.build-studio .validation-table tbody tr.build-row-attention > * { background: rgba(var(--warn-rgb), .07); }
+/* One right edge for every row's button: the column grows to its widest label, which stays on one line; Details takes the rest and wraps. */
+.studio-workspace .build-studio.build-studio .validation-table { table-layout: auto; }
+.studio-workspace .build-studio.build-studio .validation-table thead th:last-child { width: 1px; padding-right: 12px; }
+.studio-workspace .build-studio.build-studio .validation-table tbody td:last-child button { white-space: nowrap; }
+/* A window about 1000 to 1100 px high: lower rows, their buttons at full height, so the whole checklist stands above the bar. */
+@media (min-height: 1000px) and (max-height: 1100px) {
+  .studio-workspace .build-studio.build-studio .validation-table { border-spacing: 0 5px; margin: -5px 0; }
+  .studio-workspace .build-studio.build-studio .validation-table :is(tbody th, tbody td) { padding-block: 5px; }
+}
+/* A narrow page: each row is its own line of cells, and a row that needs attention has its details under the item, the state and the button, across the row. */
+@container (max-width: 760px) {
+  .studio-workspace .build-studio.build-studio .validation-table { display: block; margin: 0; }
+  .studio-workspace .build-studio.build-studio .validation-table :is(thead, tbody) { display: grid; gap: 7px; }
+  .studio-workspace .build-studio.build-studio .validation-table tr { display: grid; grid-template-columns: 132px 142px minmax(0, 1fr) auto; align-items: center; min-width: 0; }
+  .studio-workspace .build-studio.build-studio .validation-table thead th:is(:first-child, :nth-child(2), :last-child) { width: auto; }
+  .studio-workspace .build-studio.build-studio .validation-table tbody tr { border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); }
+  .studio-workspace .build-studio.build-studio .validation-table tbody tr.build-row-attention { border-color: rgba(var(--warn-rgb), .38); background: rgba(var(--warn-rgb), .07); }
+  .studio-workspace .build-studio.build-studio .validation-table tbody tr:is(tr, .build-row-attention, :hover) > :is(th, td) { border: 0; border-radius: 0; background: transparent; }
+  .studio-workspace .build-studio.build-studio .validation-table tbody tr.build-row-attention > :last-child { grid-area: 1 / 3 / 2 / 5; }
+  .studio-workspace .build-studio.build-studio .validation-table tbody tr.build-row-attention > .validation-detail { grid-area: 2 / 1 / 3 / -1; padding: 0 12px 10px; }
+}
+
+/* The band's heading takes the band's own state colour: the warning colour only while something blocks. */
+.studio-workspace .build-studio.build-studio .build-action-panel:not(.has-blockers) .build-blockers h2 { color: var(--ok-text); }
+
+/* Build & install: the blocking items, the checklist table, the last build and its notes. */
+/* The blocking box is a plain panel; each open issue in it is its own warm-edged card with its button at the top. */
+.studio-workspace .build-studio.build-studio .build-action-panel.has-blockers { border-color: var(--border); background: var(--surface-secondary); }
+.studio-workspace .build-studio.build-studio .build-action-panel.has-blockers .review-issues li:not(.review-item-analyze) { align-items: flex-start; }
+/* Warm edges only for what is still to do: a done item keeps the list's plain frame, its mark and its Done tag. */
+.studio-workspace .build-studio.build-studio .build-action-panel.has-blockers .review-issues li:not(.review-item-analyze, .review-item-done) { border-color: rgba(var(--warn-rgb), .38); background: rgba(var(--warn-rgb), .05); }
+.studio-workspace .build-studio.build-studio .build-action-panel.has-blockers .review-issues li:not(.review-item-analyze):is(:only-child, :first-child:has(+ .review-item-analyze)) { align-items: center; }
+.studio-workspace .build-studio.build-studio .review-issues li > .issue-symbol, .studio-workspace .build-studio.build-studio .review-issues li > span:first-child { line-height: 1.6; }
+/* The checklist's item column is wide enough for a two-word item on one line. */
+.studio-workspace .build-studio.build-studio .validation-table thead th:first-child { width: 200px; }
+.studio-workspace .build-studio.build-studio .validation-table tbody th { white-space: nowrap; }
+/* The checklist's closing row: its state is a small boxed tag. */
+.studio-workspace .build-studio.build-studio .mapping-link.done .mapping-link-state { padding: 1px 8px; border: 1px solid var(--accent-soft-border); border-radius: 7px; background: var(--accent-soft); font-size: 12px; }
+/* The last build's three columns: the size bar fills its column; Check in game is a labelled list, not a box. */
+.build-studio.build-studio .build-last-body .mod-size-bar:not(.thin) { max-width: none; }
+.build-studio.build-studio .build-last-body .check-in-game { padding: 0; border: 0; border-radius: 0; }
+.build-studio.build-studio .build-last-body .check-in-game > strong { display: block; font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted); }
+.build-studio.build-studio .build-last-body .check-in-game ul { margin-top: 8px; padding-left: 16px; gap: 4px; list-style: circle; }
+/* The output card's Completed tag at the size of the page's other tags. */
+.build-studio.build-studio .build-completed { padding: 1px 9px; border: 1px solid var(--accent-soft-border); border-radius: 8px; font-size: 12px; vertical-align: middle; }
+.build-studio.build-studio .build-last-body .mod-size-hint { max-width: none; }
+.build-studio.build-studio .build-blockers .build-blockers-note { margin: 12px 0 0; max-width: none; font-size: 12.5px; }

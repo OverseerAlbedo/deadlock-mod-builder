@@ -18,7 +18,9 @@ const TITLES:Record<PrepMenu,string>={model:m('Model file & orientation'),mode:m
 /** The frame's top bar: the model file's name, a badge (checked, or what needs a look), the short
  * stats line, and after a check the four menus (Model file & orientation, Preparation mode, Scene
  * objects, Notes) whose panels open under the bar. `mode`/`scene` are left out when not offered. */
-export function PrepTopBar({source,analysis,unmapped,mode,attention,notesShown,content,menus,sceneChoices}:{source:string;analysis:PreparationAnalysis|null;unmapped:number;mode:string;/** The saved Scene objects choices (options.scene). */sceneChoices:SceneChoices;
+export function PrepTopBar({source,analysis,unmapped,mode,attention,notesShown,content,menus,sceneChoices,part,extra}:{source:string;
+  /** 'bar': the card alone (the page's head carries it), 'panel': the open menu's panel alone (under the head); both when unset. */part?:'bar'|'panel';
+  /** Shown at the end of the card's first line (the head's Reopen the last preparation). */extra?:ReactNode;analysis:PreparationAnalysis|null;unmapped:number;mode:string;/** The saved Scene objects choices (options.scene). */sceneChoices:SceneChoices;
   /** What needs a look (missing skeleton, role errors), shown as the badge instead of Checked (English; translated here). */attention:string|null;
   /** Whether the Notes menu holds the inspection notes (Expert, or matching shown). */notesShown:boolean;content:PrepMenuContent;menus:ReturnType<typeof useStudioBarMenus<PrepMenu>>}){
   const t=useT();
@@ -40,7 +42,8 @@ export function PrepTopBar({source,analysis,unmapped,mode,attention,notesShown,c
   // slot as the menu after the check, so typing a new path (which drops the check) keeps the form.
   const shown:PrepMenu|null=!analysis?'model':open&&content[open]?open:null;
   const panel=shown?<StudioBarMenuPanel base={base} id={shown} title={titles[shown]} onClose={analysis?()=>close(shown):undefined} className={`prep-menu-${shown}`}>{content[shown]}</StudioBarMenuPanel>:undefined;
-  return <StudioTopBar title={name} badge={badge.text} badgeTone={badge.tone} status={status} below={panel}>
+  if(part==='panel')return panel?<div className="studio-topbar-below prep-topbar-panel">{panel}</div>:null;
+  return <StudioTopBar title={name} badge={badge.text} badgeTone={badge.tone} status={extra?<>{status}{extra}</>:status} below={part==='bar'?undefined:panel}>
     {analysis&&<>
       <StudioBarMenuButton base={base} id="model" open={open==='model'} onToggle={()=>toggle('model')} label={titles.model}/>
       {content.mode&&<StudioBarMenuButton base={base} id="mode" open={open==='mode'} onToggle={()=>toggle('mode')} hiddenLabel={t('Preparation mode')} label={MODE_NAMES[mode]?t(MODE_NAMES[mode]):mode}/>}

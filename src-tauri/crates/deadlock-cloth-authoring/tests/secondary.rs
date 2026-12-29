@@ -82,7 +82,7 @@ fn automatic_frames_match_independent_python_and_preserve_all_binds() {
     }
 }
 #[test]
-fn selection_rejects_body_children_duplicates_unweighted_and_collapsed() {
+fn selection_rejects_body_children_duplicates_unweighted_and_carries_a_collapsed_joint() {
     let d = Dmx::parse(raw("chain.dmx")).unwrap();
     let source = binding(&d);
     for roots in [
@@ -95,9 +95,16 @@ fn selection_rejects_body_children_duplicates_unweighted_and_collapsed() {
     }
     let d = Dmx::parse(raw("unweighted.dmx")).unwrap();
     assert!(secondary::reviewed_groups(&d, &["garment_root".into()], &binding(&d)).is_err());
+    // A collapsed joint inside the chain is no fault: the joint above it carries it.
     let d = Dmx::parse(raw("collapsed.dmx")).unwrap();
-    let groups = secondary::reviewed_groups(&d, &["garment_root".into()], &binding(&d)).unwrap();
-    assert!(secondary::generate(&d, &groups, &BTreeMap::new(), &CancellationToken::new()).is_err());
+    let reviewed = secondary::reviewed_groups_leaving(&d, &["garment_root".into()], &binding(&d), &Default::default(), &BTreeMap::new()).unwrap();
+    assert!(!reviewed.without_length.is_empty());
+    for (part, bone) in &reviewed.without_length {
+        assert_eq!(part, "garment_root");
+        assert!(!reviewed.groups[0].bones.contains(bone), "{bone} is carried");
+        assert_eq!(reviewed.left_out.get(bone), Some(part));
+    }
+    assert!(secondary::generate(&d, &reviewed.groups, &BTreeMap::new(), &CancellationToken::new()).is_ok());
 }
 /// The plain chain with one bone moved onto its parent (its own position, from
 /// its parent, set to zero).
@@ -124,10 +131,11 @@ fn on_its_parent(mut bytes: Vec<u8>, bone: &str) -> Dmx {
 }
 /// A bone without length at the end of a chain (a rig's weight bone, for
 /// one) is no joint of its own: its parent carries it, with the mesh skinned
-/// to it. In the middle of a chain it is a fault, named with the part and
-/// both bones.
+/// to it. In the middle of a chain it is carried too, as a bone left out of the
+/// part is, and named for a note; `generate` still refuses such a joint when it
+/// is handed one, naming the part and both bones.
 #[test]
-fn a_bone_without_length_is_carried_at_the_end_of_a_chain_and_refused_inside_it() {
+fn a_bone_without_length_is_carried_at_the_end_of_a_chain_and_inside_it() {
     let c = CancellationToken::new();
     let roots = vec!["garment_root".to_string()];
     let d = chain_with_a_bone_on_its_parent("dmb_secondary_garment_tip");
@@ -142,9 +150,28 @@ fn a_bone_without_length_is_carried_at_the_end_of_a_chain_and_refused_inside_it(
     let whole = secondary::reviewed_groups(&plain, &roots, &binding(&plain)).unwrap();
     assert_eq!(whole[0].bones[..2], groups[0].bones[..]);
 
+    // At the end of the chain it is no joint left out: nothing to note.
+    let end = secondary::reviewed_groups_leaving(&d, &roots, &binding(&d), &Default::default(), &BTreeMap::new()).unwrap();
+    assert!(end.without_length.is_empty() && end.left_out.is_empty());
+
+    // Inside the chain: carried by the joint above it, the joint below it hangs from that joint.
     let d = chain_with_a_bone_on_its_parent("dmb_secondary_garment_mid");
-    let groups = secondary::reviewed_groups(&d, &roots, &binding(&d)).unwrap();
-    assert_eq!(groups[0].bones.len(), 3, "a bone with a joint below it stays a joint");
+    let reviewed = secondary::reviewed_groups_leaving(&d, &roots, &binding(&d), &Default::default(), &BTreeMap::new()).unwrap();
+    assert_eq!(reviewed.groups[0].bones, ["dmb_secondary_garment_root", "dmb_secondary_garment_tip"]);
+    assert_eq!(reviewed.groups[0].weighted_bones, reviewed.groups[0].bones, "the carried bone's mesh is its carrier's");
+    assert_eq!(reviewed.without_length, [("garment_root".to_string(), "dmb_secondary_garment_mid".to_string())]);
+    assert_eq!(reviewed.left_out, BTreeMap::from([("dmb_secondary_garment_mid".to_string(), "garment_root".to_string())]));
+    assert!(reviewed.not_in_part.is_empty());
+    let (bytes, _, _) = secondary::generate(&d, &reviewed.groups, &BTreeMap::new(), &c).unwrap();
+    assert_eq!(surface::binds(&Dmx::parse(bytes).unwrap()).unwrap().skeleton.positions, surface::binds(&d).unwrap().skeleton.positions);
+    // The same groups as the bone left out of the part.
+    let mid = BTreeMap::from([("garment_root".to_string(), vec!["garment_mid".to_string()])]);
+    let unticked = secondary::reviewed_groups_leaving(&d, &roots, &binding(&d), &Default::default(), &mid).unwrap();
+    assert_eq!((&unticked.groups, &unticked.left_out), (&reviewed.groups, &reviewed.left_out));
+    assert!(unticked.without_length.is_empty() && unticked.not_in_part.is_empty(), "a bone left out is not noted again");
+
+    // `generate` handed the joint without length (the plain chain's groups, every bone a joint) still refuses it.
+    let groups = whole.clone();
     let error = secondary::generate(&d, &groups, &BTreeMap::new(), &c).unwrap_err().to_string();
     let message = secondary::joint_without_length("garment_root", "dmb_secondary_garment_mid", "dmb_secondary_garment_root");
     assert_eq!(message, "The moving part garment_root has a joint without length: the bone garment_mid sits exactly on its parent garment_root and has other bones below it.");
@@ -575,7 +602,7 @@ fn a_bone_left_out_of_a_part_moves_with_the_joint_above_it() {
     let mid = BTreeMap::from([("garment_root".to_string(), vec!["garment_mid".to_string()])]);
     for d in [Dmx::parse(raw("chain.dmx")).unwrap(), chain_with_a_bone_on_its_parent("dmb_secondary_garment_mid")] {
         let source = binding(&d);
-        let secondary::Reviewed { groups, not_in_part: missing, left_out } = secondary::reviewed_groups_leaving(&d, &roots, &source, &none, &mid).unwrap();
+        let secondary::Reviewed { groups, not_in_part: missing, left_out, .. } = secondary::reviewed_groups_leaving(&d, &roots, &source, &none, &mid).unwrap();
         assert_eq!(left_out, BTreeMap::from([("dmb_secondary_garment_mid".to_string(), "garment_root".to_string())]));
         assert!(missing.is_empty());
         assert_eq!(groups[0].bones, ["dmb_secondary_garment_root", "dmb_secondary_garment_tip"]);
@@ -596,11 +623,18 @@ fn a_bone_left_out_of_a_part_moves_with_the_joint_above_it() {
             assert_eq!(surface::binds(&Dmx::parse(setup.proxy).unwrap()).unwrap().skeleton, surface::binds(&d).unwrap().skeleton, "{kind}");
         }
     }
-    // The case that asked for it: refused while the joint without length moves, accepted once it is left out.
+    // A joint without length inside the chain: carried by itself, with the
+    // same setup and proxy as when it is left out, and a note; left out, it is
+    // neither noted nor reported missing.
     let d = chain_with_a_bone_on_its_parent("dmb_secondary_garment_mid");
-    let error = secondary::setup(&leaving_out(&[]), &d, Some(&binding(&d)), &c).unwrap_err().to_string();
-    assert!(error.contains("has a joint without length"), "{error}");
-    assert!(secondary::setup(&leaving_out(&["garment_mid"]), &d, Some(&binding(&d)), &c).unwrap().is_some());
+    let carried = secondary::setup(&leaving_out(&[]), &d, Some(&binding(&d)), &c).unwrap().unwrap();
+    let unticked = secondary::setup(&leaving_out(&["garment_mid"]), &d, Some(&binding(&d)), &c).unwrap().unwrap();
+    assert_eq!(carried.proxy, unticked.proxy);
+    assert_eq!(serde_json::to_string(&carried).unwrap(), serde_json::to_string(&unticked).unwrap());
+    assert_eq!(carried.carried_without_length, [("garment_root".to_string(), "dmb_secondary_garment_mid".to_string())]);
+    assert_eq!(secondary::carried_note(&carried.carried_without_length), "Automatic motion: the bone garment_mid of the moving part garment_root has no length, so it moves with the bone above it.");
+    assert!(unticked.carried_without_length.is_empty() && unticked.left_out_missing.is_empty());
+    assert!(carried.left_out_missing.is_empty());
     // At the end of a chain the part keeps its other joints.
     let d = Dmx::parse(raw("chain.dmx")).unwrap();
     let tip = BTreeMap::from([("garment_root".to_string(), vec!["garment_tip".to_string()])]);
@@ -622,7 +656,7 @@ fn left_out_bones_that_do_not_apply_are_noted_or_ignored() {
         ("garment_root".to_string(), vec!["garment_root".to_string(), "garment_gone".to_string()]),
         ("other_part".to_string(), vec!["other_bone".to_string()]),
     ]);
-    let secondary::Reviewed { groups, not_in_part: missing, left_out } = secondary::reviewed_groups_leaving(&d, &roots, &source, &none, &odd).unwrap();
+    let secondary::Reviewed { groups, not_in_part: missing, left_out, .. } = secondary::reviewed_groups_leaving(&d, &roots, &source, &none, &odd).unwrap();
     assert!(left_out.is_empty());
     assert_eq!(groups, whole);
     assert_eq!(missing, [("garment_root".to_string(), "garment_gone".to_string())]);
@@ -638,4 +672,90 @@ fn left_out_bones_that_do_not_apply_are_noted_or_ignored() {
     assert_eq!(serde_json::to_string(&same).unwrap(), serde_json::to_string(&plain).unwrap());
     assert_eq!(same.proxy, plain.proxy);
     assert!(plain.left_out_missing.is_empty());
+}
+/// Two bones in a row inside a strand that sit on the joint above them (the
+/// strand of five joints of the hair fixture, its second and third moved onto
+/// the first) are both carried by the first: the second is measured from the
+/// joint that carries the first. The result equals leaving both out, or only
+/// the first; the note names each carried bone.
+#[test]
+fn two_bones_without_length_in_a_row_are_both_carried_by_the_joint_above_them() {
+    let c = CancellationToken::new();
+    let plain = Dmx::parse(fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hair_motion/mixed.dmx")).unwrap()).unwrap();
+    let once = on_its_parent(plain.bytes().to_vec(), "dmb_secondary_hair_dense_1");
+    let d = on_its_parent(once.bytes().to_vec(), "dmb_secondary_hair_dense_2");
+    let mut skeleton = surface::binds(&d).unwrap().skeleton;
+    skeleton.flags = vec![64; skeleton.names.len()];
+    let extras: Vec<String> = skeleton.names.iter().filter(|n| n.starts_with("dmb_secondary_")).cloned().collect();
+    let source = SourceBinding { source_sha256: format!("{:x}", Sha256::digest(d.bytes())), original_sha256: "0".repeat(64), skeleton, extra_names: extras.clone(), required_extra_names: extras };
+    let roots = vec!["hair_dense_0".to_string()];
+    let none = std::collections::BTreeSet::new();
+    let reviewed = secondary::reviewed_groups_leaving(&d, &roots, &source, &none, &BTreeMap::new()).unwrap();
+    assert_eq!(reviewed.groups[0].bones, ["dmb_secondary_hair_dense_0", "dmb_secondary_hair_dense_3", "dmb_secondary_hair_dense_4"]);
+    let carried = [("hair_dense_0".to_string(), "dmb_secondary_hair_dense_1".to_string()), ("hair_dense_0".to_string(), "dmb_secondary_hair_dense_2".to_string())];
+    assert_eq!(reviewed.without_length, carried);
+    let project = |left_out: &[&str]| {
+        let mut p = Project::default();
+        p.original_model = "models/heroes_staging/hornet_v3/hornet.vmdl".into();
+        p.customization.enabled = Some(true);
+        p.customization.secondary_motion = Some(SecondaryMotion {
+            enabled: Some(true),
+            preset: Some("automatic".into()),
+            left_out_bones: (!left_out.is_empty()).then(|| BTreeMap::from([("hair_dense_0".to_string(), left_out.iter().map(|b| b.to_string()).collect())])),
+            ..Default::default()
+        });
+        p.preparation_options.values.insert("preserve_physics_bones".into(), true.into());
+        p.preparation_options.values.insert("physics_roots".into(), serde_json::json!(["hair_dense_0"]));
+        p
+    };
+    let as_is = secondary::setup(&project(&[]), &d, Some(&source), &c).unwrap().unwrap();
+    assert_eq!(as_is.carried_without_length, carried);
+    assert_eq!(secondary::carried_note(&as_is.carried_without_length), "Automatic motion: 2 bones have no length, so each moves with the bone above it: hair_dense_1 (hair_dense_0), hair_dense_2 (hair_dense_0).");
+    let moving: Vec<&str> = as_is.preview_nodes.iter().map(|n| n.bone.as_str()).collect();
+    assert!(moving.contains(&"dmb_secondary_hair_dense_3") && !moving.contains(&"dmb_secondary_hair_dense_1") && !moving.contains(&"dmb_secondary_hair_dense_2"), "{moving:?}");
+    // Both left out by hand, or only the first: the same setup and proxy; the
+    // second, still without length below the joint that carries the first, is
+    // then carried by itself and noted alone.
+    let both = secondary::setup(&project(&["hair_dense_1", "hair_dense_2"]), &d, Some(&source), &c).unwrap().unwrap();
+    let first = secondary::setup(&project(&["hair_dense_1"]), &d, Some(&source), &c).unwrap().unwrap();
+    for other in [&both, &first] {
+        assert_eq!(other.proxy, as_is.proxy);
+        assert_eq!(serde_json::to_string(other).unwrap(), serde_json::to_string(&as_is).unwrap());
+        assert!(other.left_out_missing.is_empty());
+    }
+    assert!(both.carried_without_length.is_empty());
+    assert_eq!(first.carried_without_length, carried[1..]);
+    // The plain strand carries nothing and notes nothing.
+    let mut skeleton = surface::binds(&plain).unwrap().skeleton;
+    skeleton.flags = vec![64; skeleton.names.len()];
+    let extras: Vec<String> = skeleton.names.iter().filter(|n| n.starts_with("dmb_secondary_")).cloned().collect();
+    let source = SourceBinding { source_sha256: format!("{:x}", Sha256::digest(plain.bytes())), original_sha256: "0".repeat(64), skeleton, extra_names: extras.clone(), required_extra_names: extras };
+    let whole = secondary::reviewed_groups_leaving(&plain, &roots, &source, &none, &BTreeMap::new()).unwrap();
+    assert_eq!(whole.groups[0].bones.len(), 5);
+    assert!(whole.without_length.is_empty() && whole.left_out.is_empty());
+}
+
+/// The Analyze note of a bone carried for having no length and the refusal of
+/// a joint without length name each bone as the Moving parts list does: a bone
+/// that needed a distinct name in the prepared model (two of the model's names
+/// the compiler would merge) without the six characters added to it.
+#[test]
+fn notes_and_refusals_name_a_bone_as_the_moving_parts_list_does() {
+    let distinct = deadlock_preparation::secondary_bones::distinct_name("Strand_B");
+    let suffix = distinct.rsplit_once('_').unwrap().1.to_string();
+    assert_eq!(suffix.len(), 6);
+    let plain = "dmb_secondary_Strand_C".to_string();
+    let texts = [
+        secondary::carried_note(&[("Strand_A".into(), distinct.clone())]),
+        secondary::carried_note(&[("Strand_A".into(), distinct.clone()), ("Strand_A".into(), plain.clone())]),
+        secondary::joint_without_length("Strand_A", &distinct, &plain),
+        secondary::joints_without_length(&[("Strand_A".into(), distinct.clone(), plain.clone()), ("Strand_A".into(), plain.clone(), distinct.clone())]),
+    ];
+    assert_eq!(texts[0], "Automatic motion: the bone Strand_B of the moving part Strand_A has no length, so it moves with the bone above it.");
+    assert_eq!(texts[1], "Automatic motion: 2 bones have no length, so each moves with the bone above it: Strand_B (Strand_A), Strand_C (Strand_A).");
+    assert_eq!(texts[2], "The moving part Strand_A has a joint without length: the bone Strand_B sits exactly on its parent Strand_C and has other bones below it.");
+    assert!(texts[3].contains("Strand_B on Strand_C (moving part Strand_A)") && texts[3].contains("Strand_C on Strand_B (moving part Strand_A)"), "{}", texts[3]);
+    for text in &texts {
+        assert!(!text.contains(&suffix) && !text.contains("dmb_secondary_"), "{text}");
+    }
 }

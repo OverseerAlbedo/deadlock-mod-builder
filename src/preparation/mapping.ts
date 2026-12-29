@@ -37,12 +37,26 @@ export function changeRole(options:PreparationOptions,side:'source'|'target',rol
 export function applySuggestions(options:PreparationOptions,suggestions:Suggestions):PreparationOptions {
   return {...options,mapping:suggestions.mapping,mapping_anchors:suggestions.assistance?.anchors??{},follow_motion_reviewed:false,source_roles:suggestions.source?.roles??{},target_roles:suggestions.target.roles,reviewed:false,influence_limit:options.influence_limit??4};
 }
-export function assignTargets(options:PreparationOptions,sources:string[],target:string):PreparationOptions {
+/** The body joint a bone follows, with its offset kept, in the automatic match to `target` (`suggested`); none where that
+ * match follows nothing or has another target, or where the joint itself no longer goes to `target`. */
+function automaticAnchor(source:string,target:string,mapping:Record<string,string>,complete:boolean,suggested:Suggestions):string|undefined {
+  const anchors=suggested.assistance?.anchors??{},follow=suggested.assistance?.entries.find(entry=>entry.source===source)?.follow;
+  const anchor=suggested.mapping[source]===target?anchors[source]:follow?.target===target&&(follow.automatic||complete)?follow.anchor:undefined;
+  return anchor&&mapping[anchor]===target?anchor:undefined;
+}
+/** Gives the bones `sources` the hero bone `target`. With `suggested` (the suggestions of the open check), choosing the
+ * target of the automatic match gives that match back whole: a bone that followed a body joint follows it again. */
+export function assignTargets(options:PreparationOptions,sources:string[],target:string,suggested?:Suggestions):PreparationOptions {
   const mapping={...options.mapping},target_roles={...options.target_roles},mapping_anchors={...options.mapping_anchors};
   for(const source of sources){
     mapping[source]=target;
     delete mapping_anchors[source];
     for(const role of ROLES)if(options.source_roles?.[role]===source)target_roles[role]=target;
+  }
+  const roles=new Set(Object.values(options.source_roles??{}));
+  if(suggested)for(const source of sources){
+    const anchor=roles.has(source)?undefined:automaticAnchor(source,target,mapping,options.complete_mapping===true,suggested);
+    if(anchor)mapping_anchors[source]=anchor;
   }
   return {...options,mapping,mapping_anchors,target_roles,reviewed:false,follow_motion_reviewed:false};
 }

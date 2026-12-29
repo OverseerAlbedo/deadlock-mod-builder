@@ -78,7 +78,7 @@ fn evidence(d:&Dmx,groups:&[Group],cancel:&CancellationToken,chosen:impl Fn(usiz
     let state=transforms::bind_state(sk)?;
     let pos=|i:usize| std::array::from_fn::<_,3,_>(|r|state.world[i][r][3]);
     let mut body=BTreeSet::new();
-    if let Some(head)=sk.names.iter().position(|n|n.eq_ignore_ascii_case("head")) {
+    if let Some(head)=deadlock_preparation::hero_bones::HeroBones::new(sk).any_case("head") {
         let mut at=head as i32;while at>=0 {body.insert(at as usize);at=sk.parents[at as usize];}
     }
     let mut owner=BTreeMap::new();

@@ -2,7 +2,9 @@
  * the prepared replacement model. Each is loaded once per model and kept while the app runs. */
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { forgetWithAssets, noteHeroAssets, useAssetRound } from "./assetRound";
 import { previewError } from "./media";
+import { isStaleAssets } from "./staleAssets";
 import type { Project } from "../models";
 import { decodePreview, type PreviewMesh, type PreviewScene } from "../preview/packet";
 
@@ -25,22 +27,31 @@ export interface HeroSceneMesh extends PreviewMesh {
 export const GUN_AWAY_REASON = "gun away from the hand (placed by animation)";
 export interface MaterialGroup { name: string; remaps: { from: string; to: string }[] }
 export type SceneStatus = "idle" | "loading" | "ready" | "failed";
-export interface SceneState { status: SceneStatus; scene: PreviewScene | null; message: string }
+export interface SceneState { status: SceneStatus; scene: PreviewScene | null; message: string; /** What failed, as it came (drawn with `shownReason`). */ error?: unknown }
 
 export const HERO_SCENE_UNAVAILABLE = "This version of the app cannot show the hero's own model yet.";
 /** The hero's own model as a preview packet (decompiled from the game the first time).
  * `api.heroScene` (`hero_scene`); a backend without it fails with HERO_SCENE_UNAVAILABLE and the
- * page falls back to the Texture tab, as for any failure. */
-export async function loadHeroScene(project: Project): Promise<ArrayBuffer> {
+ * page falls back to the Texture tab, as for any failure. `listed`: the hero's assets were loaded
+ * (Colors shows their list), so the view is asked for at once. */
+export async function loadHeroScene(project: Project, listed = false): Promise<ArrayBuffer> {
   const native = api as unknown as { heroScene?: (project: Project) => Promise<ArrayBuffer>; discoverExtras?: (project: Project) => Promise<unknown> };
   if (!native.heroScene) throw new Error(HERO_SCENE_UNAVAILABLE);
   // The scene reads the Colors catalog discover_extras caches and takes the operation lease:
-  // discover first, then ask for the scene (never both at once).
-  await native.discoverExtras?.(project);
+  // discover first (seconds), then ask for the scene (never both at once). With the assets loaded
+  // that is needed only when the backend holds another hero's by now.
+  if (listed) try {
+    return await native.heroScene(project);
+  } catch (error) {
+    if (!isStaleAssets(previewError(error))) throw error;
+  }
+  noteHeroAssets((await native.discoverExtras?.(project)) as Parameters<typeof noteHeroAssets>[0]);
   return native.heroScene(project);
 }
 
 const scenes = new Map<string, Promise<PreviewScene>>();
+const HERO = "hero:";
+forgetWithAssets(() => { for (const key of [...scenes.keys()]) if (key.startsWith(HERO)) scenes.delete(key); });
 /** Forget a scene so the next request loads it again (Try again, Reload assets). */
 export function forgetScene(key: string) { scenes.delete(key); }
 function sceneFor(key: string, load: () => Promise<ArrayBuffer>): Promise<PreviewScene> {
@@ -53,24 +64,25 @@ function sceneFor(key: string, load: () => Promise<ArrayBuffer>): Promise<Previe
   }
   return known;
 }
-/** The scene for `key` (null: none to show), loaded only while `enabled`. */
+/** The scene for `key` (null: none to show), loaded only while `enabled`. A hero's scene forgotten
+ * with the assets is loaded again; the one on screen stays until the new one is there. */
 export function useScene(key: string | null, load: () => Promise<ArrayBuffer>, enabled: boolean, attempt = 0): SceneState {
   const [state, setState] = useState<SceneState & { key: string | null }>({ key: null, status: "idle", scene: null, message: "" });
+  const round = useAssetRound();
   useEffect(() => {
     if (!key || !enabled) return;
     let live = true;
     setState((current) => (current.key === key && current.status === "ready" ? current : { key, status: "loading", scene: null, message: "" }));
     sceneFor(key, load).then(
       (scene) => { if (live) setState({ key, status: "ready", scene, message: "" }); },
-      (error) => { if (live) setState({ key, status: "failed", scene: null, message: previewError(error) }); },
+      (error) => { if (live) setState({ key, status: "failed", scene: null, message: previewError(error), error }); },
     );
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `load` is keyed by `key`
-  }, [key, enabled, attempt]);
+  }, [key, enabled, attempt, round]);
   return state.key === key ? state : { status: key && enabled ? "loading" : "idle", scene: null, message: "" };
 }
-/** Reload assets (`revision`) asks for the hero again. */
-export const heroSceneKey = (project: Project, revision = 0) => (project.original_model ? `hero:${project.original_model}:${revision}` : null);
+export const heroSceneKey = (project: Project) => (project.original_model ? `${HERO}${project.original_model}` : null);
 export const replacementSceneKey = (project: Project) => (project.dmx ? `dmx:${project.dmx}` : null);
 /** The prepared model, with its fitted gun's meshes marked `weapon` (`replacement_color_scene`);
  * a backend without that command gives the plain preview, whose meshes carry no mark. */

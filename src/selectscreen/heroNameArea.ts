@@ -32,7 +32,16 @@ export interface NameAreaState {
   other?: string;
 }
 
+/** The game's usual area and the ends of each value (Rust `name_area::USUAL`, `LIMITS`): only what keeps the drawing's place
+ * while the hero's own area is awaited. */
+export const USUAL_AREA: NameAreaState = { open: true, classes: [], game: { height: 160, width: 500, bottom: 0, left: 0, space: 600, read: true }, limits: { height: [140, 320], width: [500, 600], bottom: [-60, 20], left: [0, 120] } };
+
 export const UNDER_TAGS = m('Moved down, the name goes under the tags: the game draws the tags over it.');
+/** Whether the hero's own area was read from the game: only then can it be changed. The saved values are those that differ
+ * from the game's, so a change made against the usual area would drop or keep the wrong ones. */
+export const areaKnown = (state: NameAreaState) => !state.reason && state.game.read;
+/** Said where the usual area stands in for the hero's own. */
+export const AREA_UNREAD = m('The game’s name area for this hero could not be read, so the usual 500 × 160 is drawn and nothing can be changed here now. A name area you saved stays as it is.');
 /** Said under the drawing: the game's box for the name, and what the game does at its edge. */
 export const FIXED_SPACE = m('The game draws the name in a box {space} wide, beside the hero badge when it shows one, so the width and the move to the right together end at {space}. At that edge the game squeezes the name smaller; it does not cut it off.');
 /** Said under the drawing of a hero whose name the game fades. */

@@ -979,6 +979,9 @@
             "texcoord$1",
             "texcoord$1Indices",
             "vertexFormat"
+          ],
+          "materials": [
+            "models/test/materials/cloth.vmat"
           ]
         }
       ],

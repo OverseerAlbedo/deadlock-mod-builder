@@ -64,6 +64,7 @@ function packet(name: string) {
   return out;
 }
 
+const NO_FIT = { kind: 'compiled', fits: false, reason: 'Animation replacement changes protected clip metadata. Keep the original skeleton, timing, events, root motion, curves and graph contract.', checks: [{ id: 'length', label: "Length differs: 0.33 s, 11 frames here; the game's clip is 0.53 s, 17 frames", status: 'fail' }, { id: 'events', label: 'Events differ from the original (2 of 2), root motion differs', status: 'fail' }] };
 const events: string[] = [];
 const fail = vi.fn();
 function Page({ initial }: { initial: Project }) {
@@ -209,6 +210,16 @@ describe('The Motion page in Chinese', () => {
     fireEvent.click(within(card('Reload idle')).getByRole('button', { name: '选择文件…' }));
     await waitFor(() => expect(fail).toHaveBeenCalledWith('Too many clip replacements', 'A project holds at most 128 clip replacements.'));
     expect(dialog.open).toHaveBeenCalledWith(expect.objectContaining({ title: '替换动画片段', filters: [{ name: '动画片段', extensions: expect.any(Array) }] }));
+  });
+
+  it('a clip file that does not fit: its differences and the reason are in Chinese', async () => {
+    native.clipFit.mockResolvedValue(NO_FIT);
+    await open(<Page initial={withRows([{ enabled: true, source: 'C:\\clips\\run.vnmclip_c', target: target('stand_idle'), allow_shared: false }])}/>);
+    fireEvent.click(within(list()).getByRole('button', { name: /Stand idle/ }));
+    expect(await within(card('Stand idle')).findByText('长度不同：此文件为 0.33 秒、11 帧；游戏的片段为 0.53 秒、17 帧')).toBeInTheDocument();
+    expect(card('Stand idle')).toHaveTextContent('事件与原版不同（2 个中的 2 个），根运动不同');
+    expect(card('Stand idle')).toHaveTextContent('替换的动画改动了片段中受保护的数据。请保留原版的骨架、时间、事件、根运动、曲线和动画图约定。');
+    expect(card('Stand idle')).not.toHaveTextContent(/protected|differ/i);
   });
 
   it('switches live: groups, the switch and the badge follow the language, and the list keeps its choice', async () => {

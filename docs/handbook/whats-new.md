@@ -1,7 +1,48 @@
 # What is new in this version
 
-The biggest changes of versions 0.15.0, 0.15.1 and 0.16.0 since version
+The biggest changes of versions 0.15.0, 0.15.1, 0.16.0 and 0.17.0 since version
 0.14.6, in plain words. The [changelog](../../CHANGELOG.md) lists every change.
+
+## New in version 0.17.0
+
+- **The pages have a new layout**: the name and state at the top, a row of boxes
+  that each show what is set where a page has several parts, the 3D view on the
+  left where a page has one, and one bar at the bottom with the main button.
+  The new layout itself changes no setting, no choice and nothing in a build.
+  See
+  [The app window](the-app-window.md#a-page-and-its-parts).
+- **Explanations: Full or Short.** A box at the top of the pages chooses how
+  much explaining text you see; **Short** folds it behind a **?**. See
+  [Explanations](the-app-window.md#explanations-full-or-short).
+- **Drag the gun**: three colored arrows in the gun's 3D view move it forward,
+  up and to the side. See [Gun](prepare-gun.md#fit-the-gun).
+- **Character size** on Fit & review → Proportions makes the whole character
+  smaller or larger, from 80% to 125%. See [Fit & review](fit-and-review.md).
+- **Mesh mapping** sorts the hero's parts into lanes: **Needs a choice**,
+  **Your meshes**, kept from the hero and **Switched off**. See
+  [Mesh mapping](mesh-mapping.md#reading-the-page).
+- **The app says before a build when the prepared model would stop it**, for
+  example after you moved the gun or edited your model file, and leads to the
+  page that fixes it. See [Build & install](build-and-install.md).
+- **Files that are gone or changed are named** on the page where you chose
+  them: **File not found**, **Make again** or **Prepare again**. A picture or
+  clip you save again in another program shows when you come back to the app.
+- **Keep my replacement**: when a game update changes a file you replaced, keep
+  yours with one click. See
+  [When a change needs you](extras.md#when-a-change-needs-you).
+- **Another hero for the same project** keeps the choices about your model. See
+  [Projects](projects.md#choose-another-hero).
+- **Towards the camera** also stands the pose upright for a hero who leans on
+  the hero selection screen. See [Menu animations](menu-animations.md#how-it-plays).
+- **Automatic secondary motion** works for hair, skirts and hanging pieces on
+  Baba too, and a long strand of hair that ends in short tips moves as hair.
+  Build the mod again to get it.
+- Click **Prepare model again** for a model prepared with an earlier version:
+  moving parts the app finds now are added, and thumbs and fingers no longer
+  move like cloth. A choice you changed without preparing now asks for it
+  before a build. See [Prepare model](prepare-model.md).
+- **App volume** in Settings → General sets how loud the app plays sounds. See
+  [Settings](settings.md#general).
 
 ## New in version 0.16.0
 
@@ -44,7 +85,7 @@ The biggest changes of versions 0.15.0, 0.15.1 and 0.16.0 since version
   ornament on the back, a cape, a hat) and a single piece of a hero's gun kept
   whole. See [Mesh mapping](mesh-mapping.md).
 - **The name area** of the hero's name can be made larger or moved, and
-  **Size** goes past 100 %. See [Name picture](name-picture.md).
+  **Size** goes past 100%. See [Name picture](name-picture.md).
 - **Deadman Danny's jetpack effects** are hidden by default with a
   replacement model; **Jetpack effects** on Extras → Effects has a switch for
   each. See [Effects](effects.md).
@@ -159,7 +200,7 @@ The biggest changes of versions 0.15.0, 0.15.1 and 0.16.0 since version
   game's own**, **Reset all to default…** and **Make an item pack…** to give
   them away. Mods built earlier keep working. See [Extras: Items](items.md).
 - **New: Extras → Map textures.** Replace the pictures in the hideout and the
-  posters, ads and banners of the match map, each labelled by where it hangs.
+  posters, ads and banners of the match map, each labeled by where it hangs.
   A change shows in every match and in the hideout for whoever plays on this
   PC. The app applies them in one map textures file of its own (**Apply map
   texture changes**, and every install), listed on **Installed mods** with

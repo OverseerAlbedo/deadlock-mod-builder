@@ -6,6 +6,7 @@ import { m, useT } from "../i18n";
 import type { ExtraKind } from "./models";
 import { specs } from "./models";
 import { ExtraIcon } from "./Icons";
+import { FILE_GONE, fileIsThere, isFileGone } from "./goneFiles";
 import { previewError } from "./media";
 import { NOT_A_PICTURE_STATUS, isUnreadablePicture, usePictureChecks } from "./pictureChecks";
 
@@ -46,6 +47,8 @@ export function ExtraDropzone({
   // A chosen picture its preview could not read shows that here too, never a tick.
   usePictureChecks();
   const unreadable = kind === "icons" && !vector && Boolean(source) && isUnreadablePicture(source);
+  // Nor does a file that is not there now (the page asks: `useGoneFiles`).
+  const gone = isFileGone(source);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -71,6 +74,7 @@ export function ExtraDropzone({
         if (mounted.current && traced.shrunk_from && traced.size)
           setNotice({ from: traced.shrunk_from.join(" × "), to: traced.size.join(" × ") });
       }
+      fileIsThere(path);
       if (mounted.current && !latest.current.disabled)
         latest.current.change(path);
     } catch (e) {
@@ -103,11 +107,11 @@ export function ExtraDropzone({
   }
   return (
     <div
-      className={`extra-dropzone ${source ? "has-source" : ""} ${unreadable ? "unreadable" : ""} ${disabled ? "disabled" : ""}`}
+      className={`extra-dropzone ${source ? "has-source" : ""} ${unreadable || gone ? "unreadable" : ""} ${disabled ? "disabled" : ""}`}
       ref={ref}
       data-native-drop={disabled ? undefined : spec.sourceKind}
     >
-      <ExtraIcon name={unreadable ? "warning" : source ? "check" : "upload"} size={26} />
+      <ExtraIcon name={unreadable || gone ? "warning" : source ? "check" : "upload"} size={26} />
       <strong>
         {checking
           ? t("Checking file…")
@@ -115,7 +119,7 @@ export function ExtraDropzone({
             ? basename(source)
             : t(vector ? VECTOR.dropHere : DROP_HERE[kind])}
       </strong>
-      <span>{unreadable ? t(NOT_A_PICTURE_STATUS) : source ? t("Drop another file to replace it") : spec.formats}</span>
+      <span>{gone ? t(FILE_GONE) : unreadable ? t(NOT_A_PICTURE_STATUS) : source ? t("Drop another file to replace it") : spec.formats}</span>
       <button
         className="extra-secondary"
         disabled={disabled || checking}

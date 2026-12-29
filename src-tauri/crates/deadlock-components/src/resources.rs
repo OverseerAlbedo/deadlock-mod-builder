@@ -223,7 +223,8 @@ fn ability_ambient_seeds(archive: &Vpk, original_model: &str) -> BTreeSet<String
     }
 }
 /// The game's definitions of `archive`, read once and kept until the archive
-/// changes; `None` when they cannot be read.
+/// changes; `None` when they cannot be read. What was made while some of the
+/// game's files could not be read is not kept.
 fn definitions(archive: &Vpk) -> Option<std::sync::Arc<crate::effect_catalog::Definitions>> {
     use std::sync::{Arc, Mutex};
     type Kept = Option<(String, Option<Arc<crate::effect_catalog::Definitions>>)>;
@@ -232,8 +233,11 @@ fn definitions(archive: &Vpk) -> Option<std::sync::Arc<crate::effect_catalog::De
     if let Some((_, defs)) = KEPT.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|(k, _)| *k == key) {
         return defs.clone();
     }
+    let since = crate::unread::Since::now(Some(archive));
     let defs = crate::effect_catalog::Definitions::read(archive, &CancellationToken::new()).ok().flatten().map(Arc::new);
-    *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, defs.clone()));
+    if since.count(Some(archive)) == 0 {
+        *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, defs.clone()));
+    }
     defs
 }
 /// The particle files the hero's own bound abilities name that no other hero
@@ -661,7 +665,7 @@ pub fn discover(
         })();
         if let Err(error) = checked {
             cancel.check()?;
-            row.reason = error.to_string();
+            row.reason = crate::unread::note_of("{}", &error);
         }
         result.push(row);
     }
@@ -692,106 +696,114 @@ pub fn stage(
     }
     let allowed = catalog_paths(archive, model, kind, cancel)?;
     let lookup: BTreeMap<_, _> = allowed.iter().map(|(k, v)| (casefold(k), (k, v))).collect();
+    let row_kind = match kind {
+        ResourceKind::Effects => crate::row_names::EFFECT,
+        ResourceKind::Audio => crate::row_names::SOUND,
+    };
     let mut seen = BTreeSet::new();
     for item in selected {
         cancel.check()?;
         let requested = safety::relative_asset(item.target.as_deref().unwrap_or_default())?;
-        // The saved format's rules for a sound edit, again before anything is written.
-        item.check_sound_edit(kind.name()).map_err(fail)?;
-        item.check_made(kind.name()).map_err(fail)?;
-        let (target, association) = lookup.get(&casefold(&requested)).ok_or_else(|| {
-            fail(format!(
-                "Select a discovered {} target for the current hero: {requested}",
-                kind.name()
-            ))
-        })?;
-        if !seen.insert(*target) {
-            return Err(fail(
-                "Multiple replacements select the same character asset.",
-            ));
-        }
-        if association.shared && !item.allow_shared.unwrap_or(false) {
-            return Err(fail(format!(
-                "This linked asset may also affect other heroes. Enable the shared-asset choice explicitly: {target}"
-            )));
-        }
-        let source = Path::new(item.source.as_deref().unwrap_or_default());
-        let original = read(archive, target)?;
-        if item.original_sha256.as_ref().is_some_and(|h| !h.is_empty() && *h != sha(&original)) {
-            return Err(fail("This game asset changed since selection. Reload character assets before building."));
-        }
-        if kind == ResourceKind::Audio && item.silenced() {
-            let silent = audio::silent_audio(&original, cancel)?;
-            let verification = verify(kind, &original, &silent.resource)?;
-            safety::atomic_write(&safety::inside(game, target)?, &silent.resource)?;
+        let mut one = || -> Result<()> {
+            // The saved format's rules for a sound edit, again before anything is written.
+            item.check_sound_edit(kind.name()).map_err(fail)?;
+            item.check_made(kind.name()).map_err(fail)?;
+            let (target, association) = lookup.get(&casefold(&requested)).ok_or_else(|| {
+                fail(match kind {
+                    ResourceKind::Effects => format!("Select a discovered effects target for the current hero: {requested}"),
+                    ResourceKind::Audio => format!("Select a discovered audio target for the current hero: {requested}"),
+                })
+            })?;
+            if !seen.insert(*target) {
+                return Err(fail(
+                    "Multiple replacements select the same character asset.",
+                ));
+            }
+            if association.shared && !item.allow_shared.unwrap_or(false) {
+                return Err(fail(format!(
+                    "This linked asset may also affect other heroes. Enable the shared-asset choice explicitly: {target}"
+                )));
+            }
+            let source = Path::new(item.source.as_deref().unwrap_or_default());
+            let original = read(archive, target)?;
+            if item.original_sha256.as_ref().is_some_and(|h| !h.is_empty() && *h != sha(&original)) {
+                return Err(fail("This game asset changed since selection (a game update). Open Extras, click Reload assets, then click Keep my replacement, or remove it."));
+            }
+            if kind == ResourceKind::Audio && item.silenced() {
+                let silent = audio::silent_audio(&original, cancel)?;
+                let verification = verify(kind, &original, &silent.resource)?;
+                safety::atomic_write(&safety::inside(game, target)?, &silent.resource)?;
+                receipt.entries.push(ResourceEntry {
+                    target: (*target).clone(),
+                    source: PathBuf::new(),
+                    source_sha256: String::new(),
+                    original_sha256: sha(&original),
+                    output_sha256: sha(&silent.resource),
+                    method: "silence".into(),
+                    association: (*association).clone(),
+                    allow_shared: item.allow_shared.unwrap_or(false),
+                    verification,
+                    volume_percent: Some(item.volume_percent.unwrap_or(100)),
+                    audio_fit: Some(item.audio_fit.clone().unwrap_or_else(|| "exact".into())),
+                    audio_edit: Some(silent.report),
+                    silenced: true,
+                    sound_edit: None,
+                });
+                return Ok(());
+            }
+            let extension = source
+                .extension()
+                .and_then(|x| x.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let mut audio_edit = None;
+            // A sound edit takes its own path, streaming its file (a song can be far
+            // more than 128 MiB of audio); a row without one reads and encodes as before.
+            let sound_edit = if kind == ResourceKind::Audio {item.sound_edit()} else {None};
+            let (raw, edited_file) = match &sound_edit {
+                Some(edit) => (Vec::new(), Some(audio::prepare_edited_file(&original, source, &extension, item.volume_percent.unwrap_or(100), edit, cancel)?)),
+                None => (read_file(source)?, None),
+            };
+            let mut source_sha = None;
+            let (output, method) = if let Some((digest, edited)) = edited_file {
+                source_sha = Some(digest);
+                audio_edit = Some(edited.report);
+                (edited.resource, "pcm_samples")
+            } else if kind == ResourceKind::Audio {
+                let edited = audio::prepare_audio(&original, &raw, &extension,
+                    item.volume_percent.unwrap_or(100), item.audio_fit.as_deref().unwrap_or("exact"), cancel)?;
+                audio_edit = Some(edited.report);
+                (edited.resource, if extension == "vsnd_c" {"compiled_resource"} else {"pcm_samples"})
+            } else if format!(".{extension}") == kind.suffix() {
+                (raw.clone(), "compiled_resource")
+            } else {
+                return Err(fail(if kind == ResourceKind::Audio {
+                    "Choose PCM .wav or authored .vsnd_c."
+                } else {
+                    "Choose authored .vpcf_c. Uncompiled descriptors require a verified native authoring workflow."
+                }));
+            };
+            let verification = verify(kind, &original, &output)?;
+            safety::atomic_write(&safety::inside(game, target)?, &output)?;
             receipt.entries.push(ResourceEntry {
                 target: (*target).clone(),
-                source: PathBuf::new(),
-                source_sha256: String::new(),
+                source: safety::resolve_path(source)?,
+                source_sha256: source_sha.unwrap_or_else(|| sha(&raw)),
                 original_sha256: sha(&original),
-                output_sha256: sha(&silent.resource),
-                method: "silence".into(),
+                output_sha256: sha(&output),
+                method: method.into(),
                 association: (*association).clone(),
                 allow_shared: item.allow_shared.unwrap_or(false),
                 verification,
-                volume_percent: Some(item.volume_percent.unwrap_or(100)),
-                audio_fit: Some(item.audio_fit.clone().unwrap_or_else(|| "exact".into())),
-                audio_edit: Some(silent.report),
-                silenced: true,
-                sound_edit: None,
+                volume_percent: (kind == ResourceKind::Audio).then_some(item.volume_percent.unwrap_or(100)),
+                audio_fit: (kind == ResourceKind::Audio).then(|| item.audio_fit.clone().unwrap_or_else(|| "exact".into())),
+                audio_edit,
+                silenced: false,
+                sound_edit,
             });
-            continue;
-        }
-        let extension = source
-            .extension()
-            .and_then(|x| x.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        let mut audio_edit = None;
-        // A sound edit takes its own path, streaming its file (a song can be far
-        // more than 128 MiB of audio); a row without one reads and encodes as before.
-        let sound_edit = if kind == ResourceKind::Audio {item.sound_edit()} else {None};
-        let (raw, edited_file) = match &sound_edit {
-            Some(edit) => (Vec::new(), Some(audio::prepare_edited_file(&original, source, &extension, item.volume_percent.unwrap_or(100), edit, cancel)?)),
-            None => (read_file(source)?, None),
+            Ok(())
         };
-        let mut source_sha = None;
-        let (output, method) = if let Some((digest, edited)) = edited_file {
-            source_sha = Some(digest);
-            audio_edit = Some(edited.report);
-            (edited.resource, "pcm_samples")
-        } else if kind == ResourceKind::Audio {
-            let edited = audio::prepare_audio(&original, &raw, &extension,
-                item.volume_percent.unwrap_or(100), item.audio_fit.as_deref().unwrap_or("exact"), cancel)?;
-            audio_edit = Some(edited.report);
-            (edited.resource, if extension == "vsnd_c" {"compiled_resource"} else {"pcm_samples"})
-        } else if format!(".{extension}") == kind.suffix() {
-            (raw.clone(), "compiled_resource")
-        } else {
-            return Err(fail(if kind == ResourceKind::Audio {
-                "Choose PCM .wav or authored .vsnd_c."
-            } else {
-                "Choose authored .vpcf_c. Uncompiled descriptors require a verified native authoring workflow."
-            }));
-        };
-        let verification = verify(kind, &original, &output)?;
-        safety::atomic_write(&safety::inside(game, target)?, &output)?;
-        receipt.entries.push(ResourceEntry {
-            target: (*target).clone(),
-            source: safety::resolve_path(source)?,
-            source_sha256: source_sha.unwrap_or_else(|| sha(&raw)),
-            original_sha256: sha(&original),
-            output_sha256: sha(&output),
-            method: method.into(),
-            association: (*association).clone(),
-            allow_shared: item.allow_shared.unwrap_or(false),
-            verification,
-            volume_percent: (kind == ResourceKind::Audio).then_some(item.volume_percent.unwrap_or(100)),
-            audio_fit: (kind == ResourceKind::Audio).then(|| item.audio_fit.clone().unwrap_or_else(|| "exact".into())),
-            audio_edit,
-            silenced: false,
-            sound_edit,
-        });
+        one().map_err(|e| crate::row_names::of_row(row_kind, &requested, e))?;
     }
     Ok(receipt)
 }

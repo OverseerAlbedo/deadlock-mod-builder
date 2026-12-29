@@ -1,0 +1,74 @@
+/* The viewer frame (src/studio/StudioViewer.tsx): the stage with the Show column inside its right
+   edge, the dock at its foot (tiles, scrubbers, a card). Theme tokens only. The frame is its own
+   size container (studio-viewer), so it narrows the same way on every page. Selectors start at
+   .studio-viewer / .studio-dock so a page's own button and input rules never reach them. */
+.studio-viewer { container: studio-viewer / inline-size; display: flex; flex-direction: column; min-width: 0; }
+.studio-viewer-mid { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; border-bottom: 1px solid var(--border-subtle); }
+.studio-viewer-mid.with-show { grid-template-columns: minmax(0, 1fr) 190px; }
+.studio-viewer-stage { position: relative; min-width: 0; }
+.studio-viewer-show { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 12px; border-left: 1px solid var(--border-subtle); background: var(--surface-secondary); }
+.studio-viewer-show-list { display: grid; gap: 6px; }
+.studio-viewer-label { font-size: 10.5px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--secondary); }
+.studio-viewer .studio-viewer-show .checkbox-line { min-height: 30px; margin: 0; padding: 3px 4px; gap: 8px; border: 0; background: none; font-size: 12.5px; color: var(--text); }
+.studio-viewer .studio-viewer-show .checkbox-line:has(input:checked) { background: none; color: var(--text); }
+.studio-viewer .studio-viewer-show input[type=checkbox] { width: 16px; height: 16px; min-height: 0; }
+.studio-viewer .studio-viewer-show button { width: 100%; min-height: 32px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; }
+.studio-viewer .studio-viewer-show button:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); }
+.studio-viewer-legend { display: grid; gap: 6px; margin: 0; padding: 12px 0 0; border-top: 1px solid var(--border-subtle); list-style: none; font-size: 12px; color: var(--secondary); }
+.studio-viewer-legend li { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.studio-viewer-legend i { flex: none; width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 1px var(--border); transform: translateY(1px); }
+.studio-viewer-hint { display: grid; gap: 2px; margin: auto 0 0; font-size: 11.5px; line-height: 1.5; color: var(--secondary); max-width: none; }
+
+/* The dock: one card at the view's foot; the tiles and scrubbers, a card at its right. */
+.studio-dock { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+.studio-dock.with-aside { grid-template-columns: minmax(0, 1fr) 236px; }
+.studio-dock-main { display: grid; gap: 10px; min-width: 0; padding: 12px 14px 13px; }
+.studio-dock-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.studio-dock-head strong { font-size: 13px; }
+.studio-dock-status { min-width: 0; color: var(--secondary); font-size: 12px; overflow-wrap: anywhere; }
+.studio-dock-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 6px; min-width: 0; }
+.studio-dock .studio-dock-tiles button.studio-dock-tile { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; min-width: 0; min-height: 0; margin: 0; padding: 7px 4px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-secondary); color: var(--secondary); font-size: 12px; font-weight: 500; line-height: 1.25; white-space: normal; }
+.studio-dock .studio-dock-tiles button.studio-dock-tile:hover:not(:disabled):not([aria-checked=true]) { border-color: var(--accent-soft-border); background: var(--surface-secondary); color: var(--text); }
+.studio-dock .studio-dock-tiles button.studio-dock-tile[aria-checked=true] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.studio-dock .studio-dock-tiles button.studio-dock-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.studio-dock-tile > span { max-width: 100%; overflow-wrap: anywhere; }
+.studio-dock-tile[aria-checked=true] svg { color: var(--accent); }
+.studio-dock-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px 14px 13px; border-left: 1px solid var(--border); border-radius: 0 14px 14px 0; background: var(--surface-secondary); font-size: 12.5px; }
+.studio-dock-card > strong { font-size: 13px; }
+.studio-dock-card p { margin: 0; }
+.studio-dock .studio-dock-card button { width: 100%; min-height: 32px; margin: 0; padding: 4px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; }
+.studio-dock .studio-dock-card button:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); }
+
+/* The scrubber: tenths marked on the track, 0 marked where it lies inside, the value filled from 0. */
+.studio-scrub { display: grid; gap: 4px; min-width: 0; }
+.studio-scrub-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: .4px; color: var(--secondary); }
+.studio-scrub-top output { padding: 0 7px; border: 1px solid var(--accent-soft-border); border-radius: 6px; background: var(--accent-soft); color: var(--accent-strong); font-size: 12px; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.studio-scrub-bar { position: relative; display: block; height: 24px; border: 1px solid var(--border-subtle); border-radius: 8px; background: repeating-linear-gradient(90deg, var(--border-subtle) 0 1px, transparent 1px 10%), var(--surface-secondary); }
+/* The fill and the 0 mark sit on the thumb's travel (the 14 px thumb's centre runs from 7 px to the width less 7 px). */
+.studio-scrub-fill { position: absolute; top: 50%; left: calc(7px + var(--fill-start, 0) * (100% - 14px)); width: calc(var(--fill-width, 0) * (100% - 14px)); height: 10px; transform: translateY(-50%); background: var(--accent-soft-border); pointer-events: none; }
+.studio-scrub-zero { position: absolute; top: 50%; left: calc(6px + var(--zero-at, 0) * (100% - 14px)); width: 2px; height: 14px; transform: translateY(-50%); background: var(--secondary); pointer-events: none; }
+.studio-scrub .studio-scrub-bar input[type=range] { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; background: transparent; appearance: none; cursor: ew-resize; }
+.studio-scrub-bar input[type=range]::-webkit-slider-runnable-track { height: 100%; background: transparent; }
+.studio-scrub-bar input[type=range]::-webkit-slider-thumb { appearance: none; width: 14px; height: 26px; margin-top: -2px; border: 2px solid var(--surface); border-radius: 5px; background: var(--accent-strong); box-shadow: 0 2px 6px rgb(0 0 0 / .35); }
+.studio-scrub-bar input[type=range]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.studio-scrub-bar input[type=range]:disabled { cursor: default; opacity: .6; }
+.studio-scrub-ends { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--secondary); font-variant-numeric: tabular-nums; }
+
+/* A narrow view: the card under the main part, three tiles a row, the Show column under the stage. */
+@container studio-viewer (max-width: 760px) {
+  .studio-dock.with-aside { grid-template-columns: minmax(0, 1fr); }
+  .studio-dock-card { border-left: 0; border-top: 1px solid var(--border); border-radius: 0 0 14px 14px; }
+}
+@container studio-viewer (max-width: 560px) {
+  .studio-dock-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .studio-viewer-mid.with-show { grid-template-columns: minmax(0, 1fr); }
+  .studio-viewer-show { flex-direction: row; flex-wrap: wrap; border-left: 0; border-top: 1px solid var(--border-subtle); }
+  .studio-viewer-show-list { flex: 1 1 100%; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  .studio-viewer-label { grid-column: 1 / -1; }
+  .studio-viewer-legend { flex: 1 1 100%; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .studio-viewer-hint { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+}
+.studio-view .studio-viewer > .studio-dock { margin: 10px 12px 12px; }
+/* A tile's second line (DockTile detail). */
+.studio-dock-tile-detail { max-width: 100%; font-size: 10.5px; font-weight: 500; color: var(--secondary); overflow-wrap: anywhere; }
+.studio-dock-tile[aria-checked=true] .studio-dock-tile-detail { color: var(--accent-strong); }

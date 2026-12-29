@@ -12,7 +12,7 @@ If a word is new to you, look it up in the [glossary](glossary.md).
 
 1. [What you need and the first start](what-you-need.md): the tools, installing the app and the New-user setup.
 2. [Settings: Folders and tools](folders-and-tools.md): tell the app where the tools are, then **Test my setup**.
-3. [The app window](the-app-window.md): the sidebar, the top bar, Simple and Expert, Notifications and Logs.
+3. [The app window](the-app-window.md): the sidebar, the top bar, the parts of a page, Explanations, Simple and Expert, Notifications and Logs.
 4. [Projects](projects.md): new, open and save, Undo and Redo, and a copy for another hero.
 
 ## Make your mod: the six steps

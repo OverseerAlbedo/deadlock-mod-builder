@@ -163,29 +163,38 @@ pub fn prune(place: &Place, record: &MapRecord) {
 
 /// The game's sheets as the package's directory gives them: texture → (CRC32
 /// as 8 hex digits, file size). Read once per write or check.
-pub struct GameSheets(BTreeMap<String, (String, u64)>);
+pub struct GameSheets {
+    sheets: BTreeMap<String, (String, u64)>,
+    /// The package is there and could not be opened: which sheets the game has is not known.
+    unread: bool,
+}
 impl GameSheets {
-    /// From the game's `pak01_dir.vpk` (empty when it cannot be opened: every sheet is then locked).
+    /// From the game's `pak01_dir.vpk` (empty when there is none: every sheet is then locked).
     pub fn read(archive: &Path, catalog: &Catalog) -> Self {
-        let Ok(vpk) = deadlock_vpk::Vpk::open(archive) else { return Self(BTreeMap::new()) };
-        Self(
-            catalog
-                .sheets
-                .iter()
-                .filter_map(|s| vpk.entries.get(&casefold(&s.texture)).map(|e| (casefold(&s.texture), (format!("{:08x}", e.crc), e.preload.len() as u64 + u64::from(e.length)))))
-                .collect(),
-        )
+        match deadlock_vpk::Vpk::open(archive) {
+            Ok(vpk) => Self::of(&vpk, catalog),
+            Err(error) => Self { sheets: BTreeMap::new(), unread: deadlock_components::unread::held(&error) },
+        }
+    }
+    /// From the opened package.
+    pub fn of(vpk: &deadlock_vpk::Vpk, catalog: &Catalog) -> Self {
+        let sheets = catalog
+            .sheets
+            .iter()
+            .filter_map(|s| vpk.entries.get(&casefold(&s.texture)).map(|e| (casefold(&s.texture), (format!("{:08x}", e.crc), e.preload.len() as u64 + u64::from(e.length)))))
+            .collect();
+        Self { sheets, unread: false }
     }
     fn crc(&self, texture: &str) -> Option<&str> {
-        self.0.get(&casefold(texture)).map(|(crc, _)| crc.as_str())
+        self.sheets.get(&casefold(texture)).map(|(crc, _)| crc.as_str())
     }
     /// The game's file size of a sheet.
     pub fn size(&self, texture: &str) -> Option<u64> {
-        self.0.get(&casefold(texture)).map(|(_, size)| *size)
+        self.sheets.get(&casefold(texture)).map(|(_, size)| *size)
     }
     /// Whether the game's sheet is the one the list describes.
     pub fn ready(&self, sheet: &map_pictures::Sheet) -> bool {
-        self.crc(&sheet.texture).is_some_and(|crc| crc.eq_ignore_ascii_case(&sheet.crc32))
+        self.crc(&sheet.texture).is_some_and(|crc| sheet.is_known(crc))
     }
 }
 
@@ -278,8 +287,15 @@ pub fn with_painter<T>(service: &ComponentService<'_>, work: impl FnOnce(&mut Pa
         return Err(CoreError::Integrity(map_pictures::MAP_NO_GAME.into()));
     }
     let catalog = map_pictures::catalog();
-    let game = GameSheets::read(pak, catalog);
-    let archive = deadlock_vpk::Vpk::open(pak).map_err(|e| CoreError::Integrity(format!("{}: {e}", map_pictures::MAP_NO_GAME)))?;
+    // The list of sheets and their contents come from one opening of the package.
+    let archive = deadlock_vpk::Vpk::open(pak).map_err(|e| {
+        if deadlock_components::unread::held(&e) {
+            (service.log)(&format!("Map pictures: {e}"));
+            return CoreError::Integrity(deadlock_components::unread::UNREAD.into());
+        }
+        deadlock_components::unread::game_archive(pak, e)
+    })?;
+    let game = GameSheets::of(&archive, catalog);
     let toolset = deadlock_tools::toolchain::select(service.settings, true).ok();
     if toolset.is_none() {
         (service.log)("Map pictures: no picture compiler; changed sheets are stored uncompressed.");
@@ -320,6 +336,9 @@ pub struct Painted {
 fn write_file(place: &Place, record: &MapRecord, painter: &mut Painter<'_>, cancel: &CancellationToken) -> (Option<String>, Painted) {
     let mut painted = Painted::default();
     let winners = merge(record);
+    if painter.game.unread && !winners.is_empty() {
+        return (Some(format!("{NOT_APPLIED}: {}. {LEFT_AS_IS_SENTENCE}", deadlock_components::unread::UNREAD)), painted);
+    }
     let kept = kept_state(place);
     let current = map_package::current(&place.addons);
     let name_of = |id: &str| record.projects.get(id).map_or_else(|| id.to_owned(), |p| p.name.clone());
@@ -535,7 +554,7 @@ pub fn apply_project(place: &Place, project: &Project, project_file: Option<&Pat
     };
     for row in &rows {
         let Some((map_row, raw)) = read_row(row) else {
-            return (Some(format!("{NOT_APPLIED}: {SOURCE_UNREADABLE}: {} ({}).", row.source.as_deref().unwrap_or_default(), row.picture)), Painted::default());
+            return (Some(format!("{NOT_APPLIED}: {SOURCE_UNREADABLE}: {} ({}).", deadlock_core::safety::plain_path(Path::new(row.source.as_deref().unwrap_or_default())).display(), row.picture)), Painted::default());
         };
         if !again.contains(&map_row.picture) && earlier.taken_back.iter().any(|t| t.same(&map_row)) {
             entry.taken_back.push(map_row);
@@ -731,6 +750,9 @@ pub struct NamedProject {
 pub enum Reason {
     /// The game changed a sheet the file holds: the file hides the game's new pictures there.
     GameUpdated { sheets: Vec<String> },
+    /// The game changed a sheet of applied pictures, and the list knows the sheet as it is now: the
+    /// next write paints them on it. The file holds the sheet as it was, or was written without it.
+    SheetsReady { sheets: Vec<String> },
     ModRemoved { mods: Vec<NamedProject> },
     MissingOrChanged,
     InstallStopped { mods: Vec<NamedProject> },
@@ -800,9 +822,16 @@ pub fn check(place: &Place, found: &dyn Fn(&str, Option<&str>) -> bool, catalog:
     }
     let kept_sheets = kept.as_ref().map(|k| k.sheets.clone()).unwrap_or_default();
     let mut reasons = vec![];
+    let mut ready_again: BTreeSet<String> = BTreeSet::new();
     let recorded = kept.as_ref().and_then(|k| k.path.clone());
+    if game.unread && (recorded.is_some() || counts.pictures > 0) {
+        return unknown(format!("{}. {LEFT_AS_IS_SENTENCE}", deadlock_components::unread::UNREAD));
+    }
     if let Some(path) = &recorded {
         let changed: Vec<String> = kept_sheets.iter().filter(|s| game.crc(&s.texture).is_none_or(|now| !now.eq_ignore_ascii_case(&s.crc32))).map(|s| s.texture.clone()).collect();
+        let known = |texture: &String| catalog.sheets.iter().any(|s| casefold(&s.texture) == casefold(texture) && game.ready(s));
+        let (known, changed): (Vec<String>, Vec<String>) = changed.into_iter().partition(known);
+        ready_again.extend(known);
         if !changed.is_empty() {
             reasons.push(Reason::GameUpdated { sheets: changed });
         }
@@ -823,6 +852,17 @@ pub fn check(place: &Place, found: &dyn Fn(&str, Option<&str>) -> bool, catalog:
         let ids: BTreeSet<&str> = winners.iter().map(|w| w.project.as_str()).collect();
         ids.into_iter().map(|id| NamedProject { project: id.to_owned(), name: record.projects.get(id).map_or_else(|| id.to_owned(), |p| p.name.clone()) }).collect::<Vec<_>>()
     };
+    // Written without its sheet, which was locked then: a write paints it now, if its picture is still stored.
+    for winner in merged.iter().filter(|(k, _)| kept_winners.contains_key(*k)).map(|(_, w)| w) {
+        let Some((sheet, _)) = map_pictures::find(catalog, &winner.picture) else { continue };
+        let row = record.projects.get(&winner.project).and_then(|p| p.rows.iter().find(|r| r.picture == winner.picture && r.sha256 == winner.sha256));
+        if !kept_sheets.iter().any(|k| casefold(&k.texture) == casefold(&sheet.texture)) && row.is_some_and(|r| stored(place, r).is_file()) {
+            ready_again.insert(sheet.texture.clone());
+        }
+    }
+    if !ready_again.is_empty() {
+        reasons.push(Reason::SheetsReady { sheets: ready_again.into_iter().collect() });
+    }
     let gone: Vec<&Winner> = kept_winners.iter().filter(|(k, _)| !merged.contains_key(*k)).map(|(_, w)| w).collect();
     let added: Vec<&Winner> = merged.iter().filter(|(k, _)| !kept_winners.contains_key(*k)).map(|(_, w)| w).collect();
     if !gone.is_empty() {

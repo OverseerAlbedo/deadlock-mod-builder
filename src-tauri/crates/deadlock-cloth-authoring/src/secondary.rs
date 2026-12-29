@@ -178,6 +178,12 @@ pub struct Setup {
     /// Never serialized: the setup's JSON is hashed for build freshness.
     #[serde(skip)]
     pub left_out_missing: Vec<(String, String)>,
+    /// Bones inside a part that sit on the joint above them and are carried by
+    /// it (part and bone, `Reviewed::without_length`); Analyze notes them
+    /// (`carried_note`). Never serialized: the setup's JSON is hashed for
+    /// build freshness.
+    #[serde(skip)]
+    pub carried_without_length: Vec<(String, String)>,
 }
 impl Setup {
     /// The groups the cloth solver moves: every group except the parts set to
@@ -258,11 +264,12 @@ pub(crate) fn no_length(places: impl IntoIterator<Item = [f64; 3]>, scaled: bool
 }
 /// The message for a joint that sits on its parent with other joints below it
 /// (`group` is the moving part's root as Prepare model names it; the bones are
-/// named as in the user's model, without the kept bones' prefix). A bone
-/// without length at the end of a chain is no fault: its parent carries it
-/// (`reviewed_groups_with`).
+/// named as the Moving parts list names them, `as_in_model`). The groups
+/// Analyze makes never hold such a joint: the joint above it carries it
+/// (`reviewed_groups_leaving`), so this is a backstop for groups handed to
+/// `generate` and for a bone whose place cannot be measured.
 pub fn joint_without_length(group: &str, bone: &str, parent: &str) -> String {
-    format!("The moving part {group} has a joint without length: the bone {} sits exactly on its parent {} and has other bones below it.", shown(bone), shown(parent))
+    format!("The moving part {group} has a joint without length: the bone {} sits exactly on its parent {} and has other bones below it.", as_in_model(bone), as_in_model(parent))
 }
 /// Every joint without length of the model in one message (`faults`: the
 /// moving part's root, the bone, its parent), so one look at the model finds
@@ -271,7 +278,7 @@ pub fn joints_without_length(faults: &[(String, String, String)]) -> String {
     if let [(group, bone, parent)] = faults {
         return joint_without_length(group, bone, parent);
     }
-    let each: Vec<String> = faults.iter().map(|(group, bone, parent)| format!("{} on {} (moving part {group})", shown(bone), shown(parent))).collect();
+    let each: Vec<String> = faults.iter().map(|(group, bone, parent)| format!("{} on {} (moving part {group})", as_in_model(bone), as_in_model(parent))).collect();
     format!("{} bones are joints without length: each sits exactly on its parent and has other bones below it. They are {}.{}", faults.len(), listed(&each), all_of(&each))
 }
 /// A bone as the user's model names it: without the prefix kept bones carry
@@ -414,7 +421,9 @@ pub fn reviewed_groups_with(d: &Dmx, roots: &[String], source: &SourceBinding, t
 /// the joints below it hang from that joint (`Group::joint_parent`). A part's
 /// first bone is never left out. Also returns each left-out bone that is not in
 /// its part (part and bone), for example after the model was prepared again:
-/// it is ignored and Analyze notes it (`left_out_bones_note`).
+/// it is ignored and Analyze notes it (`left_out_bones_note`). A bone with joints
+/// below it that sits on the joint above it is left out by itself, with a note
+/// (`Reviewed::without_length`, `carried_note`).
 pub fn reviewed_groups_leaving(d: &Dmx, roots: &[String], source: &SourceBinding, twins: &BTreeSet<String>, left_out: &BTreeMap<String, Vec<String>>) -> Result<Reviewed> {
     reviewed_groups_under(d, roots, source, twins, left_out, crate::cloth_switches::switches())
 }
@@ -468,6 +477,7 @@ fn reviewed_groups_under(d: &Dmx, roots: &[String], source: &SourceBinding, twin
     let mut groups = vec![];
     let mut not_in_part = vec![];
     let mut left = BTreeMap::new();
+    let mut without_length = vec![];
     for source_root in roots {
         // A root the compiler would have merged with another bone carries a suffix
         // (deadlock_preparation::secondary_bones::exported_names).
@@ -524,6 +534,26 @@ fn reviewed_groups_under(d: &Dmx, roots: &[String], source: &SourceBinding, twin
                 None => not_in_part.push((source_root.clone(), bone.clone())),
             }
         }
+        // A bone with no length to the joint above it (its parent, or past bones
+        // left out, the nearest joint above, as `Group::joint_parent` finds it)
+        // that still has joints below it has nothing to swing on either: it is
+        // carried as a left-out bone is, and Analyze says so (`carried_note`).
+        // Parent first, so a second such bone below it is measured from the
+        // joint that carries the first.
+        for &at in &order {
+            if at == root || carried.contains(&at) {
+                continue;
+            }
+            let mut above = sk.parents[at] as usize;
+            while carried.contains(&above) {
+                above = sk.parents[above] as usize;
+            }
+            if norm(sub(point(at), point(above))) <= no_length {
+                carried.insert(at);
+                left.insert(sk.names[at].clone(), source_root.clone());
+                without_length.push((source_root.clone(), sk.names[at].clone()));
+            }
+        }
         // The mesh skinned to a carried bone moves with the joint that carries it.
         let mut holders = BTreeSet::new();
         for &at in &order {
@@ -577,7 +607,7 @@ fn reviewed_groups_under(d: &Dmx, roots: &[String], source: &SourceBinding, twin
     // The last line of defence behind Prepare model's review, with its message
     // (the anchors here are the hero bones the review names).
     if let Some(problem) = too_many_groups(&groups) { return Err(invalid(problem)); }
-    Ok(Reviewed { groups, not_in_part, left_out: left })
+    Ok(Reviewed { groups, not_in_part, left_out: left, without_length })
 }
 /// What [`reviewed_groups_leaving`] found.
 #[derive(Debug, Clone, PartialEq)]
@@ -585,8 +615,23 @@ pub struct Reviewed {
     pub groups: Vec<Group>,
     /// Left-out bones the part does not have (part and bone).
     pub not_in_part: Vec<(String, String)>,
-    /// Each bone left out (its name in the prepared model) and its part's root.
+    /// Each bone left out (its name in the prepared model) and its part's root,
+    /// the bones carried for having no length among them.
     pub left_out: BTreeMap<String, String>,
+    /// The bones inside a part, with joints below them, that sit on the joint
+    /// above them and are carried by it (part root and the bone's name in the
+    /// prepared model), in the order the parts were walked.
+    pub without_length: Vec<(String, String)>,
+}
+/// The Analyze note for the bones carried for having no length
+/// (`Reviewed::without_length`: part and bone; each bone named as the Moving
+/// parts list names it, `as_in_model`).
+pub fn carried_note(carried: &[(String, String)]) -> String {
+    if let [(part, bone)] = carried {
+        return format!("Automatic motion: the bone {} of the moving part {part} has no length, so it moves with the bone above it.", as_in_model(bone));
+    }
+    let each: Vec<String> = carried.iter().map(|(part, bone)| format!("{} ({part})", as_in_model(bone))).collect();
+    format!("Automatic motion: {} bones have no length, so each moves with the bone above it: {}.", carried.len(), each.join(", "))
 }
 /// The Analyze note for the left-out bones `reviewed_groups_leaving` did not
 /// find in their parts (part and bone).
@@ -822,7 +867,9 @@ pub fn setup_held(
             }
         }
     }
-    let mut parts=crate::parts::analyze_with(d,&reviewed.groups,&part_choices,first,cancel)?;
+    // The shoulder pieces are made still below, after Breast motion has held
+    // the breasts still (`parts::analyze_unstilled`).
+    let (mut parts,mut pieces)=crate::parts::analyze_unstilled(d,&reviewed.groups,&part_choices,cancel)?;
     // Recognize the complete accepted rig, never a partial name match. Rebind
     // its existing proxy for proportion changes using the existing strict fit.
     // (Only in builds that carry the reference data; see reference_assets.rs.)
@@ -861,6 +908,7 @@ pub fn setup_held(
     }
     if let Some(off)=off.filter(|_|reuse && first!=REFERENCE_SWITCHES) {
         parts=crate::parts::analyze_with(d,&off.groups,&part_choices,REFERENCE_SWITCHES,cancel)?;
+        pieces=vec![false;parts.len()];
         reviewed=off;
     }
     // Breast motion off or unset: nothing typed Breast moves (automatic motion
@@ -868,8 +916,13 @@ pub fn setup_held(
     if !reference_preset && !reuse {
         crate::parts::still_breasts(&mut parts, opts.get("breast_motion").and_then(|v| v.as_bool()), &held);
     }
+    // Then the stiff pieces standing out from a shoulder (`cloth_switches`
+    // shoulder_still), so that its rule never to leave nothing moving counts
+    // the breasts held still as well. Reusing the reference, its parts made
+    // with every switch off have none.
+    crate::parts::still_shoulder_pieces(&mut parts, first, |i| pieces[i]);
     let on=switches_for(reference_preset || reuse);
-    let Reviewed { groups, not_in_part: left_out_missing, left_out: left_bones } = reviewed;
+    let Reviewed { groups, not_in_part: left_out_missing, left_out: left_bones, without_length: carried_without_length } = reviewed;
     let effective=if reuse {REFERENCE_PRESET}else{preset};
     // Flat sheets the preparation re-hung (its report's plan) come first; a
     // part typed Sheet without one moves as cloth.
@@ -1157,6 +1210,7 @@ pub fn setup_held(
         preview_points,
         travel_before_body,
         left_out_missing,
+        carried_without_length,
     }))
 }
 fn frame(
@@ -1466,20 +1520,32 @@ fn ring_travel(group:&Group,part:&crate::parts::Part,lookup:&BTreeMap<&str,usize
 /// pose: two unnamed streamers hung on a model's forearms stood out from the
 /// arm and barely swung, as did coat panels hung from a chest and long scarves
 /// hung from the upper arms.
-pub(crate) fn hanging_reach(group:&Group,part:&crate::parts::Part,state:&transforms::BindState,lookup:&BTreeMap<&str,usize>)->Option<f64> {
-    let (reach,below,torso)=hang_measure(group,part,state,lookup)?;
+pub(crate) fn hanging_reach(group:&Group,part:&crate::parts::Part,sk:&deadlock_skeleton::Skeleton,state:&transforms::BindState,lookup:&BTreeMap<&str,usize>)->Option<f64> {
+    let (reach,below,torso)=hang_measure(group,part,sk,state,lookup)?;
     (reach>=crate::parts::STRIP_REACH*torso&&below>=deadlock_preparation::wider_detection::LIMB_HANG_SHARE*reach).then_some(reach)
+}
+/// The places of the hero's head and pelvis on the skeleton `sk` (`lookup`:
+/// its bones by name), found as the arms are (`hero_bones::HeroBones`: the
+/// plain name, else the body role, else the one bone behind one word), or
+/// `None` without either. The pelvis is the body role's, the bone Prepare
+/// model puts the model's hips on: on a hero with a second pelvis behind a
+/// word (Baba's `baba_pelvis`, under her bench) the plain one.
+pub(crate) fn head_and_pelvis(sk:&deadlock_skeleton::Skeleton,state:&transforms::BindState,lookup:&BTreeMap<&str,usize>)->Option<([f64;3],[f64;3])> {
+    let hero=deadlock_preparation::hero_bones::HeroBones::new(sk);
+    let at=|name:&str|->Option<[f64;3]> {let &i=lookup.get(hero.name(name)?)?;Some(std::array::from_fn(|r|state.world[i][r][3]))};
+    Some((at("head")?,at("pelvis")?))
 }
 /// A plain piece's reach, how far its lowest bone hangs below its root (both
 /// in inches, below along the model's up axis) and the torso length (head to
-/// pelvis), or `None` for any other piece or without a torso to measure by.
-fn hang_measure(group:&Group,part:&crate::parts::Part,state:&transforms::BindState,lookup:&BTreeMap<&str,usize>)->Option<(f64,f64,f64)> {
+/// pelvis, [`head_and_pelvis`]), or `None` for any other piece or without a
+/// torso to measure by.
+fn hang_measure(group:&Group,part:&crate::parts::Part,sk:&deadlock_skeleton::Skeleton,state:&transforms::BindState,lookup:&BTreeMap<&str,usize>)->Option<(f64,f64,f64)> {
     use crate::parts::Kind;
     let plain=part.kind==Kind::Cloth||(part.kind==Kind::Accessory&&crate::parts::typed_by_fallback(false,part.kind,&part.reason));
     if !plain||!part.strips.is_empty() {return None;}
     let pos=|i:usize|->[f64;3] {std::array::from_fn(|r|state.world[i][r][3])};
-    let (Some(&head),Some(&pelvis))=(lookup.get("head"),lookup.get("pelvis")) else {return None};
-    let spine=sub(pos(head),pos(pelvis));
+    let (head,pelvis)=head_and_pelvis(sk,state,lookup)?;
+    let spine=sub(head,pelvis);
     let torso=norm(spine);
     if torso<=1e-4 {return None;}
     let axis=(0..3).max_by(|&a,&b|spine[a].abs().total_cmp(&spine[b].abs())).unwrap_or(2);
@@ -1510,7 +1576,7 @@ pub(crate) const STRAIGHT_HANG_REACH: f64 = 0.25;
 /// every pose.
 pub(crate) fn hanging_straight(group:&Group,part:&crate::parts::Part,sk:&deadlock_skeleton::Skeleton,state:&transforms::BindState,lookup:&BTreeMap<&str,usize>)->Option<f64> {
     if !arm_anchor(&group.anchor,sk) {return None;}
-    let (reach,below,torso)=hang_measure(group,part,state,lookup)?;
+    let (reach,below,torso)=hang_measure(group,part,sk,state,lookup)?;
     (reach>=STRAIGHT_HANG_REACH*torso&&below>=STRAIGHT_HANG_SHARE*reach).then_some(reach)
 }
 /// With `cloth_switches` hanging_pieces: the reach of a piece that moves as a
@@ -1518,7 +1584,7 @@ pub(crate) fn hanging_straight(group:&Group,part:&crate::parts::Part,sk:&deadloc
 /// not a piece of a ring round a limb, `in_ring`), or one hung on an arm that
 /// hangs straight down ([`hanging_straight`], also in a ring).
 pub(crate) fn hanging_piece(group:&Group,part:&crate::parts::Part,sk:&deadlock_skeleton::Skeleton,state:&transforms::BindState,lookup:&BTreeMap<&str,usize>,in_ring:bool)->Option<f64> {
-    let long=if in_ring {None} else {hanging_reach(group,part,state,lookup)};
+    let long=if in_ring {None} else {hanging_reach(group,part,sk,state,lookup)};
     long.or_else(||hanging_straight(group,part,sk,state,lookup))
 }
 /// The hanging pieces ([`hanging_piece`]) among `groups` with their reach, by
@@ -1751,11 +1817,22 @@ pub(crate) const HANG_TORSO_DRAG: f64 = 0.2;
 /// With `cloth_switches` hanging_pieces: the least pose pull of a hanging
 /// piece on the torso, before its movement setting.
 pub(crate) const HANG_PULL_FLOOR: f64 = 0.1;
-/// A body attachment on the torso of the hero skeleton: the pelvis, a spine
-/// bone or a collarbone.
-pub(crate) fn torso_anchor(anchor: &str) -> bool {
-    let anchor = anchor.to_ascii_lowercase();
-    anchor == "pelvis" || anchor.starts_with("spine_") || anchor.starts_with("clavicle_")
+/// A body attachment on the torso of the hero skeleton `sk`: the pelvis, a
+/// spine bone or a collarbone. A hero whose torso bones carry other names
+/// (behind one word) is read by `hero_bones::HeroBones` (the pelvis of its body
+/// role, its spine bones, its collarbones); only a bone found there whose name
+/// differs from the plain one is added, so a copy behind a word beside the
+/// plain names (a second creature) is never a torso anchor.
+pub(crate) fn torso_anchor(anchor: &str, sk: &deadlock_skeleton::Skeleton) -> bool {
+    let plain = anchor.to_ascii_lowercase();
+    if plain == "pelvis" || plain.starts_with("spine_") || plain.starts_with("clavicle_") {
+        return true;
+    }
+    let hero = deadlock_preparation::hero_bones::HeroBones::new(sk);
+    hero.name("pelvis").is_some_and(|bone| bone != "pelvis" && anchor == bone)
+        || hero.spine().into_iter().map(|i| sk.names[i].as_str()).any(|bone| !bone.starts_with("spine_") && anchor == bone)
+        || ["clavicle_L", "clavicle_R"].into_iter().filter_map(|name| hero.name(name).filter(|bone| bone != &name))
+            .any(|bone| anchor == bone || anchor.starts_with(&format!("{bone}_")))
 }
 /// With `cloth_switches` split_pull: the position pull (the share of the way
 /// to its pose a point moves each step, the compiled vertex attraction) and the
@@ -1945,7 +2022,7 @@ fn hang_loose(group:&Group,sk:&deadlock_skeleton::Skeleton,state:&transforms::Bi
     use crate::secondary_auto::{arm_strip,body_capped_travel,parameters_with,streamer_drag_multiplier,LEVEL_TAIL_TRAVEL};
     let pos=|n:&str|->[f64;3] {std::array::from_fn(|r|state.world[lookup[n]][r][3])};
     let root=pos(&group.root);
-    let (on_arm,on_torso)=(arm_anchor(&group.anchor,sk),torso_anchor(&group.anchor));
+    let (on_arm,on_torso)=(arm_anchor(&group.anchor,sk),torso_anchor(&group.anchor,sk));
     let names:BTreeMap<usize,&str>=group.bones.iter().filter_map(|b|slots.get(b.as_str()).map(|&i|(i,b.as_str()))).collect();
     let stiff=choice==Some("stiff");
     let drag=if choice.is_none_or(|c|c=="automatic") {streamer_drag_multiplier(group.weighted_bones.len())} else {1.};
@@ -2046,8 +2123,7 @@ fn seamed_tail(group:&Group,sk:&deadlock_skeleton::Skeleton,state:&transforms::B
     if choice==Some("balanced") {return;}
     let seamed:BTreeSet<&str>=seams.iter().flatten().map(String::as_str).filter(|n|group.bones.iter().any(|b|b==n)).collect();
     if seamed.is_empty() {return;}
-    let pos=|n:&str|->Option<[f64;3]> {lookup.get(n).map(|&i|std::array::from_fn(|r|state.world[i][r][3]))};
-    let Some(torso)=pos("head").zip(pos("pelvis")).map(|(h,p)|norm(sub(h,p))) else {return};
+    let Some(torso)=head_and_pelvis(sk,state,lookup).map(|(h,p)|norm(sub(h,p))) else {return};
     let (joints,reach)=tail_joints(group,sk,state,lookup,&seamed);
     if reach<crate::parts::STRIP_REACH*torso {return;}
     let tail:BTreeMap<usize,f64>=joints.into_iter().filter_map(|(n,t)|slots.get(n.as_str()).map(|&i|(i,t))).collect();
@@ -2386,7 +2462,7 @@ mod hanging_tests {
     fn reach_of(kind: crate::parts::Kind, reason: &str, joints: &[[f64; 3]], head: bool) -> Option<f64> {
         let (sk, group) = rig("chest", [0., 0., 55.], joints, head);
         let state = transforms::bind_state(&sk).unwrap();
-        hanging_reach(&group, &part(kind, reason, &group), &state, &sk.indices())
+        hanging_reach(&group, &part(kind, reason, &group), &sk, &state, &sk.indices())
     }
     #[test]
     fn a_long_piece_that_hangs_is_found_and_short_level_or_named_ones_are_not() {
@@ -2413,7 +2489,7 @@ mod hanging_tests {
         let (sk, group) = rig("chest", [0., 0., 55.], &down, true);
         let mut striped = part(Kind::Cloth, "", &group);
         striped.strips.push(crate::parts::Strip { path: group.bones.clone(), branch: 0 });
-        assert_eq!(hanging_reach(&group, &striped, &transforms::bind_state(&sk).unwrap(), &sk.indices()), None);
+        assert_eq!(hanging_reach(&group, &striped, &sk, &transforms::bind_state(&sk).unwrap(), &sk.indices()), None);
     }
     /// The moving rows of a piece hung from `anchor` (16 in straight down),
     /// before and after `hang_loose` beside `body`, by bone, and the body-cap
@@ -2428,7 +2504,7 @@ mod hanging_tests {
         let mut maps = vec![];
         crate::secondary_auto::append_capped(&mut s, &group, &p, &lookup, &lookup, &sk, &state, choice, None, &mut maps, None, None, &mut BTreeMap::new(), &mut BTreeMap::new(), cloth_switches::switches()).unwrap();
         let before = maps.clone();
-        let reach = hanging_reach(&group, &p, &state, &lookup).unwrap();
+        let reach = hanging_reach(&group, &p, &sk, &state, &lookup).unwrap();
         let mut capped = BTreeMap::from([(lookup["piece3"], 2.)]);
         hang_loose(&group, &sk, &state, &lookup, &lookup, &s, &mut maps, 0, reach, 0.5, choice, body, &mut capped, &mut BTreeMap::new(), cloth_switches::switches()).unwrap();
         let rows = (0..maps.len()).filter(|&i| s.enabled[i]).map(|i| (sk.names[*s.influences[i].keys().next().unwrap()].clone(), before[i], maps[i])).collect();
@@ -2773,7 +2849,7 @@ mod hanging_tests {
             fixed_positions_not_on_dynamic_faces: 0, components: 1, degenerate_triangles_excluded: 0, overlay_followers: serde_json::Value::Null };
         let mut maps = vec![];
         crate::secondary_auto::append_capped(&mut s, &group, &p, &lookup, &lookup, &sk, &state, choice, None, &mut maps, None, None, &mut BTreeMap::new(), &mut BTreeMap::new(), cloth_switches::switches()).unwrap();
-        let reach = hanging_reach(&group, &p, &state, &lookup).unwrap();
+        let reach = hanging_reach(&group, &p, &sk, &state, &lookup).unwrap();
         let mut extras = BTreeMap::new();
         hang_loose(&group, &sk, &state, &lookup, &lookup, &s, &mut maps, 0, reach, 0.5, choice, None, &mut BTreeMap::new(), &mut extras, cloth_switches::switches()).unwrap();
         (0..maps.len()).filter(|&i| s.enabled[i]).map(|i| (sk.names[*s.influences[i].keys().next().unwrap()].clone(), maps[i], extras.get(&i).copied().unwrap_or_default())).collect()
@@ -2982,6 +3058,7 @@ mod hanging_tests {
         assert!(proxy_points(&off.proxy).iter().all(|p| p.3 == [0.; 3]));
         let panel_of = |bone: &str| on.groups.iter().find(|g| g.bones.iter().any(|b| b == bone) && kinds.iter().any(|(r, _)| *r == g.source_root));
         let points = proxy_points(&on.proxy);
+        let sk = surface::binds(&panels_model()).unwrap().skeleton;
         let mut built = 0;
         for (k, (place, bone, goal, extra)) in points.iter().enumerate() {
             if extra == &[0.; 3] {
@@ -2990,7 +3067,7 @@ mod hanging_tests {
             built += 1;
             let group = panel_of(bone).unwrap_or_else(|| panic!("{bone} is not a hanging panel's"));
             assert_ne!(bone, &group.root, "the root joint keeps its values");
-            assert!(torso_anchor(&group.anchor), "{}", group.anchor);
+            assert!(torso_anchor(&group.anchor, &sk), "{}", group.anchor);
             assert!(extra[0] > 0. && (extra[2] - HERO_FRICTION).abs() < 1e-6 && *goal < HERO_GOAL_CAP + 1e-6, "{bone} {extra:?}");
             // The radius never reaches into a capsule at rest.
             assert!(extra[1] <= HERO_RADIUS[HeroPiece::Torso as usize] + 1e-6, "{bone}");
@@ -3304,13 +3381,18 @@ mod no_length_tests {
         assert_eq!(on[0].bones, ["dmb_secondary_garment_root", "dmb_secondary_garment_mid"]);
         assert_eq!(on[0].weighted_bones, on[0].bones);
         generated(&d, &on, true).unwrap();
-        // Inside the chain: refused by name switched on, as a joint on its parent is.
+        // Inside the chain: a joint of its own switched off, carried by its parent
+        // switched on, as a joint on its parent is.
         let d = noisy("dmb_secondary_garment_mid");
+        let off = groups(&d, false);
+        assert_eq!(off[0].bones.len(), 3);
+        generated(&d, &off, false).unwrap();
         let on = groups(&d, true);
-        assert_eq!(on[0].bones.len(), 3, "a bone with a joint below it stays a joint");
-        let error = generated(&d, &on, true).unwrap_err().to_string();
+        assert_eq!(on[0].bones, ["dmb_secondary_garment_root", "dmb_secondary_garment_tip"]);
+        generated(&d, &on, true).unwrap();
+        // `generate` handed it as a joint refuses it by name switched on.
+        let error = generated(&d, &off, true).unwrap_err().to_string();
         assert!(error.contains(&joint_without_length("garment_root", "dmb_secondary_garment_mid", "dmb_secondary_garment_root")), "{error}");
-        assert!(!generated(&d, &on, false).is_err_and(|e| e.to_string().contains("joint without length")));
     }
 }
 #[cfg(test)]
@@ -3579,7 +3661,8 @@ fn generate_inner(d:&Dmx,groups:&[Group],profiles:&BTreeMap<String,String>,tunin
         .filter(|(_,(_,p))|matches!(p.kind,crate::parts::Kind::Breast|crate::parts::Kind::Butt))
         .map(|(i,(g,p))|(i,format!("{}|{:?}",g.anchor,p.kind),position(lookup[p.weighted_chain.first().unwrap_or(&g.root).as_str()]))).collect()).unwrap_or_default();
     // Every joint without length is found before anything is made, so the refusal
-    // names them all and the model is corrected in one go.
+    // names them all and the model is corrected in one go. (A backstop: the groups
+    // `reviewed_groups_leaving` makes carry such a bone by the joint above it.)
     let mut without_length = vec![];
     let no_length = no_length((0..sk.names.len()).map(position), on.scaled_no_length);
     for group in groups.iter().filter(|group| !still.contains(&group.source_root)) {

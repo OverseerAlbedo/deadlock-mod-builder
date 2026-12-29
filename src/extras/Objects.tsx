@@ -9,8 +9,11 @@
 // request at a time, the newest waiting one winning.
 // i18n-area: objects
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { askRow, isCalled, namesBlender, rowFailed, useAskedRow } from "../askedRow";
 import type { Project } from "../models";
 import { api, basename } from "../api";
+import { shownReason } from "../components/Notifications";
+import { helpedInSettings, OpenSettings } from "../components/OpenSettings";
 import { m, t, tc, tp, useLanguage, useT } from "../i18n";
 import { T } from "../i18n/T";
 import { shownHero, useGameNames } from "../i18n/gameNames";
@@ -22,6 +25,7 @@ import { ExtraIcon } from "./Icons";
 import { ReloadDoorCard } from "./ReloadDoorCard";
 import { ReachBadge } from "../components/ReachBadge";
 import { rowBadge } from "../components/reach";
+import { FILE_GONE, GONE_CHANGE_FILE_DOTS, fileIsThere, isFileGone } from "./goneFiles";
 import { previewError } from "./media";
 import {
   FitQueue,
@@ -57,6 +61,7 @@ import {
 } from "./objectRows";
 import {
   MAX_ABILITY_OBJECTS,
+  OBJECT_MODEL_FILE_GONE,
   OBJECT_NOT_PREPARED,
   OBJECT_SCALE_MAX,
   OBJECT_SCALE_MIN,
@@ -74,8 +79,10 @@ const ObjectScene = lazy(() => import("./ObjectScene"));
 import type { ObjectMotion } from "./ObjectScene";
 import { MovingPanel, ObjectPlayer, STILL_LINE, type PlayerPlays } from "./ObjectMoving";
 import type { ObjectClip, ObjectFollow } from "./objectTypes";
-import { showKeptItem } from "./objectKindTexts";
+import { showFoundBy, showKeptItem, shownObjectName, showObjectLine, showObjectReason } from "./objectKindTexts";
 import { sentences } from "../build/words";
+import { isUnprepared, modelFileGone, objectFileName as fileName, objectRefused, unprepared, useUnpreparedObjects } from "./preparedChecks";
+
 import { preparedNote } from "../preparation/preparedNotes";
 const fold = (value: string) => value.toLowerCase();
 /** What the view moves: your fitted model, or the game's object (no file chosen; or a file not
@@ -91,28 +98,59 @@ export const SHOW_FAILED = m("The game's object could not be shown");
 
 // Kept for the session (the tab, and the Extras page, come and go).
 const catalogs = new Map<string, ObjectCatalog>();
-/** Objects whose game file the backend has read (the first fit answer): later fits are quick. */
+/** An object of one project: another project of the hero has a file and a fit of its own for it. */
+const ownKey = (project: Project, target: string) => `${project.id}\n${fold(target)}`;
+/** Objects whose game file the backend has read (the first fit answer), for whichever project: later fits are quick. */
 const answered = new Set<string>();
-/** The last view answer per object. */
+/** The last view answer per object of a project (`ownKey`). */
 const answers = new Map<string, FitAnswer>();
-/** The last preparation answer per object (shown, never saved). */
+/** The last preparation answer per saved file (`fileName`: project, object and file; shown, never saved). */
 const preparations = new Map<string, ObjectPreparation>();
+/** Per object of a project (`ownKey`), its saved file and that file's size and time (`api.fileStamps`) when the view's answer was asked for. */
+const stamps = new Map<string, string>();
+/** Per object of a project (`ownKey`), the saved file (`fileName`) that the kept view answer is without, because it was not prepared then. */
+const leftOut = new Map<string, string>();
+const PREPARE_AGAIN = m("Prepare again"), REFUSED = m("Needs attention");
+/** Saved files (`fileName`) whose lighter copy from an earlier version the page made anew, or tried to, by itself. */
+const renewed = new Set<string>();
+/** Why that failed, by the same names. */
+const renewalErrors = new Map<string, unknown>();
+/** The path an answer names as not there. The answer's own message says only that the file is not prepared; the reason is in its details. */
+function goneIn(error: unknown): string {
+  const details = error && typeof error === "object" && "details" in error && typeof error.details === "string" ? error.details : "";
+  const words = `${OBJECT_MODEL_FILE_GONE}: `, at = details.indexOf(words);
+  return at < 0 ? "" : details.slice(at + words.length).split("\n", 1)[0].trim();
+}
+/** Whether nothing is at `path` now; null where it cannot be told. */
+const goneNow = (path: string): Promise<boolean | null> => Promise.resolve().then(() => api.filesGone([path])).then(([is]) => is ?? null).catch(() => null);
+/** A model file's size and time now; null where it cannot be told. */
+async function stampOf(source: string): Promise<string | null> {
+  try { const [found] = await api.fileStamps([source], "prop"); return found ? `${source}\n${found.len}:${found.modified_ms}` : null; } catch { return null; }
+}
 /** Tests: forget everything kept. */
 export function forgetObjects() {
+  stamps.clear();
+  leftOut.clear();
+  renewed.clear();
+  renewalErrors.clear();
   catalogs.clear();
   answered.clear();
   answers.clear();
   preparations.clear();
+  unprepared.forget();
 }
 /** The number of the hero's listed objects, or null before the tab was opened. */
 export function keptObjectCount(heroModel: string) {
   return catalogs.get(fold(heroModel))?.counts.listed ?? null;
 }
-const keepAnswer = (target: string, answer: FitAnswer) => {
-  answers.delete(target);
-  answers.set(target, answer);
+const keepAnswer = (key: string, answer: FitAnswer) => {
+  answers.delete(key);
+  answers.set(key, answer);
   while (answers.size > 8) answers.delete(answers.keys().next().value!);
 };
+
+/** The view's data of one object. `unprepared`: its saved file is not prepared or changed since (the game's object alone). */
+interface Fitted { target: string; /** By which it is kept (`ownKey`). */ key: string; answer: FitAnswer; /** The saved file asked for (`fileName`). */ file: string | null; unprepared: boolean; /** The path of the file its model uses that is not there. */ missing?: string; stamp: string | null }
 
 /** The app's `run`: `keepError` keeps the failure line of the operation before (automatic loads). */
 export type Operate = <T>(label: string, operation: () => Promise<T>, canCancel?: boolean, refreshTimings?: boolean, keepError?: boolean) => Promise<T | undefined>;
@@ -138,7 +176,7 @@ export interface ObjectsProps {
   /** Called after the catalog was read (the tab shows its count). */
   loaded?: () => void;
 }
-type ViewState = { target: string; status: "loading" | "failed"; message: string } | null;
+type ViewState = { target: string; status: "loading" | "failed"; message: string; error?: unknown } | null;
 
 const materialName = (path: string) => basename(path).replace(/\.vmat(_c)?$/i, "").replace(/_/g, " ");
 export const OWN_COLORS_SHOW = m("Your object's own colors and images show in game.");
@@ -158,7 +196,7 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
   const heroKey = fold(project.original_model);
   const [catalog, setCatalog] = useState<ObjectCatalog | null>(() => catalogs.get(heroKey) ?? null);
   const [loadState, setLoadState] = useState<"idle" | "loading" | "ready" | "failed">(catalog ? "ready" : "idle");
-  const [loadError, setLoadError] = useState("");
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [replacedOnly, setReplacedOnly] = useState(false);
   const [selected, setSelected] = useState("");
   const [mode, setMode] = useState<ObjectViewMode>("both");
@@ -167,7 +205,7 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
   const [view, setView] = useState<ViewState>(null);
   const [, setVersion] = useState(0);
   const bump = () => setVersion((v) => v + 1);
-  const [unprepared, setUnprepared] = useState<Set<string>>(() => new Set());
+  useUnpreparedObjects();
   const [preparing, setPreparing] = useState<string | null>(null);
   const [localBusy, setLocalBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -193,7 +231,7 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
   function loadCatalog(reload: boolean) {
     const asked = projectRef.current, key = fold(asked.original_model);
     setLoadState("loading");
-    setLoadError("");
+    setLoadError(null);
     void Promise.resolve()
       .then(() => api.abilityObjectCatalog(asked, reload))
       .then(
@@ -206,7 +244,7 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
         },
         (error) => {
           if (!alive.current) return;
-          setLoadError(previewError(error));
+          setLoadError(error ?? "");
           setLoadState("failed");
         },
       );
@@ -237,52 +275,63 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
   const item = everything.find((i) => i.key === selected) ?? null;
   const scenery = Boolean(item && catalog?.scenery?.some((target) => fold(target) === fold(item.target)));
   // A first selection once the list is there (it writes nothing): a replaced object, else the first offered one.
+  // A row clicked before this effect runs keeps its place.
   useEffect(() => {
     if (selected || !everything.length) return;
     const first = everything.find((i) => i.saved?.source) ?? everything.find((i) => i.entry?.offered) ?? everything[0];
-    setSelected(first.key);
+    setSelected((old) => old || first.key);
   }, [everything, selected]);
+
+  // A failure's help leads to the object its message names.
+  useAskedRow(shown && catalog ? "Object" : null, ".objects-row.selected", (name) => {
+    const found = everything.find((i) => isCalled(i.saved, -1, name));
+    if (!found) return false;
+    setReplacedOnly(false);
+    setSelected(found.key);
+    return true;
+  });
 
   // The view.
   const latestTarget = useRef("");
   const lastAsked = useRef("");
-  const queue = useRef<FitQueue<{ target: string; answer: FitAnswer; unprepared: boolean }> | null>(null);
-  function received(result: { target: string; answer: FitAnswer; unprepared: boolean }) {
-    keepAnswer(result.target, result.answer);
-    setUnprepared((old) => {
-      if (old.has(result.target) === result.unprepared) return old;
-      const next = new Set(old);
-      if (result.unprepared) next.add(result.target);
-      else next.delete(result.target);
-      return next;
-    });
+  const queue = useRef<FitQueue<Fitted> | null>(null);
+  function received(result: Fitted) {
+    keepAnswer(result.key, result.answer);
+    if (result.stamp) stamps.set(result.key, result.stamp);
+    else stamps.delete(result.key);
+    if (result.file && result.unprepared) leftOut.set(result.key, result.file); else leftOut.delete(result.key);
+    if (result.file) unprepared.mark(result.file, result.unprepared, result.missing);
     setView((old) => (old?.target === result.target ? null : old));
     bump();
   }
   if (!queue.current)
     queue.current = new FitQueue(
       (result) => { if (alive.current) received(result); },
-      (error) => { if (alive.current) setView({ target: latestTarget.current, status: "failed", message: previewError(error) }); },
+      (error) => { if (alive.current) setView({ target: latestTarget.current, status: "failed", message: previewError(error), error }); },
     );
   /** The view's data for `target` with its saved file and fit. A saved file that is not prepared
    * (or changed since) draws the game's object alone, and the page offers to prepare it. */
-  function fitCall(p: Project, target: string) {
+  async function fitCall(p: Project, target: string): Promise<Fitted> {
     const row = objectRowOf(savedObjectRows(p), target);
-    const fit = cleanFit(row?.fit), source = row?.source || null;
+    // A file that is gone is not asked for (the engine calls it not prepared): the game's object alone.
+    const fit = cleanFit(row?.fit), source = isFileGone(row?.source) ? null : row?.source || null;
     const ask = (from: string | null) => Promise.resolve().then(() => api.abilityObjectFit(p, target, from, fit)).then(parseFitAnswer);
-    return ask(source).then(
-      (answer) => ({ target: fold(target), answer, unprepared: false }),
-      (error) => {
-        if (source && isMessage(previewError(error), OBJECT_NOT_PREPARED)) return ask(null).then((answer) => ({ target: fold(target), answer, unprepared: true }));
-        throw error;
-      },
-    );
+    // Before the file is read, so a file saved while it is read counts as changed.
+    const stamp = source ? await stampOf(source) : null;
+    const file = source ? fileName(p, target, source) : null;
+    try { return { target: fold(target), key: ownKey(p, target), answer: await ask(source), file, unprepared: false, stamp }; }
+    catch (error) {
+      if (source && isMessage(previewError(error), OBJECT_NOT_PREPARED)) return { target: fold(target), key: ownKey(p, target), answer: await ask(null), file, unprepared: true, missing: goneIn(error), stamp };
+      throw error;
+    }
   }
+  /** What the view's data depends on. Whether the file is there belongs to it: back again, it is asked for again. */
   const keyFor = (p: Project, target: string) => {
     const row = objectRowOf(savedObjectRows(p), target);
-    return `${fold(target)}\n${row?.source ?? ""}\n${JSON.stringify(cleanFit(row?.fit))}${row?.follow ? `\n${JSON.stringify(row.follow)}` : ""}${row?.with_frame ? "\nframe" : ""}`;
+    return `${fold(target)}\n${row?.source ?? ""}${isFileGone(row?.source) ? "\ngone" : ""}\n${JSON.stringify(cleanFit(row?.fit))}${row?.follow ? `\n${JSON.stringify(row.follow)}` : ""}${row?.with_frame ? "\nframe" : ""}`;
   };
-  // Every change of the selected object's file or fit (also by Undo) asks again, once its view has answered.
+  // Every change of the selected object's file or fit (also by Undo), and its file going or coming back, asks again, once
+  // its view has answered.
   const offered = Boolean(item?.entry?.offered);
   const fitKey = item && offered && answered.has(item.key) ? keyFor(project, item.target) : null;
   useEffect(() => {
@@ -290,9 +339,47 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
     lastAsked.current = fitKey;
     latestTarget.current = item.key;
     const p = projectRef.current, target = item.target;
+    // Read for another project: this one has nothing to draw until its own answer.
+    if (!answers.has(ownKey(p, target))) setView({ target: item.key, status: "loading", message: "" });
     queue.current!.request(() => fitCall(p, target));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the object, its file and fit
   }, [fitKey]);
+
+  // A file saved again in its place: its size and time are looked at when the object is shown or chosen and when the window
+  // is back. Only another size or time asks for the view again (the engine compares the contents); what is drawn stays until the answer.
+  const lookAgain = useRef(() => {});
+  lookAgain.current = () => {
+    const target = item?.target, source = item?.saved?.source, key = target && ownKey(projectRef.current, target);
+    const missing = modelFileGone(projectRef.current, item?.saved);
+    if (!shown || !key || !target || !source || preparing || (!missing && !stamps.has(key))) return;
+    void Promise.all([stampOf(source), missing ? goneNow(missing) : null]).then(async ([now, still]) => {
+      const before = stamps.get(key);
+      // A glTF whose .bin or picture is gone has no size and time: the engine says which file it is.
+      const lost = !missing && !now && Boolean(before) && await goneNow(source) === false;
+      const changed = Boolean(now && now !== before && (before || missing));
+      if (!alive.current || !(changed || lost || still === false) || objectRowOf(savedObjectRows(projectRef.current), target)?.source !== source) return;
+      if (now) stamps.set(key, now); else stamps.delete(key);
+      latestTarget.current = fold(target);
+      queue.current!.request(() => fitCall(projectRef.current, target));
+    });
+  };
+  useEffect(() => { lookAgain.current(); }, [shown, item?.key]);
+  useEffect(() => {
+    const back = () => lookAgain.current();
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
+
+  // Known to be prepared after all (its missing file is back): the view that was drawn without it is asked for again.
+  const drawable = item?.saved?.source && !preparing && !isGone(item) && !isUnprepared(project, item.saved) && !objectRefused(project, item.saved) ? fileName(project, item.target, item.saved.source) : "";
+  useEffect(() => {
+    if (!shown || !item || !drawable || leftOut.get(ownKey(project, item.target)) !== drawable) return;
+    leftOut.delete(ownKey(project, item.target));
+    const p = projectRef.current, target = item.target;
+    latestTarget.current = item.key;
+    queue.current!.request(() => fitCall(p, target));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the object and its file
+  }, [shown, item?.key, drawable]);
 
   /** The local stand-in for the app's runner (pages shown without one). */
   async function runLocally<T>(label: string, operation: () => Promise<T>): Promise<T | undefined> {
@@ -320,14 +407,17 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
         if (alive.current) received(result);
       } catch (error) {
         lastAsked.current = "";
-        if (alive.current) setView({ target: key, status: "failed", message: previewError(error) });
+        if (alive.current) setView({ target: key, status: "failed", message: previewError(error), error });
       }
     }, true, true, auto);
     if (!started && alive.current) setView((old) => (old?.target === key && old.status === "loading" ? null : old));
     return started;
   }
+  // While the saved file is gone the view, its player and the card have the game's object only, whatever was shown before.
+  const kept = item ? answers.get(ownKey(project, item.target)) ?? null : null, fileGone = isGone(item);
+  const answer = useMemo(() => (fileGone && kept?.yours ? { ...kept, yours: null } : kept), [kept, fileGone]);
   const viewing = view?.target === selected ? view : null;
-  const hasAnswer = Boolean(item && answers.has(item.key));
+  const hasAnswer = Boolean(kept);
   useAutoLoad({
     on: autoPreviews && shown,
     key: item && offered && !answered.has(item.key) && !hasAnswer && !viewing && !preparing ? `object:${project.id}:${item.key}` : null,
@@ -369,20 +459,29 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
     lastAsked.current = keyFor(next, target);
     if (JSON.stringify(rows) !== JSON.stringify(before) || !current.customization.enabled) write(next);
     const key = fold(target);
-    preparations.delete(key);
     setPreparing(key);
     setView({ target: key, status: "loading", message: "" });
-    let started = false, prepared = false;
-    await run(PREPARE_FAILED, async () => {
+    let started = false, prepared = false, missing = "";
+    const name = fileName(next, target, path);
+    preparations.delete(name);
+    unprepared.hold(name);
+    try { await run(PREPARE_FAILED, async () => {
       started = true;
       queue.current!.drop();
       try {
         const answer = await api.prepareAbilityObject(next, target, path);
-        preparations.set(key, answer.prepared);
+        preparations.set(name, answer.prepared);
+        fileIsThere(path);
         prepared = true;
-        if (alive.current) setUnprepared((set) => { if (!set.has(key)) return set; const out = new Set(set); out.delete(key); return out; });
+        unprepared.mark(name, false);
       } catch (error) {
         if (alive.current) setView((old) => (old?.target === key ? null : old));
+        // A glTF names its .bin and pictures itself: where one is not there, preparing it again is no cure. The view's refusal names
+        // it and the details say what to do, so that is no failed operation to report as well.
+        if (alive.current && /\.gltf$/i.test(path))
+          missing = await Promise.resolve().then(() => api.abilityObjectFit(next, target, path, cleanFit(objectRowOf(savedObjectRows(next), target)?.fit))).then(() => "", goneIn);
+        if (missing) return;
+        rowFailed("Object", target, error);
         throw error;
       }
       // The view refreshes by itself; a view failure stays a quiet line, the preparation succeeded.
@@ -394,9 +493,9 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
         if (alive.current) received(result);
       } catch (error) {
         lastAsked.current = "";
-        if (alive.current) setView({ target: key, status: "failed", message: previewError(error) });
+        if (alive.current) setView({ target: key, status: "failed", message: previewError(error), error });
       }
-    }, true);
+    }, true); } finally { if (!prepared) unprepared.release(name); }
     if (alive.current) {
       setPreparing(null);
       if (!started) setView((old) => (old?.target === key && old.status === "loading" ? null : old));
@@ -404,16 +503,49 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
         // Failed, cancelled or never started: the saved file is not prepared. The view keeps the
         // game's object only, the panel offers Prepare it again, and the next change asks again.
         lastAsked.current = "";
-        const old = answers.get(key);
-        if (old) keepAnswer(key, { ...old, yours: null });
-        setUnprepared((set) => (set.has(key) ? set : new Set(set).add(key)));
+        const own = ownKey(next, target), old = answers.get(own);
+        if (old) { keepAnswer(own, { ...old, yours: null }); leftOut.set(own, name); }
+        unprepared.mark(name, true, missing);
         bump();
       }
     }
   }
+  /** Makes the kept preparation of a saved file anew. The project stays as it is; where it fails or is cancelled, what was kept is still drawn.
+   * `asked`: by the user, who is told why it failed. */
+  async function renew(target: string, source: string, name: string, asked = false) {
+    setPreparing(fold(target));
+    unprepared.hold(name);
+    let started = false, failure: unknown = null;
+    try { await run(PREPARE_FAILED, async () => {
+      started = true;
+      queue.current!.drop();
+      try {
+        const answer = await api.prepareAbilityObject(projectRef.current, target, source);
+        preparations.set(name, answer.prepared);
+        renewalErrors.delete(name);
+      } catch (error) {
+        failure = error ?? PREPARE_FAILED;
+        if (typeof failure === "object" && "kind" in failure! && failure.kind === "cancelled") renewalErrors.delete(name);
+        else renewalErrors.set(name, failure);
+      }
+      try {
+        const result = await fitCall(projectRef.current, target);
+        if (alive.current) received(result);
+      } catch { /* The view keeps what it draws. */ }
+      if (asked && failure !== null) { rowFailed("Object", target, failure); throw failure; }
+    }, true, undefined, !asked); } finally { unprepared.release(name); }
+    if (!started) renewed.delete(name);
+    if (alive.current) setPreparing(null);
+  }
+  const older = shown && drawable && kept?.yours && kept.view.yours_older ? drawable : "";
+  useEffect(() => {
+    if (!older || !item?.saved?.source || busy || renewed.has(older)) return;
+    renewed.add(older);
+    void renew(item.target, item.saved.source, older);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per saved file, when the page is free
+  }, [older, busy]);
   function remove(target: string) {
     write(withObjectRows(projectRef.current, withoutRow(rowsNow(), target), false));
-    preparations.delete(fold(target));
   }
   function clearAll() {
     write(withObjectRows(projectRef.current, [], false));
@@ -460,6 +592,8 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
             selected={selected}
             select={setSelected}
             active={active}
+            listed={Boolean(catalog)}
+            project={project}
             empty={
               !canLoad && !catalog ? (
                 <div className="objects-empty">
@@ -479,8 +613,8 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
             <div className="objects-load">
               {loadState === "failed" && (
                 <p className="objects-line" role="status">
-                  {loadError}
-                  {needsSettings(loadError) && openSetup && <> <button type="button" className="extra-text-button" onClick={openSetup}>{t("Open Settings")}</button></>}
+                  {shownReason(loadError)}
+                  {" "}<OpenSettings error={loadError} known={needsSettings(previewError(loadError))} open={openSetup} className="extra-text-button" />
                 </p>
               )}
               <button type="button" className="extra-text-button" onClick={() => loadCatalog(loadState === "failed")}>
@@ -497,10 +631,12 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
               {catalog.counts.shared_shapes > 0 && t(" Plain shapes that many heroes share are never listed: changing one would change most of the game.")}
             </p>
           )}
-          {catalog?.reload_door && <ReloadDoorCard project={project} update={write} busy={busy} run={run} fail={fail} />}
+          {catalog?.reload_door && <ReloadDoorCard project={project} update={write} busy={busy} run={run} fail={fail} shown={shown} />}
         </section>
         <ObjectView
           item={item}
+          list={catalog ? "ready" : loadState === "loading" ? "loading" : "none"}
+          hero={hero}
           mode={mode}
           setMode={setMode}
           collisionShown={collisionShown}
@@ -508,30 +644,42 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
           reset={reset}
           resetView={() => setReset((v) => v + 1)}
           view={viewing}
+          answer={answer}
+          gone={fileGone}
+          unprepared={isUnprepared(project, item?.saved)}
+          missing={modelFileGone(project, item?.saved)}
+          refused={objectRefused(project, item?.saved)}
           busy={busy}
           preparing={preparing === selected}
           show={() => item && void show(item.target)}
           openSetup={openSetup}
           motion={motion}
           frame={frame}
-          player={item?.entry?.kind?.moving && answers.get(item.key) ? (
+          player={item?.entry?.kind?.moving && answer ? (
             <ObjectPlayer key={item.key} target={item.target} load={(target, clip) => api.abilityObjectMotion(projectRef.current, target, clip)} onMotion={setMotion} onFrame={setFrame} onClips={setClips}
-              keptAnimation={Boolean(item.entry.kind.game_blocks?.includes("animation"))} plays={playerPlays(Boolean(item.saved?.source), answers.get(item.key)!)} />
+              keptAnimation={Boolean(item.entry.kind.game_blocks?.includes("animation"))} plays={playerPlays(Boolean(item.saved?.source), answer)} />
           ) : null}
         />
         <ObjectPanel
           item={item}
-          answer={item ? answers.get(item.key) ?? null : null}
+          prepared={item?.saved?.source ? preparations.get(fileName(project, item.target, item.saved.source)) : undefined}
+          listed={Boolean(catalog)}
+          answer={answer}
           hero={hero}
           scenery={scenery}
           active={active}
           busy={busy}
           preparing={preparing === selected}
-          unprepared={Boolean(item && unprepared.has(item.key))}
+          unprepared={isUnprepared(project, item?.saved)}
+          missing={modelFileGone(project, item?.saved)}
+          refused={objectRefused(project, item?.saved)}
+          renewal={older ? { due: !renewed.has(older), error: renewalErrors.get(older) } : undefined}
+          gone={fileGone}
+          openSetup={openSetup}
           pickError={pickError}
           full={saved.length >= MAX_ABILITY_OBJECTS}
           chooseFile={() => item && void chooseFile(item.target)}
-          prepareAgain={() => item?.saved?.source && void prepareFile(item.target, item.saved.source)}
+          prepareAgain={() => item?.saved?.source && void (older ? renew(item.target, item.saved.source, older, true) : prepareFile(item.target, item.saved.source))}
           remove={() => item && remove(item.target)}
           setFit={(fit) => item && setFit(item.target, fit)}
           setFollow={(follow) => item && setFollow(item.target, follow)}
@@ -545,17 +693,30 @@ export function Objects({ project, update, disabled, canLoad, hero, revision, sh
   );
 }
 
-/** A row's badge word (`objectStatus`, English) as shown. */
-const statusText = (status: "Replaced" | "Paused") => (status === "Paused" ? t("Paused") : t("Replaced"));
+/** Whether the saved file of an object is not on the disk now (the page asks: `useGoneFiles`). */
+const isGone = (item: ObjectItem | null) => isFileGone(item?.saved?.source);
+/** What a row of the list says that a build stops at (the tab's box says so too). */
+export const objectAttention = (project: Project): string | null => {
+  const said = savedObjectRows(project).map((row) => rowStatus(row, Boolean(project.customization.enabled), isFileGone(row.source) || Boolean(modelFileGone(project, row)), Boolean(objectRefused(project, row)), isUnprepared(project, row)));
+  return [FILE_GONE, REFUSED, PREPARE_AGAIN].find((word) => said.includes(word)) ?? null;
+};
+/** `objectStatus`; a replacement a build would use whose file (or one its model uses) is not on the disk, that is refused or has to be prepared again, says so. */
+const rowStatus = (saved: ObjectItem["saved"], active: boolean, gone: boolean, refused: boolean, unready: boolean): string | null => {
+  const status = objectStatus(saved, active);
+  return status !== "Replaced" ? status : gone ? FILE_GONE : refused ? REFUSED : unready ? PREPARE_AGAIN : status;
+};
+/** A row's badge word (`rowStatus`, English) as shown. */
+const statusText = (status: string) => (status === "Paused" ? t("Paused") : status === FILE_GONE ? t(FILE_GONE) : status === REFUSED ? t(REFUSED) : status === PREPARE_AGAIN ? t(PREPARE_AGAIN) : t("Replaced"));
+const statusTone = (status: string) => (status === "Paused" ? "quiet" : status === FILE_GONE || status === REFUSED || status === PREPARE_AGAIN ? "attention" : "");
 /** A row's accessible name: its name, whether it is offered and its badge. */
-function rowLabel(name: string, off: boolean, status: "Replaced" | "Paused" | null) {
+function rowLabel(name: string, off: boolean, status: string | null) {
   const state = status ? statusText(status).toLowerCase() : "";
   if (off && state) return t("{name}, not offered yet, {state}", { name, state });
   if (off) return t("{name}, not offered yet", { name });
   if (state) return t("{name}, {state}", { name, state });
   return name;
 }
-function ObjectList({ groups, selected, select, active, empty }: { groups: ReturnType<typeof objectGroups>; selected: string; select: (key: string) => void; active: boolean; empty: ReactNode }) {
+function ObjectList({ groups, selected, select, active, empty, listed, project }: { project: Project; /** The hero's list is there: an object without an entry is not in it. */ listed: boolean; groups: ReturnType<typeof objectGroups>; selected: string; select: (key: string) => void; active: boolean; empty: ReactNode }) {
   const t = useT();
   if (!groups.length) return <>{empty}</>;
   return (
@@ -566,10 +727,10 @@ function ObjectList({ groups, selected, select, active, empty }: { groups: Retur
           <div role="list">
             {group.items.map((item) => {
               const entry = item.entry;
-              const status = objectStatus(item.saved, active);
+              const status = rowStatus(item.saved, active, isGone(item) || Boolean(modelFileGone(project, item.saved)), Boolean(objectRefused(project, item.saved)), isUnprepared(project, item.saved));
               const off = entry ? !entry.offered : false;
               const names = nameFromTarget(item.target);
-              const name = entry?.name ?? names.name;
+              const name = entry ? shownObjectName(entry) : names.name;
               const label = rowLabel(name, off, status);
               return (
                 <div role="listitem" key={item.key}>
@@ -578,24 +739,24 @@ function ObjectList({ groups, selected, select, active, empty }: { groups: Retur
                     className={`objects-row ${selected === item.key ? "selected" : ""} ${off ? "off" : ""}`}
                     aria-pressed={selected === item.key}
                     aria-label={label}
-                    title={off && entry?.reason ? entry.reason : undefined}
+                    title={off && entry?.reason ? showObjectReason(entry.reason) : status === REFUSED ? shownReason(objectRefused(project, item.saved)) : undefined}
                     onClick={() => select(item.key)}
                   >
                     <span className="objects-row-text">
                       <strong>{name}</strong>
                       <span className="mono">{entry?.file ?? names.file}</span>
                       <small>
-                        {entry ? kindText(entry) : t("Not in the hero's list now")}
+                        {entry ? kindText(entry) : listed ? t("Not in the hero's list now") : t(LIST_NOT_LOADED)}
                         {entry && entry.also_used_by.length > 0 && <> · <span className="objects-also">{t("also used by {names}", { names: listText(entry.also_used_by) })}</span></>}
                       </small>
-                      {off && entry?.reason && <small className="objects-reason">{entry.reason}</small>}
+                      {off && entry?.reason && <small className="objects-reason">{showObjectReason(entry.reason)}</small>}
                     </span>
                     <span className="objects-marks">
                       {entry && entry.also_used_by.length > 0 && OBJECT_BADGE && <ReachBadge kind={OBJECT_BADGE} />}
                       {off ? (
                         <span className="objects-badge quiet">{t("Not offered yet")}</span>
                       ) : status ? (
-                        <span className={`objects-badge ${status === "Paused" ? "quiet" : ""}`}>{statusText(status)}</span>
+                        <span className={`objects-badge ${statusTone(status)}`}>{statusText(status)}</span>
                       ) : null}
                     </span>
                   </button>
@@ -609,17 +770,18 @@ function ObjectList({ groups, selected, select, active, empty }: { groups: Retur
   );
 }
 
+/** Said of a saved object while the hero's list is not there, in its row and in the view. */
+const LIST_NOT_LOADED = m("The hero's list is not loaded yet.");
 /** The view's line about the drawn collision (objects with collision only). */
 export const COLLISION_NOTE = m("Amber dashes: the game's collision, what blocks players and bullets. Keep your object close to it, or players are stopped by something they cannot see.");
 const TURN_BUTTONS: [TurnAxis, string][] = [["roll", m("⟲ Roll 90°")], ["tip", m("⤒ Tip up 90°")], ["turn", m("⟳ Turn round 90°")]];
 const VIEW_MODES = [["game", m("The game's")], ["yours", m("Yours")], ["both", m("Both")]] as const;
-function ObjectView({ item, mode, setMode, collisionShown, setCollisionShown, reset, resetView, view, busy, preparing, show, openSetup, motion = null, frame = 0, player = null }: {
-  item: ObjectItem | null; mode: ObjectViewMode; setMode: (mode: ObjectViewMode) => void; collisionShown: boolean; setCollisionShown: (on: boolean) => void;
-  reset: number; resetView: () => void; view: ViewState; busy: boolean; preparing: boolean; show: () => void; openSetup?: () => void;
+function ObjectView({ item, list, hero, answer, mode, setMode, collisionShown, setCollisionShown, reset, resetView, view, gone, unprepared, missing, refused, busy, preparing, show, openSetup, motion = null, frame = 0, player = null }: {
+  item: ObjectItem | null; /** The hero's list of objects: an object is missing from it only once it is there. */ list: "ready" | "loading" | "none"; hero: string; /** What the view draws of the object; null before it is shown. */ answer: FitAnswer | null; mode: ObjectViewMode; setMode: (mode: ObjectViewMode) => void; collisionShown: boolean; setCollisionShown: (on: boolean) => void;
+  reset: number; resetView: () => void; view: ViewState; /** The saved file is not on the disk now. */ gone: boolean; /** It is not prepared, or changed since. */ unprepared: boolean; /** The path of a file its model uses that is not there, or ''. */ missing: string; /** Why a build refuses it otherwise, or ''. */ refused: string; busy: boolean; preparing: boolean; show: () => void; openSetup?: () => void;
   motion?: ObjectMotion | null; frame?: number; player?: ReactNode;
 }) {
   const t = useT();
-  const answer = item ? answers.get(item.key) ?? null : null;
   // The 3D view is mounted with the first answer and kept: another object, the mode or a fit
   // change only change what it draws. Without an answer for this object it is hidden.
   const last = useRef<FitAnswer | null>(null);
@@ -630,19 +792,21 @@ function ObjectView({ item, mode, setMode, collisionShown, setCollisionShown, re
   const yours = Boolean(answer?.yours);
   // Only objects with collision (a kind a switch opened) have shapes in the answer.
   const hasCollision = Boolean(answer?.view.collision?.length);
-  const title = item ? item.entry?.name ?? nameFromTarget(item.target).name : t("Objects");
+  const title = item ? item.entry ? shownObjectName(item.entry) : nameFromTarget(item.target).name : t("Objects");
   let overlay: ReactNode = null;
   if (!item) overlay = <p className="objects-view-line">{t("Choose an object in the list.")}</p>;
+  else if (!item.entry && list === "loading") overlay = <p className="objects-view-line" role="status"><span className="extra-spinner" /> {t("Reading {hero}'s objects from your game…", { hero })}</p>;
+  else if (!item.entry && list === "none") overlay = <p className="objects-view-line">{t(LIST_NOT_LOADED)}</p>;
   else if (!offered) overlay = <p className="objects-view-line">{item.entry ? t("This object cannot be replaced yet, so there is nothing to compare.") : t("This object is not in the hero's list now.")}</p>;
   else if (view?.status === "loading" || (preparing && !answer))
     overlay = <p className="objects-view-line" role="status"><span className="extra-spinner" /> {preparing ? t("Preparing your file…") : t("Reading the game's object…")}</p>;
   else if (view?.status === "failed" && !answer)
     overlay = (
       <div className="objects-view-line" role="status">
-        <p>{t("The view could not load: {message}", { message: view.message })}</p>
+        <p>{t("The view could not load: {message}", { message: shownReason(view.error) })}</p>
         <p className="objects-view-actions">
           <button type="button" className="extra-secondary" disabled={busy} onClick={show}>{t("Try again")}</button>
-          {needsSettings(view.message) && openSetup && <button type="button" className="extra-text-button" onClick={openSetup}>{t("Open Settings")}</button>}
+          <OpenSettings error={view.error} known={needsSettings(view.message)} open={openSetup} className="extra-text-button" />
         </p>
       </div>
     );
@@ -656,17 +820,22 @@ function ObjectView({ item, mode, setMode, collisionShown, setCollisionShown, re
         <p>{t("The first time, the app reads the game's object from your game; that takes a moment.")}</p>
       </div>
     );
+  // Why yours is not drawn stands over the view (the line under it can be below the window's edge).
+  const notShown = !answer || mode === "game" || yours ? null : gone ? t("Yours is not shown: its file was not found.") : missing ? <span className="objects-note-file" title={missing}>{t("Yours is not shown: a file of its model is missing: {file}", { file: basename(missing) })}</span>
+    : unprepared ? t("Yours is not shown: its file is not prepared yet, or it changed.") : refused ? <span className="objects-note-file" title={shownReason(refused)}>{shownReason(refused)}</span> : null;
   const footer = !answer
     ? null
     : mode === "game"
       ? t("The game's object alone, faint, with dashed edges.")
       : mode === "yours"
-        ? yours ? t("Your object alone, fitted as it will be built.") : t("No file chosen yet: choose one to see yours.")
-        : yours ? t("Both: your object solid, the game's faint, with dashed edges.") : t("The game's object, faint, with dashed edges. Choose a file to see yours beside it.");
+        ? yours ? t("Your object alone, fitted as it will be built.") : notShown || item?.saved?.source ? null : t("No file chosen yet: choose one to see yours.")
+        : yours ? t("Both: your object solid, the game's faint, with dashed edges.")
+          : notShown || item?.saved?.source ? t("The game's object, faint, with dashed edges.") : t("The game's object, faint, with dashed edges. Choose a file to see yours beside it.");
   return (
     <StudioView
       className="objects-card objects-view"
       title={t("Object view")}
+      note={notShown}
       bar={
         <>
           <strong className="objects-view-title">{title}</strong>
@@ -691,7 +860,7 @@ function ObjectView({ item, mode, setMode, collisionShown, setCollisionShown, re
         <div className="objects-view-foot">
           {footer && <p>{footer}</p>}
           {hasCollision && collisionShown && <p className="objects-collision-note">{t(COLLISION_NOTE)}</p>}
-          {view?.status === "failed" && answer && <p role="status">{t("The view could not refresh: {message}", { message: view.message })}</p>}
+          {view?.status === "failed" && answer && <p role="status">{t("The view could not refresh: {message}", { message: shownReason(view.error) })}</p>}
           <button type="button" className="extra-secondary objects-reset" disabled={!answer} onClick={resetView}>{t("Reset view")}</button>
         </div>
       }
@@ -700,7 +869,8 @@ function ObjectView({ item, mode, setMode, collisionShown, setCollisionShown, re
         {drawn && (
           <div className="objects-canvas" aria-hidden={!answer}>
             <Suspense fallback={<p className="objects-view-line" role="status"><span className="extra-spinner" /> {t("Loading the 3D view…")}</p>}>
-              <ObjectScene answer={answer ?? drawn} mode={mode} reset={reset} frameKey={(answer ?? drawn).view.target} collision={hasCollision && collisionShown} motion={player ? motion : null} frame={frame} />
+              <ObjectScene answer={answer ?? drawn} mode={mode} reset={reset} frameKey={(answer ?? drawn).view.target} collision={hasCollision && collisionShown} motion={player ? motion : null} frame={frame}
+                ownLook={Boolean(item?.entry && !item.entry.material_always_overridden && !item.entry.game_look?.always)} />
             </Suspense>
           </div>
         )}
@@ -744,11 +914,14 @@ function frameNotes(offer: NonNullable<NonNullable<ObjectRow["kind"]>["frame"]>)
   if (offer.kept_size) out.push(t("The glowing doorway plane stays the game's own (its opening is about {width} × {height} in).", { width: offer.kept_size[1], height: offer.kept_size[0] }));
   return out;
 }
-function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, pickError, full, chooseFile, prepareAgain, remove, setFit, setEnabled, reviewBuild, setFollow = () => {}, setWithFrame = () => {}, clips = [], scenery = false }: {
+function ObjectPanel({ item, prepared, listed, answer, hero, active, busy, preparing, unprepared, missing, refused, renewal, gone, pickError, full, chooseFile, prepareAgain, remove, setFit, setEnabled, reviewBuild, openSetup, setFollow = () => {}, setWithFrame = () => {}, clips = [], scenery = false }: {
   setFollow?: (follow: ObjectFollow) => void; setWithFrame?: (on: boolean) => void; clips?: ObjectClip[];
   /** The catalog marks this object as a scenery model. */
   scenery?: boolean;
-  item: ObjectItem | null; answer: FitAnswer | null; hero: string; active: boolean; busy: boolean; preparing: boolean; unprepared: boolean; pickError: string; full: boolean;
+  /** What the last preparation of its saved file counted. */ prepared?: ObjectPreparation;
+  /** Its lighter copy is of an earlier version: `due` until the page makes it anew by itself, `error` when that failed. */
+  renewal?: { due: boolean; error: unknown }; openSetup?: () => void;
+  item: ObjectItem | null; /** The hero's list is there. */ listed: boolean; answer: FitAnswer | null; hero: string; active: boolean; busy: boolean; preparing: boolean; unprepared: boolean; /** The path of a file its model uses that is not there, or ''. */ missing: string; /** Why a build refuses it otherwise, or ''. */ refused: string; /** The saved file is not on the disk now. */ gone: boolean; pickError: string; full: boolean;
   chooseFile: () => void; prepareAgain: () => void; remove: () => void; setFit: (fit: ObjectFit) => void; setEnabled: (on: boolean) => void; reviewBuild?: () => void;
 }) {
   const t = useT();
@@ -758,6 +931,9 @@ function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, 
   historyRef.current = history;
   const drag = (on: boolean) => { if (dragging.current === on) return; dragging.current = on; historyRef.current?.gesture(on); };
   useEffect(() => () => { if (dragging.current) historyRef.current?.gesture(false); }, []);
+  // Why the lighter copy could not be made anew: Settings is offered where the error's own help does, or its message names Blender there.
+  const renewalReason = renewal?.error === undefined ? "" : previewError(renewal.error);
+  const toSettings = openSetup && (helpedInSettings(renewal?.error) || namesBlender(renewalReason)) ? () => { openSetup(); askRow(renewalReason); } : undefined;
   const fit = cleanFit(item?.saved?.fit);
   const percent = percentOf(fit);
   const [draft, setDraft] = useState(String(percent));
@@ -770,13 +946,12 @@ function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, 
       </aside>
     );
   const entry = item.entry, row = item.saved;
-  const status = objectStatus(row, active);
-  const name = entry?.name ?? nameFromTarget(item.target).name;
+  const status = rowStatus(row, active, gone || Boolean(missing), Boolean(refused), unprepared);
+  const name = entry ? shownObjectName(entry) : nameFromTarget(item.target).name;
   const offered = Boolean(entry?.offered);
   // A frame your model may stand in for too (only where the catalog says so).
   const frameOffer = entry?.kind?.frame;
   const min = Math.round(OBJECT_SCALE_MIN * 100), max = Math.round(OBJECT_SCALE_MAX * 100);
-  const prepared = preparations.get(item.key);
   const commitDraft = (text: string) => {
     const value = Number(text);
     if (text.trim() !== "" && Number.isFinite(value) && value >= min && value <= max) setFit(withScale(fit, value / 100));
@@ -788,16 +963,16 @@ function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, 
           <h2>{name}</h2>
           <p className="mono">{item.target}</p>
           {offered && entry?.kind && <p className="objects-note objects-kind">{t("{kind}.", { kind: kindText(entry) })}</p>}
-          {entry?.found_by && <p className="objects-note objects-found-by">{entry.found_by}</p>}
+          {entry?.found_by && <p className="objects-note objects-found-by">{showFoundBy(entry.found_by)}</p>}
         </div>
-        {!offered && entry ? <span className="objects-badge quiet">{t("Not offered yet")}</span> : status && <span className={`objects-badge ${status === "Paused" ? "quiet" : ""}`}>{statusText(status)}</span>}
+        {!offered && entry ? <span className="objects-badge quiet">{t("Not offered yet")}</span> : status && <span className={`objects-badge ${statusTone(status)}`} title={status === REFUSED ? shownReason(refused) : undefined}>{statusText(status)}</span>}
       </header>
       {!entry && (
-        <p className="objects-plain">{t("This object is not in {hero}'s list now: the game changed, or the list is not loaded yet. Your saved replacement stays until you remove it.", { hero })}</p>
+        <p className="objects-plain">{sentences(listed ? t("This object is not in {hero}'s list now: the game changed.", { hero }) : t(LIST_NOT_LOADED), t("Your saved replacement stays until you remove it."))}</p>
       )}
       {entry && !offered && (
         <div className="objects-plain" role="note">
-          <strong>{t("Not offered yet.")}</strong> {entry.reason ?? t("This object cannot be replaced yet.")}
+          <strong>{t("Not offered yet.")}</strong> {entry.reason ? showObjectReason(entry.reason) : t("This object cannot be replaced yet.")}
           <p className="objects-note">{t("{kind}.", { kind: kindText(entry) })}</p>
         </div>
       )}
@@ -814,19 +989,42 @@ function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, 
           {!row && full && <p className="objects-line" role="status">{tp(MAX_ABILITY_OBJECTS, { other: "{count} objects are replaced already. Remove one before adding another." })}</p>}
           {pickError && <p className="objects-line" role="status">{pickError}.</p>}
           {preparing && <p className="objects-line" role="status"><span className="extra-spinner" /> {t("Preparing your file…")}</p>}
-          {!preparing && unprepared && row?.source && (
+          {!preparing && gone && (
+            <p className="objects-plain" role="status">{t(GONE_CHANGE_FILE_DOTS)}</p>
+          )}
+          {!preparing && missing && !gone && row?.source && (
             <div className="objects-plain" role="status">
-              {t("Your file is not prepared yet, or it changed since it was prepared. The view shows the game's object alone.")}
+              {t("A file that your object’s model uses is missing:")}
+              <strong className="objects-missing-file" title={missing}>{basename(missing)}</strong>
+              {t("Put it back where it was, or click Change file… and choose a model that has all its files.")}
+            </div>
+          )}
+          {!preparing && refused && !gone && row?.source && <p className="objects-plain" role="status">{shownReason(refused)}</p>}
+          {!preparing && unprepared && !gone && row?.source && !missing && (
+            <div className="objects-plain" role="status">
+              {t("Your file is not prepared yet, or it changed since it was prepared. The view can show it once it is prepared.")}
               <p><button type="button" className="extra-secondary" disabled={busy} onClick={prepareAgain}>{t("Prepare it again")}</button></p>
             </div>
           )}
-          {!preparing && prepared && row?.source && (
+          {!preparing && prepared && !gone && !unprepared && !refused && row?.source && (
             <p className="objects-note">
               {sentences(t("Prepared: {meshes}, {triangles}.", {
                 meshes: tp(prepared.counts.meshes, { one: "{count} mesh", other: "{count} meshes" }),
                 triangles: tp(prepared.counts.triangles, { one: "{count} triangle", other: "{count} triangles" }),
               }), ...prepared.warnings.map(preparedNote))}
             </p>
+          )}
+          {!preparing && !gone && !missing && !unprepared && !refused && row?.source && answer?.yours && answer.view.yours_lighter && !renewal?.due && (
+            <div className="objects-note">
+              {sentences(t("The view shows a lighter copy of your object."), ...(answer.view.yours_older ? [t("An earlier version of the app made it, and parts may be missing in it.")] : []), t("The game gets every triangle."))}
+              {renewal?.error !== undefined && <p role="status">{t("It could not be made anew: {message}", { message: shownReason(renewal.error) })}</p>}
+              {(answer.view.yours_older || toSettings) && (
+                <div className="objects-renew">
+                  {toSettings && <button type="button" className="extra-secondary" onClick={toSettings}>{t("Open Settings")}</button>}
+                  {answer.view.yours_older && <button type="button" className="extra-secondary" disabled={busy} onClick={prepareAgain}>{t("Prepare it again")}</button>}
+                </div>
+              )}
+            </div>
           )}
           {row && (frameOffer || row.with_frame) && (
             <>
@@ -919,13 +1117,13 @@ function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, 
             </p>
           )}
           {!entry!.material_always_overridden && entry!.game_look?.always && (
-            <p className="objects-warn objects-look-note" role="note">{entry!.game_look.line}</p>
+            <p className="objects-warn objects-look-note" role="note">{showObjectLine(entry!.game_look.line)}</p>
           )}
           {!entry!.material_always_overridden && !entry!.game_look?.always && (
             <p className="objects-note objects-material-note">{materialNote(entry!.material_override)}</p>
           )}
           {!entry!.material_always_overridden && entry!.game_look && !entry!.game_look.always && (
-            <p className="objects-note objects-look-note" role="note">{entry!.game_look.line}</p>
+            <p className="objects-note objects-look-note" role="note">{showObjectLine(entry!.game_look.line)}</p>
           )}
           {entry!.also_used_by.length > 0 && (
             <p className="objects-plain objects-also-used" role="note">
@@ -942,7 +1140,7 @@ function ObjectPanel({ item, answer, hero, active, busy, preparing, unprepared, 
             {keptItems(entry!, Boolean(row?.with_frame)).map((text) => <li key={text}>{keptText(text)}</li>)}
           </ul>
           {entry!.kind?.collision && answer?.yours && answer.view.collision_fit && (
-            <p className={answer.view.collision_fit.fits ? "objects-fits" : "objects-warn"} role="note">{answer.view.collision_fit.line}</p>
+            <p className={answer.view.collision_fit.fits ? "objects-fits" : "objects-warn"} role="note">{showObjectLine(answer.view.collision_fit.line)}</p>
           )}
         </>
       )}

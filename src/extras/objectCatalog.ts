@@ -3,11 +3,11 @@
  * applied in Rust and the answer is already in the game object's frame. */
 // i18n-area: objects
 import { t, tp } from "../i18n";
+import { namesBlender } from "../askedRow";
 import { shownAbility } from "../i18n/gameNames";
 import { showObjectKind } from "./objectKindTexts";
 import {
   OBJECT_FIT_MIME,
-  OBJECTS_NO_BLENDER,
   OBJECTS_NO_GAME,
   OBJECT_NEEDS_CURRENT_SDK,
   type AbilityObjectRow,
@@ -96,7 +96,7 @@ export function objectGroups(catalog: ObjectCatalog | null, saved: AbilityObject
 /** Is the message (with or without the "Integrity check failed: " prefix) this one? */
 export const isMessage = (text: string, message: string) => text.includes(message);
 /** Engine messages that a setting fixes: the game archive, Blender or the SDK. */
-export const needsSettings = (text: string) => [OBJECTS_NO_GAME, OBJECTS_NO_BLENDER, OBJECT_NEEDS_CURRENT_SDK].some((m) => isMessage(text, m));
+export const needsSettings = (text: string) => [OBJECTS_NO_GAME, OBJECT_NEEDS_CURRENT_SDK].some((m) => isMessage(text, m)) || namesBlender(text);
 
 /** The fit answer: `[u32 header length][header {mime_type, details}][data]`. Each packet is
  * a copy of its bytes (a real ArrayBuffer for `decodePreview`). */

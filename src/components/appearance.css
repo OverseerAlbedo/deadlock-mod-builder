@@ -1,21 +1,59 @@
 /* Appearance & weapons in the studio frame (Appearance.tsx). Theme tokens only: accents are
    --accent*, tinted greys come from --hue, success stays --ok* / --good*, warnings --warn-*. */
-.appearance-studio { container: appearance / inline-size; --appearance-view: clamp(340px, calc(100dvh - 380px), 900px); }
+.appearance-studio { container: appearance / inline-size; min-width: 0; }
 .appearance-menu-target { display: contents; }
-.appearance-studio .studio-topbar-status span { color: var(--secondary); }
 .appearance-drop-note { margin: 0 0 10px; padding: 8px 12px; border: 1px dashed var(--accent-soft-border); border-radius: 8px; background: var(--accent-soft); color: var(--accent-strong); font-size: 13px; }
 
-/* The view beside the tab panels; the Gun tab shows the gun's own preview in its place. */
-.appearance-grid { display: grid; gap: 14px; align-items: start; grid-template-columns: minmax(300px, 1fr) minmax(0, 1.7fr); }
-@container appearance (max-width: 1240px) { .appearance-grid { grid-template-columns: minmax(280px, .62fr) minmax(0, 1fr); } }
-.appearance-grid.no-project { grid-template-columns: minmax(0, 1fr); }
+/* The head card: the model file with its state, the status line, then the four menus. */
+.appearance-head-card { display: grid; gap: 6px; min-width: 0; }
+.appearance-head-id { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.appearance-studio .appearance-head-file { font-family: var(--mono, ui-monospace, monospace); font-size: 13px; overflow-wrap: anywhere; }
+.appearance-head-status { color: var(--secondary); font-size: 12px; line-height: 1.45; }
+.appearance-head-menus { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+/* Beside the wide model card the title keeps its one line (the card's status line wraps instead); the
+   hero chip goes under it where both do not fit. */
+@media (min-width: 1001px) { .appearance-studio header.page-title.studio-head.side-together .studio-head-title > h1 { white-space: nowrap; } }
+/* A narrow window: the head card starts at the page's left edge under the title, the Explanations box beside it
+   (under it only where both do not fit). */
+@media (max-width: 1000px) {
+  .appearance-studio header.page-title.studio-head.side-together .studio-head-side { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; align-items: flex-start; }
+  .appearance-studio header.page-title.studio-head.side-together .studio-head-side > .studio-head-card { flex: 1 1 360px; }
+}
+/* An open menu's panel spans the page under the head. */
+.appearance-menu-panel { margin: -6px 0 14px; }
+.appearance-menu-panel > .studio-barmenu-panel { margin-top: 0; }
+.appearance-studio .appearance-places { margin-bottom: 14px; }
+
+/* The view on the left, square, the panels on the right; stacked when the page is
+   narrow. The Gun tab of a prepared model shows the gun's own view, so the page's view is hidden there. */
+/* As on Prepare model: the view's column is as wide as a square canvas the window's height allows
+   (`--appearance-cap`) plus the Show column, so the bar at the foot of the page stays on the first screen. */
+.appearance-studio { --appearance-cap: max(300px, min(calc(100dvh - 370px - var(--studio-foot-h, 0px)), calc(40dvh + 55px))); }
+.appearance-studio .appearance-grid { display: grid; gap: 14px 18px; align-items: start; grid-template-columns: minmax(0, min(960px, calc(var(--appearance-cap) + 192px))) minmax(420px, 1fr); }
+.appearance-studio .appearance-grid.no-project { grid-template-columns: minmax(0, 1fr); }
 .appearance-view-slot, .appearance-panels { min-width: 0; }
+.appearance-studio .appearance-view-slot { container: appearance-view / inline-size; --appearance-stage: max(240px, min(var(--appearance-cap), calc(100cqi - 192px))); }
 .appearance-panels { container: appearance-panels / inline-size; }
-.appearance-view-slot { position: sticky; top: 0; }
+@media (min-width: 1700px) and (min-height: 1000px) { .appearance-studio .appearance-view-slot { position: sticky; top: 0; z-index: 1; } }
+/* Wide and tall windows (the bar sticks at the foot): the view column takes about 43 % of the page and the
+   stage reaches down to the bar (its height: the window less the head, the boxes, the view's own bar and
+   notes, and the bar at the foot). */
+@media (min-width: 1700px) and (min-height: 1000px) {
+  .appearance-studio { --appearance-cap: max(300px, calc(100dvh - 560px - var(--studio-foot-h, 0px))); }
+  .appearance-studio .appearance-grid { grid-template-columns: minmax(0, min(43%, calc(var(--appearance-cap) + 192px))) minmax(420px, 1fr); }
+  .appearance-studio .appearance-view-slot { --appearance-stage: var(--appearance-cap); }
+}
+/* The view's title in its bar where the bar holds no choice; in the Show column the Look menu comes first,
+   under Show (its name stays for screen readers). */
+.appearance-studio .appearance-view .appearance-view-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.appearance-studio .appearance-view .studio-viewer-show-list > .studio-viewer-label:first-child { order: -3; }
+.appearance-studio .appearance-view .studio-viewer-show-list > .view-framed-look { order: -2; margin-bottom: 4px; }
+.appearance-studio .appearance-view .studio-viewer-show-list > .view-framed-sub { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .appearance-studio.tab-gun .appearance-grid { grid-template-columns: minmax(0, 1fr); }
 .appearance-studio.tab-gun .appearance-view-slot { display: none; }
-.studio-workspace .appearance-studio .appearance-view .viewport { height: var(--appearance-view); min-height: 300px; }
-.appearance-view .preview-empty, .appearance-view .appearance-choose { min-height: 300px; margin: 12px; }
+.appearance-studio .appearance-view .view-framed .viewport { height: var(--appearance-stage); }
+.appearance-studio .appearance-view .preview-empty, .appearance-studio .appearance-view .appearance-choose { min-height: calc(var(--appearance-stage) - 24px); margin: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.appearance-studio .appearance-view .studio-view-wait { min-height: var(--appearance-stage); display: grid; place-items: center; }
 .studio-workspace .appearance-view .appearance-choose { padding: 32px 20px; }
 .appearance-choose .row { justify-content: center; flex-wrap: wrap; gap: 8px; }
 .appearance-choose .appearance-prepare-link { margin-top: 14px; }
@@ -57,19 +95,27 @@
 
 .studio-workspace .appearance-studio .material-inspector, .appearance-studio .material-inspector { border: 1px solid var(--border-subtle); border-left: 1px solid var(--border-subtle); border-top: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-secondary); padding: 14px 16px; }
 .material-inspector.empty { display: grid; place-items: center; min-height: 160px; }
+/* The inspector's second row of boxes (Images, Surface, Changes on top) over the open part. */
+.appearance-studio .material-inspector .material-parts { margin: 12px 0 10px; }
+.appearance-studio .material-inspector .material-metal-note { margin: 8px 0 0; }
+.appearance-studio .material-part > .surface-on-top { margin-top: 0; padding-top: 0; border-top: 0; }
 .material-inspector-head { display: flex; gap: 12px; align-items: flex-start; margin: 4px 0 6px; }
 .material-inspector-head .path { margin: 0; font-size: 12px; overflow-wrap: anywhere; color: var(--secondary); }
-.material-inspector-head .hint { margin: 4px 0 0; }
+.material-inspector-head > div { min-width: 0; }
+.material-inspector-head .hint { margin: 4px 0 0; overflow-wrap: anywhere; }
 .material-channels { display: grid; gap: 8px; }
 .material-channel { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
-.material-channel-fields { display: grid; gap: 6px; min-width: 0; }
+.material-channel-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .material-channel-fields .field, .material-channel-fields .image-preview { margin: 0; }
 .material-source { margin: 0; font-size: 12px; }
 .material-more-images { margin: 8px 0; }
 .material-more-images > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--secondary); }
 .material-more-chip { padding: 1px 8px; border: 1px solid var(--border); border-radius: 10px; color: var(--text); font-size: 12px; }
 .material-more-chip small { color: var(--secondary); }
-.material-value { display: grid; gap: 4px; }
+/* The number boxes of a saved change, two in a row, stay inside a narrow card. */
+.appearance-studio .override-grid .number-field { grid-template-columns: minmax(0, 1fr) minmax(76px, 116px); gap: 10px; }
+.appearance-studio .override-grid .number-field > span { min-width: 0; overflow-wrap: anywhere; }
+.material-value { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .slider-field { display: grid; grid-template-columns: minmax(90px, 140px) minmax(0, 1fr) 76px; gap: 10px; align-items: center; margin: 4px 0 6px; }
 .slider-field-label { color: var(--secondary); font-size: 12.5px; overflow-wrap: anywhere; text-transform: none; }
 .slider-field input[type=range] { width: 100%; min-height: 0; padding: 0; accent-color: var(--accent); }
@@ -98,21 +144,86 @@
 .appearance-gun > * + * { margin-top: 12px; }
 .appearance-weapon-models .prep-weapon-models { margin: 0; }
 
-/* Accessories & props */
-.equipment-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; }
-.equipment-head h4 { margin: 0 !important; }
-.equipment-row { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); min-width: 0; }
-.equipment-row.replace, .equipment-row.hide { border-color: var(--accent-soft-border); }
-.equipment-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.equipment-row-head > button.tertiary { margin-left: auto; }
-.studio-workspace .appearance-studio .equipment-row-head .checkbox-line { margin: 0; min-height: 36px; padding: 6px 10px; }
-.equipment-row .vector-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+/* Face: the layers side by side, the expression's switch as a bar. */
+.appearance-studio .face-layer-list { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.studio-workspace .appearance-studio .static-expression-switch .checkbox-line,
+.studio-workspace .appearance-studio .equipment-include .checkbox-line { margin: 12px 0 6px; min-height: 44px; padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); font-weight: 600; }
+.studio-workspace .appearance-studio .static-expression-switch.on .checkbox-line,
+.studio-workspace .appearance-studio .equipment-include.on .checkbox-line { border-color: var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-strong); }
+
+/* Accessories & props: three boxed sections, each with its Add button in its head; an accessory is
+   one row, a prop a card with its file and bone side by side and Position / Rotation / Scale rows. */
+.appearance-studio .equipment-card { display: grid; gap: 12px; }
+.appearance-studio .equipment-card > .studio-card-sub { margin-top: -8px; }
+.appearance-studio .equipment-section { min-width: 0; border: 1px solid var(--border-subtle); border-radius: 11px; background: var(--surface); }
+.appearance-studio .equipment-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 14px; }
+.appearance-studio .equipment-section:has(.equipment-body) .equipment-head { border-bottom: 1px solid var(--border-subtle); }
+.studio-workspace .appearance-studio .equipment-head h4 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text); }
+.appearance-studio .equipment-head .equipment-add { margin-left: auto; }
+.appearance-studio .equipment-add::before { content: "+" / ""; margin-right: 6px; color: var(--accent-strong); font-weight: 700; }
+.appearance-studio .equipment-body { display: grid; gap: 10px; padding: 12px 14px 14px; min-width: 0; }
+.appearance-studio .equipment-body > .hint, .appearance-studio .equipment-body .studio-explain { margin: 0; }
+.appearance-studio .equipment-row { min-width: 0; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-secondary); }
+.appearance-studio .equipment-row.off { opacity: .8; }
+.studio-workspace .appearance-studio .equipment-row .checkbox-line { margin: 0; min-height: 34px; padding: 5px 10px; }
+.studio-workspace .appearance-studio .equipment-row .field { margin: 0; min-width: 0; }
+.studio-workspace .appearance-studio .equipment-remove { min-height: 30px; padding: 3px 12px; font-size: 12.5px; }
+/* An accessory: name, Keep | Hide | Replace, the original mesh, the detail-level tick and Remove on one line. */
+.appearance-studio .equipment-accessory { display: grid; grid-template-columns: auto auto minmax(160px, 1fr) auto auto; gap: 8px 14px; align-items: end; }
+.appearance-studio .equipment-accessory > .equipment-name, .appearance-studio .equipment-accessory > .segmented, .appearance-studio .equipment-accessory > .equipment-remove { align-self: center; }
+.appearance-studio .equipment-accessory > .segmented { justify-self: start; }
+.appearance-studio .equipment-name { font-size: 13px; white-space: nowrap; }
+.appearance-studio .equipment-replace { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 14px; }
+.appearance-studio .equipment-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.appearance-studio .equipment-row-head > .equipment-remove { margin-left: auto; }
+.appearance-studio .equipment-prop, .appearance-studio .equipment-form { display: grid; gap: 10px; }
+.appearance-studio .equipment-prop-source { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 8px 12px; align-items: end; }
+.appearance-studio .equipment-xyz { display: grid; gap: 6px; }
+.appearance-studio .equipment-xyz .vector-fields { display: grid; grid-template-columns: 74px repeat(3, minmax(0, 1fr)); gap: 8px; align-items: center; }
+.appearance-studio .equipment-xyz-label { font-size: 11px; font-weight: 600; letter-spacing: 1.1px; text-transform: uppercase; color: var(--secondary); }
+.studio-workspace .appearance-studio .equipment-xyz .number-field { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 0; padding: 3px 4px 3px 9px; border: 1px solid var(--border-subtle); border-radius: 7px; font-size: 12px; color: var(--secondary); min-width: 0; }
+.studio-workspace .appearance-studio .equipment-xyz .number-field span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-workspace .appearance-studio .equipment-xyz .number-field input { width: 76px; min-height: 28px; padding: 2px 6px; text-align: right; }
+/* A section's count: a pill beside its title. */
+.appearance-studio .equipment-count { display: inline-block; margin-left: 6px; padding: 0 8px; border: 1px solid var(--border-subtle); border-radius: 999px; background: var(--elevated); color: var(--secondary); font-size: 11.5px; font-weight: 500; line-height: 18px; font-variant-numeric: tabular-nums; vertical-align: 1px; }
+/* Include equipment changes: drawn as a switch (still the same tick box). */
+.studio-workspace .appearance-studio .equipment-include input[type=checkbox] { appearance: none; flex: none; position: relative; width: 36px; height: 20px; min-height: 0; margin: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); cursor: pointer; }
+.studio-workspace .appearance-studio .equipment-include input[type=checkbox]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--secondary); }
+.studio-workspace .appearance-studio .equipment-include input[type=checkbox]:checked { border-color: var(--accent); background: var(--accent); }
+.studio-workspace .appearance-studio .equipment-include input[type=checkbox]:checked::after { left: 18px; background: var(--accent-text, #fff); }
+.studio-workspace .appearance-studio .equipment-include input[type=checkbox]:disabled { opacity: .55; cursor: default; }
+.studio-workspace .appearance-studio .equipment-include input[type=checkbox]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Keep | Hide | Replace read as options: a ring on each, filled on the chosen one. */
+.studio-workspace .appearance-studio .equipment-handling button[role=radio] { display: inline-flex; align-items: center; gap: 7px; }
+.studio-workspace .appearance-studio .equipment-handling button[role=radio]::before { content: ''; flex: none; width: 12px; height: 12px; box-sizing: border-box; border: 1.5px solid var(--secondary); border-radius: 50%; }
+.studio-workspace .appearance-studio .equipment-handling button[role=radio][aria-checked=true]::before { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 3px, transparent 3.5px); }
+/* Ticks inside a row are plain ticks (the boxed tick is the section's Include switch). */
+.studio-workspace .appearance-studio .equipment-row .checkbox-line, .studio-workspace .appearance-studio .equipment-row .checkbox-line:has(input:checked) { min-height: 30px; padding: 4px 2px; border-color: transparent; background: transparent; }
+/* The prop's file: as tall as the field beside it; a long name wraps (its whole path is its tooltip). */
+.studio-workspace .appearance-studio .equipment-row .selected-file { flex-wrap: wrap; gap: 6px 10px; padding: 5px 6px 5px 12px; border-radius: 8px; }
+.studio-workspace .appearance-studio .equipment-row .selected-file > .file-name-gone { flex: 1 1 120px; }
+.studio-workspace .appearance-studio .equipment-row .selected-file > .file-name, .studio-workspace .appearance-studio .equipment-row .file-name-gone > .file-name { flex: 1 1 120px; min-width: 0; overflow: visible; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; font-family: var(--mono, ui-monospace, monospace); font-size: 12.5px; }
+.studio-workspace .appearance-studio .equipment-row .selected-file > .row { margin-left: auto; }
+.studio-workspace .appearance-studio .equipment-row .selected-file button { min-height: 30px; padding: 3px 10px; }
+@container appearance-panels (max-width: 820px) {
+  .appearance-studio .equipment-accessory { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .appearance-studio .equipment-accessory > .field, .appearance-studio .equipment-accessory > .checkbox-line { grid-column: 1 / -1; }
+  .appearance-studio .equipment-accessory > .equipment-remove { grid-column: 3; grid-row: 1; }
+  .appearance-studio .equipment-prop-source { grid-template-columns: minmax(0, 1fr); }
+}
+@container appearance-panels (max-width: 760px) {
+  .appearance-studio .equipment-xyz .vector-fields { grid-template-columns: minmax(0, 1fr); }
+}
+@container appearance-panels (max-width: 560px) {
+  .appearance-studio .equipment-accessory { grid-template-columns: minmax(0, 1fr) auto; }
+  .appearance-studio .equipment-accessory > .segmented { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
+  .appearance-studio .equipment-accessory > .equipment-remove { grid-column: 2; }
+}
 
 /* Narrow frames: the view above the panels, the list above the editor. */
-@container appearance (max-width: 820px) {
-  .appearance-grid { grid-template-columns: minmax(0, 1fr); }
-  .appearance-view-slot { position: static; }
-  .studio-workspace .appearance-studio .appearance-view .viewport { height: clamp(300px, 46dvh, 520px); }
+@container appearance (max-width: 900px) {
+  .appearance-studio .appearance-grid { grid-template-columns: minmax(0, 1fr); }
+  .appearance-studio .appearance-view-slot { position: static; --appearance-stage: clamp(300px, 56dvh, 640px); }
 }
 @container appearance-panels (max-width: 760px) {
   .studio-workspace .appearance-studio .material-layout.with-inspector, .appearance-studio .material-layout.with-inspector { grid-template-columns: minmax(0, 1fr); }
@@ -131,5 +242,21 @@
 .appearance-studio .material-inspector h4 { margin-top: 16px; }
 /* The Gun tab of a ready-made model has no gun preview of its own: the page's view stays beside it. */
 .appearance-studio.tab-gun-plain .appearance-gun > * + * { margin-top: 12px; }
-/* On short windows the view card (bar, view, notes) is about as tall as the workspace: kept in the flow so its notes stay reachable. */
-@media (max-height: 900px) { .appearance-view-slot { position: static; } }
+
+/* Every action of this page's own panels has a box (the Gun tab's panel is hosted as it is) (the reading grammar): the quieter buttons get the boxed look. */
+.studio-workspace .appearance-studio.appearance-studio :is(.materials-studio, .face-details, .static-expression, .equipment-card, .appearance-weapon-models, .appearance-menu-panel, .appearance-view, .appearance-head-card) button.tertiary { border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.studio-workspace .appearance-studio.appearance-studio :is(.materials-studio, .face-details, .static-expression, .equipment-card, .appearance-weapon-models, .appearance-menu-panel, .appearance-view, .appearance-head-card) button.tertiary:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); color: var(--text); }
+/* A material row: name and its counts on the left, the state chip at the right. */
+.appearance-studio .material-row-text { flex: 1 1 auto; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: center; }
+.appearance-studio .material-row-text > :not(.material-status) { grid-column: 1; }
+.appearance-studio .material-row-text > .material-status { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+/* Short explanations: a "?" at the end of the line it explains (a check, a value row). */
+.appearance-studio .explain-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.appearance-studio .explain-line > :first-child { flex: 1 1 auto; min-width: 0; }
+.prep-weapon-models legend .studio-explain, .materials-summary .studio-explain, .surface-color .studio-explain { margin-left: 6px; }
+/* Short: the Images "?" ends the first image's label line (it stood alone under the More images fold). */
+.appearance-studio .material-part-images { position: relative; }
+.appearance-studio .material-part-images > .studio-explain { position: absolute; top: 8px; right: 0; }
+/* The gun panel's section keeps no space under it here: its bottom margin would run out of the tab and
+   push the page past the bar at its foot. */
+.appearance-studio .appearance-gun .weapons-step { margin-bottom: 0; }

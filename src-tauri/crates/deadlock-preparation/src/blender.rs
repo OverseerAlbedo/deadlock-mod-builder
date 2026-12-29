@@ -1,6 +1,7 @@
 //! Shell-free Blender process boundary with embedded, byte-identical bridge scripts.
 //! Includes the qualified rest-skeleton recovery planner.
-use crate::source::{BlendStager, PackedImage};
+use crate::blender_answer::{self, Answer};
+use crate::source::{self, BlendStager, PackedImage};
 use crate::{Result, invalid, path_text, write_json};
 use deadlock_core::process::{CommandSpec, ToolExecutor};
 use deadlock_project::asset_paths;
@@ -23,11 +24,12 @@ pub struct BlenderValidation {
     pub launch_verified: bool,
     pub conversion_certified: bool,
 }
+const NO_VERSION: &str = "The selected executable did not report a Blender version.";
 pub fn version_report(executable: &Path, text: &str) -> Result<BlenderValidation> {
     let regex = regex::Regex::new(r"Blender (\d+)\.(\d+)\.(\d+)").unwrap();
     let found = regex
         .captures(text)
-        .ok_or_else(|| invalid("The selected executable did not report a Blender version."))?;
+        .ok_or_else(|| invalid(NO_VERSION))?;
     let mut version = [0; 3];
     for i in 0..3 {
         version[i] = found[i + 1]
@@ -35,10 +37,7 @@ pub fn version_report(executable: &Path, text: &str) -> Result<BlenderValidation
             .map_err(|_| invalid("Invalid Blender version."))?;
     }
     if !supported_version(version) {
-        return Err(invalid(format!(
-            "Blender {}.{}.{} was found, but this bridge supports {SUPPORTED_DESCRIPTION}. Newer minor versions require bridge validation.",
-            version[0], version[1], version[2]
-        )));
+        return Err(crate::Error::UnsupportedBlender(version));
     }
     Ok(BlenderValidation {
         path: path_text(&asset_paths::resolve(executable)?)?,
@@ -63,6 +62,13 @@ pub fn check_executable(executable: &Path) -> Result<()> {
     Ok(())
 }
 pub fn validate(executable: &Path, executor: &dyn ToolExecutor) -> Result<BlenderValidation> {
+    let answer = launch(executable, executor);
+    if let Some(told) = told(&answer) {
+        blender_answer::remember(executable, told);
+    }
+    answer
+}
+fn launch(executable: &Path, executor: &dyn ToolExecutor) -> Result<BlenderValidation> {
     check_executable(executable)?;
     let output = executor.run(
         &CommandSpec::new(executable)
@@ -70,6 +76,50 @@ pub fn validate(executable: &Path, executor: &dyn ToolExecutor) -> Result<Blende
             .timeout(std::time::Duration::from_secs(20)),
     )?;
     version_report(executable, &output.read_stdout_utf8(16 * 1024 * 1024)?)
+}
+/// What is wrong with the program chosen as Blender.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Fault {
+    /// Windows does not start it, or ends it before it runs.
+    NotStarted,
+    /// It runs, but does not answer as Blender does.
+    NotBlender,
+}
+/// Asked after a run failed: whether the program itself is the reason, with what it answered. None where it is
+/// Blender (in any version), or where that cannot be told.
+pub fn fault(executable: &Path, executor: &dyn ToolExecutor) -> Option<(Fault, crate::Error)> {
+    let answer = validate(executable, executor);
+    let Some(Answer::Fault(fault)) = told(&answer) else { return None };
+    Some((fault, answer.err()?))
+}
+/// `fault`'s question for Settings, which asks without a failed run.
+pub fn tell(executable: &Path, executor: &dyn ToolExecutor) -> Answer {
+    told(&validate(executable, executor)).unwrap_or(Answer::Unclear)
+}
+/// A failure that the program itself can be the reason of: it did not run to its end, or gave no version.
+pub fn may_be_the_program(error: &crate::Error) -> bool {
+    use deadlock_core::CoreError;
+    match error {
+        crate::Error::Core(CoreError::Io { .. } | CoreError::ToolFailed { .. }) => true,
+        crate::Error::Validation(said) => said == NO_VERSION,
+        _ => false,
+    }
+}
+/// What an answer to `validate` tells about the program itself. None where it was not asked to its end.
+fn told(answer: &Result<BlenderValidation>) -> Option<Answer> {
+    use deadlock_core::CoreError;
+    Some(match answer {
+        Ok(_) => Answer::Blender,
+        Err(crate::Error::Core(CoreError::Io { .. })) => Answer::Fault(Fault::NotStarted),
+        // A code below zero is Windows' own (a library that is missing, a program that crashed).
+        Err(crate::Error::Core(CoreError::ToolFailed { code: Some(code), .. })) if *code < 0 => Answer::Fault(Fault::NotStarted),
+        Err(crate::Error::Core(CoreError::ToolFailed { .. })) => Answer::Fault(Fault::NotBlender),
+        Err(crate::Error::Validation(said)) if said == NO_VERSION => Answer::Fault(Fault::NotBlender),
+        Err(crate::Error::UnsupportedBlender(version)) => Answer::Unsupported(*version),
+        Err(crate::Error::Validation(_)) => Answer::Blender,
+        Err(crate::Error::Core(CoreError::Timeout { .. })) => Answer::Unclear,
+        Err(_) => return None,
+    })
 }
 pub fn detect() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("PATH") {
@@ -103,7 +153,9 @@ pub fn detect() -> Option<PathBuf> {
     // By version number, highest supported first (not by folder name order).
     deadlock_core::blender_version::choose_install(candidates)
 }
-const SCRIPTS: [(&str, &[u8]); 34] = [
+pub(crate) const SCRIPTS: [(&str, &[u8]); 35] = [
+    // The error that is written for the user (`Status::refused`).
+    ("refusals.py", include_bytes!("../resources/blender/refusals.py")),
     // Flat sheets of loose bones tied by MMD joints (sheets.rs): re-hang and rest drape.
     ("mmd_sheets.py", include_bytes!("../resources/blender/mmd_sheets.py")),
     ("sheet_rest.py", include_bytes!("../resources/blender/sheet_rest.py")),
@@ -177,6 +229,23 @@ const SCRIPTS: [(&str, &[u8]); 34] = [
         include_bytes!("../resources/blender/worker.py"),
     ),
 ];
+/// The script with the longest name that Blender opens when it runs `script`: that one, or one it imports.
+fn longest_opened(script: &str) -> &str {
+    match script {
+        "worker.py" => "source_compatibility.py",
+        "ability_object.py" => "material_textures.py",
+        other => other,
+    }
+}
+/// Refuses a job folder whose scripts Blender could not open. The scripts have the longest names of what the app itself
+/// puts into the folder. Blender 5.2 and 5.3 take a longer path in Windows' long spelling, 5.0 then cannot save a file there.
+fn check_scripts(folder: &Path, script: &str) -> Result<()> {
+    let path = folder.join(longest_opened(script));
+    match source::too_long_for_blender(&path) {
+        Some(units) if cfg!(windows) => Err(source::TooLong::own(&path, units)),
+        _ => Ok(()),
+    }
+}
 pub fn install_scripts(directory: &Path) -> Result<PathBuf> {
     fs::create_dir_all(directory)?;
     let mut manifest = BTreeMap::new();
@@ -207,7 +276,20 @@ struct Status {
     status: String,
     #[serde(default)]
     error: Option<String>,
+    /// The error is written for the user, about their file or a choice (refusals.py `Refused`).
+    #[serde(default)]
+    refused: bool,
 }
+/// The worker's own words when it stopped with an error, from the result it wrote.
+fn worker_error(result: &Path) -> Option<String> {
+    failed_status(result)?.error
+}
+fn failed_status(result: &Path) -> Option<Status> {
+    let status: Status = serde_json::from_slice(&fs::read(result).ok()?).ok()?;
+    (status.status == "error").then_some(status)
+}
+/// The line under a refusal of the worker, before what Blender wrote. The help of an error knows a refusal by it.
+pub const REFUSED: &str = "The app's Blender script refused this.";
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum Request {
@@ -327,6 +409,11 @@ pub enum Request {
         /// The sheet plan the inspection used, repeated here (absent without sheets).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sheets: Option<serde_json::Value>,
+        /// A correction's Leg joints record (`rest_alignment.leg_joint_fit`) of
+        /// the preparation it corrects: the corrected scene stands on the hero's
+        /// own skeleton, so its own fit measures nothing (absent otherwise).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        corrected_leg_fit: Option<serde_json::Value>,
     },
 }
 /// What an inspection repeats besides the source and its rotation.
@@ -358,12 +445,13 @@ impl BlenderBridge {
             return Err(invalid("Unknown Blender bridge script."));
         }
         let destination = asset_paths::resolve(destination)?;
+        let folder = destination.join("bridge");
+        check_scripts(&folder, script)?;
         fs::create_dir_all(&destination)?;
         let result = destination.join("blender-result.json");
         if result.exists() {
             fs::remove_file(&result)?;
         }
-        let folder = destination.join("bridge");
         install_scripts(&folder)?;
         let job = destination.join("job.json");
         write_json(
@@ -374,13 +462,6 @@ impl BlenderBridge {
                 workspace: path_text(&destination)?,
             },
         )?;
-        let script_error = || {
-            fs::read(&result)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<Status>(&bytes).ok())
-                .filter(|status| status.status == "error")
-                .and_then(|status| status.error)
-        };
         if let Err(error) = self.executor.run(
             &CommandSpec::new(&self.executable)
                 .args([
@@ -396,7 +477,7 @@ impl BlenderBridge {
                 .arg(job)
                 .current_dir(&destination),
         ) {
-            return Err(script_error().map_or(error.into(), invalid));
+            return Err(worker_error(&result).map_or(error.into(), invalid));
         }
         if !result.is_file() {
             return Err(invalid("Blender returned without a result. See the full Blender log."));
@@ -414,6 +495,7 @@ impl BlenderBridge {
         destination: &Path,
     ) -> Result<R> {
         let destination = asset_paths::resolve(destination)?;
+        check_scripts(&destination.join("bridge"), "worker.py")?;
         fs::create_dir_all(&destination)?;
         let result = destination.join("blender-result.json");
         if result.exists() {
@@ -443,7 +525,11 @@ impl BlenderBridge {
                 .arg("--")
                 .arg(job)
                 .current_dir(&destination),
-        )?;
+        ).map_err(|error| match failed_status(&result).filter(|status| status.refused).and_then(|status| status.error) {
+            // The worker's own words first, then what Blender wrote.
+            Some(said) => deadlock_core::CoreError::Integrity(format!("{said}\n{REFUSED}\n{error}")),
+            None => error,
+        })?;
         if !result.is_file() {
             return Err(invalid(
                 "Blender returned without a preparation receipt. See the full Blender log.",
@@ -512,9 +598,12 @@ impl BlendStager for BlenderBridge {
             packed_images: Vec<PackedImage>,
         }
         let destination = asset_paths::resolve(destination)?;
+        // From 260 characters on Blender opens a file only in Windows' long spelling; it then finds what lies beside the
+        // file by it too.
+        let opened = if source::too_long_for_blender(source).is_some() { deadlock_core::safety::long_path(source) } else { source.to_path_buf() };
         let response: Reply = self.execute(
             &Request::StageBlend {
-                source: path_text(source)?,
+                source: path_text(&opened)?,
                 destination: path_text(&destination)?,
             },
             &destination.parent().unwrap().join("blend-import"),
@@ -541,12 +630,7 @@ impl BlendStager for BlenderBridge {
                 // The worker's own words (MMD Tools missing for this Blender,
                 // a file it cannot read) instead of "External tool failed";
                 // the full Blender output stays in the logs.
-                fs::read(job.join("blender-result.json"))
-                    .ok()
-                    .and_then(|bytes| serde_json::from_slice::<Status>(&bytes).ok())
-                    .filter(|status| status.status == "error")
-                    .and_then(|status| status.error)
-                    .map_or(error, invalid)
+                worker_error(&job.join("blender-result.json")).map_or(error, invalid)
             })?;
         Ok(response.packed_images)
     }
@@ -563,4 +647,26 @@ pub fn correction_command(executable: &Path, path: &Path, workspace: &Path) -> R
     Ok(CommandSpec::new(executable)
         .arg("--disable-autoexec")
         .arg(path))
+}
+
+#[cfg(test)]
+mod longest_opened_tests {
+    /// `longest_opened` follows what the scripts import when they start.
+    #[test]
+    fn the_longest_name_a_script_opens_is_the_one_checked() {
+        let text = |name: &str| super::SCRIPTS.iter().find(|(script, _)| *script == name).map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned());
+        for entry in ["worker.py", "ability_object.py", "animation_export.py"] {
+            let mut opened = vec![entry.to_owned()];
+            let mut at = 0;
+            while at < opened.len() {
+                for line in text(&opened[at]).unwrap().lines() {
+                    let Some(module) = line.strip_prefix("import ").or_else(|| line.strip_prefix("from ")).and_then(|rest| rest.split_whitespace().next()) else { continue };
+                    let name = format!("{module}.py");
+                    if text(&name).is_some() && !opened.contains(&name) { opened.push(name); }
+                }
+                at += 1;
+            }
+            assert_eq!(opened.iter().map(String::len).max().unwrap(), super::longest_opened(entry).len(), "{entry}: {opened:?}");
+        }
+    }
 }

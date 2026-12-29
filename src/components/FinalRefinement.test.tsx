@@ -12,8 +12,10 @@ import { qualifiedIncludedCloth } from '../cloth/includedSetup';
 import { revealSection } from './workflowNavigation';
 import baseline from '../../physics-references/Vindicta-R12-Balanced/baseline.json';
 import type { Project } from '../models';
-const native=vi.hoisted(()=>({validateAssetPath:vi.fn(),includedPhysics:vi.fn(),heroes:vi.fn(),open:vi.fn()}));
+const native=vi.hoisted(()=>({preparationHandoffCheck:vi.fn(async()=>({state:'passes'})),validateAssetPath:vi.fn(),includedPhysics:vi.fn(),heroes:vi.fn(),open:vi.fn()}));
 vi.mock('../api',async original=>({...await original<typeof import('../api')>(),api:native}));
+// The prepared model is checked already (preparedRefusal.test.tsx has the wait for that check).
+vi.mock('../build/handoffState', async original => ({ ...await original<typeof import('../build/handoffState')>(), useHandoffAnswer: () => ({ check: { state: 'passes' }, waiting: false, unknown: false }) }));
 vi.mock('@tauri-apps/plugin-dialog',()=>({open:native.open}));
 beforeEach(()=>{vi.clearAllMocks();native.validateAssetPath.mockImplementation(async path=>path);native.heroes.mockResolvedValue([{name:'Vindicta',path:'models/heroes_staging/hornet_v3/hornet.vmdl',likely_hero:true}]);});
 const buildProps={project:reviewedProject,update:vi.fn(),report:inspected,fresh:true,prepared:null,original:null,busy:false,inspect:vi.fn(),prepare:vi.fn(),validateOriginal:vi.fn(),build:vi.fn(),result:null,install:vi.fn(),installed:null,go:vi.fn()};

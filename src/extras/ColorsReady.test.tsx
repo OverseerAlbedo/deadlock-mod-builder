@@ -341,6 +341,35 @@ describe("Colors: a click on another material", () => {
   });
 });
 
+describe("Colors: the explanations of a chosen material", () => {
+  const PARTS = "Recolors the colors you pick and their close shades. The material's other colors stay as they are.";
+  const WHOLE = "Sets the saturation and brightness of all the material's colors together.";
+  const ORDER = "Applied in this order: recolored parts first, then the whole material, then the tint on top.";
+  afterEach(() => localStorage.setItem("dmb.explanations", "full"));
+  it("Short: one ? ends the tabs' line and tells about the open tab; Full: every explanation in its place", async () => {
+    localStorage.setItem("dmb.explanations", "short");
+    await open(projectWith(), /coat/);
+    const editor = document.querySelector(".color-editor") as HTMLElement;
+    for (const [name, own] of [[/Recolor parts/, PARTS], [/Whole material/, WHOLE + "For black clothes, set the tint to black or the brightness to 0%."], [/Tint/, "The color the game multiplies this material by."]] as const) {
+      fireEvent.click(tab(name));
+      const marks = editor.querySelectorAll(".studio-explain-button");
+      expect(marks).toHaveLength(1);
+      expect(marks[0].closest(".color-tabs-line")).toContainElement(screen.getByRole("tablist", { name: "What to change" }));
+      fireEvent.focus(marks[0]);
+      expect(screen.getByRole("note")).toHaveTextContent(own + ORDER);
+      fireEvent.blur(marks[0]);
+    }
+    act(() => { localStorage.setItem("dmb.explanations", "full"); fireEvent.click(screen.getByRole("radio", { name: "Full" })); });
+    expect(editor.querySelector(".studio-explain-button")).toBeNull();
+    expect(screen.getByText(ORDER)).toBeVisible();
+    expect(screen.getByText("The color the game multiplies this material by.")).toBeVisible();
+    fireEvent.click(tab(/Whole material/));
+    expect(screen.getByText(WHOLE)).toBeVisible();
+    fireEvent.click(tab(/Recolor parts/));
+    expect(screen.getByText(PARTS)).toBeVisible();
+  });
+});
+
 describe("Colors: the open tab", () => {
   it("stays open when another material is chosen, where that material has it", async () => {
     await open(projectWith(), /coat/);

@@ -1,13 +1,13 @@
 # Select screen: Hero tags
 
 Hero tags are the three short words under the hero's name on the hero select
-screen. The card **Hero tags** (part 4 of the [Select screen](select-screen.md)
+screen. The box **Hero tags** (part 4 of the [Select screen](select-screen.md)
 page) changes them.
 
-![The Hero tags card with Tag 1 changed](../images/handbook-hero-tags.png)
-*Hero tags: Tag 1 changed, Tag 2 and Tag 3 showing the game's words faded, the Colors rows under them.*
+![The Hero tags part with Tag 1 changed](../images/handbook-hero-tags.png)
+*Hero tags: Tag 1 changed, Tag 2 and Tag 3 showing the game's words faded, and the Colors rows.*
 
-The first time, the card is greyed under a notice that says where the tags go
+The first time, this part is grayed under a notice that says where the tags go
 (a file of the app's own, not your mod's file) and how to undo them. Click
 **Turn on hero tags** once: the notice is not shown again on this PC.
 **Settings → Show these notices again** shows it once more. A project that
@@ -15,7 +15,7 @@ already has tag words or colors opens without the notice and keeps them.
 
 ## Change the words
 
-1. Open **Select screen** and find the card **Hero tags**.
+1. Open **Select screen** and click the box **Hero tags**.
 2. Type in **Tag 1**, **Tag 2** or **Tag 3**. The game's own word shows faded
    in an empty field (in the Chinese interface, the game's Chinese tag, with
    the spaces the game puts between its characters).
@@ -35,7 +35,7 @@ The same words are used for every language of the game.
 
 ## Change the colors
 
-Under **Colors** the card has three rows: **Tag background** (the boxes of
+Under **Colors** there are three rows: **Tag background** (the boxes of
 the tags), **Tag words** and **Ability icons** (the circles under the tags).
 Each row shows the game's color beside yours.
 
@@ -45,7 +45,7 @@ Each row shows the game's color beside yours.
 
 A plain notice says when the tag words may be hard to read on the
 background; nothing is blocked. When another mod's colors for this hero were
-installed later, the card names it: its colors show. Like the tag words, the
+installed later, a line names it: its colors show. Like the tag words, the
 colors are applied by the app on your PC when it installs your mods; a mod
 file you give to someone else does not carry them.
 
@@ -60,13 +60,13 @@ all your mods from this app into one shared file, after every install. Two mods
 for different heroes both show their tags. For the same hero, the mod
 installed last wins.
 
-When that file no longer matches, a line on this card says so, with **Rebuild
+When that file no longer matches, a line here says so, with **Rebuild
 the tags file**. See
 [Installed mods and the hero tags file](installed-mods.md).
 
 **Reset all to default…** on Installed mods puts the game's own tags and colors
 back for every mod; your project keeps its rows. While this project's installed
-mod is reset, a line on this card says so. Installing the mod again applies its
+mod is reset, a line here says so. Installing the mod again applies its
 tags and colors.
 
 Tag words are added by the app when it installs your mods on your PC. This is
@@ -81,6 +81,6 @@ tags file** there. Installing a mod writes the file again too.
 > **If it goes wrong**
 >
 > - See [Hero tags do not show](../TROUBLESHOOTING.md#hero-tags-do-not-show).
-> - If the card says the tags are not known, the game's hero text was not
+> - If the page says the tags are not known, the game's hero text was not
 >   found: check the **Deadlock installation** path in
 >   [Settings: Folders and tools](folders-and-tools.md).

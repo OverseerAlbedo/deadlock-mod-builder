@@ -69,8 +69,8 @@ fitted to the hero and says so in the same place. Your choice stays saved.
 ## After changing it
 
 Click **Prepare model** again. The change needs a new conversion. With your
-model's own arms, the card **Last conversion** says how far apart your model's
-shoulders are, and the hero's.
+model's own arms and **Proportions** open, **Last conversion** in the bar at the
+bottom says how far apart your model's shoulders are, and the hero's.
 
 Moving parts that hang from the arms (sleeves, ribbons) follow your model's own
 arms. A cloak that hangs from the arm far below the hand is carried by the

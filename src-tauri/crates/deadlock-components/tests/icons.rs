@@ -179,7 +179,7 @@ fn a_file_that_is_not_a_picture_is_named_at_analyze_and_at_build() {
     fs::write(&fake, b"This is a text file, not an image.\n").unwrap();
     let cancel = CancellationToken::new();
     let row = selection(&fake);
-    let checked = icons::check_pictures(&[&row], &cancel).unwrap_err().to_string();
+    let checked = icons::check_pictures("Icon", &[row.clone()], &cancel).unwrap_err().to_string();
     let archive = archive(temp.path(), &[(TARGET, bytes("embedded.vtex_c"))]);
     let staged = icons::stage(&archive, &[row.clone()], &temp.path().join("content"), HERO, &cancel)
         .unwrap_err()
@@ -187,7 +187,7 @@ fn a_file_that_is_not_a_picture_is_named_at_analyze_and_at_build() {
     for message in [&checked, &staged] {
         assert!(message.contains(icons::PICTURE_NOT_READABLE), "{message}");
         assert!(message.contains(&fake.display().to_string()), "{message}");
-        assert!(message.contains(TARGET), "{message}");
+        assert!(message.contains(&format!("Icon {TARGET}: ")), "{message}");
         assert!(message.contains("The image format could not be determined"), "{message}");
         assert!(!message.contains(r"\\?\"), "{message}");
     }
@@ -195,7 +195,7 @@ fn a_file_that_is_not_a_picture_is_named_at_analyze_and_at_build() {
     #[cfg(windows)]
     {
         let verbatim = std::path::PathBuf::from(format!(r"\\?\{}", fake.display()));
-        let message = icons::check_pictures(&[&selection(&verbatim)], &cancel).unwrap_err().to_string();
+        let message = icons::check_pictures("Icon", &[selection(&verbatim)], &cancel).unwrap_err().to_string();
         assert!(message.contains(icons::PICTURE_NOT_READABLE), "{message}");
         assert!(message.contains(&fake.display().to_string()), "{message}");
         assert!(!message.contains(r"\\?\"), "{message}");
@@ -203,11 +203,11 @@ fn a_file_that_is_not_a_picture_is_named_at_analyze_and_at_build() {
     // A switched-off row and a row without a file are not read.
     let off = ResourceReplacement { enabled: Some(false), ..row.clone() };
     let empty = ResourceReplacement { source: None, ..row };
-    icons::check_pictures(&[&off, &empty], &cancel).unwrap();
-    icons::check_pictures(&[&selection(&fixture("source.png"))], &cancel).unwrap();
+    icons::check_pictures("Icon", &[off, empty], &cancel).unwrap();
+    icons::check_pictures("Icon", &[selection(&fixture("source.png"))], &cancel).unwrap();
     // A file that is gone is named too, but not called "not a picture".
     let gone = temp.path().join("moved away.png");
-    let message = icons::check_pictures(&[&selection(&gone)], &cancel).unwrap_err().to_string();
+    let message = icons::check_pictures("Icon", &[selection(&gone)], &cancel).unwrap_err().to_string();
     assert!(message.contains(&gone.display().to_string()) && message.contains("could not be used"), "{message}");
     assert!(!message.contains(icons::PICTURE_NOT_READABLE), "{message}");
 }

@@ -70,7 +70,7 @@ fn source() -> Project {
         "source_roles": {"pelvis": "Hips", "head": "Head"}, "target_roles": {"pelvis": "pelvis"},
         "mapping": {"Hips": "pelvis"}, "mapping_anchors": {"Skirt": "pelvis"}, "physics_roots": ["Hair_01", "Skirt_01"],
         "physics_kinds": {"Hair_01": "hair"}, "fit_mode": "preserve_proportions", "fit_floor": "legs", "weapon": {"enabled": true},
-        "weapon_source": "D:/Characters/sample/gun.fbx", "reviewed": true, "future_key": 3
+        "weapon_source": "D:/Characters/sample/gun.fbx", "source_rotation": [90, 0, 0], "reviewed": true, "future_key": 3
     })).unwrap();
     project.customization = serde_json::from_value(json!({
         "enabled": true, "model_enabled": true, "hero_path": OLD,
@@ -111,7 +111,7 @@ fn carries_the_characters_choices_to_the_new_hero() {
     assert_eq!(rows[0].target.as_deref(), Some("models/heroes_staging/haze/materials/prepared/skin_0ae57f18.vmat"));
     assert_eq!(rows[0].hue, Some(20.0));
     let options = &p.preparation_options.values;
-    for key in ["source_roles", "physics_roots", "physics_kinds", "fit_mode", "fit_floor", "weapon_source"] {
+    for key in ["source_roles", "physics_roots", "physics_kinds", "fit_mode", "fit_floor", "weapon_source", "source_rotation"] {
         assert_eq!(options.get(key), original.preparation_options.values.get(key), "{key}");
     }
     assert_eq!(p.customization.secondary_motion, original.customization.secondary_motion);
@@ -137,6 +137,17 @@ fn carries_the_smoother_hips_choice_as_stored() {
         for key in ["fit_hip_helpers", "fit_hip_blend", "fit_hip_push"] {
             assert_eq!(copy.project.preparation_options.values.get(key), value.map(|on| json!(on)).as_ref(), "{key}");
         }
+    }
+}
+
+#[test]
+fn carries_the_character_size_as_stored() {
+    for value in [Some(110), Some(100), None] {
+        let mut original = source();
+        original.preparation_options.values.remove("fit_character_size");
+        if let Some(size) = value { original.preparation_options.values.insert("fit_character_size".into(), json!(size)); }
+        let copy = copy_for_hero(&original, "Haze", NEW, None);
+        assert_eq!(copy.project.preparation_options.values.get("fit_character_size"), value.map(|size| json!(size)).as_ref());
     }
 }
 

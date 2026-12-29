@@ -708,13 +708,15 @@ impl Customization {
                 clean(target, "alternate model")?;
                 if !target.is_empty() {
                     relative_asset(target)?;
+                    // A typed path can be in any letter case, as `select_hero` takes it.
+                    let target = lower(target);
                     if !target.ends_with(".vmdl") && !target.ends_with(".vmdl_c") {
                         return Err(error(
                             "An alternate model must target a VMDL game resource.",
                         ));
                     }
                     if row.enabled.unwrap_or(true)
-                        && !seen.insert(lower(target.strip_suffix("_c").unwrap_or(target)))
+                        && !seen.insert(target.strip_suffix("_c").unwrap_or(&target).to_owned())
                     {
                         return Err(error("Choose only one project for each alternate model."));
                     }
@@ -799,6 +801,9 @@ impl Customization {
         }
         for row in self.map_textures.iter_mut().flatten() {
             change(&mut row.source, &mut transform)?;
+        }
+        for row in self.name_pictures.iter_mut().flatten().filter(|r| !crate::name_pictures::kept_by_the_app(&r.source)) {
+            row.source = transform(&row.source)?;
         }
         if let Some(v) = &mut self.physics {
             change(&mut v.source, &mut transform)?;

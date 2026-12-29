@@ -1,11 +1,12 @@
 // i18n-area: selectscreen
 import { showHeroReason } from './heroReasons';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { api } from '../api';
 import { useT } from '../i18n';
 import type { Project } from '../models';
 import { ColorPicker } from '../extras/ColorPicker';
 import { cssColor, parseHex, toHex } from '../extras/colorMath';
+import { keptAnswers, useHeroAnswer } from './heroAnswers';
 import { LOW_CONTRAST, TAG_COLOR_KEYS, TAG_COLOR_LABELS, UNKNOWN_GAME, lowContrast, savedTagColors, withTagColor, type HeroColorsState, type TagColorKey } from './heroTagColors';
 import { ReachBadge } from '../components/ReachBadge';
 import { kindBadge } from '../components/reach';
@@ -14,8 +15,8 @@ import { kindBadge } from '../components/reach';
  * the one notice under the colours used to say. */
 const COLORS_BADGE = kindBadge('hero_colors');
 
-/** The answers of `api.heroColorsState`, kept for the session per hero and project (read-only, no lease). */
-const states = new Map<string, HeroColorsState>();
+/** The answers of `api.heroColorsState` that hold the game's colours, per hero and project. */
+const states = keptAnswers<HeroColorsState>();
 /** Forget the kept answers (tests). */
 export function forgetHeroColorStates() { states.clear(); }
 
@@ -27,20 +28,9 @@ export function forgetHeroColorStates() { states.clear(); }
 export function TagColors({project, update, disabled}: {project: Project; update: (project: Project) => void; disabled: boolean}) {
   const t = useT();
   const hero = project.original_model;
-  const key = `${hero}\n${project.id}`;
-  const [state, setState] = useState<{key: string; value: HeroColorsState | null}>(() => ({key, value: states.get(key) ?? null}));
+  const info = useHeroAnswer(states, hero ? `${hero}\n${project.id}` : null, () => api.heroColorsState(hero, project.id),
+    state => !state.open || (!state.reason && TAG_COLOR_KEYS.every(key => state.game[key])));
   const [open, setOpen] = useState<TagColorKey | ''>('');
-  const alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  useEffect(() => {
-    if (!hero) return;
-    const held = states.get(key);
-    if (held) { setState({key, value: held}); return; }
-    Promise.resolve().then(() => api.heroColorsState(hero, project.id)).then(
-      value => { states.set(key, value); if (alive.current) setState(old => old.key === key || !old.value ? {key, value} : old); },
-      () => { /* nothing shown: the colours stay as saved */ });
-  }, [hero, key, project.id]);
-  const info = state.key === key ? state.value : null;
   if (!info?.open) return null;
   const saved = savedTagColors(project);
   const settable = !info.reason && !disabled;

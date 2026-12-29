@@ -6,6 +6,9 @@
 import { useState } from "react";
 import { m, t, useT } from "../i18n";
 import { ExtraIcon } from "./Icons";
+import { FILE_GONE } from "./goneFiles";
+import { GAME_CHANGED, statusPill } from "./models";
+import { NOT_A_PICTURE_STATUS } from "./pictureChecks";
 import { cleanName, MAX_NAME_CHARS, type ItemNameRow } from "./itemNames";
 import { ReachBadge } from "../components/ReachBadge";
 import { kindBadge } from "../components/reach";
@@ -30,6 +33,9 @@ export function statusWord(status: string) {
     case "Replaced": return t("Replaced");
     case "Needs attention": return t("Needs attention");
     case "New icon": return t("New icon");
+    case GAME_CHANGED: return t(GAME_CHANGED);
+    case FILE_GONE: return t(FILE_GONE);
+    case NOT_A_PICTURE_STATUS: return t(NOT_A_PICTURE_STATUS);
     default: return status;
   }
 }
@@ -76,7 +82,7 @@ export function ItemHeading({ gameName, shownName = gameName, row, renamable, st
   const pills = (
     <div className="items-pills">
       {row && <span className={`extra-pill ${nameOn ? "ready" : ""}`}>{nameOn ? t("Renamed") : t("Name paused")}</span>}
-      {iconPill && <span className={`extra-pill ${status === "Replaced" ? "ready" : ""}`}>{statusWord(iconPill)}</span>}
+      {iconPill && <span className={`extra-pill ${statusPill(status)}`}>{statusWord(iconPill)}</span>}
     </div>
   );
 

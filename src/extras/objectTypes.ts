@@ -206,6 +206,7 @@ export interface PreparedObject {
   root: string;
   prepared: ObjectPreparation;
 }
+export interface ObjectDrawnMaterial { image?: string; color: [number, number, number] }
 /** One preview packet (`src/preview/packet.ts` form) inside the fit view's data. */
 export interface ObjectFitPacket {
   /** `game`: one of the game object's mesh files; `yours`: the user's preview mesh, already through the fit. */
@@ -228,6 +229,12 @@ export interface ObjectFitView {
   game_bounds: ObjectBounds;
   /** The user's object's bounds after the fit (absent before a preparation). */
   yours_bounds?: ObjectBounds;
+  /** The user's object is drawn as a lighter copy (it is large). */
+  yours_lighter?: boolean;
+  /** That copy was made by another version of the app. */
+  yours_older?: boolean;
+  /** Your object's materials as its build makes them, by the name in its packet's meshes: the colour image, multiplied by the colour. */
+  yours_materials?: Record<string, ObjectDrawnMaterial>;
   fit: Required<Pick<ObjectFit, 'size' | 'scale'>> & { turns: Required<ObjectTurns>; on_base?: boolean };
   /** The game DMX's axis system (upAxis, forwardParity, coordSys), copied to the user's mesh. */
   axis?: [number, number, number];
@@ -258,6 +265,8 @@ export const OBJECT_FIT_MIME = "application/x-dmb-object-fit";
 export const OBJECTS_NO_GAME = "Choose the current Deadlock pak01_dir.vpk in Settings to see the hero's ability objects";
 export const OBJECTS_NO_BLENDER = "Ability objects are prepared with Blender. Choose blender.exe in Settings";
 export const OBJECT_NOT_OFFERED = "This ability object cannot be replaced (the game changed it, or it is not one of this hero's objects)";
+/** A file beside the object's own (a glTF's .bin or picture, a picture of a .blend or .fbx) is not there; its whole path follows. */
+export const OBJECT_MODEL_FILE_GONE = "A file that this ability object's model uses is not there";
 export const OBJECT_NOT_PREPARED = "This ability object's file is not prepared, or changed since it was prepared. Prepare it again in Extras → Objects";
 export const OBJECT_UNSUPPORTED_FILE = "An ability object comes from a Blender, FBX, GLB or glTF file";
 export const OBJECT_NEEDS_CURRENT_SDK = "Ability objects are compiled only with Reduced CSDK 13 or later. Choose it as the Community SDK in Settings and keep the model compiler on Auto";

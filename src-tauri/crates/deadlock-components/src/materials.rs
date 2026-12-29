@@ -443,12 +443,12 @@ fn stage_texture(
 }
 /// The part areas of `row`'s part ranges, read from the hero's model through
 /// `meshes`; `None` without part ranges.
-fn part_areas(archive: &Vpk, hero_path: &str, row: &MaterialRow, ranges: &[ColorRange], meshes: Option<&dyn PartMeshes>) -> Result<Option<RangeParts>> {
+fn part_areas(archive: &Vpk, hero_path: &str, row: &MaterialRow, ranges: &[ColorRange], meshes: Option<&dyn PartMeshes>, cancel: &CancellationToken) -> Result<Option<RangeParts>> {
     if !ranges.iter().any(|r| r.part.is_some()) {
         return Ok(None);
     }
     let meshes = meshes.ok_or_else(|| fail(format!("{}: {}", row.label, color_parts::NO_PARTS)))?;
-    let found = meshes.part_meshes(&row.path).map_err(|e| fail(format!("{}: {} {e}", row.label, color_parts::NO_PARTS)))?;
+    let found = meshes.part_meshes(&row.path).map_err(|e| cancel.cancelled_or(fail(format!("{}: {} {e}", row.label, color_parts::NO_PARTS))))?;
     let areas = color_parts::areas(ranges, &found).map_err(|e| fail(format!("{}: {e}", row.label)))?;
     Ok(Some(RangeParts { model_sha256: sha(&read(archive, &compiled(hero_path)?)?), areas }))
 }
@@ -702,7 +702,7 @@ pub fn stage_with(
             .is_some_and(|hash| !hash.is_empty() && *hash != row.original_sha256)
         {
             return Err(fail(format!(
-                "The game material {} changed since you chose it (a game update). Load character assets again, check the color, then build.",
+                "The game material {} changed since you chose it (a game update). Open Extras, click Reload assets, check the color and click Keep my color, or remove it.",
                 row.label
             )));
         }
@@ -726,7 +726,7 @@ pub fn stage_with(
         let (output, texture) = if ranges.is_empty() {
             (recolor(&original, &row.target, &edit)?, None)
         } else {
-            let parts = part_areas(archive, hero_path, row, &ranges, meshes)?;
+            let parts = part_areas(archive, hero_path, row, &ranges, meshes, cancel)?;
             let texture = stage_texture(archive, row, &ranges, parts, game, cancel)?;
             let path = texture.target.strip_suffix("_c").unwrap_or(&texture.target);
             let (output, previous) = recolor_with_texture(&original, &row.target, &edit, path)?;

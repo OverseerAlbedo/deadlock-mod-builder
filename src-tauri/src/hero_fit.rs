@@ -61,7 +61,8 @@ impl Application {
         }
         let compiled = if path.ends_with("_c") { path.to_owned() } else { format!("{path}_c") };
         let raw = deadlock_vpk::Vpk::open(&settings.pak)
-            .and_then(|v| v.read(&compiled))
+            .map_err(|e| AppError::game_archive(&settings.pak, e))?
+            .read(&compiled)
             .map_err(|e| AppError::validation("Hero model could not be read from the game archive", e))?;
         let data = container::read_blocks(&raw, "DATA").map_err(|e| AppError::validation("Hero model could not be read", e))?;
         let skeleton = data

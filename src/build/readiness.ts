@@ -5,14 +5,20 @@ import type { StateTone } from '../components/Primitives';
 import { REFERENCE_PRESET, TUNED_HAZE_PRESET, type Project } from '../models';
 import { m, t, tp } from '../i18n';
 import type { InspectionReport, ProjectInspection } from './models';
-import { nameList } from './words';
+import { movingLeftOutText, propsLeftOut, propsLeftOutText } from './MeshMapping';
 
 export type ReviewDestination = 'project' | 'prepare' | 'appearance' | 'mapping' | 'physics' | 'motion' | 'extras' | 'build';
 /** A row's `label`, `action` and `status` and an issue's `action` stay English (they are compared
  * and read as names); they are translated where they are drawn. `value`, `text`, `title` and
  * `description` are only ever drawn and come translated. */
-export interface ReadinessRow { key: string; label: string; value: string; tone: StateTone; page?: ReviewDestination; action?: string; section?: string; status?: string }
+export interface ReadinessRow { key: string; label: string; value: string; tone: StateTone; page?: ReviewDestination; action?: string; section?: string; status?: string; help?: HelpAction }
+/** The button of the backend's help for an error: its words as they are drawn, and the page (or `page:tab`) it opens. */
+export interface HelpAction { label: string; page: string }
+/** A build's refusal of the prepared model as it is drawn (`handoffRefusal`): its message, and its help's button if it has one. */
+export interface PreparedRefusal { text: string; action: HelpAction | null }
 export interface ReviewIssue { text: string; page?: ReviewDestination; section?: string; action?: string;
+  /** The help's button, drawn and followed in place of `action` and `page`. */
+  help?: HelpAction;
   /** A second way on, beside `action`: build the extras without a replacement model (`model_enabled: false`). */
   withoutModel?: string;
   /** The item a project flag ticks off that Build & install offers as a tick in its row (meshes without skin weights). */
@@ -32,6 +38,13 @@ export function preparedMotionRoots(project: Project): string[] {
 export function stillMovingParts(project: Project): number {
   const preserve = !(project.customization.enabled && (project.customization.physics?.enabled || project.customization.secondary_motion?.enabled));
   return preserve && modelEnabled(project) && project.dmx ? preparedMotionRoots(project).length : 0;
+}
+/** Whether Automatic secondary motion is this project's default physics mode: its replacement model keeps moving
+ * parts and Prepare model adds their motion ("Automatically add hair, cloth and tail motion"), which is when the
+ * end of Prepare model switches Automatic on (`deadlock_preparation::service::handoff`). Otherwise the default is
+ * Preserve original physics: Automatic has nothing to move and its Analyze stops. */
+export function automaticByDefault(project: Project): boolean {
+  return modelEnabled(project) && project.preparation_options.automatic_secondary_motion === true && preparedMotionRoots(project).length > 0;
 }
 export const testedPhysicsEnabled =(project: Project) => Boolean(modelEnabled(project) && project.customization.enabled && project.customization.physics?.enabled);
 
@@ -56,7 +69,7 @@ export interface PreviousAnalysis { analyzed: Project | null; verified?: boolean
 
 /** The build's own check refusing what still needs review (`build.rs build_owned`).
  * Keep in step with the matching rule in `src-tauri/src/troubleshooting.rs`. */
-export const BUILD_REFUSALS = ['review mesh mappings, materials, lods and unskinned meshes before building', 'model compilation stopped by vertex preflight'] as const;
+export const BUILD_REFUSALS = ['review mesh mappings, materials, lods and unskinned meshes before building', 'map prepared attached prop mesh before building', 'model compilation stopped by vertex preflight'] as const;
 /** Whether a failed build was that refusal, matched on message and details like the help rule. */
 export function buildRefused(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -81,6 +94,25 @@ export function keptAnalysis(project: Project, analyzed: Project | null | undefi
   return model === modelEnabled(analyzed) && project.original_model === analyzed.original_model && (!model || project.dmx === analyzed.dmx);
 }
 
+/** Whether `saved` is `sent` as saving gives it back: saving drops the pictures Analyze found for each material's image and names the
+ * folder of the model file again. Nothing the user chose differs, so what was analyzed stays analyzed. */
+export function onlySaved(sent: Project, saved: Project): boolean {
+  const content = (p: Project) => ({ ...p, source_root: '', materials: Object.fromEntries(Object.entries(p.materials).map(([name, material]) => [name, { ...material, candidates: null }])) });
+  return same(content(sent), content(saved));
+}
+
+/** `saved`, what saving `sent` gave back, with the pictures Analyze found for each material's image, which the file leaves out: the page
+ * still offers them. Not where the save changed the material or the folder of its pictures. A material that differs in nothing else
+ * stays the one the page had. */
+export function withFoundImages(sent: Project, saved: Project): Project {
+  if (sent.textures !== saved.textures) return saved;
+  const found = (material: unknown) => (material as { candidates?: unknown } | undefined)?.candidates, plain = (material: object | undefined) => ({ ...material, candidates: null });
+  return { ...saved, materials: Object.fromEntries(Object.entries(saved.materials).map(([name, material]) => {
+    const before = sent.materials[name];
+    return [name, found(before) && !found(material) && same(plain(before), plain(material)) ? before : material];
+  })) };
+}
+
 /** The inputs of Analyze's mesh mapping decision (`suggest_mappings`, then the
  * equipment choices): any change means only the next check can tell. */
 const mappingInputs = (p: Project) => [p.meshes, p.lod_strategy, p.auto_map, p.customization.enabled, p.customization.equipment, p.mesh_pieces ?? {}, p.own_parts ?? {}];
@@ -100,18 +132,19 @@ const materialReviewCount = (materials: Project['materials']) => Object.values(m
  * acknowledgement, unskinned acknowledgement) and `materials` are read as given;
  * backend results (vertex preflight, unresolved and left-out meshes) as reported.
  * `backend` gives the inputs of a result only the backend decides; `acknowledged`
- * marks such an item that a project flag still ticks off. */
+ * marks such an item that a project flag still ticks off. `props`: the attached props that no part shows. */
 type Draft = ReviewItem & { backend?: (p: Project) => unknown[]; acknowledged?: boolean };
-function reviewItems(inspection: InspectionReport, project: Project, materials: Project['materials']): Draft[] {
+function reviewItems(inspection: InspectionReport, project: Project, materials: Project['materials'], props = propsLeftOut(inspection, project, true)): Draft[] {
   const items: Draft[] = [];
   const open = 'open' as const;
   inspection.vertex_preflight.errors.forEach((text, index) => items.push({ key: `preflight:${index}`, state: open, backend: preflightInputs, text, page: 'appearance', section: 'model-processing', action: m('Configure meshes') }));
   const unresolved = inspection.unresolved_meshes.length;
   if (unresolved) items.push({ key: 'unresolved', state: open, backend: mappingInputs, text: tp(unresolved, { one: '{count} model mapping need a choice.', other: '{count} model mappings need a choice.' }), page: 'mapping', section: 'mesh-mapping', action: m('Configure mappings') });
   const leftOut = inspection.secondary_meshes_left_out ?? [];
-  if (leftOut.length) items.push({ key: 'left-out', state: open, backend: leftOutInputs, text: tp(leftOut.length, { one: 'Moving-part bones kept from your rig are only in meshes left out of the build: {names}. Add it in Mesh mapping.', other: 'Moving-part bones kept from your rig are only in meshes left out of the build: {names}. Add them in Mesh mapping.' }, { names: nameList(leftOut) }), page: 'mapping', section: 'mesh-mapping', action: m('Configure mappings') });
+  if (leftOut.length) items.push({ key: 'left-out', state: open, backend: leftOutInputs, text: movingLeftOutText(leftOut), page: 'mapping', section: 'mesh-mapping', action: m('Configure mappings') });
+  if (props.length) items.push({ key: 'props', state: open, backend: mappingInputs, text: propsLeftOutText(props), page: 'mapping', section: 'mesh-mapping', action: m('Configure mappings') });
   const materialReview = materialReviewCount(materials);
-  if (materialReview) items.push({ key: 'materials', state: open, text: tp(materialReview, { one: '{count} material assignment need review.', other: '{count} material assignments need review.' }), page: 'appearance', section: 'materials', action: m('Configure materials') });
+  if (materialReview) items.push({ key: 'materials', state: open, text: tp(materialReview, { one: '{count} material assignment needs review.', other: '{count} material assignments need review.' }), page: 'appearance', section: 'materials', action: m('Configure materials') });
   if (project.lod_strategy === 'choose' || ((inspection.model.lod_groups > 1 || inspection.geometry.source_triangles > 500000) && !project.review_lods)) items.push({ key: 'lod', state: open, text: t('Review the detail-level strategy and acknowledge its appearance and performance tradeoffs.'), page: 'mapping', section: project.lod_strategy === 'choose' ? 'build-settings' : 'lod-review', action: m('Configure detail levels') });
   // The frozen list depends on the selected meshes: only the acknowledgement ticks it
   // off, and changed mappings leave it to the next check.
@@ -124,11 +157,13 @@ function reviewItems(inspection: InspectionReport, project: Project, materials: 
  * but were not then (a LOD strategy changed, a material no longer confirmed). */
 function keptItems(inspection: InspectionReport, analyzed: Project, project: Project): ReviewItem[] {
   const then = reviewItems(inspection, analyzed, inspection.materials);
-  const now = reviewItems(inspection, project, project.materials);
+  const now = reviewItems(inspection, project, project.materials, propsLeftOut(inspection, project, false));
   const live = new Map(now.map(item => [item.key, item]));
   const strip = (item: ReviewItem): ReviewItem => ({ ...asIssue(item), key: item.key, state: item.state });
   const items = then.map(item => {
     const current = live.get(item.key);
+    // The rows tell that a part still does not show it.
+    if (item.key === 'props' && current) return strip(current);
     if ((!item.backend || item.acknowledged) && !current) return strip({ ...item, state: 'done' });
     if (item.backend) return strip({ ...item, state: same(item.backend(analyzed), item.backend(project)) ? 'open' : 'changed' });
     return strip(current!);
@@ -141,8 +176,9 @@ function keptItems(inspection: InspectionReport, analyzed: Project, project: Pro
  * `replaceInstalled` is Build's "Replace an existing installed VPK" choice: with it, a
  * slot another mod uses is noted but does not block. `previous` (Build & install only)
  * keeps the list of a report that is not current as a working list (`keptAnalysis`);
- * without it a report that is not current only asks for Analyze, as before. */
-export function projectReadiness(project: Project, report: ProjectInspection | null, fresh: boolean, slots: SlotScan | null = null, replaceInstalled = false, previous: PreviousAnalysis | null = null) {
+ * without it a report that is not current only asks for Analyze, as before.
+ * `prepared` (Build & install and Character & model) is what a build would stop with for the prepared model: it blocks like the others. */
+export function projectReadiness(project: Project, report: ProjectInspection | null, fresh: boolean, slots: SlotScan | null = null, replaceInstalled = false, previous: PreviousAnalysis | null = null, prepared: PreparedRefusal | null = null) {
   const model = modelEnabled(project);
   const matching = report && (model ? 'dmx' in report : 'model_enabled' in report);
   const current = fresh && matching ? report : null;
@@ -170,13 +206,16 @@ export function projectReadiness(project: Project, report: ProjectInspection | n
     keptItems(keptReport, previous.analyzed, project).forEach(item => items.push(verified && item.state === 'changed' ? { ...item, state: 'done' } : item));
     items.filter(item => item.state === 'open').forEach(item => issues.push(asIssue(item)));
   }
+  // Found live, not by the analysis: on a kept list they are items like the others.
+  const live = issues.length;
+  const toPrepare = { action: m('Open Prepare model'), page: 'prepare' as const, ...prepared?.action && { help: prepared.action } };
+  if (prepared) issues.push({ text: prepared.text, ...toPrepare });
   const packaging = project.build_vpk && (!model || project.compile_model);
   const invalidSlot = packaging && (!Number.isInteger(project.vpk_number) || project.vpk_number < 2 || project.vpk_number > 99);
   if (invalidSlot) issues.push({text:t('Choose a VPK slot from 2 to 99 before packaging.'),section:'output-settings',action:m('Configure output')});
   const slotTaken = Boolean(packaging && !invalidSlot && slots && slots.configured_slot === project.vpk_number && slots.configured_slot_occupied);
   if (slotTaken && !replaceInstalled) issues.push({text:slots?.available_slot ? t("VPK slot {slot} is in use by another mod in the game's addons folder (slot {free} is free).", {slot: project.vpk_number, free: slots.available_slot}) : t("VPK slot {slot} is in use by another mod in the game's addons folder.", {slot: project.vpk_number}),section:'output-settings',action:m('Choose free slot')});
-  // Output issues are live; on a kept list they are items like the others.
-  if (kept) issues.slice(issues.length - Number(Boolean(invalidSlot)) - Number(slotTaken && !replaceInstalled)).forEach((issue, index) => items.push({ ...issue, key: `output:${index}`, state: 'open' }));
+  if (kept) issues.slice(live).forEach((issue, index) => items.push({ ...issue, key: `live:${index}`, state: 'open' }));
   // A kept analysis with nothing open may build: the build analyzes the project again
   // first and refuses what still needs review (`build_owned`), so `changed` items do not block.
   const ready = Boolean(hasInputs && !issues.length && (current ? !inspection || (!inspection.needs_review && !inspection.vertex_preflight.errors.length) : kept && !refused));
@@ -191,6 +230,8 @@ export function projectReadiness(project: Project, report: ProjectInspection | n
   const deferredSkeleton = skeleton?.identity?.required && !skeleton.identity.passed && !skeleton.extension;
   const keptCheck = verified ? t('Project changed since the last analysis · the last build checked it') : t('Project changed since the last analysis · Build checks it again first');
   const assignments = Object.keys(materials).length, mappings = Object.keys(inspection?.mappings ?? project.meshes).length;
+  // The attached props that no part shows: from the analysis, and after a change from the rows.
+  const props = model && (inspection ?? keptReport) ? propsLeftOut((inspection ?? keptReport)!, project, Boolean(inspection)) : [];
   const processingIssues = inspection?.vertex_preflight.errors.length ?? 0;
   const preset = project.customization.secondary_motion?.preset;
   const motionName = preset===TUNED_HAZE_PRESET ? t('Tuned Haze conversion') : preset===REFERENCE_PRESET ? t('Reference hair and cloth') : t('Automatic secondary motion');
@@ -201,8 +242,8 @@ export function projectReadiness(project: Project, report: ProjectInspection | n
     { key: 'character', label: m('Character'), value: project.original_model ? shownPickerLabel(heroLabel({ name: project.hero_name, path: project.original_model, likely_hero: true })) : t('Choose a character'), tone: project.original_model ? 'ready' : 'attention', page: 'project' },
     { key: 'model', label: m('Replacement model'), value: !model ? t('Original model kept · extras only') : project.dmx ? basename(project.dmx) : unprepared ? t('{file} · prepare it first', { file: basename(project.preparation_source) }) : t('Add a model'), tone: !model ? 'neutral' : project.dmx ? 'ready' : 'attention', page: unprepared ? 'prepare' : 'appearance' },
     { key: 'skeleton', label: m('Compatibility'), value: !model ? current ? t('Extra assets inspected · build validates outputs') : t('Analyze extra assets before building') : kept ? keptCheck : !inspection ? t('Analyze to check compatibility') : deferredSkeleton ? t('Compiled skeleton check required') : t('Source preflight complete'), tone: !current || deferredSkeleton ? 'neutral' : 'ready', page: 'build', status: kept ? verified ? m('Checked by the last build') : m('Build checks again') : !current ? m('Not analyzed') : deferredSkeleton ? m('Build check required') : m('Ready') },
-    { key: 'materials', label: m('Materials'), value: !model ? heroColors ? tp(heroColors, { one: '{count} hero color · game textures kept', other: '{count} hero colors · game textures kept' }) : t('Original materials kept') : materialReview ? tp(materialReview, { one: '{count} need review', other: '{count} need review' }) : inspection ? tp(assignments, { one: '{count} assignment checked', other: '{count} assignments checked' }) : tp(assignments, { one: '{count} assignment saved', other: '{count} assignments saved' }), tone: !model ? 'neutral' : materialReview ? 'attention' : inspection ? 'ready' : 'neutral', page: 'appearance' },
-    { key: 'mapping', label: m('Model mapping'), value: !model ? t('No model replacement') : inspection?.unresolved_meshes.length ? tp(inspection.unresolved_meshes.length, { one: '{count} unresolved', other: '{count} unresolved' }) : inspection ? tp(mappings, { one: '{count} mapping checked', other: '{count} mappings checked' }) : tp(mappings, { one: '{count} mapping saved', other: '{count} mappings saved' }), tone: !model ? 'neutral' : inspection?.unresolved_meshes.length ? 'attention' : inspection ? 'ready' : 'neutral', page: 'mapping' },
+    { key: 'materials', label: m('Materials'), value: !model ? heroColors ? tp(heroColors, { one: '{count} hero color · game textures kept', other: '{count} hero colors · game textures kept' }) : t('Original materials kept') : materialReview ? tp(materialReview, { one: '{count} needs review', other: '{count} need review' }) : inspection ? tp(assignments, { one: '{count} assignment checked', other: '{count} assignments checked' }) : tp(assignments, { one: '{count} assignment saved', other: '{count} assignments saved' }), tone: !model ? 'neutral' : materialReview ? 'attention' : inspection ? 'ready' : 'neutral', page: 'appearance' },
+    { key: 'mapping', label: m('Model mapping'), value: !model ? t('No model replacement') : inspection?.unresolved_meshes.length ? tp(inspection.unresolved_meshes.length, { one: '{count} unresolved', other: '{count} unresolved' }) : props.length ? propsLeftOutText(props) : inspection ? tp(mappings, { one: '{count} mapping checked', other: '{count} mappings checked' }) : tp(mappings, { one: '{count} mapping saved', other: '{count} mappings saved' }), tone: !model ? 'neutral' : inspection?.unresolved_meshes.length || props.length ? 'attention' : inspection ? 'ready' : 'neutral', page: 'mapping' },
     { key: 'processing', label: m('Mesh processing'), value: !model ? t('No model processing') : processingIssues ? tp(processingIssues, { one: '{count} processing issue', other: '{count} processing issues' }) : project.auto_split ? t('Automatic splitting enabled') : t('Automatic splitting disabled'), tone: inspection?.vertex_preflight.errors.length ? 'attention' : model && (project.auto_split || inspection) ? 'ready' : 'neutral', page: 'appearance' },
     { key: 'physics', label: m('Physics'), value: !model ? t('Original physics kept') : generated ? inspection?.secondary_motion ? t('{name} · groups checked', { name: motionName }) : motionName : tested ? physics?.source ? inspection ? t('Replacement cloth setup · reference checked') : t('Replacement cloth setup selected') : t('Choose a tested reference') : stillParts ? tp(stillParts, { one: 'Preserve original physics · {count} moving part of your model stays still', other: 'Preserve original physics · {count} moving parts of your model stay still' }) : t('Preserve original physics'), tone: generated ? inspection?.secondary_motion?'ready':'neutral' : tested && !physics?.source || stillParts ? 'attention' : tested && !inspection ? 'neutral' : 'ready', page: 'physics' },
     { key: 'motion', label: m('Motion'), value: animations ? tp(animations, { one: '{count} animation replacement enabled', other: '{count} animation replacements enabled' }) : project.animation_policy === 'preserve' ? t('Original animations preserved') : t('Legacy animation references disabled'), tone: animations || project.animation_policy !== 'preserve' ? 'neutral' : 'ready', page: 'motion' },
@@ -218,6 +259,7 @@ export function projectReadiness(project: Project, report: ProjectInspection | n
   rows.forEach(row => {
     [row.action, row.section] = actions[row.key];
     if (!model && row.key === 'materials' && heroColors) { row.page = 'extras'; row.action = m('Change'); row.section = undefined; }
+    else if (prepared && row.key === 'model') { row.value = `${row.value} · ${prepared.text}`; row.tone = 'attention'; row.section = undefined; Object.assign(row, toPrepare); }
     else if (!model && ['model', 'materials', 'mapping', 'processing'].includes(row.key)) row.status = m('Not applicable');
   });
   return {

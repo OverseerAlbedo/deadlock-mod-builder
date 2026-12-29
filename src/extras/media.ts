@@ -68,6 +68,26 @@ function requestMedia(
     next();
   });
 }
+/** One request in the same queue, its answer not kept. */
+function once<T>(ask: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    queue.push(() => {
+      if (signal.aborted) { reject(new DOMException("Preview cancelled", "AbortError")); next(); return; }
+      running++;
+      void Promise.resolve().then(ask).then(resolve, reject).finally(() => { running--; next(); });
+    });
+    next();
+  });
+}
+/** The file's size and time; empty when they are not known (the backend says them of PNG and JPEG files). */
+async function fileStamp(path: string): Promise<string> {
+  try { const [stamp] = await api.fileStamps([path]); return stamp ? `${stamp.len}:${stamp.modified_ms}` : ""; } catch { return ""; }
+}
+function sameMedia(a: ExtraMedia, b: ExtraMedia): boolean {
+  if (a.mime_type !== b.mime_type || a.bytes.byteLength !== b.bytes.byteLength || JSON.stringify(a.details) !== JSON.stringify(b.details)) return false;
+  const one = new Uint8Array(a.bytes), other = new Uint8Array(b.bytes);
+  return one.every((value, i) => value === other[i]);
+}
 function next() {
   while (running < 2 && queue.length) queue.shift()!();
 }
@@ -102,9 +122,39 @@ export function useExtraMedia(
   const { epoch, report } = useStaleAssets();
   const key = `${serialized}:${identity}:${epoch}`;
   const reportRef = useRef(report);
+  /** The picture read after the window came back, when its file gave another one. */
+  const newer = useRef("");
   reportRef.current = report;
   // A replacement picture (icons, item icons): whether its file reads as a picture.
   const picture = request?.source && (request.kind === "icons" || request.kind === "items") ? request.source : "";
+  const latest = useRef({ key, request, media: state.media });
+  latest.current = { key, request, media: state.key === key ? state.media : null };
+  // The window is back: the picture may have been saved again under its name. The one shown stays unless its file gives another.
+  useEffect(() => {
+    if (!picture) return;
+    let stamp = "", current = true;
+    const controller = new AbortController();
+    const back = async () => {
+      const { request: asked, media: shown } = latest.current;
+      if (!asked || !shown) return;
+      const now = await fileStamp(picture);
+      if (!current || (now && now === stamp)) return;
+      try {
+        const media = parseExtraMedia(await once(() => api.previewExtra(asked), controller.signal));
+        if (!current) return;
+        stamp = now;
+        if (latest.current.media !== shown || sameMedia(media, shown)) return;
+        const url = URL.createObjectURL(new Blob([media.bytes], { type: media.mime_type }));
+        setState((old) => ({ ...old, media, url }));
+        if (newer.current) URL.revokeObjectURL(newer.current);
+        newer.current = url;
+      } catch { /* the picture shown stays; asked again next time */ }
+    };
+    const listener = () => void back();
+    window.addEventListener("focus", listener);
+    return () => { current = false; controller.abort(); window.removeEventListener("focus", listener); if (newer.current) URL.revokeObjectURL(newer.current); newer.current = ""; };
+    // The key names the request.
+  }, [key, picture]);
   useEffect(() => {
     const controller = new AbortController();
     let url = "";
@@ -147,6 +197,39 @@ export function useExtraMedia(
   return state.key === key
     ? state
     : { key, media: null, url: "", loading: Boolean(request), error: "" };
+}
+/** Per picture file, its stamp when it was last found to read as a picture or not (`useIconFiles`). */
+const known = new Map<string, string>();
+/** Tests only. */
+export const forgetIconFiles = () => known.clear();
+/** Finds which replacement pictures of Icons are no picture (`markPicture`) without their rows being opened: each file is read once, small, in the
+ * queue of the list's own pictures, and again only when its size or time is another one on coming back to the page or the window. */
+export function useIconFiles(hero: string, rows: readonly { target: string; source: string }[]) {
+  const wanted = JSON.stringify(rows.map(({ target, source }) => ({ target, source })));
+  useEffect(() => {
+    const files = JSON.parse(wanted) as { target: string; source: string }[];
+    if (!files.length) return;
+    let round = new AbortController();
+    const look = async () => {
+      round.abort();
+      const mine = round = new AbortController();
+      let stamps: Awaited<ReturnType<typeof api.fileStamps>>;
+      try { stamps = await api.fileStamps(files.map((file) => file.source)); } catch { return; }
+      if (mine.signal.aborted) return;
+      files.forEach(({ target, source }, i) => {
+        const now = stamps[i] && `${stamps[i]!.len}:${stamps[i]!.modified_ms}`;
+        if (!now || known.get(source) === now) return;
+        once(() => api.previewExtra({ hero_path: hero, target, kind: "icons", source, max_dimension: 32 }), mine.signal).then(
+          () => { known.set(source, now); markPicture(source, true); },
+          (error) => { if (isNotAPicture(previewError(error))) { known.set(source, now); markPicture(source, false); } },
+        );
+      });
+    };
+    const listener = () => void look();
+    void look();
+    window.addEventListener("focus", listener);
+    return () => { round.abort(); window.removeEventListener("focus", listener); };
+  }, [hero, wanted]);
 }
 export function useVisible() {
   const ref = useRef<HTMLDivElement>(null);

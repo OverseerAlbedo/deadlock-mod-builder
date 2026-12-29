@@ -8,11 +8,13 @@ The hero's menu-screen animations are on the
 [Select screen](menu-animations.md) page instead.
 
 ![The Motion page with a clip playing on the character](../images/handbook-motion.png)
-*Motion: the list of animations and a run clip playing on the character.*
+*Motion: a run clip playing on the character, the list of animations and the clip's card.*
 
 ## Find and play a clip
 
-1. Open **Motion**. The page reads the hero's animations from the game.
+1. Open **Motion**. The page reads the hero's animations from the game. The
+   player is on the left and the list **Animations** beside it; the card of the
+   chosen clip is on the right, or below them in a narrower window.
 2. Pick a group: **Movement**, **Jumping and falling**, **Weapon**,
    **Abilities**, **Hits and deaths**, **Emotes and other**. Or type in
    **Search animations…**.
@@ -25,7 +27,9 @@ The player needs your prepared model (step 2). Click **Show my character**.
 
 ## Replace a clip
 
-Under **Replace this clip**, choose how the replacement is made.
+The clip's card has three tabs, one for each way to make the replacement. In
+the two tabs that make a clip from an animation, numbered steps take you
+through it.
 
 ### A compiled clip file
 
@@ -74,14 +78,22 @@ or **Both** (yours, with the game's clip as a see-through figure).
 ## Good to know
 
 - **Include in build**, at the top of the clip's card, pauses a replacement.
-- **Switch all replacements off** and **Remove all replacements…** are in the
-  top bar. They do not touch the menu-screen clips.
+- **Switch all replacements off** and **Remove all replacements…** are at the
+  top of the page. They do not touch the menu-screen clips.
+- A row says **Replaced** when all is well. **Make again** means your animation
+  file, or something else the clip is made from, changed since: open the clip
+  and click **Make it again**. **File not found** means your file was moved,
+  renamed or deleted, and **Does not fit** that the build would stop there.
+- A clip you save again in another program shows when you come back to the app.
+- **Other saved rows**, under the list, holds what the list cannot show, such
+  as a clip this hero does not have after you changed the project's hero.
 - A clip other heroes play too is marked **Also used**, with their names: your
   replacement shows on them as well (see
   [Changes that reach beyond the hero](build-and-install.md#changes-that-reach-beyond-the-hero)).
 - A project holds up to 128 clip replacements.
-- **Animation graph handling** in the top bar: leave it on its defaults unless a
-  build tells you otherwise.
+- **Animation graph handling** at the top of the page: leave it on its defaults
+  unless a build tells you otherwise.
+- **Open Build & install** in the bar at the bottom takes you to the build.
 
 > **If it goes wrong**
 >

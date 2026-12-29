@@ -127,8 +127,9 @@ try {
     }
 
     # Smoke runs that need neither a GPU nor the game: the version (loads the renderer library),
-    # a usage error, and image statistics of a 2 x 2 PNG (SkiaSharp's native library and the
-    # trimmed JSON writer).
+    # a usage error, image statistics of a 2 x 2 PNG (SkiaSharp's native library and the
+    # trimmed JSON writer), and the player's own check of how it copies files out of a package
+    # that is replaced meanwhile.
     $expected = "effect-player $($notices.version)"
     $run = Invoke-Player @('--version')
     if ($run.Code -ne 0 -or -not $run.Out.StartsWith($expected)) { throw "Effect player --version: exit $($run.Code), output '$($run.Out.Trim())' $($run.Err.Trim())" }
@@ -147,6 +148,9 @@ try {
         if ($stats.Count -ne 1 -or $stats[0].pixels -ne 2 -or $stats[0].brightestRgb -ne 'ff0000') {
             throw "Effect player image-stats gave unexpected results: $($run.Out.Trim())"
         }
+        $run = Invoke-Player @('self-check', '--out', (Join-Path $frames 'check'))
+        if ($run.Code -ne 0) { throw "Effect player self-check: exit $($run.Code). $($run.Out.Trim()) $($run.Err.Trim())" }
+        Write-Host "Effect player smoke: $($run.Out.Trim())"
     } finally {
         Remove-Item -LiteralPath $frames -Recurse -Force -ErrorAction SilentlyContinue
     }

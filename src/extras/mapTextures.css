@@ -9,7 +9,7 @@
 .map-group h3 { display: flex; gap: 8px; align-items: baseline; margin: 6px 0 4px; padding-bottom: 3px; border-bottom: 1px solid var(--border-subtle); font-size: 13px; color: var(--text); }
 .map-group h3 small { color: var(--muted); font-weight: 400; font-size: 12px; }
 .map-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-/* An entry as drawn: a fixed picture column (the game's picture; changed: the game's → yours), the words
+/* An entry: a fixed picture column (the game's picture; changed: the game's → yours), the words
    left-aligned beside it, the note in its own box under them, the size above the buttons at the right. */
 .map-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 3px; align-items: center; padding: 4px 8px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--surface); min-width: 0; }
 .map-row.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -70,3 +70,67 @@
   .map-inspector { position: static; }
   .map-fits { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ── The studio look (the tab's own root .maps-studio; the rules above stay as the page's base) ──
+   The chosen picture's frame on the left, the list on the right, both as cards; the Apply bar above them.
+   The tab is its own size container, so the columns follow the room the page gives it (its own frame or
+   a frame that gives the tab the whole width). Doubled root class: the Extras and global stylesheets load
+   after this file. */
+.maps-studio { container: maps-studio / inline-size; }
+.maps-studio.maps-studio .map-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.maps-studio.maps-studio .map-library, .maps-studio.maps-studio .map-inspector { padding: 14px 16px 16px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface-secondary); }
+.maps-studio.maps-studio .map-library { gap: 10px; align-content: start; }
+.maps-studio.maps-studio .map-inspector { position: static; }
+@container maps-studio (min-width: 860px) {
+  .maps-studio.maps-studio .map-layout { grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.2fr); }
+  .maps-studio.maps-studio .map-inspector { grid-column: 1; grid-row: 1; position: sticky; top: 8px; }
+  .maps-studio.maps-studio .map-library { grid-column: 2; grid-row: 1; }
+}
+/* The list: search and filters on one line, the groups, the rows. */
+.maps-studio.maps-studio .map-filter input[type="search"] { min-height: 34px; padding: 6px 11px; border-radius: 8px; background: var(--surface); }
+.maps-studio.maps-studio .map-chips { gap: 4px; }
+.maps-studio.maps-studio button.map-chip { min-height: 30px; padding: 4px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--secondary); font-size: 12.5px; font-weight: 600; }
+.maps-studio.maps-studio button.map-chip:hover:not(:disabled):not([aria-pressed="true"]) { background: var(--hover); color: var(--text); }
+.maps-studio.maps-studio button.map-chip[aria-pressed="true"] { border-color: var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-strong); }
+.maps-studio.maps-studio .map-group h3 { margin: 4px 0 6px; padding-bottom: 5px; font-size: 13.5px; }
+.maps-studio.maps-studio .map-group ul { gap: 6px; }
+.maps-studio.maps-studio .map-row { padding: 8px 10px; border-radius: 10px; }
+.maps-studio.maps-studio .map-row.selected { border-color: var(--accent-soft-border); background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.maps-studio.maps-studio .map-row-buttons button { min-height: 28px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600; }
+.maps-studio.maps-studio .map-row-buttons button:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); }
+.maps-studio.maps-studio .map-more { border-style: solid; border-color: var(--border-subtle); }
+/* The chosen picture: its name, the place's badge and the two actions on the first line, then the lines,
+   the two frames, how it fills the frame, the size line and (Expert) the files. */
+.maps-studio.maps-studio .map-chosen { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px; }
+.maps-studio.maps-studio .map-chosen > * { flex: 1 1 100%; order: 5; min-width: 0; }
+.maps-studio.maps-studio .map-chosen-head { display: contents; }
+.maps-studio.maps-studio .map-chosen-head > .extras-eyebrow { order: 1; flex: none; margin: 0; font-size: 12.5px; letter-spacing: 0; font-weight: 600; color: var(--secondary); }
+.maps-studio.maps-studio .map-chosen > h2 { order: 2; flex: 0 1 auto; font-size: 15px; overflow-wrap: anywhere; }
+.maps-studio.maps-studio .map-chosen-head > .reach-badge { order: 3; }
+.maps-studio.maps-studio .map-chosen > .map-acts { order: 4; flex: 1 1 auto; justify-content: flex-end; gap: 6px; }
+.maps-studio.maps-studio .map-acts button { min-height: 30px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; }
+.maps-studio.maps-studio .map-acts button:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); }
+.maps-studio.maps-studio .map-box { padding: 9px 12px; border-radius: 10px; background: var(--surface); line-height: 1.45; }
+/* The two frames: the caption above, the picture on a checkered ground (theme tones), scaled into its box. */
+.maps-studio.maps-studio .map-pair { gap: 10px; }
+.maps-studio.maps-studio .map-pair figure { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px; border-radius: 10px; background: var(--surface); }
+.maps-studio.maps-studio .map-pair figcaption { order: -1; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.maps-studio.maps-studio .map-frame { border-radius: 7px; background: repeating-conic-gradient(var(--surface-secondary) 0 25%, var(--surface) 0 50%) 0 0 / 22px 22px; }
+/* How it fills the frame: three choice cards, the drawing above the words. */
+.maps-studio.maps-studio .map-fits { gap: 8px; margin-top: 8px; }
+.maps-studio.maps-studio .map-fits label { flex-direction: column; align-items: center; gap: 5px; padding: 9px 8px 10px; border-color: var(--border-subtle); border-radius: 9px; text-align: center; }
+.maps-studio.maps-studio .map-fits label:hover { border-color: var(--border); }
+.maps-studio.maps-studio .map-fits label.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: none; }
+.maps-studio.maps-studio .map-fits label.on b { color: var(--accent-strong); }
+.maps-studio.maps-studio .map-fits input[type="radio"] { flex: none; width: 15px; height: 15px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.maps-studio.maps-studio .map-expert { padding: 0 2px; color: var(--muted); }
+/* The Apply bar above the two columns: the action boxed, its line beside it. */
+.maps-studio.maps-studio .items-apply-bar { padding: 10px 14px; border-radius: 12px; background: var(--surface-secondary); }
+.maps-studio.maps-studio .items-apply-row > button { min-height: 32px; padding: 4px 13px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; }
+.maps-studio.maps-studio .items-apply-row > button:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); }
+/* Three cards a row while the panel has room (the base rule stacks them in a window under 1000 px), the two
+   frames never taller than the window can show. */
+@container map-inspector (min-width: 301px) {
+  .maps-studio.maps-studio .map-fits { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.maps-studio.maps-studio .map-frame { max-height: min(46vh, 440px); }

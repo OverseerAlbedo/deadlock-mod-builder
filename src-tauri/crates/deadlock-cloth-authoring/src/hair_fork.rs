@@ -15,6 +15,15 @@
 //! move as hair (`describe`), with no review flag. Only automatic hair; tails,
 //! ears and the other parts keep their own motion. With the switch (`SWITCH`)
 //! off every part would be authored as before.
+//!
+//! A long branch may itself end in a fork of short pieces of equal size (two
+//! ends of two joints each): no piece continues the strand more than the
+//! other. Each of them ends a strand of its own, as a long branch does. With
+//! a second switch (`SHORT_TWINS`) off one such end would leave the whole part
+//! without strands: a review group with the base hair values. Equal pieces of more joints are long branches and need no
+//! rule. A part that forks only into short pieces has no long branch and
+//! keeps the base values with either switch: worked out as strands, such
+//! short hair would be held firmer than by them.
 use crate::{
     parts::{Kind, Part, SIDE_PIECE_BONES},
     secondary::Group,
@@ -42,6 +51,22 @@ pub fn switched_on() -> bool {
 pub(crate) fn open_for_unit_test(on: Option<bool>) {
     UNIT_SWITCH.with(|s| s.set(on));
 }
+
+/// The switch of the app for equal short ends of a long branch (see the
+/// module): off, such a part has no strands.
+pub const SHORT_TWINS: bool = true;
+#[cfg(test)]
+thread_local! {
+    static UNIT_SHORT_TWINS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+/// The switch in force: [`SHORT_TWINS`] (or a unit test's own).
+fn short_twins() -> bool {
+    #[cfg(test)]
+    if let Some(unit) = UNIT_SHORT_TWINS.with(|s| s.get()) {
+        return unit;
+    }
+    SHORT_TWINS
+}
 thread_local! {
     static HELD_BACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -59,8 +84,9 @@ pub(crate) fn held_back<T>(f: impl FnOnce() -> T) -> T {
 /// joints the branches share and past short side pieces. Each is `part` with
 /// that weighted chain and its length. Empty with the switch off, for every
 /// other part (another kind, one with a weighted chain, a movement setting
-/// other than Automatic) and for a fork that is not clear (two tops, side
-/// pieces of equal size, a branch without length), and inside `held_back`.
+/// other than Automatic) and for a fork that is not clear (two tops, a branch
+/// without length, with `SHORT_TWINS` off also a branch that ends in short
+/// pieces of equal size), and inside `held_back`.
 pub(crate) fn strands(sk: &Skeleton, group: &Group, part: &Part, state: &BindState, choice: Option<&str>) -> Vec<Part> {
     if !switched_on() || HELD_BACK.with(|h| h.get()) || part.kind != Kind::Hair || !part.weighted_chain.is_empty() || choice.is_some_and(|c| c != "automatic") {
         return vec![];
@@ -97,8 +123,10 @@ pub(crate) fn strands(sk: &Skeleton, group: &Group, part: &Part, state: &BindSta
             *forked = true;
             return ranked[..long].iter().all(|c| walk(c.0, path.clone(), children, out, forked));
         }
+        // Equal pieces here are short: equal long ones are branches above.
         if ranked.len() > 1 && ranked[1].1 >= ranked[0].1 {
-            return false;
+            let twins = ranked.iter().filter(|c| c.1 == ranked[0].1).count();
+            return short_twins() && ranked[..twins].iter().all(|c| walk(c.0, path.clone(), children, out, forked));
         }
         walk(ranked[0].0, path, children, out, forked)
     }
@@ -416,5 +444,222 @@ mod tests {
         open_for_unit_test(Some(false));
         untouched(&sk, &group, &part, None);
         open_for_unit_test(None);
+    }
+
+    /// `f` with the switch for equal short ends as given, on this thread only.
+    fn with_twins<T>(on: bool, f: impl FnOnce() -> T) -> T {
+        UNIT_SHORT_TWINS.with(|s| s.set(Some(on)));
+        let result = f();
+        UNIT_SHORT_TWINS.with(|s| s.set(None));
+        result
+    }
+    /// `rig` with more pieces hanging from the joint `under`: one per entry of
+    /// `pieces` (its joint count and direction), named `{under}t{piece}_{k}`.
+    fn hang((mut sk, mut group, part): (Skeleton, Group, Part), under: &str, pieces: &[(usize, [f64; 3])]) -> (Skeleton, Group, Part) {
+        let at = sk.indices()[under] as i32;
+        for (t, &(n, d)) in pieces.iter().enumerate() {
+            for k in 1..=n {
+                let name = format!("{under}t{t}_{k}");
+                sk.parents.push(if k == 1 { at } else { sk.names.len() as i32 - 1 });
+                sk.names.push(name.clone());
+                sk.positions.push(d.map(|v| v / norm(d) * 1.5));
+                sk.rotations.push([0., 0., 0., 1.]);
+                sk.scales.push(1.);
+                sk.flags.push(0);
+                group.bones.push(name.clone());
+                group.weighted_bones.push(name);
+            }
+        }
+        (sk, group, part)
+    }
+
+    /// The app's own switch is on; with it off a forked part with one long
+    /// branch ending in equal short pieces is authored, described and left
+    /// without strands exactly as with no fork rule at all.
+    #[test]
+    fn with_their_switch_off_equal_short_ends_change_nothing() {
+        assert!(SHORT_TWINS);
+        assert!(short_twins());
+        for ends in [1, 2] {
+            let (sk, group, part) = hang(rig(4, &[(10, DOWN), (6, SIDE)]), "b1_6", &[(ends, SIDE), (ends, DOWN)]);
+            let state = transforms::bind_state(&sk).unwrap();
+            with_twins(false, || {
+                assert!(strands(&sk, &group, &part, &state, None).is_empty());
+                assert_eq!(author(&sk, &group, &part, None, true), author(&sk, &group, &part, None, false));
+                let mut kept = flagged(part.clone());
+                describe(&sk, &group, &mut kept, &state, None);
+                assert_eq!(serde_json::to_string(&kept).unwrap(), serde_json::to_string(&flagged(part.clone())).unwrap());
+            });
+        }
+    }
+
+    /// With the switch on each equal short piece ends a strand of its own: the
+    /// joints of the branch and of the piece straight below it move exactly as
+    /// an unforked strand of that shape, the piece beside it as hair of the
+    /// same length, the other branch and the shared joints as before the
+    /// piece was there. The list names the strands and drops the review flag.
+    #[test]
+    fn equal_short_ends_of_a_long_branch_are_strands_of_their_own() {
+        for ends in [1, 2] {
+            let (sk, group, part) = hang(rig(4, &[(10, DOWN), (6, SIDE)]), "b1_6", &[(ends, SIDE), (ends, DOWN)]);
+            let state = transforms::bind_state(&sk).unwrap();
+            let long = mirror(4, (10, DOWN), "b0_");
+            let straight = mirror(4, (6 + ends, SIDE), "b1_");
+            let before = with_twins(false, || author(&sk, &group, &part, None, true)).0;
+            let after = with_twins(true, || author(&sk, &group, &part, None, true)).0;
+            assert_eq!(after.len(), 20 + 2 * ends);
+            // The branch is named and counted differently here: sums of joint
+            // offsets may differ in the last digit.
+            let same = |a: &Maps, b: &Maps| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-9);
+            for (name, row) in &after {
+                if let Some(k) = name.strip_prefix("b1_6t1_") {
+                    let k: usize = k.parse().unwrap();
+                    // Softer than the base pull, with a travel limit and tethers.
+                    assert!(row[0] < before[name][0] && row[4] > 0. && row[6] == 1., "{name} {k}: {row:?}");
+                    assert!((row[0] - after[&format!("b1_6t0_{k}")][0]).abs() < 1e-9, "{name}");
+                } else if let Some(k) = name.strip_prefix("b1_6t0_") {
+                    let expected = &straight[&format!("b1_{}", 6 + k.parse::<usize>().unwrap())];
+                    assert!(same(row, expected), "{name}: {row:?} {expected:?}");
+                } else {
+                    let expected = if name.starts_with("b1_") { &straight[name] } else { &long[name] };
+                    assert!(same(row, expected), "{name}: {row:?} {expected:?}");
+                }
+            }
+            with_twins(true, || {
+                let found = strands(&sk, &group, &part, &state, None);
+                let tips: Vec<String> = found.iter().map(|s| s.weighted_chain.last().unwrap().clone()).collect();
+                assert_eq!(tips, ["b0_10".to_string(), format!("b1_6t0_{ends}"), format!("b1_6t1_{ends}")]);
+                assert!(held_back(|| strands(&sk, &group, &part, &state, None)).is_empty());
+                assert!(strands(&sk, &group, &part, &state, Some("soft")).is_empty());
+                let mut handled = flagged(part.clone());
+                describe(&sk, &group, &mut handled, &state, None);
+                assert_eq!(handled.reason, "Unnamed strand on the head; hair motion; forks into 3 strands, each moving as hair of its own length");
+                assert!(!handled.review_recommended);
+            });
+        }
+    }
+
+    /// A piece smaller than the equal ones stays a side piece of the joint it
+    /// hangs from.
+    #[test]
+    fn a_smaller_piece_beside_equal_ends_stays_a_side_piece() {
+        let (sk, group, part) = hang(rig(4, &[(10, DOWN), (6, SIDE)]), "b1_6", &[(2, SIDE), (1, [0., -1., -0.2]), (2, DOWN)]);
+        let state = transforms::bind_state(&sk).unwrap();
+        with_twins(true, || {
+            let found = strands(&sk, &group, &part, &state, None);
+            assert_eq!(found.len(), 3);
+            assert!(found.iter().all(|s| !s.weighted_chain.contains(&"b1_6t1_1".to_string())));
+            let owners = owners(&sk, &group, &found);
+            assert_eq!(owners["b1_6t1_1"], owners["b1_6"]);
+        });
+    }
+
+    /// A part that forks only into equal short pieces (two or three of one or
+    /// two joints, below one joint or four) keeps its values, its note and its
+    /// review flag with the switch on: as strands of their own the shortest
+    /// would be held firmer. Equal long branches are strands with either.
+    #[test]
+    fn a_part_of_equal_short_pieces_only_keeps_its_values() {
+        let third = [-0.5, -0.2, -0.85];
+        for trunk in [1, 4] {
+            for ends in [1, 2] {
+                for pieces in [vec![(ends, DOWN), (ends, SIDE)], vec![(ends, DOWN), (ends, SIDE), (ends, third)]] {
+                    let (sk, group, part) = rig(trunk, &pieces);
+                    let state = transforms::bind_state(&sk).unwrap();
+                    let off = with_twins(false, || author(&sk, &group, &part, None, true));
+                    with_twins(true, || {
+                        assert!(strands(&sk, &group, &part, &state, None).is_empty(), "{trunk} {pieces:?}");
+                        assert_eq!(author(&sk, &group, &part, None, true), off, "{trunk} {pieces:?}");
+                        let mut kept = flagged(part.clone());
+                        describe(&sk, &group, &mut kept, &state, None);
+                        assert_eq!(serde_json::to_string(&kept).unwrap(), serde_json::to_string(&flagged(part.clone())).unwrap());
+                    });
+                }
+            }
+        }
+        let (sk, group, part) = rig(4, &[(3, DOWN), (3, SIDE)]);
+        let state = transforms::bind_state(&sk).unwrap();
+        let count = |on| with_twins(on, || strands(&sk, &group, &part, &state, None).len());
+        assert_eq!((count(false), count(true)), (2, 2));
+        assert_eq!(with_twins(true, || author(&sk, &group, &part, None, true)), with_twins(false, || author(&sk, &group, &part, None, true)));
+    }
+
+    /// `d` with the joint `child` (and all below it) hung under `parent`.
+    fn hung_under(d: &deadlock_dmx::Dmx, child: &str, parent: &str) -> deadlock_dmx::Dmx {
+        let index = |n: &str| d.elements.iter().position(|e| e.kind == "DmeJoint" && e.name == n).unwrap() as i32;
+        let moved = index(child);
+        let mut edits = vec![];
+        for (i, e) in d.elements.iter().enumerate() {
+            let Some(a) = e.attributes.iter().find(|a| a.name == "children") else { continue };
+            // An element array ends its attribute: its count, then its indices.
+            let old: Vec<i32> = d.bytes()[a.raw.end - 4 * a.value.len()..a.raw.end].chunks(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect();
+            let mut new: Vec<i32> = old.iter().copied().filter(|&c| c != moved).collect();
+            if i as i32 == index(parent) {
+                new.push(moved);
+            }
+            if new != old {
+                let list = |v: &[i32]| std::iter::once(v.len() as i32).chain(v.iter().copied()).flat_map(i32::to_le_bytes).collect::<Vec<u8>>();
+                assert!(d.bytes()[..a.raw.end].ends_with(&list(&old)));
+                edits.push((a.raw.end - list(&old).len()..a.raw.end, list(&new)));
+            }
+        }
+        assert_eq!(edits.len(), 2, "one joint loses the child, one gains it");
+        let mut bytes = d.bytes().to_vec();
+        edits.sort_by_key(|(r, _)| std::cmp::Reverse(r.start));
+        for (range, new) in edits {
+            bytes.splice(range, new);
+        }
+        deadlock_dmx::Dmx::parse(bytes).unwrap()
+    }
+    /// The whole automatic motion of a model whose hair forks into two long
+    /// branches, one ending in two single joints: with the switch off byte for
+    /// byte as without any fork rule (proxy, parts, twist protection, hair
+    /// report); with it on that part alone changes, as three strands of hair.
+    /// A model without such a part is the same with either.
+    #[test]
+    fn a_whole_model_changes_only_with_the_switch_and_only_in_that_part() {
+        use deadlock_project::{customization::SecondaryMotion, Project};
+        use sha2::{Digest, Sha256};
+        let plain = deadlock_dmx::Dmx::parse(include_bytes!("../tests/fixtures/hair_motion/mixed.dmx").to_vec()).unwrap();
+        // dense 0-1, then dense 2-3-4 ending in branch with its two ends, and curved 0-1-2.
+        let forked = hung_under(&hung_under(&plain, "dmb_secondary_hair_curved_0", "dmb_secondary_hair_dense_1"), "dmb_secondary_hair_branch", "dmb_secondary_hair_dense_4");
+        let run = |d: &deadlock_dmx::Dmx, roots: &[&str], rule: bool, twins: bool| {
+            let mut skeleton = crate::surface::binds(d).unwrap().skeleton;
+            skeleton.flags = vec![64; skeleton.names.len()];
+            let extras: Vec<String> = skeleton.names.iter().filter(|n| n.starts_with("dmb_secondary_")).cloned().collect();
+            let binding = deadlock_skeleton::extensions::SourceBinding {
+                source_sha256: format!("{:x}", Sha256::digest(d.bytes())), original_sha256: "0".repeat(64),
+                skeleton, extra_names: extras.clone(), required_extra_names: extras,
+            };
+            let mut p = Project::default();
+            p.original_model = "models/heroes_staging/hornet_v3/hornet.vmdl".into();
+            p.customization.enabled = Some(true);
+            p.customization.secondary_motion = Some(SecondaryMotion { enabled: Some(true), preset: Some("automatic".into()), ..Default::default() });
+            p.preparation_options.values.insert("preserve_physics_bones".into(), true.into());
+            p.preparation_options.values.insert("physics_roots".into(), serde_json::json!(roots));
+            open_for_unit_test(Some(rule));
+            let setup = with_twins(twins, || crate::secondary::setup(&p, d, Some(&binding), &deadlock_core::CancellationToken::new())).unwrap().unwrap();
+            open_for_unit_test(None);
+            setup
+        };
+        let json = |s: &crate::secondary::Setup| serde_json::to_string(s).unwrap();
+        let roots = ["hair_short_0", "bang_short_0", "hair_dense_0"];
+        let (none, off, on) = (run(&forked, &roots, false, false), run(&forked, &roots, true, false), run(&forked, &roots, true, true));
+        assert_eq!((&off.proxy, json(&off)), (&none.proxy, json(&none)));
+        let part = |s: &crate::secondary::Setup| s.parts.iter().find(|p| p.root == "dmb_secondary_hair_dense_0" || p.root == "hair_dense_0").unwrap().clone();
+        assert!(part(&off).review_recommended && part(&off).reason.ends_with(crate::parts::HAIR_CHAIN_NOTE));
+        assert!(part(&on).reason.ends_with("; forks into 3 strands, each moving as hair of its own length") && !part(&on).review_recommended);
+        assert_ne!(on.proxy, off.proxy);
+        let rows = |s: &crate::secondary::Setup, own: bool| {
+            let bones = &s.groups.iter().find(|g| g.source_root == "hair_dense_0").unwrap().bones;
+            s.preview_nodes.iter().filter(|n| bones.contains(&n.bone) == own).map(|n| serde_json::to_string(n).unwrap()).collect::<Vec<_>>()
+        };
+        assert_eq!(rows(&on, false), rows(&off, false));
+        assert_ne!(rows(&on, true), rows(&off, true));
+        assert!(off.hair_motion.as_ref().unwrap().review_groups.contains(&"hair_dense_0".to_string()));
+        assert!(on.hair_motion.as_ref().unwrap().shared_profile_groups.contains(&"hair_dense_0".to_string()));
+        let roots = ["hair_short_0", "bang_short_0", "spring_imported", "hair_curved_0", "hair_dense_0", "hair_single", "hair_branch"];
+        let (off, on) = (run(&plain, &roots, true, false), run(&plain, &roots, true, true));
+        assert_eq!((on.proxy.clone(), json(&on)), (off.proxy.clone(), json(&off)));
     }
 }

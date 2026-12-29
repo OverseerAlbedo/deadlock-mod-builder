@@ -6,6 +6,7 @@ recognized, including Blender 5's separate system-property storage.
 """
 import json
 import re
+from refusals import Refused
 
 
 def uses_linked_libraries(bpy):
@@ -260,7 +261,7 @@ def remove_workspace_helpers(bpy, helpers):
     for obj in helpers:
         # An unexpected non-helper child must not lose its transform/parent.
         if any(child not in helpers for child in obj.children):
-            raise ValueError('MMD helper has a character child; automatic conversion stopped: ' + obj.name)
+            raise Refused('MMD helper has a character child; automatic conversion stopped: ' + obj.name)
     # All references were collected before replacing the source armature.
     for obj in helpers:
         bpy.data.objects.remove(obj, do_unlink=True)

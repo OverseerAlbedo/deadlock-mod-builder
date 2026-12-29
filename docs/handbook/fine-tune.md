@@ -5,22 +5,23 @@ so on. It works with **Automatic secondary motion** (see
 [Step 5: Physics & preview](physics-and-preview.md)).
 
 ![The Fine-tune tab with Hair chosen and Gravity moved](../images/handbook-fine-tune.png)
-*Fine-tune with Hair chosen: Gravity moved off Automatic, the part type chips above.*
+*Fine-tune with Hair chosen: Gravity moved off Automatic, the part type boxes above.*
 
 ## Choose a part type
 
-The chips at the top are the part types, in this order: **Hair**, **Streamers
-and ribbons**, **Tails**, **Ears**, **Cloth**, **Long skirts**,
-**Accessories**, **Breasts**, **Butt**, **Gun charms**.
+The boxes at the top are the part types: **Hair**, **Streamers and ribbons**,
+**Tails**, **Ears**, **Cloth**, **Long skirts**, **Accessories**, **Breasts**,
+**Butt**, **Gun charms**. **Sheets** joins them on a model with cloth made of
+many bones side by side.
 
-The number on a chip is how many parts of that type your model had at the last
-Analyze. A dot means you changed it. Types without a number are not in your
-model; their values are kept for a model that has them.
+After an Analyze they stand in two rows. **In your model** holds the types your
+model has, each with how many parts. The types under **Not in your model** keep
+their values for a model that has them. A dot means you changed it.
 
 ## The four sliders
 
 Each slider starts in the middle, at **Automatic**, the value the app picked.
-Move it left for less, right for more (down to −100 %, up to +100 %).
+Move it left for less, right for more (down to −100%, up to +100%).
 
 | Slider | Less | More |
 | --- | --- | --- |
@@ -53,7 +54,7 @@ Some types have a switch above their sliders:
   that came with the model's own physics or a part typed Breast; a pair inside
   another moving part (a garment) moves with that part. A project whose only
   moving parts are breasts then stops at Analyze: turn **Breast motion** on
-  (on Prepare model → Moving parts, then **Prepare model again**) or choose
+  (on Prepare model → Moving parts, then **Prepare model** again) or choose
   **Preserve original physics**.
 - **Butt motion**: off by default.
 - **Gun charm motion**: a light swing for charms on the gun.

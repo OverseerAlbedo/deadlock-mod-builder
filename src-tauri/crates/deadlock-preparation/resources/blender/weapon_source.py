@@ -27,6 +27,7 @@ import numpy as np
 import material_textures
 import scene_isolation as iso
 import staged_images
+from refusals import Refused
 
 POLICY = 'gun-file-v1'
 PREFIX = 'gun_file_'
@@ -51,7 +52,7 @@ def _load(bpy, path):
             loaded.scenes = list(available.scenes)
         scenes = [scene for scene in loaded.scenes if scene is not None]
         if not scenes:
-            raise ValueError('The gun file has no scene.')
+            raise Refused('The gun file has no scene.')
 
         def visible_vertices(scene):
             return sum(len(o.data.vertices) for o in scene.objects if o.type == 'MESH' and not o.hide_render)
@@ -495,7 +496,7 @@ def append(bpy, request, meshes, rigs, scene_choices=None):
             receipt.mark(obj, 'excluded', 'no faces (edges or points only)')
             found.remove(obj)
     if not found:
-        raise ValueError('The gun file ' + label + ' has no visible mesh. Check that the gun is not hidden from rendering.')
+        raise Refused('The gun file ' + label + ' has no visible mesh. Check that the gun is not hidden from rendering.')
     # The hand each part belongs to, from its name or the gun rig bone it is
     # weighted to (read before the part is frozen and loses its weights).
     sides = {}
@@ -530,7 +531,7 @@ def append(bpy, request, meshes, rigs, scene_choices=None):
         if mesh not in kept:
             receipt.mark(mesh, 'excluded', 'away from the gun in the gun file (keep it to use it)')
     if sum(len(o.data.vertices) for o in meshes + kept) > 5_000_000:
-        raise ValueError('The character and the gun file together exceed the five million preparation vertex limit.')
+        raise Refused('The character and the gun file together exceed the five million preparation vertex limit.')
     # Put each gun in its hand when the character has one: the right hand (or
     # the only gun), and the left hand for the left gun of a pair.
     rig = rigs[0] if rigs else None

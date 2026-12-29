@@ -5,6 +5,8 @@ import { api, basename, type WeaponModel } from '../api';
 import type { Project, VariantChoices } from '../models';
 import { Check } from './CustomizationPages';
 import { FilePathInput } from './FilePathInput';
+import { characterGunTurn } from '../preparation/recordedTurn';
+import { Explain, useExplanations } from '../studio/Explanations';
 import { m, tp, useT } from '../i18n';
 
 export const weaponLike=(path:string)=>/weapon|gun|pistol|rifle|shotgun|revolver|smg|blaster|launcher|cannon|wpn|firearm/i.test(basename(path))||/\/weapons\//i.test(path);
@@ -12,6 +14,8 @@ export const weaponLike=(path:string)=>/weapon|gun|pistol|rifle|shotgun|revolver
 /** Heroes whose gun is a separate model: build that model from the character file, or from a separate gun file, in its own project. */
 export function WeaponModels({project,variants,change,disabled,fail}:{project:Project;variants:VariantChoices[];change:(variants:VariantChoices[])=>void;disabled:boolean;fail:(title:string,error:unknown)=>void}){
   const t=useT();
+  // In Short, the "?" ends the fold's first line (Take the gun from) instead of standing alone.
+  const [level]=useExplanations(),short=level==='short';
   const options=project.preparation_options as Record<string,unknown>;
   // The Gun tab's gun file, when set, is the natural source of the weapon project.
   const parentGunFile=typeof options.weapon_source==='string'?options.weapon_source:'';
@@ -25,9 +29,9 @@ export function WeaponModels({project,variants,change,disabled,fail}:{project:Pr
       const draft=(await api.newProject()).project;
       const child=await api.selectHero({...draft,name:Array.from(`${project.name||'character'}_weapon`).slice(0,41).join('')},model);
       // A gun file is the whole source: the character's gun choice and scene choices name other objects.
-      const fromFile=gunSource==='file';
+      const fromFile=gunSource==='file',turn=await characterGunTurn(project,fromFile?gunFile:undefined);
       const prepared:Project={...child,model_input_mode:'weapon',preparation_source:fromFile?gunFile:project.preparation_source,
-        preparation_options:fromFile?{}:{...(options.weapon?{weapon:{...(options.weapon as object),enabled:true,action:'replace'}}:{}),...(options.scene?{scene:options.scene as Project['preparation_options'][string]}:{})},
+        preparation_options:fromFile?{}:{...(options.weapon?{weapon:{...(options.weapon as object),enabled:true,action:'replace'}}:{}),...(options.scene?{scene:options.scene as Project['preparation_options'][string]}:{}),...(turn?{source_rotation:turn}:{})},
         vpk_number:project.vpk_number,install:false,compile_model:true,build_vpk:true};
       const file=await saveFor('project',{title:t('Save the weapon project'),defaultPath:`${prepared.name}.dmb.json`,filters:[{name:'Deadlock Mod Builder project',extensions:['json']}]});
       if(!file)return;
@@ -37,9 +41,10 @@ export function WeaponModels({project,variants,change,disabled,fail}:{project:Pr
     finally{setWorking(false);}
   }
   const busy=disabled||working;
+  const aboutWeapon=<Explain label={t('Weapon model')}><p className="hint">{t('Some heroes carry their gun as a separate model. To replace it with your gun, create a weapon project for that model: it uses your character file or a separate gun file, keeps only the gun and fits it to the original gun\'s grip, barrel and size. It is built into this mod together with the character. Open the new project afterwards and prepare its model once on Prepare model.')}</p></Explain>;
   return <details className="technical prep-weapon-models"><summary>{tp(rows.length,{other:'Weapon model ({count})'})}</summary>
-    <p className="hint">{t('Some heroes carry their gun as a separate model. To replace it with your gun, create a weapon project for that model: it uses your character file or a separate gun file, keeps only the gun and fits it to the original gun\'s grip, barrel and size. It is built into this mod together with the character. Open the new project afterwards and prepare its model once on Prepare model.')}</p>
-    <fieldset className="prep-weapon-actions" disabled={busy}><legend>{t('Take the gun from')}</legend>
+    {!short&&aboutWeapon}
+    <fieldset className="prep-weapon-actions" disabled={busy}><legend>{t('Take the gun from')}{short&&aboutWeapon}</legend>
       <label className="checkbox checkbox-line"><input type="radio" name="weapon-gun-source" checked={gunSource==='character'} onChange={()=>setGunSource('character')}/>{project.preparation_source?t('The character file ({file})',{file:basename(project.preparation_source)}):t('The character file')}</label>
       <label className="checkbox checkbox-line"><input type="radio" name="weapon-gun-source" checked={gunSource==='file'} onChange={()=>setGunSource('file')}/>{t('A separate gun file (Blender, FBX, glTF or MMD)')}</label>
     </fieldset>

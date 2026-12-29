@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { cleanup,fireEvent,render,screen } from '@testing-library/react';
 import { describe,expect,it,vi } from 'vitest';
 import { PhysicsBoneChoices } from './PhysicsBoneChoices';
-import { chestPairBones,heldBreastRoots,movingBreasts,stillBreastBones,physicsGroups,keptPhysicsBones,automaticPhysicsOptions,breastBones,breastMotionOptions,buttBones,buttMotionOptions,namedBreast,namedButt,charmNamed,gunChoiceOptions,hangsFromGun,ownBreastsSuggestion,ownChestBreasts,sidedChest,switchToOwnBreasts,usesGeneratedBreasts,PHYSICS_BINDING_POLICY,CHEST_ANCHOR,WIDER_DETECTION,DRAPE_FANS,drapeFans } from './secondary-bones';
+import { chestPairBones,heldBreastRoots,movingBreasts,stillBreastBones,physicsGroups,keptPhysicsBones,automaticPhysicsOptions,breastBones,breastMotionOptions,buttBones,buttMotionOptions,namedBreast,namedButt,charmNamed,gunChoiceOptions,hangsFromGun,ownBreastsSuggestion,ownChestBreasts,sidedChest,switchToOwnBreasts,usesGeneratedBreasts,PHYSICS_BINDING_POLICY,CHEST_ANCHOR,WIDER_DETECTION,DRAPE_FANS,drapeFans,digitNamed,everydayDigitNamed } from './secondary-bones';
 import type { Bone,PreparationOptions } from './models';
-import { undetectedRoots } from './savedChoices';
+import { keepDetectedGroups,motionForKept,undetectedRoots } from './savedChoices';
 import type { Project } from '../models';
 import hanging from '../../src-tauri/crates/deadlock-preparation/tests/fixtures/hanging-chains.json';
 const physical={policy:PHYSICS_BINDING_POLICY,dynamic_bodies:['saved rigid'],kinematic_bodies:[]};
@@ -371,7 +371,80 @@ describe('the wider moving-part detection (switched on)',()=>{
     expect(roots(true,moved(['ForearmTwist_R_1','ForearmTwist_R_2'],[0,0.08,0]))).toContain('ForearmTwist_R_0');
     const down=source.map(b=>/^Finger_L_[123]$/.test(b.name)?{...b,position:[0.53,0,1.03-0.06*Number(b.name.slice(9))] as [number,number,number]}:b);
     expect(roots(true)).not.toContain('Finger_L_0');
-    expect(roots(true,down)).toContain('Finger_L_0');
+    // Pointing down, the finger still never moves (named as a finger); the same chain with another name does.
+    expect(roots(true,down)).not.toContain('Finger_L_0');
+    const strand=(n:string)=>n.replace('Finger_L_','Strand_L_');
+    const renamed=down.map(b=>({...b,name:strand(b.name),parent:b.parent?strand(b.parent):b.parent}));
+    expect(physicsGroups(renamed,rig.weighted.map(strand),options,CHEST_ANCHOR,true).map(g=>g.root)).toContain('Strand_L_0');
+  });
+});
+
+describe('fingers and toes (the same fixture case as tests/wider_detection.rs)',()=>{
+  const rig=hanging.digits,source=rig.bones as Bone[],options:PreparationOptions={source_roles:rig.roles,target_roles:rig.roles};
+  it('never makes a chain on a hand or foot named as a finger or toe a moving part, whatever its shape',()=>{
+    const found=(wider:boolean,bones=source,weighted=rig.weighted)=>physicsGroups(bones,weighted,options,CHEST_ANCHOR,wider).map(g=>g.root);
+    expect(found(false)).toEqual(rig.roots_off);
+    expect(found(true)).toEqual(rig.roots_on);
+    expect(physicsGroups(source,rig.weighted,options).map(g=>g.root)).toEqual(rig.roots_on);
+    // Renamed without a finger or toe word, each digit chain is found as it stands.
+    const names=new Map<string,string>();
+    rig.digit_roots.forEach((root,at)=>{let cursor:string|undefined=root,k=0;while(cursor){names.set(cursor,`Piece${at}_${k++}`);cursor=source.find(b=>b.parent===cursor)?.name;}});
+    const neutral=(n:string)=>names.get(n)??n;
+    const renamed=source.map(b=>({...b,name:neutral(b.name),parent:b.parent?neutral(b.parent):b.parent}));
+    const moving=found(true,renamed,rig.weighted.map(neutral));
+    rig.digit_roots.forEach((_,at)=>expect(moving).toContain(`Piece${at}_0`));
+  });
+  it('keeps a saved finger root out of the groups, so the page reports it as no longer detected',()=>{
+    const saved:PreparationOptions={...options,preserve_physics_bones:true,automatic_secondary_motion:true,physics_roots:[...rig.roots_on,'Thumb_L_0'],physics_offered:[...rig.roots_on,'Thumb_L_0']};
+    const groups=physicsGroups(source,rig.weighted,saved);
+    expect(undetectedRoots(groups,saved)).toEqual(['Thumb_L_0']);
+    // Use the detected groups: the finger leaves the kept and offered groups, with the Physics page's own choices for it.
+    const fixed={...saved,...keepDetectedGroups(groups,saved)};
+    expect(fixed.physics_roots).toEqual(rig.roots_on);
+    expect(fixed.physics_offered).toEqual(rig.roots_on);
+    expect(undetectedRoots(physicsGroups(source,rig.weighted,fixed),fixed)).toEqual([]);
+    const motion=motionForKept({secondary_motion:{enabled:true,roots:[...rig.roots_on,'Thumb_L_0'],profiles:{Thumb_L_0:'hair',Strand_L_0:'cloth'}}} as unknown as Project['customization'],fixed);
+    expect(motion.secondary_motion).toEqual({enabled:true,roots:rig.roots_on,profiles:{Strand_L_0:'cloth'}});
+    // A new check never adds it back.
+    expect(automaticPhysicsOptions(source,rig.weighted,{...saved,physics_roots:rig.roots_on,physics_offered:rig.roots_on}).physics_roots).toEqual(rig.roots_on);
+  });
+});
+
+describe('everyday words on a hand or foot (the same fixture case as tests/wider_detection.rs)',()=>{
+  const rig=hanging.everyday_digits,options:PreparationOptions={source_roles:rig.roles,target_roles:rig.roles};
+  type Scheme=keyof typeof rig.finger_names;
+  /** The case with its five finger chains renamed after `scheme` (undefined: as they stand, without a finger word). */
+  const withFingers=(scheme?:Scheme)=>{
+    const templates:(string|null)[]|undefined=scheme&&rig.finger_names[scheme];
+    const rename=(n:string):string|null|undefined=>{const m=/^Lace(\d)_(\d)$/.exec(n);if(!m||!templates)return undefined;const t=templates[Number(m[1])];return t===null?null:t.replace('#',m[2]);};
+    const name=(n:string)=>rename(n)??n,keep=(n:string)=>rename(n)!==null;
+    return {bones:(rig.bones as Bone[]).filter(b=>keep(b.name)).map(b=>({...b,name:name(b.name),parent:b.parent?name(b.parent):b.parent})),weighted:rig.weighted.filter(keep).map(name)};
+  };
+  const found=(wider:boolean,scheme?:Scheme)=>{const c=withFingers(scheme);return physicsGroups(c.bones,c.weighted,options,CHEST_ANCHOR,wider).map(g=>g.root).sort();};
+  it('moves a piece named with an everyday finger word unless the hand\'s other bones are fingers named the same way',()=>{
+    expect(found(false)).toEqual(rig.roots_off);
+    expect(found(true)).toEqual(rig.roots_on);
+    for(const scheme of Object.keys(rig.roots_with_fingers) as Scheme[]){
+      expect([scheme,found(true,scheme)]).toEqual([scheme,rig.roots_with_fingers[scheme]]);
+      expect(found(false,scheme)).toEqual([]);
+    }
+  });
+  it('never moves a palm carrying fingers named by words: its other fingers inside the piece name it a finger',()=>{
+    const {palm}=rig,cut=new Set<string>();
+    for(let cursor:string|undefined=palm.left_out;cursor;cursor=(rig.bones as Bone[]).find(b=>b.parent===cursor)?.name)cut.add(cursor);
+    for(const [variant,v] of Object.entries(palm.variants)){
+      const bones=[palm.bone as Bone,...(rig.bones as Bone[]).filter(b=>!cut.has(b.name)).map(b=>b.name.startsWith('Lace')&&b.parent==='Hand_L'?{...b,parent:'Palm_L'}:b)];
+      const weighted=[...rig.weighted.filter(n=>!cut.has(n)),'Palm_L'];
+      const t=v.finger_names as (string|null)[]|null;
+      const name=(n:string)=>{const m=/^Lace(\d)_(\d)$/.exec(n);return m&&t?t[Number(m[1])]!.replace('#',m[2]):n;};
+      const renamed=bones.map(b=>({...b,name:name(b.name),parent:b.parent?name(b.parent):b.parent}));
+      expect([variant,physicsGroups(renamed,weighted.map(name),options,CHEST_ANCHOR,true).map(g=>g.root).sort()]).toEqual([variant,v.roots]);
+    }
+  });
+  it('reads single names as Rust and Python do',()=>{
+    for(const name of rig.names.always)expect([name,digitNamed(name)]).toEqual([name,true]);
+    for(const name of rig.names.everyday)expect([name,digitNamed(name),everydayDigitNamed(name)]).toEqual([name,false,true]);
+    for(const name of rig.names.none)expect([name,digitNamed(name),everydayDigitNamed(name)]).toEqual([name,false,false]);
   });
 });
 

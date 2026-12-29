@@ -69,4 +69,13 @@ describe('Choosing another hero for a prepared model', () => {
     expect(model().getByText('Not prepared yet')).toBeInTheDocument();
     expect(hero().getByText(/Haze/)).toBeInTheDocument();
   });
+  it('keeps the choices about the user\'s model, not those of the old hero, in the one step that Undo takes back', async () => {
+    const options = {fit_mode:'preserve_proportions', physics_roots:['Hair'], mapping:{Hips:'old'}};
+    mocks.newProject.mockResolvedValue({path:'C:\\Projects\\my.dmb.json', project:{...structuredClone(prepared), preparation_options:options}}); mocks.selectHero.mockResolvedValue({...structuredClone(changed), preparation_options:{source_rotation:[0, 0, 90]}});
+    mocks.saveProject.mockImplementation(async (path: string, value: Project) => ({path, project:value})); const save = async (times: number) => { fireEvent.click(header().getByRole('button', {name:'Save'})); await waitFor(() => expect(mocks.saveProject).toHaveBeenCalledTimes(times)); return (mocks.saveProject.mock.lastCall![1] as Project).preparation_options; };
+    render(<App/>); await screen.findByLabelText('Project name'); const choose = screen.getByRole('button', {name:'Choose character…'}); await waitFor(() => expect(choose).toBeEnabled()); fireEvent.click(choose);
+    fireEvent.click(within(await screen.findByRole('list', {name:'Available characters'})).getByRole('button', {name:/Haze/})); await waitFor(() => expect(model().getByText('Not prepared yet')).toBeInTheDocument());
+    expect(await save(1)).toEqual({fit_mode:'preserve_proportions', physics_roots:['Hair'], source_rotation:[0, 0, 90]});
+    await waitFor(() => expect(header().getByRole('button', {name:'Undo'})).toBeEnabled()); fireEvent.click(header().getByRole('button', {name:'Undo'})); expect(await save(2)).toEqual(options);
+  });
 });

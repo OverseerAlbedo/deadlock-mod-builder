@@ -46,9 +46,12 @@ impl Application {
         let game = match kept {
             Some(game) => game,
             None => {
-                let vpk = deadlock_vpk::Vpk::open(archive).map_err(|e| AppError::validation("Could not read the game archive", e))?;
+                let vpk = deadlock_vpk::Vpk::open(archive).map_err(|e| AppError::game_archive(archive, e))?;
+                let since = deadlock_components::unread::Since::now(Some(&vpk));
                 let game = Arc::new(hero_tags::game_tags(&vpk, hero));
-                *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, game.clone()));
+                if since.count(Some(&vpk)) == 0 {
+                    *KEPT.lock().unwrap_or_else(|e| e.into_inner()) = Some((key, game.clone()));
+                }
                 game
             }
         };
@@ -79,6 +82,10 @@ pub struct HeroColorsState {
     pub other: Option<String>,
 }
 
+/// Held by the test that sets the colour switch of the whole program and by one that reads the colours beside it.
+#[cfg(test)]
+pub(crate) static COLOR_SWITCH: Mutex<()> = Mutex::new(());
+
 /// `hero_colors_state` from the game archive and the app's state folder.
 pub fn colors_state(archive: &Path, state: &Path, hero: &str, project_id: &str) -> HeroColorsState {
     use deadlock_components::hero_styles::{self, ABILITIES_STYLE, BASE_STYLE, TAGS_STYLE};
@@ -86,8 +93,11 @@ pub fn colors_state(archive: &Path, state: &Path, hero: &str, project_id: &str) 
         return HeroColorsState::default();
     }
     let mut out = HeroColorsState { open: true, ..Default::default() };
-    let classes = deadlock_vpk::Vpk::open(archive).ok().and_then(|vpk| hero_tags::read_classes(&vpk, hero).map(|c| (vpk, c)));
-    let Some((vpk, classes)) = classes else {
+    let Ok(vpk) = deadlock_vpk::Vpk::open(archive) else {
+        out.reason = Some(deadlock_components::unread::GAME_ARCHIVE.to_owned());
+        return out;
+    };
+    let Some(classes) = hero_tags::read_classes(&vpk, hero) else {
         out.reason = Some(hero_tags::CLASSES_UNKNOWN.to_owned());
         return out;
     };
@@ -145,8 +155,11 @@ pub fn name_area_state(archive: &Path, state: &Path, hero: &str, project_id: &st
         return out;
     }
     out.open = true;
-    let classes = deadlock_vpk::Vpk::open(archive).ok().and_then(|vpk| hero_tags::read_classes(&vpk, hero).map(|c| (vpk, c)));
-    let Some((vpk, classes)) = classes else {
+    let Ok(vpk) = deadlock_vpk::Vpk::open(archive) else {
+        out.reason = Some(deadlock_components::unread::GAME_ARCHIVE.to_owned());
+        return out;
+    };
+    let Some(classes) = hero_tags::read_classes(&vpk, hero) else {
         out.reason = Some(hero_tags::AREA_CLASSES_UNKNOWN.to_owned());
         return out;
     };

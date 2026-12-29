@@ -7,8 +7,10 @@ import type { Project } from '../models';
 import { HeroTagsLine, refreshHeroTags } from '../build/heroTagsCheck';
 import { TagColors } from './TagColors';
 import { showHeroReason } from './heroReasons';
+import { keptAnswers, useHeroRound } from './heroAnswers';
 import { tagColorCount, withoutTagColors } from './heroTagColors';
 import { ReachNotice } from '../components/ReachNotice';
+import { Explain, useExplanations } from '../studio/Explanations';
 import { ReachBadge } from '../components/ReachBadge';
 import { kindBadge } from '../components/reach';
 import { cleanTag, heroTagOf, MAX_HERO_TAGS, MAX_TAG_CHARS, savedHeroTags, withHeroTag, withHeroTagRows, withoutHeroTag, type HeroTagRow, type HeroTagsState } from '../extras/heroTags';
@@ -37,7 +39,7 @@ export const TAGS_NOTICE = {
 const TAGS_BADGE = kindBadge('hero_tags');
 
 /** The answers of `api.heroTagsState` that allow tags, kept for the session per hero (read-only, no lease). */
-const states = new Map<string, HeroTagsState>();
+const states = keptAnswers<HeroTagsState>();
 /** Forget the kept answers (tests). */
 export function forgetHeroTagStates() { states.clear(); }
 
@@ -64,6 +66,7 @@ export function HeroTagsEditor({project, update, disabled, heroName, onFocus, ex
   /** Expert: the notice names the game files too. */expert?: boolean;
 }) {
   const t = useT();
+  const short = useExplanations()[0] === 'short';
   // A project that held tag words or colors when it was opened counts as accepted (decided once per
   // project, so removing its last tag does not grey the card while it is used).
   const holds = savedHeroTags(project).length + tagColorCount(project) > 0;
@@ -73,6 +76,7 @@ export function HeroTagsEditor({project, update, disabled, heroName, onFocus, ex
   useGameNames();
   const hero = project.original_model;
   const [state, setState] = useState<{hero: string; value: HeroTagsState | null; error: string}>(() => ({hero, value: states.get(hero) ?? null, error: ''}));
+  const round = useHeroRound();
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   // The shared hero tags file's check (reads only), again whenever an operation ends.
@@ -81,12 +85,13 @@ export function HeroTagsEditor({project, update, disabled, heroName, onFocus, ex
     if (!hero) return;
     const held = states.get(hero);
     if (held) { setState({hero, value: held, error: ''}); return; }
-    setState({hero, value: null, error: ''});
+    // Asked again for the same hero, the card stays as it is until the answer comes.
+    setState(old => old.hero === hero && old.value ? old : {hero, value: null, error: ''});
     Promise.resolve().then(() => api.heroTagsState(hero)).then(
       // Only an answer that allows tags is kept: a refusal (the game's text not found, say) is asked again next time.
       value => { if (value.settable) states.set(hero, value); if (alive.current) setState(old => old.hero === hero ? {hero, value, error: ''} : old); },
       error => { if (alive.current) setState(old => old.hero === hero ? {hero, value: null, error: error && typeof error === 'object' && 'message' in error ? String(error.message) : String(error)} : old); });
-  }, [hero]);
+  }, [hero, round]);
   const current = state.hero === hero ? state : {hero, value: null, error: ''};
   const info = current.value;
   const saved = savedHeroTags(project);
@@ -131,7 +136,12 @@ export function HeroTagsEditor({project, update, disabled, heroName, onFocus, ex
   }
   return <section className="studio-card ss-section ss-tags" aria-label={t('Hero tags')} data-section="tags" onFocusCapture={onFocus} onPointerDownCapture={onFocus}>
     <div className="ss-section-head">
-      <div><h3><span className="ss-mark" aria-hidden="true">4</span>{t('Hero tags')}</h3><p className="hint">{t('The three short words under {hero}’s name on the hero select screen.', {hero: heroName})}</p></div>
+      <div>{(() => {
+        // In Full the line under the title; in Short its "?" ends the title's line.
+        const head = <h3><span className="ss-mark" aria-hidden="true">4</span>{t('Hero tags')}<span className="ss-what" aria-hidden="true">{t('the three words under it')}</span></h3>;
+        const line = <p className="hint">{t('The three short words under {hero}’s name on the hero select screen.', {hero: heroName})}</p>;
+        return short ? <span className="ss-head-line">{head}<Explain label={t('Hero tags')}>{line}</Explain></span> : <>{head}{line}</>;
+      })()}</div>
       {/* Words and colors, as the overview row counts them (Reset to default… takes both back). */}
       {count + colorCount > 0 && <span className="studio-badge changed">{tp(count + colorCount, {one: '{count} changed', other: '{count} changed'})}</span>}
     </div>
@@ -142,6 +152,8 @@ export function HeroTagsEditor({project, update, disabled, heroName, onFocus, ex
       : !info ? <p className="hint" role="status">{t('Reading the hero’s tags…')}</p>
         : !settable ? <p className="ss-refusal" role="status">{showHeroReason(info.reason ?? '')}</p> : null}
     <HeroTagsLine busy={disabled} project={project.id}/>
+    {/* The words on the left, their colors beside them where the card is wide. */}
+    <div className="ss-tags-body"><div className="ss-tags-words">
     <div className="ss-tag-rows">
       {SLOTS.map(slot => {
         const v = value(slot), length = [...v.trim()].length, id = `ss-tag-${slot}`;
@@ -166,11 +178,13 @@ export function HeroTagsEditor({project, update, disabled, heroName, onFocus, ex
     <div className="ss-tag-actions">
       <button type="button" className="primary" disabled={!canSave} onClick={save}>{t('Save')}</button>
       <button type="button" disabled={!canCancel} onClick={cancel}>{t('Cancel')}</button>
-      <span className="hint">{t('Empty keeps the game’s text (shown faded). Nothing is written until Save.')}</span>
+      <Explain label={t('Hero tags')}><span className="hint">{t('Empty keeps the game’s text (shown faded). Nothing is written until Save.')}</span></Explain>
     </div>
     {paused && <p className="hint">{t('Some tags are paused (Extras → Pause all extras): they are not in the next build.')}</p>}
     {!settable && count > 0 && <p className="hint">{t('Your saved tags stay in the project but cannot be built now.')} <button type="button" className="tertiary" disabled={disabled} onClick={() => update(withHeroTagRows(project, [], false))}>{t('Remove the saved tags')}</button></p>}
+    </div>
     <TagColors project={project} update={update} disabled={disabled}/>
+    </div>
     <div className="ss-tag-reset-all">
       {asking ? <span className="ss-confirm" role="group" aria-label={t('Reset the hero tags and colors')}>
         <span>{resetQuestion(count, colorCount)}</span>

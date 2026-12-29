@@ -6,7 +6,7 @@ import type { Project, Settings } from '../models';
 // notifications, a failure keeps its English title, its help and the backend's message, and what
 // the page writes (choices, the build record) stays English.
 const mocks = vi.hoisted(() => ({
-  sessionRecovery:vi.fn(),dismissRecovery:vi.fn(),restoreAutosave:vi.fn(),autosaveProject:vi.fn(),clearAutosaves:vi.fn(),testSetup:vi.fn(),prebuildWarnings:vi.fn(),checkSettingFields:vi.fn(),heroProportions:vi.fn(),operationDurations:vi.fn(),buildProject:vi.fn(),inspectProject:vi.fn(),installProject:vi.fn(),detectSettings:vi.fn(),setupStatus:vi.fn(),settings:vi.fn(),saveSettings:vi.fn(),newProject:vi.fn(),saveProject:vi.fn(),cancel:vi.fn(),latestTimings:vi.fn(),logs:vi.fn(),vpkSlots:vi.fn(),
+  sessionRecovery:vi.fn(),dismissRecovery:vi.fn(),restoreAutosave:vi.fn(),autosaveProject:vi.fn(),clearAutosaves:vi.fn(),testSetup:vi.fn(),prebuildWarnings:vi.fn(),preparationHandoffCheck:vi.fn(),checkSettingFields:vi.fn(),heroProportions:vi.fn(),operationDurations:vi.fn(),buildProject:vi.fn(),inspectProject:vi.fn(),installProject:vi.fn(),detectSettings:vi.fn(),setupStatus:vi.fn(),settings:vi.fn(),saveSettings:vi.fn(),newProject:vi.fn(),saveProject:vi.fn(),cancel:vi.fn(),latestTimings:vi.fn(),logs:vi.fn(),vpkSlots:vi.fn(),
   open:vi.fn(),save:vi.fn(),ask:vi.fn(),
 }));
 vi.mock('../api', async original => ({...await original<typeof import('../api')>(),isDesktop:() => true,api:mocks}));
@@ -34,6 +34,7 @@ beforeEach(() => {
   mocks.newProject.mockResolvedValue({path:null,project:structuredClone(reviewedProject)});
   mocks.settings.mockResolvedValue(chinese); mocks.logs.mockResolvedValue([]); mocks.latestTimings.mockResolvedValue(null);
   mocks.saveSettings.mockResolvedValue(undefined); mocks.ask.mockResolvedValue(true);
+  mocks.preparationHandoffCheck.mockResolvedValue({state:'passes'});
   mocks.inspectProject.mockResolvedValue({project:structuredClone(reviewedProject),report:inspected});
   mocks.saveProject.mockImplementation(async (path,project) => ({path,project}));
 });

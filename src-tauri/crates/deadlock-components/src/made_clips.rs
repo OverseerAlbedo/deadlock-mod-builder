@@ -108,7 +108,7 @@ pub struct Authored {
 /// the app. Off, a row with a way is refused (`WAYS_OFF`); rows without one
 /// are made as before either way.
 pub const MENU_WAYS: bool = true;
-pub const WAYS_OFF: &str = "This version of the app cannot yet play a clip made from an animation in a loop, once, or held at one moment. Remove that choice from the clip on the Motion page.";
+pub const WAYS_OFF: &str = "This version of the app cannot yet play a clip made from an animation in a loop, once, or held at one moment. Remove that choice from the clip where it is listed: on the Motion page, or on the Select screen page for an animation of a menu screen.";
 /// The start of the refusal of a way where the game plays the clip (the
 /// reason follows).
 pub const WAY_NOT_HERE: &str = "This way of playing a clip made from an animation does not suit where the game plays this clip:";
@@ -125,7 +125,7 @@ pub fn menu_offer(archive: &Vpk, target_model: &str, target: &str, ways: bool, c
     let places = crate::hero_clips::menu_places(archive, target_model, target, cancel)?;
     let hover_loop = crate::hero_clips::taken_switches().hover_loop;
     let ways: Vec<TakenWay> = [TakenWay::Loop, TakenWay::Once, TakenWay::Hold].into_iter().filter(|&way| crate::hero_clips::way_refusal_at(&places, way, hover_loop).is_none()).collect();
-    Ok(if ways.is_empty() { crate::hero_clips::MenuOffer::default() } else { crate::hero_clips::MenuOffer { places, ways, turn: false } })
+    Ok(if ways.is_empty() { crate::hero_clips::MenuOffer::default() } else { crate::hero_clips::MenuOffer { places, ways, ..Default::default() } })
 }
 
 /// The reason a way does not suit the clip's places (`hero_clips::way_refusal_at`).
@@ -151,6 +151,22 @@ pub fn clip_skeleton(archive: &Vpk, original: &[u8]) -> Result<Skeleton> {
 /// Why the game's clip `target` cannot be made from an animation, or None.
 pub fn refusal(archive: &Vpk, target: &str) -> Result<Option<&'static str>> {
     making::refusal(&read(archive, &crate::compiled(target)?)?).map_err(fail)
+}
+
+/// Why the build refuses the saved choices of a clip made onto `target`, whatever it is made from: how it plays where the
+/// game plays this clip, or the height of its pose. None where nothing speaks against them. `lists` keeps the hero's
+/// clips between several questions; they are read only for a row with a way.
+pub fn choice_refusal(archive: &Vpk, target_model: &str, target: &str, made: &MadeClip, lists: &crate::hero_clips::Lists, cancel: &CancellationToken) -> Result<Option<String>> {
+    let places = if made.way.is_some() { lists.menu_places(archive, target_model, target, cancel)? } else { vec![] };
+    Ok(choice_refusal_at(&places, target, SWITCHES, made))
+}
+/// `choice_refusal` where the clip's `places` are known.
+fn choice_refusal_at(places: &[motion::MenuPlace], target: &str, switches: Switches, made: &MadeClip) -> Option<String> {
+    let Some(way) = made.way else { return placement(target, switches, made).err().map(str::to_owned) };
+    if let Some(reason) = crate::hero_clips::way_refusal_at(places, way, crate::hero_clips::taken_switches().hover_loop) {
+        return Some(format!("{WAY_NOT_HERE} {}", way_reason(reason)));
+    }
+    (has_height(made) && !places.contains(&motion::MenuPlace::Hover)).then(|| HEIGHT_NOT_HELD.to_owned())
 }
 
 /// The clip `target` made from `row` (which must carry `made`) with `SWITCHES`.
@@ -186,17 +202,22 @@ pub fn author_opened(archive: &Vpk, target_model: &str, target: &str, row: &Reso
 pub fn author_in(archive: &Vpk, target: &str, row: &ResourceReplacement, inputs: &MadeInputs, switches: Switches, places: &[motion::MenuPlace], cancel: &CancellationToken) -> Result<Authored> {
     let made = &effective_with(row.made.as_ref().ok_or_else(|| fail("This row is not made from an animation."))?, inputs.blink, inputs.jaw_at_rest);
     made.validate().map_err(fail)?;
-    if let Some(reason) = made.way.and_then(|way| crate::hero_clips::way_refusal_at(places, way, crate::hero_clips::taken_switches().hover_loop)) {
-        return Err(fail(format!("{WAY_NOT_HERE} {}", way_reason(reason))));
-    }
     let source = row.source.as_deref().unwrap_or_default();
     if source.trim().is_empty() {
         return Err(fail(format!("{}: {}", making::NOT_MADE, made.action)));
     }
     let fit = inputs.fit.as_ref().map_err(|e| fail(e))?;
-    let (stamp, export) = making::load(&inputs.project_root, Path::new(source), fit, made, cancel).map_err(fail)?;
-    cancel.check()?;
     let original = read(archive, &crate::compiled(target)?)?;
+    // Before whether it is made: to make it (again) is no way out for a clip that cannot be made. The same for a row with
+    // a way, although its template gets frames of its own: a single pose is refused in every way, as the pages say.
+    if let Some(reason) = making::refusal(&original).map_err(fail)? {
+        return Err(fail(reason));
+    }
+    if let Some(reason) = choice_refusal_at(places, target, switches, made) {
+        return Err(fail(reason));
+    }
+    let (stamp, export) = making::load(&inputs.project_root, Path::new(source), fit, made, cancel).map_err(|e| cancel.cancelled_or(fail(e)))?;
+    cancel.check()?;
     let skeleton = clip_skeleton(archive, &original)?;
     let (template, shape, place) = match made.way {
         None => (original.clone(), None, placement(target, switches, made).map_err(fail)?),
@@ -218,9 +239,6 @@ pub fn author_in(archive: &Vpk, target: &str, row: &ResourceReplacement, inputs:
                 hold_at: made.held_at(),
                 still_leaders: true,
             };
-            if !held && has_height(made) {
-                return Err(fail(HEIGHT_NOT_HELD));
-            }
             (template, shape, place)
         }
     };
@@ -287,8 +305,8 @@ fn held_height(made: &MadeClip) -> deadlock_preparation::clip_author::HeldHeight
 fn has_height(made: &MadeClip) -> bool {
     made.pose_height.is_some() || made.height_offset_inches.is_some()
 }
-pub const HEIGHT_OFF: &str = "This version of the app cannot yet set the height of your pose on a menu screen. Remove the height choice from this clip on the Motion page.";
-pub const HEIGHT_NOT_HELD: &str = "The height of your pose is set only for a pose the hero holds on a menu screen, such as the hero selection screen. This clip is not one, so remove the height choice from it on the Motion page.";
+pub const HEIGHT_OFF: &str = "This version of the app cannot yet set the height of your pose on a menu screen. Remove the height choice from this clip where it is listed: on the Motion page, or on the Select screen page for an animation of a menu screen.";
+pub const HEIGHT_NOT_HELD: &str = "The height of your pose is set only for a pose the hero holds on a menu screen, such as the hero selection screen. This clip is not one, so remove the height choice from it where it is listed: on the Motion page, or on the Select screen page for an animation of a menu screen.";
 
 /// The receipt's record of an authored row (its choices as made).
 pub fn entry(authored: &Authored, switches: Switches) -> MadeEntry {

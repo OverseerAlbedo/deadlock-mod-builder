@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TimingReport, TimingRun, TimingStep } from '../models';
-import { PageTitle, Status } from './Primitives';
+import { Status } from './Primitives';
 import { formatDateTime, m, t, tc, tp, useLanguage, useT } from '../i18n';
 import { operationName, stepMatches, stepName, stepReason } from './stepNames';
-import { Timings } from './Timings';
+import { Timings, TimingsBar, TimingsHead } from './Timings';
 import { childrenOf, shortDuration, summarize, type Phase, type Piece, type RunSummary } from './timingPhases';
 import './timingsSummary.css';
 // i18n-area: common
@@ -64,12 +64,11 @@ function TimingsSummary({ report, openReport, busy, switcher, picker }: { report
   const t = useT();
   useLanguage();
   const summary = useMemo(() => report ? summarize(report) : null, [report]);
-  const title = <PageTitle eyebrow={t('Performance')} title={t('Step timings')} subtitle={t('See where time is spent, from the full operation to each individual step.')}
-    action={<div className="row timings-actions">{switcher}<button className="primary" onClick={openReport} disabled={busy}>{t('Open timing report…')}</button></div>} />;
-  if (!report || !summary) return <>{title}{picker}<div className="empty-state"><h2>{t('No timing report open')}</h2><p>{t('Analyze a model or open a saved timing report. Older logs without timing records cannot provide durations for unmeasured steps.')}</p></div></>;
+  const title = <TimingsHead switcher={switcher} />;
+  if (!report || !summary) return <div className="timings-studio">{title}{picker}<div className="empty-state"><h2>{t('No timing report open')}</h2><p>{t('Analyze a model or open a saved timing report. Older logs without timing records cannot provide durations for unmeasured steps.')}</p></div><TimingsBar report={null} total="" openReport={openReport} busy={busy} /></div>;
   const soFar = (text: string, going: boolean) => going ? t('{time} so far', {time: text}) : text;
   const skipped = report.steps.filter(step => step.status === 'skipped').length;
-  return <>
+  return <div className="timings-studio">
     {title}
     {picker}
     <div className="timings-summary">
@@ -93,7 +92,8 @@ function TimingsSummary({ report, openReport, busy, switcher, picker }: { report
       </div>
     </div>
     <details className="technical"><summary>{t('Report details')}</summary><dl><dt>{t('Run')}</dt><dd className="mono">{report.run_id}</dd><dt>{t('Started')}</dt><dd>{report.started_utc}</dd><dt>{t('Finished')}</dt><dd>{report.finished_utc ?? t('Still running at time of capture')}</dd><dt>{t('Timing schema')}</dt><dd>{report.schema_version}</dd></dl></details>
-  </>;
+    <TimingsBar report={report} total={soFar(t(shortDuration(report.total_ns)), summary.running)} openReport={openReport} busy={busy} />
+  </div>;
 }
 
 function RunBar({ summary, soFar }: { summary: RunSummary; soFar: (text: string, going: boolean) => string }) {

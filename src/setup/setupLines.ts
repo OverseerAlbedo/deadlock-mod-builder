@@ -17,16 +17,20 @@ export const FIELD_LINES = [
   // Deadlock installation
   m('Choose the Deadlock game folder (the one that contains the game folder), for example {example}. Click Detect tools to find it through Steam.'),
   m('Deadlock installation found.'),
+  m('game\\citadel\\pak01_dir.vpk in this folder is not a readable game archive. Let Steam verify the game files, or choose the folder that Steam runs the game from.'),
   m('This is not the main Deadlock folder. The right folder is {path}.'),
   m('No game\\citadel\\pak01_dir.vpk in this folder. Choose the Deadlock folder from Steam, for example {example}.'),
   m('This folder does not exist. Click Detect tools, or in Steam right-click Deadlock → Manage → Browse local files and copy that folder.'),
   // Deadlock game archive
   m('Choose pak01_dir.vpk from the game, for example {example}.'),
   m('Game archive found.'),
+  m('This file is not a readable game archive: choose pak01_dir.vpk in game\\citadel, or let Steam verify the game files.'),
   m('This is a folder. Choose the file pak01_dir.vpk itself.'),
   m('This is one of the numbered archive parts. Choose pak01_dir.vpk, the index file next to it.'),
   m('The file does not exist. Choose pak01_dir.vpk, for example {example}.'),
-  // Blender and MMD Tools
+  // Blender and MMD Tools (blender_check.rs too; its "This is not Blender." is `This is not {name}.` below)
+  m('This program could not be started.'),
+  m('This is Blender {version}, which the app does not support. Supported: {supported}.'),
   m('Blender is not set. It is needed to prepare Blender, FBX, glTF and MMD models; Detect tools finds an installed Blender.'),
   m('MMD Tools found for Blender {version}: MMD models (.pmx, .pmd) can be prepared.'),
   m('MMD Tools is not installed for Blender {version}. Only MMD models (.pmx, .pmd) need it: in Blender {version}, open Edit → Preferences → Get Extensions, search for MMD Tools and click Install.'),
@@ -100,6 +104,10 @@ export const TEST_LINES = [
   m('Every required path in Settings points at the right file or folder. {notes}'),
   m('Blender is not set: Blender, FBX, glTF and MMD models cannot be prepared until it is.'),
   m('Blender is not found at its path in Settings: Blender, FBX, glTF and MMD models cannot be prepared until it is.'),
+  m('The program chosen as Blender in Settings could not be started: Blender, FBX, glTF and MMD models cannot be prepared until it can.'),
+  m('The program chosen as Blender in Settings is not Blender: Blender, FBX, glTF and MMD models cannot be prepared until blender.exe is chosen there.'),
+  m('The file chosen as Blender in Settings is not blender.exe: Blender, FBX, glTF and MMD models cannot be prepared until blender.exe is chosen there.'),
+  m('The program chosen as Blender in Settings is of a version that the app does not support: Blender, FBX, glTF and MMD models cannot be prepared with it.'),
   m('Settings has a wrong path. Fix the paths marked in red in Settings (Fix all marked paths can help).'),
   m('Compiled a test material with {path}.'),
   m('The Community SDK compiles the models: its compiler answers and reads {format}. No separate model toolset is needed. Compile your hero once to be sure it builds.'),
@@ -130,13 +138,15 @@ const SELECT_LINES = [
 
 /** The format a model compiler reads, as setup_test.rs names it inside its line. */
 const FORMAT_LINES = [m('an unknown format'), m('ModelDoc format {number}')] as const;
+/** The Blender versions the app supports (`SUPPORTED_DESCRIPTION`; blender_check.rs holds this line to it). */
+const SUPPORTED_LINES = [m('Blender 4.2–4.5, 5.0, 5.2 LTS or 5.3')] as const;
 /** The optional tools `{what} found.` names (setup_checks.rs `optional_file`); Blender keeps its name. */
 const TOOL_NAMES: Record<string, string> = { 'VPK tool': mc('setup tool', 'VPK tool') };
 
 const shownFormat = backendTexts(FORMAT_LINES);
 const shownTool = (name: string) => Object.prototype.hasOwnProperty.call(TOOL_NAMES, name) ? tc('setup tool', TOOL_NAMES[name]) : name;
 const show = backendTexts([...FIELD_LINES, ...TEST_LINES, ...SELECT_LINES], {
-  values: { why: why => show(why), notes: notes => show(notes), format: shownFormat, what: shownTool },
+  values: { why: why => show(why), notes: notes => show(notes), format: shownFormat, supported: backendTexts(SUPPORTED_LINES), what: shownTool },
 });
 
 /** A setup line of the back end (a path check, a Test my setup step name or result) as it is drawn:

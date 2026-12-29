@@ -1,6 +1,7 @@
 //! Application-owned state. The UI receives compact summaries and requests work;
 //! filesystem operations and operation ownership remain native.
 use chrono::Utc;
+use deadlock_components::unread::{Listed, Since};
 use deadlock_core::{CancellationToken, CoreError, TimingRecorder, TimingReport, TimingStatus};
 use deadlock_dmx::{Dmx, DmxSummary, MAX_INPUT_BYTES};
 use deadlock_project::{Project, Settings};
@@ -40,7 +41,7 @@ fn project_failure(path: &Path, error: deadlock_project::Error) -> AppError {
         deadlock_project::Error::Validation(_) => PROJECT_NOT_ACCEPTED,
     };
     let kind = if matches!(error, deadlock_project::Error::Io(_)) { "io" } else { "validation" };
-    AppError::new(kind, title, format!("{}\n{error}", path.display()))
+    AppError::new(kind, title, format!("{}\n{error}", deadlock_core::safety::plain_path(path).display()))
 }
 
 /// A model file a reader refused: one title for the kind of file, the reader's words in
@@ -49,8 +50,8 @@ fn unreadable_model(title: &str, path: &Path, error: CoreError) -> AppError {
     match &error {
         CoreError::Cancelled | CoreError::ToolFailed { .. } | CoreError::Timeout { .. } => AppError::from(error),
         CoreError::Integrity(text) if text.starts_with(deadlock_core::error::INNER_FAULT) => AppError::from(error),
-        CoreError::Io { .. } => AppError::new("io", MODEL_UNREADABLE, format!("{}\n{error}", path.display())),
-        _ => AppError::new("validation", title, format!("{}\n{error}", path.display())),
+        CoreError::Io { .. } => AppError::new("io", MODEL_UNREADABLE, format!("{}\n{error}", deadlock_core::safety::plain_path(path).display())),
+        _ => AppError::new("validation", title, format!("{}\n{error}", deadlock_core::safety::plain_path(path).display())),
     }
 }
 
@@ -59,6 +60,10 @@ pub struct AppError {
     pub kind: String,
     pub message: String,
     pub details: String,
+    /// Where the check of the model file is missing (`service::CHECK_MISSING`): the model orientation (degrees X, Y, Z)
+    /// that check was asked for, zeros for none, by the rule of `MadeWith::asked_turn`. Absent where the records do not tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_turn: Option<[f64; 3]>,
     /// What went wrong in plain words and what to do (see troubleshooting.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub help: Option<crate::troubleshooting::Help>,
@@ -82,6 +87,7 @@ impl AppError {
             translations: crate::troubleshooting::translations(message, help.as_ref()),
             help,
             details,
+            asked_turn: None,
         }
     }
     pub(crate) fn io(message: &str, error: impl ToString) -> Self {
@@ -89,6 +95,20 @@ impl AppError {
     }
     pub(crate) fn validation(message: &str, error: impl ToString) -> Self {
         Self::new("validation", message, error)
+    }
+    /// The archive chosen in Settings, at `path`, could not be opened: one title for every page, with the file and
+    /// the reader's reason in the details. One that another program holds keeps the system's text there.
+    pub(crate) fn game_archive(path: impl AsRef<Path>, error: deadlock_vpk::Error) -> Self {
+        use deadlock_components::unread::{self, GAME_ARCHIVE};
+        match unread::game_archive(path.as_ref(), error) {
+            CoreError::Integrity(text) if unread::is_file_text(&text) => Self::validation(GAME_ARCHIVE, text),
+            other => other.into(),
+        }
+    }
+    /// `validation` for a step that Cancel can stop: once `cancel` is, the
+    /// step was cancelled and names no failure of its own.
+    pub(crate) fn step_failed(message: &str, error: impl ToString, cancel: &CancellationToken) -> Self {
+        if cancel.is_cancelled() { CoreError::Cancelled.into() } else { Self::validation(message, error) }
     }
 }
 impl From<CoreError> for AppError {
@@ -109,12 +129,19 @@ impl From<CoreError> for AppError {
                 },
                 &error,
             )
+        } else if let Some(message) = match &error {
+            CoreError::Integrity(message) if deadlock_components::unread::is_file_text(message) => Some(message),
+            _ => None,
+        } {
+            Self::new("validation", crate::catalogs::EFFECTS_UNREAD, message)
         } else if let CoreError::Integrity(message) | CoreError::Unsupported(message) = &error {
             Self::new(
                 "validation",
                 message.lines().next().unwrap_or("Validation failed"),
                 &error,
             )
+        } else if let CoreError::NativePathTooLong { path, units } = &error {
+            Self::validation(&CoreError::native_path_title(path, *units), &error)
         } else {
             Self::new("internal", "Operation could not be completed", error)
         }
@@ -134,6 +161,9 @@ pub struct SavedAs {
     pub copy: bool,
     /// The copy left the first project's prepared model behind: it is prepared again.
     pub prepare_again: bool,
+    /// The copy left the first project's gun project behind (`save_copy::leave_gun_projects`):
+    /// its gun model is made again on Prepare model → Gun.
+    pub gun_again: bool,
 }
 /// Whether two project file paths name the same file (Windows paths in any letter case).
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -348,7 +378,7 @@ impl Application {
                 Err(error) => error.to_string().trim_start_matches("Integrity check failed: ").to_owned(),
             },
             model_files_found: model.is_ok(),
-            fields: deadlock_tools::setup_checks::field_checks(settings),
+            fields: crate::blender_check::field_checks(settings, true),
         }
     }
     pub fn import_source_package(&self, path: &Path, mut project: Project) -> Result<Project> {
@@ -422,10 +452,10 @@ impl Application {
             })?;
             let summary = dmx
                 .summary_with_cancel(token)
-                .map_err(|e| AppError::validation(DMX_UNREADABLE, format!("{}\n{e}", project.dmx)))?;
+                .map_err(|e| AppError::step_failed(DMX_UNREADABLE, format!("{}\n{e}", project.dmx), token))?;
             if !settings.pak.is_empty() && Path::new(&settings.pak).is_file() {
                 let archive = deadlock_vpk::Vpk::open(&settings.pak)
-                    .map_err(|e| AppError::validation("Game archive could not be read", e))?;
+                    .map_err(|e| AppError::game_archive(&settings.pak, e))?;
                 for material in &summary.materials {
                     token.check()?;
                     if !project.source_overlay.is_empty()
@@ -506,7 +536,7 @@ impl Application {
                     &bindings,
                     token,
                 )
-                .map_err(|e| AppError::validation("Materials could not be planned", e))
+                .map_err(|e| AppError::step_failed("Materials could not be planned", e, token))
             })?;
             project.materials = deadlock_materials::apply_materials(&plans, &project.customization)
                 .map_err(|e| AppError::validation("Material overrides could not be applied", e))?;
@@ -574,32 +604,34 @@ impl Application {
     /// project's file and its workspace folder are not changed.
     pub fn save_project_as(&self, path: &Path, project: Project, current: Option<&Path>) -> Result<SavedAs> {
         if current.is_none_or(|current| same_file(current, path)) {
-            return self.save_project(path, project).map(|document| SavedAs { document, copy: false, prepare_again: false });
+            return self.save_project(path, project).map(|document| SavedAs { document, copy: false, prepare_again: false, gun_again: false });
         }
         let original = deadlock_preparation::service::original_source(&project);
-        let copy = deadlock_project::save_copy::copy_for_save_as(&project, original);
+        let mut copy = deadlock_project::save_copy::copy_for_save_as(&project, original);
+        // The first project's gun project stays its own: the copy makes its gun again.
+        let gun_again = deadlock_project::save_copy::leave_gun_projects(&mut copy.project, deadlock_components::variants::weapon_like);
         let document = self.save_project(path, copy.project)?;
-        Ok(SavedAs { document, copy: true, prepare_again: copy.prepare_again })
+        Ok(SavedAs { document, copy: true, prepare_again: copy.prepare_again, gun_again })
     }
     pub fn analyze_dmx(&self, path: &Path) -> Result<AnalysisResult> {
         let (summary, timings) = self.operation("Analyze model", |clock, token| {
             token.check()?;
             let bytes = self.step(clock, "Read DMX", || {
-                let unreadable = |e: std::io::Error| AppError::io(MODEL_UNREADABLE, format!("{}\n{e}", path.display()));
+                let unreadable = |e: std::io::Error| AppError::io(MODEL_UNREADABLE, format!("{}\n{e}", deadlock_core::safety::plain_path(path).display()));
                 let file = File::open(path).map_err(unreadable)?;
                 let metadata = file.metadata().map_err(unreadable)?;
                 if !metadata.is_file() {
-                    return Err(AppError::io(MODEL_UNREADABLE, format!("{}\nThis is not a file.", path.display())));
+                    return Err(AppError::io(MODEL_UNREADABLE, format!("{}\nThis is not a file.", deadlock_core::safety::plain_path(path).display())));
                 }
                 if metadata.len() > MAX_INPUT_BYTES as u64 {
-                    return Err(AppError::validation(MODEL_TOO_LARGE, path.display()));
+                    return Err(AppError::validation(MODEL_TOO_LARGE, deadlock_core::safety::plain_path(path).display()));
                 }
                 let mut bytes = Vec::new();
                 file.take(MAX_INPUT_BYTES as u64 + 1)
                     .read_to_end(&mut bytes)
                     .map_err(unreadable)?;
                 if bytes.len() > MAX_INPUT_BYTES {
-                    return Err(AppError::validation(MODEL_CHANGED, format!("{}\nIt grew past 512 MiB while it was read.", path.display())));
+                    return Err(AppError::validation(MODEL_CHANGED, format!("{}\nIt grew past 512 MiB while it was read.", deadlock_core::safety::plain_path(path).display())));
                 }
                 Ok(bytes)
             })?;
@@ -609,7 +641,7 @@ impl Application {
                     if token.is_cancelled() {
                         AppError::from(CoreError::Cancelled)
                     } else {
-                        AppError::validation(DMX_UNREADABLE, format!("{}\n{e}", path.display()))
+                        AppError::validation(DMX_UNREADABLE, format!("{}\n{e}", deadlock_core::safety::plain_path(path).display()))
                     }
                 })
             })?;
@@ -619,7 +651,7 @@ impl Application {
                     if token.is_cancelled() {
                         AppError::from(CoreError::Cancelled)
                     } else {
-                        AppError::validation(DMX_UNREADABLE, format!("{}\n{e}", path.display()))
+                        AppError::validation(DMX_UNREADABLE, format!("{}\n{e}", deadlock_core::safety::plain_path(path).display()))
                     }
                 })
             })?;
@@ -669,12 +701,15 @@ impl Application {
                 // A GLB or glTF file is read by the app itself; the other kinds go
                 // through Blender, whose refusals keep their own messages.
                 let own = path.extension().and_then(|v| v.to_str()).is_some_and(|v| v.eq_ignore_ascii_case("glb") || v.eq_ignore_ascii_case("gltf"));
-                if own { unreadable_model(GLTF_UNREADABLE, path, e) } else { AppError::from(e) }
+                if own { return unreadable_model(GLTF_UNREADABLE, path, e) }
+                crate::preparation::wrong_program(Path::new(&settings.blender), &runner, &e.to_string(), token).unwrap_or_else(|| AppError::from(e))
             })
         })
         .map(|(packet, _)| packet)
     }
-    pub fn heroes(&self, all_models: bool) -> Result<Vec<HeroModel>> {
+    /// The models of the game archive with what the installed game does with each. `unread`: the
+    /// hero definitions could not be read, so that part is missing.
+    pub fn heroes(&self, all_models: bool) -> Result<Listed<HeroModel>> {
         self.operation("Read game model catalog", |clock, token| {
             let settings = self.settings()?;
             if settings.pak.is_empty() {
@@ -686,10 +721,11 @@ impl Application {
             token.check()?;
             let archive = self.step(clock, "Read VPK directory", || {
                 deadlock_vpk::Vpk::open(&settings.pak)
-                    .map_err(|e| AppError::validation("Game archive could not be read", e))
+                    .map_err(|e| AppError::game_archive(&settings.pak, e))
             })?;
             token.check()?;
             let models = self.step(clock, "List game models", || Ok(archive.models(all_models)))?;
+            let since = Since::now(Some(&archive));
             // Hero definitions say which model the game loads for each hero. A
             // missing or unreadable definition only removes this extra detail.
             let game = self.step(clock, "Read hero model choices of the game", || {
@@ -698,34 +734,36 @@ impl Application {
                     None
                 }))
             })?;
-            Ok(models
+            let rows = models
                 .into_iter()
                 .map(|model| {
                     let target = game.as_ref().and_then(|g| g.target(&model.path).ok().flatten());
                     HeroModel { hero: deadlock_components::heroes::display_name(&model.path), game: target, model }
                 })
-                .collect())
+                .collect();
+            Ok(Listed { rows, unread: since.count(Some(&archive)) })
         })
         .map(|(models, _)| models)
     }
+    /// `path`: a model of the game archive, as the archive lists it (`….vmdl_c`) or as the pages and
+    /// the links of gun models write it (`….vmdl`). The project gets the archive's own path.
     pub fn select_hero(&self, mut project: Project, path: &str) -> Result<Project> {
-        let models = self.heroes(true)?;
+        use deadlock_core::text::casefold;
+        let wanted = deadlock_components::compiled(path).map(|path| casefold(&path)).ok();
+        let models = self.heroes(true)?.rows;
         let selected = models
             .iter()
-            .find(|record| record.model.path == path)
+            .find(|record| wanted.as_ref().is_some_and(|wanted| casefold(&record.model.path) == *wanted))
             .ok_or_else(|| {
                 AppError::validation(
                     "Select an existing game model",
                     "The selected model is not in the configured archive.",
                 )
             })?;
-        // The user's own model file, read from the preparation report before the hero change
-        // clears it: a model prepared for the old hero is prepared again from that file.
-        let own_source = deadlock_preparation::service::original_source(&project).filter(|path| Path::new(path).is_file());
-        project.change_hero(
+        deadlock_preparation::service::change_hero(
+            &mut project,
             selected.hero.clone().unwrap_or_else(|| selected.model.name.clone()),
             selected.model.path.clone(),
-            own_source,
         );
         project
             .validate_draft()
@@ -736,11 +774,15 @@ impl Application {
     /// character's choices carried over (`deadlock_project::hero_copy`). The original project
     /// and its files are not changed.
     pub fn copy_for_hero(&self, project: Project, path: &str) -> Result<deadlock_project::hero_copy::HeroCopy> {
-        if project.original_model == path {
+        use deadlock_core::text::casefold;
+        // Compared as `select_hero` takes a path: with or without `_c`, in any letter case.
+        let key = |path: &str| deadlock_components::compiled(path).map(|path| casefold(&path)).ok();
+        let wanted = key(path);
+        if wanted.is_some() && key(&project.original_model) == wanted {
             return Err(AppError::validation("Choose another hero", "The copy is for a hero other than this project's."));
         }
-        let models = self.heroes(true)?;
-        let selected = models.iter().find(|record| record.model.path == path).ok_or_else(|| {
+        let models = self.heroes(true)?.rows;
+        let selected = models.iter().find(|record| wanted.as_ref().is_some_and(|wanted| casefold(&record.model.path) == *wanted)).ok_or_else(|| {
             AppError::validation("Select an existing game model", "The selected model is not in the configured archive.")
         })?;
         let name = selected.hero.clone().unwrap_or_else(|| selected.model.name.clone());
@@ -1081,6 +1123,7 @@ fn append_shared(
         writeln!(book.writer, "{}  {}", entry.timestamp_utc, entry.message)
             .and_then(|_| book.writer.flush())
             .map_err(|e| AppError::io("Log could not be saved", e))?;
+        crate::out_of_memory::still_running();
         book.sequence += 1;
         if book.entries.len() >= 20_000 {
             book.entries.drain(..5_000);
@@ -1770,6 +1813,186 @@ mod save_as_tests {
         for (theirs, ours) in prepared(&first.id).iter().zip(prepared(&copy.id)) {
             assert!(theirs.join("prepared.json").is_file(), "the first project's prepared data stays");
             assert!(!ours.exists(), "nothing prepared is in the copy's folder: {}", ours.display());
+        }
+    }
+
+    /// The gun project a hero's separate gun model is made in belongs to the first project: the
+    /// copy keeps which gun model it replaces but not the link, so nothing done in the copy can
+    /// prepare that file again or save over it, and the copy's build neither fails on the row nor
+    /// uses the first project's gun. The gun is made again in the copy, as its model, ability
+    /// objects and made clips are; an alternate form of another kind stays linked.
+    #[test]
+    fn save_as_leaves_the_first_projects_gun_project_behind() {
+        let folder = tempfile::tempdir().unwrap();
+        let app = Application::new(folder.path().join("state")).unwrap();
+        let (gun, form) = ("models/weapons/sample_gun.vmdl", "models/heroes_staging/sample/sample_alt.vmdl");
+        let gun_project = folder.path().join("first.gun-sample_gun.dmb.json");
+        let form_project = folder.path().join("form.dmb.json");
+        for file in [&gun_project, &form_project] {
+            app.save_project(file, Project::default()).unwrap();
+        }
+        let gun_bytes = fs::read(&gun_project).unwrap();
+        let with_gun = |mut project: Project| {
+            project.customization = serde_json::from_value(serde_json::json!({
+                "enabled": true, "model_enabled": true,
+                "equipment": {"enabled": true, "variants": [
+                    {"enabled": true, "model": gun, "project": path_text(&gun_project).unwrap()},
+                    {"enabled": true, "model": form, "project": path_text(&form_project).unwrap()},
+                ]},
+            }))
+            .unwrap();
+            project
+        };
+        // A prepared project, and one with nothing prepared (only the gun is left behind).
+        let (prepared_path, prepared) = saved_first(folder.path(), &app);
+        let prepared = app.save_project(&prepared_path, with_gun(prepared)).unwrap().project;
+        let plain_path = folder.path().join("plain.dmb.json");
+        let plain = app.save_project(&plain_path, with_gun(Project::default())).unwrap().project;
+        for (path, first) in [(&prepared_path, &prepared), (&plain_path, &plain)] {
+            let saved = app.save_project_as(&folder.path().join("copy.dmb.json"), first.clone(), Some(path)).unwrap();
+            let copy = &saved.document.project;
+            let rows = copy.customization.equipment.as_ref().and_then(|e| e.variants.clone()).unwrap_or_default();
+            let gun_row = rows.iter().find(|row| row.model.as_deref() == Some(gun)).expect("the gun model choice stays");
+            assert!(gun_row.project.as_deref().unwrap_or_default().is_empty(), "the copy still names the first's gun project");
+            assert_eq!(gun_row.enabled, Some(false));
+            let form_row = rows.iter().find(|row| row.model.as_deref() == Some(form)).unwrap();
+            assert_eq!(form_row.project.as_deref(), Some(path_text(&form_project).unwrap().as_str()));
+            assert_eq!(form_row.enabled, Some(true));
+            // The copy's build takes only the alternate form, and does not stop on the gun row.
+            copy.customization.validate().unwrap();
+            let chosen = deadlock_pipeline::bundle::selection(copy).unwrap();
+            assert_eq!(chosen.len(), 1);
+            // The first project keeps its link, and the gun project file is untouched.
+            let first_rows = app.open_project(path).unwrap().project.customization.equipment.and_then(|e| e.variants).unwrap();
+            assert!(first_rows.iter().any(|row| row.project.as_deref() == Some(path_text(&gun_project).unwrap().as_str())));
+        }
+        assert_eq!(fs::read(&gun_project).unwrap(), gun_bytes);
+    }
+
+    /// The Save as notice names the gun among the things to make again exactly when a gun
+    /// project was left behind, also for a project with nothing prepared.
+    #[test]
+    fn save_as_says_when_the_gun_is_made_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let app = Application::new(folder.path().join("state")).unwrap();
+        let plain_path = folder.path().join("plain.dmb.json");
+        let mut plain = Project::default();
+        plain.customization = serde_json::from_value(serde_json::json!({
+            "enabled": true, "model_enabled": true,
+            "equipment": {"enabled": true, "variants": [{"enabled": true, "model": "models/weapons/sample_gun.vmdl", "project": "C:/files/first.gun-sample_gun.dmb.json"}]},
+        }))
+        .unwrap();
+        let plain = app.save_project(&plain_path, plain).unwrap().project;
+        let saved = app.save_project_as(&folder.path().join("copy.dmb.json"), plain, Some(&plain_path)).unwrap();
+        assert!(saved.gun_again && !saved.prepare_again);
+        let (first_path, first) = saved_first(folder.path(), &app);
+        let saved = app.save_project_as(&folder.path().join("copy2.dmb.json"), first, Some(&first_path)).unwrap();
+        assert!(!saved.gun_again && saved.prepare_again);
+    }
+}
+
+#[cfg(test)]
+mod game_file_tests {
+    use super::*;
+    #[test]
+    fn only_a_package_file_of_the_game_that_cannot_be_read_is_the_update() {
+        let held = "The process cannot access the file because it is being used by another process. (os error 32)";
+        let gone = "The system cannot find the file specified. (os error 2)";
+        let message = |path: &str, why: &str| AppError::from(CoreError::Integrity(format!("{path}: {why}"))).message;
+        for (path, why) in [
+            (r"G:\Deadlock\game\citadel\pak01_010.vpk", held),
+            (r"G:\Deadlock\game\citadel\pak01_010.vpk", gone),
+            (r"G:\Deadlock\game\citadel\pak01_010.vpk", "failed to fill whole buffer"),
+            ("/games/citadel/pak01_010.vpk", gone),
+            (r"G:\Deadlock\game\citadel\pak01_dir.vpk", held),
+        ] {
+            assert_eq!(message(path, why), crate::catalogs::EFFECTS_UNREAD, "{path}: {why}");
+        }
+        for (path, why) in [
+            (r"G:\Deadlock\game\citadel\pak01_dir.vpk", gone),
+            (r"G:\Deadlock\game\citadel\addons\pak01_dir.vpk", held),
+            (r"C:\Models\pak01_010.vpk", held),
+            (r"C:\Models\hero.dmx", held),
+            (r"The game's map pictures could not be read: G:\Deadlock\game\citadel\pak01_010.vpk", held),
+        ] {
+            assert_eq!(message(path, why), format!("{path}: {why}"));
+        }
+    }
+    /// A path too long for the game's tools is the message itself: its file and both numbers, without the mark that
+    /// Windows' long spelling adds.
+    #[test]
+    fn a_path_too_long_for_the_tools_is_named_in_the_message() {
+        let plain = format!(r"C:\{}\hazev2_head.vmat", "w".repeat(266 - 20));
+        for path in [plain.clone(), format!(r"\\?\{plain}")] {
+            let error: AppError = deadlock_core::safety::require_windows_native_path(Path::new(&path)).unwrap_err().into();
+            assert_eq!((error.kind.as_str(), error.message.as_str()), ("validation", "The path of hazev2_head.vmat is too long for the game's tools: it has 266 characters, and they open only paths shorter than 260."));
+            assert!(error.details.contains("(266 UTF-16 code units; limit 259)") && error.details.contains(&format!(": {plain}. ")), "{}", error.details);
+            let help = error.help.unwrap();
+            // Only the Workspace folder helps: the file is the game's, and the tools' own folder has its own title.
+            assert!(help.cause.contains("Workspace folder") && help.cause.contains("the game's own files"), "{help:?}");
+            assert_eq!(help.steps, [r"Open Settings and choose a shorter Workspace folder, for example C:\DMB.", "Click Save settings, then try again."]);
+            assert_eq!(help.action.unwrap().page, "settings");
+            let shown = error.translations["zh-CN"].help.clone().unwrap();
+            assert!(!shown.cause.is_ascii() && shown.steps.iter().all(|step| !step.is_ascii()));
+        }
+        assert!(deadlock_core::safety::require_windows_native_path(Path::new(&format!(r"\\?\C:\{}", "w".repeat(256)))).is_ok());
+    }
+    /// In the folder that the game's compiler works in, a shorter Workspace folder helps nothing: that folder is named,
+    /// by its field in Settings. The private copy of the toolset (validation.rs) lies in the Workspace folder.
+    #[test]
+    fn a_path_too_long_in_the_folder_of_the_tools_names_that_folder() {
+        let error = |head: String, tail: &str| -> AppError {
+            let path = format!(r"\\?\{head}{}{tail}", "w".repeat(270 - head.len() - tail.len()));
+            deadlock_core::safety::require_windows_native_path(Path::new(&path)).unwrap_err().into()
+        };
+        for (addon, folder, short) in [
+            (r"game\citadel_addons\dmb_0011223344556677_custommotion", "Community SDK", r"C:\CSDK13"),
+            (r"content\citadel_addons\dmb_0011223344556677", "Community SDK", r"C:\CSDK13"),
+            (r"content\csgo_addons\dmb_0011223344556677_model", "Model compiler toolset", r"C:\DMBTools"),
+        ] {
+            let error = error(format!(r"C:\Tools\{addon}\"), r"\walk.vnmclip_c");
+            assert_eq!(error.message, format!("The {folder} folder is too deep for the game's tools: the path of walk.vnmclip_c there has 270 characters, and they open only paths shorter than 260."));
+            assert!(error.details.contains(short) && error.details.contains("(270 UTF-16 code units; limit 259)"), "{}", error.details);
+            let help = error.help.unwrap();
+            let said = format!("{} {} {}", error.details, help.cause, help.steps.join(" "));
+            assert!(!said.to_lowercase().contains("workspace") && help.steps.iter().any(|step| step.contains(folder) && step.contains(short)), "{said}");
+            assert_eq!(help.action.unwrap().page, "settings");
+            assert!(error.translations["zh-CN"].help.as_ref().unwrap().steps.iter().all(|step| !step.is_ascii()));
+        }
+        for head in [r"C:\Work\v\0011aabb\t\content\csgo_addons\dmb_0011223344556677_model\", r"C:\Work\citadel_addons\", r"C:\Work\content\citadel_addons\mine\"] {
+            let error = error(head.into(), r"\walk.vnmclip_c");
+            assert!(error.message.starts_with("The path of walk.vnmclip_c is too long for the game's tools: ") && error.details.contains("Choose a shorter workspace"), "{error}");
+        }
+    }
+    /// Preparing an object's file and making a clip: stopped, they say so and
+    /// not that the file could not be used.
+    #[test]
+    fn a_step_stopped_in_blender_is_cancelled() {
+        use deadlock_core::process::{CommandSpec, ProcessResult, ToolExecutor};
+        struct Never;
+        impl ToolExecutor for Never {
+            fn run(&self, _: &CommandSpec) -> deadlock_core::Result<ProcessResult> {
+                unreachable!()
+            }
+        }
+        let bridge = deadlock_preparation::blender::BlenderBridge { executable: "blender.exe".into(), executor: Arc::new(Never) };
+        let (cancel, folder, title) = (CancellationToken::new(), Path::new("C:/nowhere"), "The file could not be prepared");
+        cancel.cancel();
+        let object = deadlock_preparation::ability_object::prepare(&bridge, &folder.join("a.glb"), folder, "models/a", &cancel).err().unwrap();
+        let clip = deadlock_preparation::clip_making::make_packet(&bridge, folder, &folder.join("a.glb"), &folder.join("fit.json"), &deadlock_project::made_clip::MadeClip::new("walk"), &cancel).err().unwrap();
+        for error in [object, clip] {
+            let shown = AppError::step_failed(title, &error, &cancel);
+            assert_eq!((shown.kind.as_str(), shown.message.as_str()), ("cancelled", "Operation cancelled"), "{error}");
+            // Nor is the program asked what it is.
+            let said = error.to_string();
+            let shown = crate::preparation::blender_step_failed(title, error, &bridge, &cancel);
+            assert_eq!((shown.kind.as_str(), shown.message.as_str()), ("cancelled", "Operation cancelled"), "{said}");
+        }
+        assert_eq!(AppError::step_failed(title, "damaged", &CancellationToken::new()).kind, "validation");
+        // The steps answer that way: both of Analyze materials, an object's file, a file's animations and a clip.
+        let this = include_str!("app.rs").split("mod log_tests").next().unwrap();
+        for (source, call, times) in [(this, "::step_failed", 2), (include_str!("objects.rs"), "::blender_step_failed", 1), (include_str!("made_clips.rs"), "::blender_step_failed", 2)] {
+            assert_eq!(source.matches(call).count(), times);
         }
     }
 }

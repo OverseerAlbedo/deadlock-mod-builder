@@ -20,6 +20,7 @@
 use crate::app::{AppError, Application, Result};
 use deadlock_components::hero_clips::{self, ClipSet, SourceClip, SourceHero, TakenReport};
 use deadlock_components::motion::CatalogClip;
+use deadlock_components::unread::{Listed, Since};
 use deadlock_core::CancellationToken;
 use deadlock_project::{customization::ResourceReplacement, Project};
 use serde::Serialize;
@@ -48,6 +49,8 @@ pub struct TakenClipCheck {
     pub own_refusal: Option<String>,
     #[serde(flatten)]
     pub offer: hero_clips::MenuOffer,
+    /// How many reads of the game's files failed for this answer.
+    pub unread: usize,
 }
 
 /// What `taken_clip_sources` answers.
@@ -59,6 +62,8 @@ pub struct TakenSources {
     /// The set this hero's clip belongs to, when it is in one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub set: Option<ClipSet>,
+    /// How many reads of the game's files failed for the lists this is made from.
+    pub unread: usize,
 }
 
 type Stamp = (u64, u128);
@@ -112,17 +117,32 @@ impl Application {
     }
 
     /// The heroes a clip can be taken from for this project's hero (lease-free, kept per archive).
-    pub fn taken_clip_heroes(&self, project: Project) -> Result<Vec<SourceHero>> {
+    pub fn taken_clip_heroes(&self, project: Project) -> Result<Listed<SourceHero>> {
         let (pak, current) = self.archive_stamp()?;
         let hero = deadlock_core::text::casefold(&project.original_model);
         {
             let kept = heroes().lock().unwrap_or_else(|e| e.into_inner());
             if let Some(list) = kept.as_ref().filter(|(p, s, _)| *p == pak && *s == current).and_then(|(_, _, h)| h.get(&hero)) {
-                return Ok((**list).clone());
+                return Ok(Listed { rows: (**list).clone(), unread: 0 });
             }
         }
         let archive = self.clip_archive()?;
-        let list = Arc::new(hero_clips::source_heroes(&archive, &project.original_model, &CancellationToken::new())?);
+        let since = Since::now(Some(&archive));
+        let mut list = hero_clips::source_heroes(&archive, &project.original_model, &CancellationToken::new())?;
+        let log = |line: &str| {
+            let _ = self.append_log("warning", line);
+        };
+        let files = deadlock_components::unread::Files::new(&log);
+        for hero in &mut list {
+            hero.reason = hero.reason.take().map(|reason| files.shown(reason));
+        }
+        drop(files);
+        let list = Arc::new(list);
+        // A list made while some of the game's files could not be read is not kept.
+        let unread = since.count(Some(&archive));
+        if unread > 0 {
+            return Ok(Listed { rows: (*list).clone(), unread });
+        }
         let mut kept = heroes().lock().unwrap_or_else(|e| e.into_inner());
         if !kept.as_ref().is_some_and(|(p, s, _)| *p == pak && *s == current) {
             *kept = Some((pak, current, BTreeMap::new()));
@@ -130,40 +150,43 @@ impl Application {
         if let Some((_, _, h)) = kept.as_mut() {
             h.insert(hero, list.clone());
         }
-        Ok((*list).clone())
+        Ok(Listed { rows: (*list).clone(), unread: 0 })
     }
 
     /// Whether this hero's clip `target` can be taken from another hero at all
     /// (lease-free; asked when the Motion page opens the third way).
     pub fn taken_clip_check(&self, project: Project, target: String) -> Result<TakenClipCheck> {
-        let own = clips_of(&*self.hero_catalog(&project.original_model, false)?);
+        let listed = self.hero_catalog(&project.original_model, false)?;
+        let own = clips_of(&listed);
         let wanted = deadlock_core::text::casefold(&target);
         let chosen = own.iter().find(|c| deadlock_core::text::casefold(&c.row.target) == wanted).ok_or_else(|| AppError::validation(&format!("{TAKEN_NOT_A_CLIP}: {target}"), "The clip is not in the hero's list."))?;
         let archive = self.clip_archive()?;
+        let since = Since::now(Some(&archive));
         let refusal = hero_clips::target_refusal(&archive, &chosen.row.target)?.map(str::to_string);
         let offer = if refusal.is_some() { hero_clips::MenuOffer::default() } else { hero_clips::menu_offer(&archive, &project.original_model, &chosen.row.target, hero_clips::taken_switches(), &CancellationToken::new())? };
         let own_refusal = if refusal.is_some() { None } else { hero_clips::own_refusal(&archive, &project.original_model) };
-        Ok(TakenClipCheck { target, refusal, own_refusal, offer })
+        Ok(TakenClipCheck { target, refusal, own_refusal, offer, unread: listed.unread + since.count(Some(&archive)) })
     }
 
     /// The source hero's clips for this hero's clip `target`, and its set
     /// (lease-free). The source may be this hero itself: then its own clips
     /// (already read for its list) but `target`, and no set.
     pub fn taken_clip_sources(&self, project: Project, target: String, hero: String) -> Result<TakenSources> {
-        let own = clips_of(&*self.hero_catalog(&project.original_model, false)?);
+        let listed = self.hero_catalog(&project.original_model, false)?;
+        let own = clips_of(&listed);
         let wanted = deadlock_core::text::casefold(&target);
         let chosen = own.iter().find(|c| deadlock_core::text::casefold(&c.row.target) == wanted).ok_or_else(|| AppError::validation(&format!("{TAKEN_NOT_A_CLIP}: {target}"), "The clip is not in the hero's list."))?;
         if deadlock_core::text::casefold(&deadlock_components::compiled(&hero)?) == deadlock_core::text::casefold(&deadlock_components::compiled(&project.original_model)?) {
             let (clips, set) = hero_clips::sources_for(chosen, &own, None);
-            return Ok(TakenSources { clips, set, target, hero });
+            return Ok(TakenSources { clips, set, target, hero, unread: listed.unread });
         }
         let known = deadlock_components::heroes::roster()?.iter().any(|h| deadlock_components::compiled(&h.path).ok().map(|p| deadlock_core::text::casefold(&p)) == deadlock_components::compiled(&hero).ok().map(|p| deadlock_core::text::casefold(&p)));
         if !known || !self.clip_archive()?.entries.contains_key(&deadlock_core::text::casefold(&deadlock_components::compiled(&hero)?)) {
             return Err(AppError::validation(&format!("{}: {hero}", hero_clips::NO_SOURCE_HERO), "The hero is not in the roster or not in this game."));
         }
-        let other = clips_of(&*self.hero_catalog(&hero, false)?);
-        let (clips, set) = hero_clips::sources_for(chosen, &own, Some(&other));
-        Ok(TakenSources { clips, set, target, hero })
+        let theirs = self.hero_catalog(&hero, false)?;
+        let (clips, set) = hero_clips::sources_for(chosen, &own, Some(&clips_of(&theirs)));
+        Ok(TakenSources { clips, set, target, hero, unread: listed.unread + theirs.unread })
     }
 
     /// The clip the build would write for `row` (bytes and report), kept for the last row.
@@ -179,10 +202,13 @@ impl Application {
         let archive = self.clip_archive()?;
         let taken = row.taken.as_ref().expect("checked");
         cancel.check()?;
+        let since = Since::now(Some(&archive));
         let made = hero_clips::author_row(&archive, &project.original_model, target, taken, cancel)?;
         let report = hero_clips::report(&archive, taken, &made)?;
         let value = Arc::new((made.bytes, report));
-        *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some((pak, current, key, value.clone()));
+        if since.count(Some(&archive)) == 0 {
+            *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some((pak, current, key, value.clone()));
+        }
         Ok((value.0.clone(), value.1.clone()))
     }
 
@@ -214,7 +240,7 @@ pub mod commands {
         tauri::async_runtime::spawn_blocking(work).await.map_err(|e| AppError::new("internal", "The native clip worker stopped", e))?
     }
     #[tauri::command]
-    pub async fn taken_clip_heroes(state: State<'_>, project: Project) -> Result<Vec<SourceHero>> {
+    pub async fn taken_clip_heroes(state: State<'_>, project: Project) -> Result<Listed<SourceHero>> {
         let app = state.inner().clone();
         background(move || app.taken_clip_heroes(project)).await
     }

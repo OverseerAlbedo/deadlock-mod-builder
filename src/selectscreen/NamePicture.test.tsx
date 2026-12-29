@@ -14,7 +14,8 @@ import { forgetHeroTagStates } from './HeroTagsEditor';
 import { forgetNameAreaStates } from './NameArea';
 import reference from '../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json';
 
-const native = vi.hoisted(() => ({ motionCatalog: vi.fn(), validateAssetPath: vi.fn(), previewExtra: vi.fn(), heroTagsState: vi.fn(), namePictureSource: vi.fn(), nameAreaState: vi.fn() }));
+import { forgetGoneFiles } from '../extras/goneFiles';
+const native = vi.hoisted(() => ({ motionCatalog: vi.fn(), validateAssetPath: vi.fn(), previewExtra: vi.fn(), heroTagsState: vi.fn(), namePictureSource: vi.fn(), nameAreaState: vi.fn(), fileStamps: vi.fn(), filesGone: vi.fn() }));
 vi.mock('../api', async original => ({ ...await original<typeof import('../api')>(), api: native }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn() }));
 
@@ -45,9 +46,12 @@ function Page({ initial, assets }: { initial: Project; assets: ComponentCatalog 
     <output data-testid="saved">{JSON.stringify(current)}</output></>;
 }
 const saved = () => JSON.parse(screen.getByTestId('saved').textContent!) as Project;
+/** A numbered box of the page (a tab: its title, then its value), and opening its panel. */
+const box = (title: string) => screen.getByRole('tab', { name: new RegExp(`^${title}`) });
+const openBox = (title: string) => fireEvent.click(box(title));
 
 beforeEach(() => {
-  vi.clearAllMocks(); forgetHeroTagStates(); forgetNameAreaStates(); writes = 0;
+  vi.clearAllMocks(); forgetGoneFiles(); forgetHeroTagStates(); forgetNameAreaStates(); writes = 0;
   native.nameAreaState.mockResolvedValue({ open: false });
   native.motionCatalog.mockResolvedValue({ hero_path: HERO, animations: [] });
   native.previewExtra.mockRejectedValue(new Error('Preview unavailable'));
@@ -92,7 +96,7 @@ describe('Picture labels and groups', () => {
     render(<ExtrasWorkspace project={project()} update={vi.fn()} disabled={false} fail={vi.fn()} catalog={catalog({ method: 'name_picture' })} discover={vi.fn()} openSelectScreen={vi.fn()}/>);
     const library = screen.getByRole('region', { name: 'Icons assets' });
     expect(within(library).queryByRole('button', { name: /Name picture/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Icons/ })).toHaveTextContent('Icons3');
+    expect(screen.getByRole('tab', { name: /Icons/ })).toHaveTextContent('Icons 3 found');
     expect(screen.getByRole('note')).toHaveTextContent('Sample’s roster picture and name picture are on the Select screen page');
   });
 });
@@ -103,17 +107,46 @@ describe('Name picture', () => {
   });
   it('stays as the game’s, without an editor, while the backend does not offer it', async () => {
     render(<Page initial={project()} assets={catalog({ ...VIEW_ONLY })}/>);
+    openBox('Name picture');
     const name = screen.getByRole('region', { name: 'Name picture' });
     expect(name).toHaveTextContent('Cannot be replaced yet');
     expect(within(name).queryByRole('button', { name: /Choose file/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Name picture · the lettering/ })).toHaveTextContent('cannot be replaced yet');
+    expect(box('Name picture')).toHaveTextContent('cannot be replaced yet');
     await waitFor(() => expect(native.heroTagsState).toHaveBeenCalled());
     expect(writes).toBe(0);
   });
 
+  it('says that its file is gone on the box and in the editor, with what to do, until it is back; a paused one stays paused', async () => {
+    let gone = true;
+    native.filesGone.mockImplementation(async (paths: string[]) => paths.map(() => gone));
+    native.previewExtra.mockImplementation((request: { source?: string }) => request.source ? Promise.reject({ message: 'Unsupported replacement file' }) : Promise.reject({ message: 'busy' }));
+    const row = { target: NAME, source: 'C:\\art\\name.svg', original_sha256: 'bb' };
+    render(<Page initial={project({ name_pictures: [row] })} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
+    const name = screen.getByRole('region', { name: 'Name picture' });
+    await waitFor(() => expect(box('Name picture')).toHaveTextContent('File not found'));
+    expect(native.filesGone).toHaveBeenCalledWith(['C:\\art\\name.svg']);
+    expect(box('Name picture')).toHaveClass('attention');
+    expect(name).toHaveTextContent('Put it back, or click Change file and choose it where it is now.');
+    expect(within(name).getByRole('button', { name: 'Change file' })).toBeEnabled();
+    await act(async () => {});
+    expect(name).not.toHaveTextContent('Unsupported replacement file');
+    expect(within(name).queryByRole('button', { name: 'Keep my replacement' })).toBeNull();
+    gone = false; native.previewExtra.mockClear();
+    fireEvent.focus(window);
+    await waitFor(() => expect(box('Name picture')).toHaveTextContent('Changed by a game update'));
+    await waitFor(() => expect(native.previewExtra).toHaveBeenCalledWith(expect.objectContaining({ source: 'C:\\art\\name.svg' })));
+    expect(writes).toBe(0);
+    gone = true;
+    fireEvent.click(within(name).getByRole('checkbox', { name: 'Include in build' }));
+    fireEvent.focus(window);
+    await act(async () => {});
+    expect(box('Name picture')).toHaveTextContent('Paused');
+  });
+
   it('says in the overview that the name picture loads with the hero’s pictures until they are loaded', async () => {
     render(<Page initial={project()} assets={null as unknown as ComponentCatalog}/>);
-    const row = screen.getByRole('button', { name: /Name picture · the lettering/ });
+    const row = box('Name picture');
     expect(row).toHaveTextContent('loads with the hero’s pictures');
     expect(row).not.toHaveTextContent('cannot be replaced');
     await waitFor(() => expect(native.heroTagsState).toHaveBeenCalled());
@@ -122,12 +155,14 @@ describe('Name picture', () => {
   it('offers a project that holds a row anyway its removal while switched off', () => {
     const row = { target: NAME, source: 'C:\\art\\name.svg' };
     render(<Page initial={project({ name_pictures: [row] })} assets={catalog({ ...VIEW_ONLY })}/>);
+    openBox('Name picture');
     fireEvent.click(screen.getByRole('button', { name: 'Remove it' }));
     expect(saved().customization.name_pictures).toBeUndefined();
   });
 
   it('is replaced with an SVG when offered: one step per choice, nothing on open', async () => {
     render(<Page initial={project()} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
     const name = screen.getByRole('region', { name: 'Name picture' });
     expect(name).not.toHaveTextContent('Cannot be replaced yet');
     expect(name).toHaveTextContent('400 × 100');
@@ -141,7 +176,7 @@ describe('Name picture', () => {
     await waitFor(() => expect(saved().customization.name_pictures).toEqual([{ target: NAME, source: 'C:\\art\\name.svg', original_sha256: 'aa' }]));
     expect(native.validateAssetPath).toHaveBeenCalledWith('C:\\art\\name.svg', 'vector_picture');
     expect(writes).toBe(1);
-    expect(screen.getByRole('button', { name: /Name picture · the lettering/ })).toHaveTextContent('Replaced');
+    expect(box('Name picture')).toHaveTextContent('Replaced');
     await waitFor(() => expect(native.previewExtra).toHaveBeenCalledWith(expect.objectContaining({ target: NAME, kind: 'icons', source: 'C:\\art\\name.svg' })));
     fireEvent.click(within(name).getByRole('checkbox', { name: /Include in build/ }));
     expect(saved().customization.name_pictures).toEqual([{ target: NAME, enabled: false, source: 'C:\\art\\name.svg', original_sha256: 'aa' }]);
@@ -152,6 +187,7 @@ describe('Name picture', () => {
 
   it('an SVG is not traced', async () => {
     render(<Page initial={project()} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
     const zone = screen.getByRole('region', { name: 'Name picture' }).querySelector('.extra-dropzone')!;
     zone.dispatchEvent(new CustomEvent('dmb-file-drop', { detail: ['C:\\art\\name.SVG'] }));
     await waitFor(() => expect(saved().customization.name_pictures).toEqual([{ target: NAME, source: 'C:\\art\\name.SVG', original_sha256: 'aa' }]));
@@ -162,6 +198,7 @@ describe('Name picture', () => {
   it('offers SVG and PNG, and a PNG is traced into the SVG the row names, with a notice when it was made smaller', async () => {
     const { open } = await import('@tauri-apps/plugin-dialog');
     render(<Page initial={project()} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
     const name = screen.getByRole('region', { name: 'Name picture' });
     expect(name).toHaveTextContent('Drop your SVG or PNG here');
     expect(name).toHaveTextContent('SVG · PNG');
@@ -223,6 +260,7 @@ describe('Name picture options', () => {
   it('offers Fit, Fill, Stretch and As drawn with a size and a place, and saves only what differs', async () => {
     native.previewExtra.mockResolvedValue(svgMedia(AREA));
     render(<Page initial={project({ name_pictures: [ROW] })} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
     const choices = within(ways()).getAllByRole('radio');
     expect(choices.map(c => c.textContent)).toEqual([
       'FitThe whole drawing, as large as the area allows', 'FillCovers the area; what sticks out is cut off',
@@ -259,6 +297,7 @@ describe('Name picture options', () => {
   it('saves a dragged size once, when the drag ends', async () => {
     native.previewExtra.mockResolvedValue(svgMedia(AREA));
     render(<Page initial={project({ name_pictures: [{ ...ROW, layout: { mode: 'as_drawn' } }] })} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
     const slider = screen.getByRole('slider', { name: 'Size' });
     fireEvent.pointerDown(slider);
     fireEvent.change(slider, { target: { value: '70' } });
@@ -273,6 +312,7 @@ describe('Name picture options', () => {
   it('draws the hero’s name area in its own shape with the written picture, the tags and the ability icons under it', async () => {
     native.previewExtra.mockResolvedValue(svgMedia(AREA));
     render(<Page initial={project({ name_pictures: [{ ...ROW, layout: { size: 50, place: 'top_right' } }] })} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
     const stage = await screen.findByRole('img', { name: 'Name area 480 × 210' });
     await waitFor(() => expect(stage.querySelector('image')).toHaveAttribute('href', 'blob:test'));
     // One drawing in the game's layout units, scaled as a whole (0.6 px a unit at most).
@@ -307,6 +347,7 @@ describe('Name picture options', () => {
     native.previewExtra.mockResolvedValue(svgMedia({ ...AREA, area_width: 600, area_height: 300 }));
     native.nameAreaState.mockResolvedValue({ open: true, classes: ['hero_sample'], game: { height: 210, width: 480, bottom: 0, left: 0, read: true }, limits: { height: [140, 320], width: [500, 600], bottom: [-60, 20], left: [0, 120] } });
     render(<Page initial={project({ name_pictures: [{ ...ROW, layout: { mode: 'fill' } }], name_area: { height: 300, width: 600 } })} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
     const drawing = await screen.findByRole('group', { name: 'Name area 600 × 300' });
     await waitFor(() => expect(native.previewExtra).toHaveBeenCalledWith(expect.objectContaining({ source: ROW.source, name_layout: { mode: 'fill' }, name_area: { height: 300, width: 600 } })));
     await waitFor(() => expect(drawing.querySelector('image')).toHaveAttribute('href', 'blob:test'));
@@ -321,9 +362,16 @@ describe('Name picture options', () => {
     native.previewExtra.mockResolvedValue(svgMedia(AREA));
     const LIMITS = { height: [140, 320], width: [500, 600], bottom: [-60, 20], left: [0, 120] };
     native.nameAreaState.mockResolvedValue({ open: true, classes: ['hero_sample'], game: { height: 140, width: 500, bottom: 0, left: 0, space: 600, read: true }, limits: LIMITS });
+    // Until the picture is read, the sentence under Size keeps its place without being seen.
+    let read = () => {}; const answer = svgMedia(AREA);
+    native.previewExtra.mockImplementation(() => new Promise(resolve => { const before = read; read = () => { before(); resolve(answer); }; }));
     render(<Page initial={project({ name_pictures: [ROW], name_area: { bottom: -40 } })} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
     const slider = await screen.findByRole('slider', { name: 'Size' });
+    await waitFor(() => expect(document.querySelector('.ss-name-size > .hint.waiting')).toHaveAttribute('aria-hidden', 'true'));
+    native.previewExtra.mockResolvedValue(answer); await act(async () => read());
     await waitFor(() => expect(slider).toHaveAttribute('max', '223'));
+    expect(document.querySelector('.hint.waiting')).toBeNull();
     expect(slider).toHaveValue('100');
     expect(screen.getByText('Past 100% the name area grows with the picture, up to 600 × 312: the largest area the game’s box holds where the area is now. Beside the hero badge the game may squeeze the name a little narrower.')).toBeInTheDocument();
     // To the end: the picture at full size, the area 600 wide in the picture's shape, its place kept, in one step.
@@ -349,6 +397,7 @@ describe('Name picture options', () => {
   it('says when the hero’s area could not be read from the game’s files', async () => {
     native.previewExtra.mockResolvedValue(svgMedia({ ...AREA, area_width: 500, area_height: 160, area_read: false }));
     render(<Page initial={project({ name_pictures: [ROW] })} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
     expect(await screen.findByText('The game’s name area for this hero could not be read, so the usual 500 × 160 is used.')).toBeInTheDocument();
     const area = screen.getByRole('img', { name: 'Name area 500 × 160' }).querySelector('.ss-name-area')!;
     expect([area.getAttribute('width'), area.getAttribute('height')]).toEqual(['500', '160']);
@@ -357,6 +406,7 @@ describe('Name picture options', () => {
   it('offers only As drawn, with its size and place, for a picture the app cannot measure', async () => {
     native.previewExtra.mockResolvedValue(svgMedia({ ...AREA, measurable: false }));
     render(<Page initial={project({ name_pictures: [ROW] })} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
     expect(await screen.findByText(UNMEASURED_NOTE)).toBeInTheDocument();
     for (const name of [/^Fit/, /^Fill/, /^Stretch/]) expect(within(ways()).getByRole('radio', { name })).toBeDisabled();
     // A Fit that cannot be measured is drawn as it is.
@@ -366,9 +416,66 @@ describe('Name picture options', () => {
     expect(writes).toBe(0);
   });
 
+  it('says that a picture cannot be measured under the name area’s drawing, whose column and the line under Size stand from the start', async () => {
+    let answer = (_: unknown) => {};
+    native.previewExtra.mockResolvedValue(svgMedia({ ...AREA, measurable: false }));
+    native.nameAreaState.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
+    render(<Page initial={project({ name_pictures: [ROW] })} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
+    await waitFor(() => expect(within(ways()).getByRole('radio', { name: /^Fit/ })).toBeDisabled());
+    const column = document.querySelector('.ss-name-view')!;
+    // On its way: the drawing keeps its place, unseen and out of reach, and neither the plain drawing nor the note stands on the card.
+    const place = column.querySelector('.ss-area-view.awaited')!; expect(place).toHaveAttribute('aria-hidden', 'true'); expect(place).toHaveAttribute('inert');
+    expect(place.querySelector('.ss-area-drawing svg')).not.toBeNull(); const parts = place.querySelectorAll('*').length, enabled = place.querySelectorAll('button:not(:disabled), [tabindex="0"]').length; expect(enabled).toBe(0);
+    expect(native.nameAreaState).toHaveBeenCalledOnce();
+    expect(document.querySelector('.ss-name-stage')).toBeNull();
+    expect(document.querySelector('.ss-name-size > .hint.waiting')).not.toBeNull();
+    expect(screen.queryByText(UNMEASURED_NOTE)).toBeNull();
+    await act(async () => answer({ open: true, classes: ['hero_sample'], game: { height: 140, width: 500, bottom: 0, left: 0, space: 600, read: true }, limits: { height: [140, 320], width: [500, 600], bottom: [-60, 20], left: [0, 120] } }));
+    const note = await within(column as HTMLElement).findByText(UNMEASURED_NOTE);
+    // The same parts in the same place, so that it is as high. The note's second place, after the last field, is the one seen in one column.
+    expect(column.querySelector('.awaited')).toBeNull(); expect(column.querySelector('.ss-area-view')).not.toHaveAttribute('inert');
+    expect(column.querySelectorAll('.ss-area-view *').length - note.querySelectorAll('*').length - 1 - column.querySelectorAll('.ss-area-handle').length - 1).toBe(parts);
+    const [, last] = screen.getAllByText(UNMEASURED_NOTE); expect(last.parentElement).toHaveClass('ss-name-last-note'); expect(last.parentElement!.nextElementSibling).toBeNull(); expect(last).not.toHaveAttribute('id');
+    expect(within(ways()).getByRole('radio', { name: /^Fit/ })).toHaveAttribute('aria-describedby', note.id);
+    expect(writes).toBe(0);
+  });
+
+  it('shows a picture saved again under its name when the window comes back, and keeps the one shown otherwise', async () => {
+    let stamp: { len: number; modified_ms: number } | null = null, made = 0;
+    native.fileStamps.mockImplementation(async (paths: string[]) => paths.map(() => stamp));
+    native.previewExtra.mockImplementation(async () => svgMedia({ ...AREA, measurable: true }));
+    const url = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:name-${++made}`);
+    try {
+      render(<Page initial={project({ name_pictures: [ROW] })} assets={catalog({ method: 'name_picture' })}/>);
+      openBox('Name picture');
+      const shown = () => screen.getByAltText('Replacement icon preview').getAttribute('src');
+      const before = (await screen.findByAltText('Replacement icon preview')).getAttribute('src');
+      const back = async () => { await act(async () => { window.dispatchEvent(new Event('focus')); await new Promise(done => setTimeout(done, 20)); }); };
+      // Its time is not known: read again, the same picture.
+      native.previewExtra.mockClear(); await back(); expect(native.previewExtra).toHaveBeenCalled(); expect(native.previewExtra.mock.calls.every(([request]) => request.source)).toBe(true); expect(shown()).toBe(before);
+      native.previewExtra.mockRejectedValue(new Error('in use')); await back(); expect(shown()).toBe(before);
+      native.previewExtra.mockImplementation(async () => svgMedia({ ...AREA, measurable: false })); stamp = { len: 1, modified_ms: 1 }; await back();
+      expect(shown()).not.toBe(before); expect(within(ways()).getByRole('radio', { name: /^Fit/ })).toBeDisabled();
+      // Its size and time are the same as then: nothing is read.
+      native.previewExtra.mockClear(); await back(); expect(native.previewExtra).not.toHaveBeenCalled(); expect(writes).toBe(0);
+    } finally { url.mockRestore(); }
+  });
+  it('keeps the plain drawing and the note on the card when the name area could not be asked for', async () => {
+    native.previewExtra.mockResolvedValue(svgMedia({ ...AREA, measurable: false }));
+    native.nameAreaState.mockRejectedValue(new Error('none'));
+    render(<Page initial={project({ name_pictures: [ROW] })} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
+    expect(await screen.findByText(UNMEASURED_NOTE)).toBeInTheDocument();
+    expect(document.querySelector('.ss-name-stage')).not.toBeNull();
+    // The place kept for the drawing goes.
+    expect(document.querySelector('.ss-name-view')).toBeEmptyDOMElement();
+  });
+
   it('shows a saved Fill as As drawn for a picture the app cannot measure, without rewriting the row', async () => {
     native.previewExtra.mockResolvedValue(svgMedia({ ...AREA, measurable: false }));
     render(<Page initial={project({ name_pictures: [{ ...ROW, layout: { mode: 'fill' } }] })} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
     expect(await screen.findByText(UNMEASURED_NOTE)).toBeInTheDocument();
     expect(within(ways()).getByRole('radio', { name: /^As drawn/ })).toHaveAttribute('aria-checked', 'true');
     for (const name of [/^Fit/, /^Fill/, /^Stretch/]) expect(within(ways()).getByRole('radio', { name })).toBeDisabled();
@@ -382,6 +489,7 @@ describe('Name picture options', () => {
   it('sends each different preview once: the replacement, the stage and the small drawings share identical answers', async () => {
     native.previewExtra.mockResolvedValue(svgMedia(AREA));
     render(<Page initial={project({ name_pictures: [ROW] })} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
     // The replacement's requests (the game's own picture is previewed apart).
     const sent = () => native.previewExtra.mock.calls.filter(([request]) => request.source === ROW.source).map(([request]) => JSON.stringify(request));
     // The default way: the replacement, the stage and Fit are one request; Fill, Stretch and As drawn one each.
@@ -399,6 +507,7 @@ describe('Name picture options', () => {
   it('writes nothing for a click on the way, size or place already selected', async () => {
     native.previewExtra.mockResolvedValue(svgMedia(AREA));
     render(<Page initial={project({ name_pictures: [ROW] })} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
     fireEvent.click(within(ways()).getByRole('radio', { name: /^Fit/ }));
     fireEvent.click(within(placeGrid()).getByRole('radio', { name: 'Middle' }));
     const size = screen.getByRole('textbox', { name: 'Size value' });
@@ -415,6 +524,7 @@ describe('Name picture options', () => {
   it('keeps the way when another file is chosen, and the row helpers save only what applies', async () => {
     native.previewExtra.mockResolvedValue(svgMedia(AREA));
     render(<Page initial={project({ name_pictures: [{ ...ROW, layout: { mode: 'stretch' } }] })} assets={catalog({ method: 'name_picture' })}/>);
+    openBox('Name picture');
     const zone = screen.getByRole('region', { name: 'Name picture' }).querySelector('.extra-dropzone')!;
     zone.dispatchEvent(new CustomEvent('dmb-file-drop', { detail: ['C:\\art\\other.svg'] }));
     await waitFor(() => expect(saved().customization.name_pictures).toEqual([{ ...ROW, source: 'C:\\art\\other.svg', layout: { mode: 'stretch' } }]));
@@ -432,6 +542,7 @@ describe('Picture names in Chinese', () => {
   it('the Select screen heads the roster picture with its Chinese name; Extras → Icons shows and finds the pictures by their Chinese names', async () => {
     await act(() => setLanguage('zh-CN'));
     const { unmount } = render(<Page initial={project()} assets={catalog({ ...VIEW_ONLY })}/>);
+    openBox(t('Roster picture'));
     const roster = screen.getByRole('region', { name: t('Roster picture') });
     expect(within(roster).getByRole('heading', { level: 2 })).toHaveTextContent(t('Roster picture'));
     expect(screen.queryByText('Roster picture')).not.toBeInTheDocument();
@@ -444,5 +555,49 @@ describe('Picture names in Chinese', () => {
     expect(moved.textContent).toContain(`。${t('The ability pictures are there too.')}`);
     expect(card).not.toHaveTextContent('Hero card');
     expect(writes).toBe(0);
+  });
+});
+
+describe('A picture whose game file a game update changed', () => {
+  const MARK = 'Changed by a game update', OLD = 'b'.repeat(64);
+  it('is marked for the name picture and kept with one click: only the fingerprint is written', async () => {
+    const row = { target: NAME, source: 'C:\\art\\name.svg', original_sha256: OLD, layout: { mode: 'fill' } };
+    render(<Page initial={project({ name_pictures: [row] })} assets={catalog({ method: 'name_picture' })}/>);
+    expect(box('Name picture')).toHaveTextContent(MARK);
+    expect(box('Name picture')).toHaveClass('attention');
+    expect(document.querySelector('.studio-action-bar')).toHaveTextContent(`1 change · Name picture ${MARK}`);
+    openBox('Name picture');
+    expect(writes).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my replacement' }));
+    expect(saved().customization.name_pictures).toEqual([{ ...row, original_sha256: 'aa' }]);
+    expect(writes).toBe(1);
+    expect(box('Name picture')).toHaveTextContent('Replaced');
+    await waitFor(() => expect(native.heroTagsState).toHaveBeenCalled());
+  });
+
+  it('is marked for the roster picture and the ability pictures, and all ability pictures are kept in one step', async () => {
+    const assets = catalog({ method: 'name_picture' });
+    for (const entry of assets.icons) entry.original_sha256 = 'aa';
+    const pictures = assets.icons.filter(entry => entry.select_screen === 'roster' || entry.select_screen === 'ability');
+    const icons = pictures.map(entry => ({ enabled: true, source: 'C:/art/a.png', target: entry.target, original_sha256: OLD, fit: 'cover' }));
+    render(<Page initial={project({ icons })} assets={assets}/>);
+    expect(box('Roster picture')).toHaveTextContent(MARK);
+    expect(box('Ability pictures')).toHaveTextContent('2 of 2 replaced');
+    expect(box('Ability pictures')).toHaveAttribute('title', MARK);
+    // A marked picture is still replaced: it is counted, named at the foot, and its box asks for a look.
+    for (const name of ['Roster picture', 'Ability pictures']) expect(box(name)).toHaveClass('attention');
+    expect(document.querySelector('.studio-action-bar')).toHaveTextContent(`3 changes · Roster picture ${MARK} · Ability pictures 2 of 2 replaced`);
+    const abilities = document.querySelector('[data-section="abilities"]')!;
+    expect(abilities.querySelector('.ss-count')).toHaveTextContent('2 of 2 replaced');
+    expect([...abilities.querySelectorAll('.ss-ab-state')].map(state => [state.textContent, state.classList.contains('attention')])).toEqual([[MARK, true], [MARK, true]]);
+    openBox('Roster picture');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Roster picture' })).getByRole('button', { name: 'Keep my replacement' }));
+    const roster = pictures.findIndex(entry => entry.select_screen === 'roster');
+    expect(saved().customization.icons).toEqual(icons.map((row, i) => i === roster ? { ...row, original_sha256: 'aa' } : row));
+    openBox('Ability pictures');
+    fireEvent.click(screen.getByRole('button', { name: 'Keep my 2 replacements' }));
+    expect(saved().customization.icons).toEqual(icons.map(row => ({ ...row, original_sha256: 'aa' })));
+    expect(writes).toBe(2);
+    await waitFor(() => expect(native.heroTagsState).toHaveBeenCalled());
   });
 });

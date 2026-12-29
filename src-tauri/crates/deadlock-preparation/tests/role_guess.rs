@@ -459,3 +459,55 @@ fn plainly_named_heroes_keep_the_roles_they_had() {
     let before = automap::roles(&gap, &[], &Default::default()).unwrap();
     assert_eq!(automap::hero_roles(&gap, &Default::default()).unwrap(), before);
 }
+
+/// The hero skeleton of `bones` (world places) with local places.
+fn skeleton_of(bones: &[Bone]) -> deadlock_skeleton::Skeleton {
+    let index = |name: &str| bones.iter().position(|b| b.name == name).unwrap();
+    let n = bones.len();
+    deadlock_skeleton::Skeleton {
+        names: bones.iter().map(|b| b.name.clone()).collect(),
+        parents: bones.iter().map(|b| b.parent.as_deref().map_or(-1, |p| index(p) as i32)).collect(),
+        positions: bones.iter().map(|b| {
+            let base = b.parent.as_deref().map_or([0.; 3], |p| bones[index(p)].position);
+            std::array::from_fn(|k| b.position[k] - base[k])
+        }).collect(),
+        rotations: vec![[0., 0., 0., 1.]; n],
+        scales: vec![1.; n],
+        flags: vec![0; n],
+    }
+}
+
+#[test]
+fn the_torso_rules_find_a_prefixed_upper_body_and_the_plain_pelvis() {
+    use deadlock_preparation::hero_bones::HeroBones;
+    let sk = skeleton_of(&prefixed_hero());
+    let hero = HeroBones::new(&sk);
+    for (name, bone) in [("head", "baba_head"), ("neck_0", "baba_neck_0"), ("clavicle_L", "baba_clavicle_L"), ("clavicle_R", "baba_clavicle_R"),
+        ("arm_upper_L", "baba_arm_upper_L"), ("arm_upper_R", "baba_arm_upper_R"), ("leg_upper_L", "leg_upper_L"), ("hand_R", "hand_R")] {
+        assert_eq!(hero.name(name), Some(bone), "{name}");
+    }
+    // The pelvis of the body role (where Prepare model puts the hips), not the
+    // second pelvis behind the word.
+    assert_eq!(hero.name("pelvis"), Some("pelvis"));
+    let spine: Vec<&str> = hero.spine().into_iter().map(|i| sk.names[i].as_str()).collect();
+    assert_eq!(spine, ["baba_spine_0", "baba_spine_1", "baba_spine_2", "baba_spine_3"]);
+    // The arm names give the same bones as before.
+    let arms = deadlock_preparation::own_arms::arm_names(&sk);
+    assert_eq!(arms["arm_upper_L"], "baba_arm_upper_L");
+    assert_eq!(arms["arm_lower_R"], "baba_arm_lower_R");
+    assert_eq!(arms["hand_L"], "hand_L");
+    // A plainly named hero with a copy of its upper body behind a word (a
+    // second creature) keeps its plain bones; two words naming a spine give none.
+    let mut extra = target();
+    for (name, parent, z) in [("pet_spine_1", "pelvis", 1.0), ("pet_head", "pet_spine_1", 1.1), ("pet_arm_upper_L", "pet_spine_1", 1.0)] {
+        extra.push(serde_json::from_value(json!({"name": name, "parent": parent, "position": [0.3, 0.3, z]})).unwrap());
+    }
+    let sk = skeleton_of(&extra);
+    let hero = HeroBones::new(&sk);
+    assert_eq!((hero.name("head"), hero.name("arm_upper_L")), (Some("head"), Some("arm_upper_L")));
+    assert!(hero.spine().into_iter().all(|i| sk.names[i].starts_with("spine_")));
+    let two: Vec<Bone> = prefixed_hero().into_iter().chain(["other_spine_0", "other_spine_1"].map(|name| {
+        serde_json::from_value(json!({"name": name, "parent": "pelvis", "position": [0.3, 0.3, 1.0]})).unwrap()
+    })).collect();
+    assert!(HeroBones::new(&skeleton_of(&two)).spine().is_empty());
+}

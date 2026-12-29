@@ -18,7 +18,6 @@
   "An earlier volume of {percent}% also applies. Reset edits sets it back to 100%.": "之前设置的 {percent}% 音量同样生效。“重置编辑”会将其恢复为 100%。",
   "Sound editor": "声音编辑器",
   "Sounds": "声音",
-  "Replaced": "已替换",
   "Back to sounds": "返回声音",
   "Waveforms": "波形",
   "Your file <code>{file}</code>": "你的文件 <code>{file}</code>",
@@ -87,6 +86,7 @@
   "Game file": "游戏文件",
   "Variation": "变体",
   "{number} of {count} · silenced": "第 {number} / {count} 个 · 已静音",
+  "{number} of {count} · file not found": "第 {number} / {count} 个 · 找不到文件",
   "{number} of {count} · replaced": "第 {number} / {count} 个 · 已替换",
   "{number} of {count}": "第 {number} / {count} 个",
   "#|Replace all {count} variations with one file": {

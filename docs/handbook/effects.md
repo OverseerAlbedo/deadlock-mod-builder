@@ -10,10 +10,12 @@ the mod.
 ## Recolor an effect (Simple)
 
 1. On **Extras**, open **Effects**. Keep **Edit colors** chosen at the top.
+   The moving preview is on the left and the list beside it; the colors are on
+   the right, or below the preview in a narrower window.
 2. Pick an effect in the list. Effects are grouped by ability, including the
-   effects the hero's abilities play on the hero; **Show only** picks
-   **Ability**, **Weapon** or **Hero**.
-3. Keep **Simple** chosen under **Editor**.
+   effects the hero's abilities play on the hero; the boxes **Ability**,
+   **Weapon** and **Hero** above the list show only those.
+3. Keep **Simple** chosen, not **Advanced**, at the top of the colors.
 4. Click a color preset (**Red**, **Orange**, **Yellow**, **Green**, **Teal**,
    **Blue**, **Neon purple**, **Pink**, **White**), or pick any color in the
    color square under **Or pick any color**. The effect's main color becomes
@@ -43,6 +45,9 @@ the mod.
 
 The preview is close but not exact: there is no map lighting, and the effect
 is not attached to the hero. Look at it in a match.
+
+The game can update while **Effects** is open: the preview keeps none of its
+files open. When the game's files change, the preview starts again and says so.
 
 ## Effects that would float
 
@@ -91,9 +96,9 @@ them.
   items (an item's effect shows on every hero who buys the item), other game
   effects, other game data such as a creature's, or that no other user is
   known.
-- An effect's line on the list counts effects; the number on the **Effects**
-  tab counts the files of **Replace a file**. An effect can carry more than
-  one tag, so the tag numbers can add up to more than the list holds.
+- The list counts effects; the first number on the box **Effects** counts the
+  files of **Replace a file**. An effect can carry more than one tag, so the
+  tag numbers can add up to more than the list holds.
 - **Reset effect** takes one effect back; **Reset all…** takes them all back.
 - Up to 256 effects can be changed.
 - **Replace a file** (at the top) replaces a whole compiled effect file

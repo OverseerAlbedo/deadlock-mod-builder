@@ -1,8 +1,22 @@
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import { MeshMapping, addToMainNode, effectiveMappings, nodesNeedingChoice, suggestedMappings, unusedSourceMeshes } from './MeshMapping';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { ActionCards, AddUnused, addToMainNode, effectiveMappings, inGame, MeshTicks, nodesNeedingChoice, propsLeftOut, suggestedMappings, SuggestionText, unusedSourceMeshes, type Mappings } from './MeshMapping';
+import type { Project } from '../models';
 import type { InspectionReport } from './models';
+import { t } from '../i18n';
+
+/** The editor's pieces as Mesh mapping puts them together: the suggestion with its Apply button, the button for
+ * your unused meshes, and each part's Action and meshes. */
+function MeshMapping({ report, meshes, busy, update, strategy = 'choose' }: { report: InspectionReport; meshes: Mappings; busy: boolean; update: (meshes: Mappings) => void; strategy?: string }) {
+  const suggestion = suggestedMappings(report, meshes, strategy);
+  return <>
+    {Object.keys(suggestion).length > 0 && <div className="mesh-suggestion"><SuggestionText report={report} meshes={meshes} suggestion={suggestion}/><button disabled={busy} onClick={() => update({ ...meshes, ...suggestion })}>{t('Apply suggested mapping')}</button></div>}
+    <AddUnused report={report} meshes={meshes} busy={busy} update={update}/>
+    {report.model.meshes.map(node => <div key={node.name}><ActionCards report={report} meshes={meshes} node={node.name} busy={busy} set={(name, value) => { const next = { ...meshes }; if (value === undefined) delete next[name]; else next[name] = value; update(next); }}/><MeshTicks report={report} meshes={meshes} node={node.name} busy={busy} set={(name, value) => { const next = { ...meshes }; if (value === undefined) delete next[name]; else next[name] = value; update(next); }}/></div>)}
+  </>;
+}
+
 
 const node = (name: string, lower_lod = false) => ({ name, filename: null, lower_lod });
 const report = {
@@ -29,9 +43,8 @@ describe('Mesh mapping', () => {
 
   it('shows every source mesh as a checkbox and offers a one-click fix for missing meshes', () => {
     render(<Harness start={saved} />);
-    expect(document.querySelector('.mesh-unused')).toHaveTextContent('missing in game: Face');
     // The suggestion offers the same addition to the rows Analyze saved.
-    expect(document.querySelector('.mesh-suggestion')).toHaveTextContent('ghost → Body + Face');
+    expect(document.querySelector('.mesh-suggestion')).toHaveTextContent('Suggested mapping: adds 1 of your meshes that no part shows to ghost and its 2 lower-detail levels.');
     fireEvent.click(screen.getByRole('button', { name: 'Add it to ghost and its lower-detail levels' }));
     expect(current()).toMatchObject({ ghost: ['Body', 'Face'], ghost_lod1: ['Body', 'Face'], ghost_lod2: ['Body', 'Face'] });
     expect(screen.queryByRole('button', { name: /Add it to/ })).not.toBeInTheDocument();
@@ -57,8 +70,9 @@ describe('Mesh mapping', () => {
     const suggested = { ...report, project_mappings: { ghost: ['Body', 'Face'], ghost_armglow: '@disable' } } as unknown as InspectionReport;
     function Suggested() { const [meshes, setMeshes] = useState<Record<string, string | string[]>>({}); return <><MeshMapping report={suggested} meshes={meshes} busy={false} update={setMeshes} /><output data-testid="meshes">{JSON.stringify(meshes)}</output></>; }
     render(<Suggested />);
-    expect(screen.getAllByText(/· Suggested/).length).toBe(2);
-    fireEvent.change(screen.getByLabelText('Action for ghost_armglow'), { target: { value: '@keep' } });
+    // What Analyze suggested is chosen until a row is set.
+    expect(within(screen.getByRole('radiogroup', { name: 'Action for ghost_armglow' })).getByRole('radio', { name: /Disable/ })).toBeChecked();
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Action for ghost_armglow' })).getByRole('radio', { name: /Keep original/ }));
     expect(current()).toEqual({ ghost_armglow: '@keep' });
   });
 
@@ -108,7 +122,7 @@ describe('Mesh mapping', () => {
     // The callout no longer claims that every suggested row is without a choice.
     function Partly() { const [meshes, setMeshes] = useState<Record<string, string | string[]>>({}); return <><MeshMapping report={partly} meshes={meshes} busy={false} update={setMeshes} strategy="reuse" /><output data-testid="meshes">{JSON.stringify(meshes)}</output></>; }
     render(<Partly />);
-    expect(screen.getByText(/for 16 render nodes:/)).toBeVisible();
+    expect(document.querySelector('.mesh-suggestion p')).toHaveTextContent(/^Suggested mapping: adds 1 of your meshes that no part shows to body and its 3 lower-detail levels\. For 12 render nodes without a choice: 8 will keep the hero’s original; 4 will be switched off\.$/);
     fireEvent.click(screen.getByRole('button', { name: 'Apply suggested mapping' }));
     expect(current()).toEqual(expected);
     expect(screen.queryByRole('button', { name: 'Apply suggested mapping' })).not.toBeInTheDocument();
@@ -144,6 +158,83 @@ describe('Mesh mapping', () => {
     expect(suggestion).not.toHaveProperty('gun');
   });
 
+  it('the button for unused meshes leaves out plain shells beside others, and adds them when only they are left', () => {
+    const three = { ...report, dmx: { meshes: [...report.dmx.meshes, { name: 'Outline', element: 'c' }] } } as unknown as InspectionReport;
+    const press = (shells: string[], name: string) => {
+      cleanup(); const update = vi.fn(); render(<AddUnused report={three} meshes={saved} busy={false} update={update} shells={shells}/>);
+      fireEvent.click(screen.getByRole('button', { name })); return update.mock.calls[0][0].ghost;
+    };
+    expect(press(['Outline'], 'Add the other mesh to ghost and its lower-detail levels')).toEqual(['Body', 'Face']);
+    expect(press(['Face', 'Outline'], 'Add them to ghost and its lower-detail levels')).toEqual(['Body', 'Face', 'Outline']);
+    expect(press([], 'Add them to ghost and its lower-detail levels')).toEqual(['Body', 'Face', 'Outline']);
+  });
+
+  it('does not add a plain shell to rows that show meshes, and puts it on a main node without a choice', () => {
+    const three = { ...report, dmx: { meshes: [...report.dmx.meshes, { name: 'Outline', element: 'c' }] } } as unknown as InspectionReport;
+    expect(suggestedMappings(three, saved, 'reuse', ['Outline'])).toEqual({ ghost: ['Body', 'Face'], ghost_lod1: ['Body', 'Face'], ghost_lod2: ['Body', 'Face'] });
+    // The only mesh left over: nothing to suggest.
+    const both = ['Body', 'Face'];
+    expect(suggestedMappings(three, { ...saved, ghost: both, ghost_lod1: both, ghost_lod2: both }, 'reuse', ['Outline'])).toEqual({});
+    // A shell a row shows stays there while others are added.
+    expect(suggestedMappings(three, { ...saved, ghost: ['Body', 'Outline'] }, 'reuse', ['Outline']).ghost).toEqual(['Body', 'Outline', 'Face']);
+    // The first fill, with no choice yet, is the same with and without the shell.
+    expect(suggestedMappings(three, {}, 'reuse', ['Outline'])).toEqual(suggestedMappings(three, {}, 'reuse'));
+    expect(suggestedMappings(three, {}, 'reuse', ['Outline']).ghost).toEqual(['Body', 'Face', 'Outline']);
+  });
+
+  it('the suggestion names the part and its numbers also when the part’s rows differ or some have no choice', () => {
+    const text = (meshes: Mappings) => { cleanup(); render(<SuggestionText report={report} meshes={meshes} suggestion={suggestedMappings(report, meshes, 'reuse')}/>); return document.querySelector('p')!.textContent; };
+    const more = { ...report, dmx: { meshes: [...report.dmx.meshes, { name: 'Hair', element: 'c' }] } } as unknown as InspectionReport;
+    const differ = { ...saved, ghost: ['Body', 'Face'], ghost_lod1: 'Body', ghost_lod2: 'Body' };
+    render(<SuggestionText report={more} meshes={differ} suggestion={suggestedMappings(more, differ, 'reuse')}/>);
+    expect(document.querySelector('p')).toHaveTextContent(/^Suggested mapping: adds 1 of your meshes that no part shows to ghost and its 2 lower-detail levels\.$/);
+    // One detail level without a choice beside rows that already show meshes: both are said.
+    const { ghost_lod2: _none, ...open } = saved;
+    expect(text(open)).toBe('Suggested mapping: adds 1 of your meshes that no part shows to ghost and its lower-detail level. For 1 render node without a choice: 1 lower-detail level of ghost will show 2 of your meshes.');
+  });
+
+  it('a mesh that only lower-detail levels name is not shown; the suggestion gives it to the part and leaves those rows', () => {
+    const lower = { ...saved, ghost_lod1: ['Body', 'Face'], ghost_lod2: 'Body' };
+    expect(unusedSourceMeshes(report, lower)).toEqual(['Face']);
+    expect(suggestedMappings(report, lower, 'reuse')).toEqual({ ghost: ['Body', 'Face'], ghost_lod2: ['Body', 'Face'] });
+  });
+  it('counts a mesh that only a lower-detail level shows where those levels keep their own rows', () => {
+    const own = { ...saved, ghost_lod1: ['Body', 'Face'] };
+    for (const strategy of ['custom', 'preserve', 'disable']) {
+      expect(unusedSourceMeshes(report, own, strategy), strategy).toEqual([]);
+      expect(suggestedMappings(report, own, strategy), strategy).toEqual({});
+      expect(inGame(report, own, {}, strategy), strategy).toMatchObject({ missing: [], yours: ['Body', 'Face'] });
+      cleanup(); render(<AddUnused report={report} meshes={own} strategy={strategy} busy={false} update={vi.fn()}/>);
+      expect(screen.queryByRole('button'), strategy).toBeNull();
+    }
+    const reused = inGame(report, own, {}, 'reuse');
+    expect(reused).toMatchObject({ missing: ['Face'], yours: ['Body'] });
+    // What each row shows follows the part too, and only then.
+    expect(reused.shows.ghost_lod1).toEqual(['Body']);
+    expect(inGame(report, own, {}, 'custom').shows.ghost_lod1).toEqual(['Body', 'Face']);
+    // A part without a choice gives its levels nothing: their own rows stand.
+    const { project_mappings: _none, ...bare } = report;
+    expect(unusedSourceMeshes(bare as InspectionReport, { ghost_lod1: ['Body', 'Face'] }, 'reuse')).toEqual([]);
+  });
+  it('finds the attached props that a build would refuse: the analysis says it, and after a change the rows do', () => {
+    const PROP = 'prop_01_Hat';
+    const known = { ...report, dmx: { meshes: [...report.dmx.meshes, { name: PROP }] }, attached_props: [PROP] } as unknown as InspectionReport;
+    const project = (meshes: object, more: object = {}) => ({ lod_strategy: 'reuse', customization: { enabled: true }, meshes: { ...saved, ...meshes }, ...more }) as unknown as Project;
+    const left = { ...known, attached_props_left_out: [PROP] };
+    expect(propsLeftOut(left, project({}), true)).toEqual([PROP]);
+    expect(propsLeftOut(known, project({}), true)).toEqual([]);
+    expect(propsLeftOut(left, project({ ghost: ['Body', PROP] }), false)).toEqual([]);
+    expect(propsLeftOut(known, project({}), false)).toEqual([PROP]);
+    // Reused levels follow their part; with another strategy the build takes their own rows.
+    expect(propsLeftOut(known, project({ ghost_lod1: ['Body', PROP] }), false)).toEqual([PROP]);
+    expect(propsLeftOut(known, project({ ghost_lod1: ['Body', PROP] }, { lod_strategy: 'custom' }), false)).toEqual([]);
+    // An accessory that is replaced by the prop's mesh shows it.
+    const equipment = { enabled: true, meshes: [{ target: 'gun', action: 'replace', sources: [PROP] }] };
+    expect(propsLeftOut(known, project({}, { customization: { enabled: true, equipment } }), false)).toEqual([]);
+    expect(propsLeftOut(known, project({}, { customization: { enabled: true, equipment: { ...equipment, enabled: false } } }), false)).toEqual([PROP]);
+    // A model without props, and a report of before.
+    expect(propsLeftOut(report, project({}), false)).toEqual([]);
+  });
   it('never adds left-over meshes to a gun, by its name or as a gun part', () => {
     // Before the suggestion is applied the gun is the first node that shows meshes.
     const named = {

@@ -115,8 +115,19 @@ fn a_model_or_copy_path_too_long_for_blender_stops_before_blender_runs() {
     let blender = FakeBlender::default();
     let error = source::stage_source(pmx.to_str().unwrap(), &work, Some(&blender)).unwrap_err().to_string();
     assert!(error.starts_with("Its Blender copy") && error.contains("too long for Blender: its path is"), "{error}");
-    assert!(error.contains("Workspace folder in Settings"), "{error}");
+    // The copy lies in the Workspace folder under the file's name; where the model is changes nothing.
+    assert!(error.ends_with(r"Choose a shorter Workspace folder in Settings, for example C:\DMB, or give the model file a shorter name."), "{error}");
+    assert!(!error.contains("Move the model's folder"), "{error}");
     assert!(blender.calls.borrow().is_empty());
+    let home = deadlock_project::asset_paths::resolve(temp.path()).unwrap();
+    let work = home.join("s".repeat(240 - home.display().to_string().trim_start_matches(r"\\?\").len() - 1));
+    let named = temp.path().join(format!("{}.pmx", "n".repeat(20)));
+    fs::write(&named, b"PMX ").unwrap();
+    assert!(source::stage_source(named.to_str().unwrap(), &work, Some(&blender)).unwrap_err().to_string().starts_with("Its Blender copy"));
+    assert!(blender.calls.borrow().is_empty());
+    let _ = source::stage_source(pmx.to_str().unwrap(), &work, Some(&blender));
+    assert_eq!(blender.calls.borrow().len(), 1);
+    blender.calls.borrow_mut().clear();
     // The model's own path.
     let deep = temp.path().join("m".repeat(120)).join("n".repeat(120));
     fs::create_dir_all(&deep).unwrap();

@@ -1,23 +1,9 @@
 /* The Select screen page: the Motion page's grid for the menu animations, a drawing of the game's
    hero select screen on top, and the picture, tags and name cards below. Tokens only. */
 .select-screen-page { display: grid; gap: 12px; align-content: start; }
-.select-screen-page .motion-grid > .ss-list { grid-area: list; min-width: 0; }
 
 .ss-mark { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 8px; border-radius: 50%; font-size: 11.5px; font-weight: 700; flex: none;
   background: var(--accent); color: var(--accent-text); vertical-align: 1px; line-height: 1; }
-
-/* the drawing and its legend */
-.ss-overview { display: grid; grid-template-columns: minmax(240px, 420px) minmax(0, 1fr); gap: 20px; align-items: center; }
-.ss-overview h3 { margin: 0 0 8px; font-size: 15px; }
-.ss-overview .hint { margin: 8px 0 0; font-size: 12px; }
-.ss-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.studio-workspace button.ss-legend-row { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; padding: 6px 8px;
-  min-height: 0; text-align: left; justify-content: stretch; font-size: 13px; font-weight: 400; color: var(--secondary); border: 1px solid transparent; border-radius: 8px; background: transparent; }
-.studio-workspace button.ss-legend-row.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
-.ss-legend-row strong { color: var(--text); font-weight: 600; }
-.ss-legend-name { min-width: 0; }
-.ss-legend-state { font-size: 12px; color: var(--muted); text-align: right; }
-.ss-legend-state.changed { color: var(--text); font-weight: 600; }
 
 .ss-map { width: 100%; max-width: 420px; height: auto; display: block; }
 .ss-map-frame { fill: hsl(calc(var(--hue) + 4) 14% calc(var(--shade-flip) + var(--shade-sign) * 9%)); stroke: var(--border); }
@@ -33,9 +19,12 @@
 .ss-map-shape.ss-map-tag { fill: hsl(calc(var(--hue) + 4) 10% calc(var(--shade-flip) + var(--shade-sign) * 40%)); }
 .ss-map-part.lit .ss-map-shape { stroke: var(--accent); stroke-width: 1.4; }
 .ss-map-part.lit .ss-map-shape.ss-map-card { fill: color-mix(in srgb, var(--accent) 35%, transparent); }
-.ss-map-mark circle { fill: var(--accent); }
-.ss-map-mark text { fill: var(--accent-text); font: 700 8.5px 'Segoe UI', sans-serif; }
-.ss-map-part.dim .ss-map-mark { opacity: .3; }
+/* The marks 1-5 read at normal size in the head's sketch (200 px wide): about 9 px digits; the others stay readable when one is lit. */
+.ss-map-mark circle { fill: var(--accent); r: 10px; }
+.ss-map-mark text { fill: var(--accent-text); font: 700 13px 'Segoe UI', sans-serif; transform: translateY(1.4px); }
+/* An unlit mark: the digit in the page's text ink on a plain disc of the card's ground, ringed; the lit one stays the accent. */
+.ss-map-part:not(.lit) .ss-map-mark circle { fill: var(--surface); stroke: var(--border); stroke-width: 1.2; }
+.ss-map-part:not(.lit) .ss-map-mark text { fill: var(--text); }
 
 /* the menu animations */
 .ss-list { display: grid; gap: 8px; align-content: start; }
@@ -51,8 +40,7 @@
 .ss-row-now { font-size: 12px; color: var(--secondary); font-weight: 400; }
 .ss-row-clip { font-size: 11px; color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
 
-/* the cards below */
-.ss-below { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+/* the panels */
 .ss-section { display: grid; gap: 12px; align-content: start; min-width: 0; }
 .ss-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .ss-section-head h3 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: center; }
@@ -94,6 +82,8 @@
 .ss-abilities .ss-section-head .ss-count { white-space: nowrap; }
 .ss-ab-body { display: grid; gap: 12px; }
 .ss-ab-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* The tiles of a row are as tall as the tallest of them. */
+.ss-ab-list > li { display: grid; min-width: 0; }
 .studio-workspace button.ss-ab { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 4px; min-height: 0; text-align: center; justify-content: flex-start; border-radius: 8px; font-weight: 400; }
 .studio-workspace button.ss-ab.selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .ss-ab-pic { position: relative; flex: none; width: 48px; height: 48px; }
@@ -102,13 +92,16 @@
 .ss-ab.selected .ss-ab-pic .extra-thumbnail { border-color: var(--accent); }
 .ss-ab-slot { position: absolute; right: -4px; bottom: -3px; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 8px; font-size: 10.5px; font-weight: 700; line-height: 16px; text-align: center;
   background: hsl(calc(var(--hue) + 4) 12% calc(var(--shade-flip) + var(--shade-sign) * 20%)); color: var(--secondary); border: 1px solid var(--border); }
-.ss-ab-text { display: grid; gap: 2px; min-width: 0; }
+.ss-ab-text { display: grid; gap: 2px; min-width: 0; max-width: 100%; white-space: normal; }
 .ss-ab-name { font-size: 13px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
-.ss-ab-state { font-size: 12px; color: var(--secondary); }
+.ss-ab-state { font-size: 12px; color: var(--secondary); overflow-wrap: anywhere; }
 .ss-ab-state.changed { color: var(--text); font-weight: 600; }
+.ss-ab-state.attention { color: var(--warn-text); }
 
 .ss-name-art.extras-shell { width: auto; min-height: 0; padding: 0; }
 .ss-name .extra-image-stage { height: 130px; padding: 16px; background: hsl(calc(var(--hue) + 4) 14% calc(var(--shade-flip) + var(--shade-sign) * 8%)); }
+/* As tall while the picture is read or cannot be: nothing below moves when it arrives. */
+.ss-name .extra-media > .extra-preview-placeholder { min-height: 130px; padding: 12px 16px; gap: 6px; }
 /* The name's area as the game draws it: a picture's page is scaled into it by its shape (not its
    numbers), kept whole and centred. */
 .ss-name .extra-image-stage img { width: min(100%, 294px); height: 98px; max-height: 98px; object-fit: contain; }
@@ -133,6 +126,7 @@
 .ss-name-mini img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ss-name-sizing { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
 .ss-name-size { flex: 1 1 260px; min-width: 0; }
+.ss-name-size > .hint.waiting { visibility: hidden; }
 .ss-name-place { display: flex; align-items: center; gap: 10px; }
 .ss-name-place-label { font-size: 13px; color: var(--secondary); }
 .ss-name-place-grid { display: grid; grid-template-columns: repeat(3, 18px); gap: 4px; padding: 5px; border: 1px solid var(--border); border-radius: 6px; }
@@ -152,8 +146,6 @@
 .ss-name-tag { fill: hsl(0 0% calc(var(--shade-flip) + var(--shade-sign) * 100%) / .16); }
 .ss-name-icon { fill: none; stroke: hsl(0 0% calc(var(--shade-flip) + var(--shade-sign) * 100%) / .22); stroke-width: 3.4; }
 
-@container (max-width: 900px) { .ss-below { grid-template-columns: 1fr; } }
-@container (max-width: 700px) { .ss-overview { grid-template-columns: 1fr; } }
 @container (max-width: 760px) { .ss-tag-row { grid-template-columns: minmax(0, 1fr); } .ss-tag-error { grid-column: 1; } }
 
 /* Hero tags → Colors (variant A): a row per colour, the app's picker under the open row. */
@@ -208,6 +200,7 @@
 .ss-area-handle.top-left { cursor: nwse-resize; }
 .ss-area-handle.top-right { cursor: nesw-resize; }
 .ss-area-readout { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 12.5px; color: var(--secondary); }
+.ss-area-line { display: inline-flex; align-items: center; gap: 8px; }
 .ss-area-reset { font-size: 12px; }
 .ss-area-fold { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; }
 .ss-area-fold summary { cursor: pointer; font-size: 13px; font-weight: 600; }
@@ -216,3 +209,100 @@
 .ss-area-slider { display: grid; gap: 2px; }
 .ss-area-game-value { font-size: 11.5px; color: var(--muted); }
 @container (max-width: 520px) { .ss-area-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }.ss-area .gradient-track input[type="range"], .ss-name-options .gradient-track input[type="range"] { position: absolute; inset: 0; width: 100%; height: 24px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; outline: none; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
+
+/* ---- The page in the studio design: the head with the small screen sketch, the five numbered boxes
+   (the kit's StudioPlaces), one panel at a time, the bar at the foot. Every rule below is scoped
+   under the page's root (.select-screen-page); the root is the size container the panels follow. */
+.select-screen-page { container: ss-page / inline-size; gap: 14px; }
+.select-screen-page.select-screen-page > .page-title.studio-head { margin-bottom: 4px; }
+.select-screen-page.select-screen-page .ss-head-badge { margin-right: 6px; vertical-align: 1px; }
+/* The head card: the sketch with its marks 1 to 5, and what stays in Extras. */
+.select-screen-page.select-screen-page .ss-head-card { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 12px; align-items: center; width: min(500px, 100cqi - 200px); max-width: 100%; min-width: 0; }
+.select-screen-page.select-screen-page .ss-head-card .ss-map { width: 200px; max-width: 200px; }
+.select-screen-page.select-screen-page .ss-head-note { display: block; font-size: 12px; line-height: 1.45; color: var(--secondary); }
+.select-screen-page.select-screen-page .ss-places .studio-places-box { margin-bottom: 0; }
+.select-screen-page.select-screen-page .motion-inactive { margin: 0; }
+/* What part of the screen a panel changes, after its title (its box says it too, on its third line). */
+.select-screen-page.select-screen-page .ss-what { margin-left: 10px; font-size: 12px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.select-screen-page.select-screen-page .studio-card { min-width: 0; }
+
+/* 1 Menu animations: the player (the Motion page's) on the left, the list, the clip card (the Motion
+   page's, unchanged) on the right. Narrower: the list goes under the player; narrow: one column. */
+.select-screen-page.select-screen-page .ss-pose { display: grid; gap: 14px; align-items: start; grid-template-columns: minmax(0, 1.05fr) minmax(250px, 330px) minmax(400px, 1fr); grid-template-areas: "view list card"; }
+.select-screen-page.select-screen-page .ss-pose > .ss-pose-view { grid-area: view; min-width: 0; }
+.select-screen-page.select-screen-page .ss-pose > .ss-list { grid-area: list; min-width: 0; }
+.select-screen-page.select-screen-page .ss-pose > .clip-card { grid-area: card; min-width: 0; }
+@container ss-page (max-width: 1500px) {
+  .select-screen-page.select-screen-page .ss-pose { grid-template-columns: minmax(0, 1fr) minmax(360px, 1fr); grid-template-areas: "view card" "list card"; }
+}
+@container ss-page (max-width: 820px) {
+  .select-screen-page.select-screen-page .ss-pose { grid-template-columns: minmax(0, 1fr); grid-template-areas: "view" "list" "card"; }
+}
+
+/* 2 Roster picture: the head on the left, Extras' editor beside it. */
+.select-screen-page.select-screen-page .ss-picture { grid-template-columns: minmax(240px, 360px) minmax(0, 1fr); align-items: start; column-gap: 24px; }
+.select-screen-page.select-screen-page .ss-picture > :not(.ss-section-head) { grid-column: 2; }
+.select-screen-page.select-screen-page .ss-picture > .ss-section-head { grid-row: 1 / span 3; }
+
+/* 3 Name picture: the name area's drawing with the ready-made areas as a view on the left; the
+   picture and how it sits on the right, in two columns where they fit. */
+.select-screen-page.select-screen-page .ss-name { grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.35fr); gap: 16px 22px; align-items: start; }
+.select-screen-page.select-screen-page .ss-name:has(> .ss-name-view:empty) { grid-template-columns: minmax(0, 1fr); }
+.select-screen-page.select-screen-page .ss-name-view:empty { display: none; }
+.select-screen-page.select-screen-page .ss-name-view, .select-screen-page.select-screen-page .ss-name-main { min-width: 0; }
+.select-screen-page.select-screen-page .ss-name-main { display: grid; gap: 12px; align-content: start; }
+.select-screen-page.select-screen-page .ss-name-editor.extras-shell { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 22px; align-items: start; }
+.select-screen-page.select-screen-page .ss-name-file, .select-screen-page.select-screen-page .ss-name-sits { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.select-screen-page.select-screen-page .ss-name-sits > :first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.select-screen-page.select-screen-page .ss-area-view { display: grid; gap: 8px; }
+/* Awaited: the drawing's place, unseen. */
+.select-screen-page.select-screen-page .ss-area-view.awaited { visibility: hidden; }
+.ss-name-last-note { display: none; }
+.select-screen-page.select-screen-page .ss-area-viewer { border: 1px solid var(--border); border-radius: 12px; padding: 10px; background: var(--surface-secondary); }
+.select-screen-page.select-screen-page .ss-area-viewer .studio-viewer-mid { border-bottom: 0; }
+.select-screen-page.select-screen-page .ss-area-viewer .ss-area-drawing { border-radius: 10px; }
+.select-screen-page.select-screen-page .ss-area-viewer .ss-area-readout { padding-top: 2px; }
+.select-screen-page.select-screen-page .ss-area-view > .hint, .select-screen-page.select-screen-page .ss-area-view .hint { margin: 0; font-size: 12px; }
+.select-screen-page.select-screen-page button.ss-area-preset { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; min-height: 0; padding: 8px 6px; white-space: normal; font-weight: 400; }
+.select-screen-page.select-screen-page button.ss-area-preset.selected { border-color: var(--accent); background: var(--accent-soft); }
+@container ss-page (max-width: 1700px) {
+  .select-screen-page.select-screen-page .ss-name-editor.extras-shell { grid-template-columns: minmax(0, 1fr); }
+  .select-screen-page.select-screen-page .ss-name-sits > :first-child { margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--border); }
+}
+@container ss-page (max-width: 760px) {
+  .select-screen-page.select-screen-page .ss-name { grid-template-columns: minmax(0, 1fr); }
+  /* The drawing stands over the fields: the note that comes later stands after them, so it moves none. */
+  .select-screen-page.select-screen-page .ss-area-view .ss-name-unmeasured { display: none; }
+  .select-screen-page.select-screen-page .ss-name-last-note { display: block; }
+}
+/* The drawing never taller than a screenful part, however wide its column. */
+.select-screen-page.select-screen-page .ss-area-viewer .ss-area-drawing svg { max-height: min(420px, 50vh); }
+
+/* 4 Hero tags: the words on the left, their colors beside them where the card is wide. */
+.select-screen-page.select-screen-page .ss-tags-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 28px; align-items: start; }
+.select-screen-page.select-screen-page .ss-tags-words { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.select-screen-page.select-screen-page .ss-tags-body > .ss-colors { padding-top: 0; border-top: 0; }
+@container ss-page (max-width: 1300px) {
+  .select-screen-page.select-screen-page .ss-tags-body { grid-template-columns: minmax(0, 1fr); }
+  .select-screen-page.select-screen-page .ss-tags-body > .ss-colors { padding-top: 10px; border-top: 1px solid var(--border); }
+}
+
+/* 5 Ability pictures: the abilities on the left, the chosen one's editor beside them. */
+.select-screen-page.select-screen-page .ss-ab-body { grid-template-columns: minmax(280px, 460px) minmax(0, 1fr); align-items: start; gap: 14px 22px; }
+@container ss-page (max-width: 1300px) {
+  .select-screen-page.select-screen-page .ss-picture, .select-screen-page.select-screen-page .ss-ab-body { grid-template-columns: minmax(0, 1fr); }
+  .select-screen-page.select-screen-page .ss-picture > :not(.ss-section-head), .select-screen-page.select-screen-page .ss-picture > .ss-section-head { grid-column: auto; grid-row: auto; }
+}
+/* Every action is boxed: the name area's "Game's area" and the picture's Remove replacement. */
+.select-screen-page.select-screen-page button.ss-area-reset, .select-screen-page.select-screen-page .ss-name-editor button.extra-remove { min-height: 30px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+.select-screen-page.select-screen-page .ss-name-file .extra-edit-controls > .hint, .select-screen-page.select-screen-page .ss-name-file .extra-edit-controls .hint { margin: 0 0 8px; }
+/* The hero tags' and the editors' small actions boxed too (Use the game's text, Reset to default…, Remove it). */
+.select-screen-page.select-screen-page .ss-tags button.tertiary, .select-screen-page.select-screen-page .ss-name-stray button.extra-text-button, .select-screen-page.select-screen-page .ss-editor button.extra-remove { min-height: 30px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.select-screen-page.select-screen-page .ss-tags button.tertiary:disabled { opacity: .55; }
+/* Short: a panel's "?" ends its title's line. */
+.ss-head-line { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.ss-head-line > h3 { margin-bottom: 0; }
+/* Menu animations' list head: the title, then the count at the right (the box above already says what it changes). */
+.select-screen-page .clip-list-head { flex-wrap: nowrap; }
+.select-screen-page .clip-list-head .ss-what { display: none; }
+.select-screen-page .clip-list-head > .ss-count { flex: none; margin-left: auto; white-space: nowrap; }

@@ -39,7 +39,8 @@ pub(crate) fn reference(
     {
         return None;
     }
-    let named = |name: &str| sk.names.iter().position(|n| n.eq_ignore_ascii_case(name));
+    let hero = deadlock_preparation::hero_bones::HeroBones::new(sk);
+    let named = |name: &str| hero.any_case(name);
     let position = |i: usize| std::array::from_fn(|r| state.world[i][r][3]);
     let torso = named("head").zip(named("pelvis"))
         .map(|(head, pelvis)| norm(sub(position(head), position(pelvis))))

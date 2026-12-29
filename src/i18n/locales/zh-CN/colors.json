@@ -1,4 +1,5 @@
 {
+  "Changed by a game update": "因游戏更新而更改",
   "Tint": "色调",
   "Hue {value}": "色相 {value}",
   "Saturation {value}": "饱和度 {value}",
@@ -119,6 +120,9 @@
   "Hue shift": "色相偏移",
   "Saturation": "饱和度",
   "Brightness": "亮度",
+  "Recolors the colors you pick and their close shades. The material's other colors stay as they are.": "为你选取的颜色及其相近的色调改色。材质的其他颜色保持不变。",
+  "Shifts the hue of all the material's colors together, and sets their saturation and brightness.": "一起偏移材质所有颜色的色相，并设置它们的饱和度和亮度。",
+  "Sets the saturation and brightness of all the material's colors together.": "一起设置材质所有颜色的饱和度和亮度。",
   "For black clothes, set the tint to black or the brightness to 0%.": "若要黑色衣服，请把色调设为黑色，或把亮度设为 0%。",
   "The color the game multiplies this material by.": "游戏与此材质相乘的颜色。",
   "The color this material's base color is multiplied by.": "与此材质基础色相乘的颜色。",
@@ -344,6 +348,8 @@
   "Redo": "重做",
   "Reset all colors…": "重置所有颜色…",
   "Reset all colors": "重置所有颜色",
+  "Remove your colors from the one material you changed? The hero keeps the game's colors. Undo brings them back.": "从你更改过的那个材质中移除你的颜色？英雄会保留游戏的颜色。撤销可以恢复它们。",
+  "Remove your colors from the one material you changed? Other surface changes stay. Undo brings them back.": "从你更改过的那个材质中移除你的颜色？其他表面更改会保留。撤销可以恢复它们。",
   "#|Remove your colors from all {count} materials? The hero keeps the game's colors. Undo brings them back.": {
     "other": "从全部 {count} 个材质中移除你的颜色？英雄会保留游戏的颜色。撤销可以恢复它们。"
   },

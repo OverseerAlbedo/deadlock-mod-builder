@@ -269,7 +269,7 @@ pub fn adjust_material_with(content: &Path, target: &str, text: &str, row: &Appe
         let meshes = parts
             .ok_or_else(|| invalid(format!("{target}: {}", color_parts::NO_PARTS)))?
             .part_meshes(target)
-            .map_err(|e| invalid(format!("{target}: {} {e}", color_parts::NO_PARTS)))?;
+            .map_err(|e| cancel.check().err().map_or_else(|| invalid(format!("{target}: {} {e}", color_parts::NO_PARTS)), Into::into))?;
         edit.parts = color_parts::areas(&edit.ranges, &meshes).map_err(|e| invalid(format!("{target}: {e}")))?;
     }
     let replacement = if let Some(values) = parse_vector(&token.value) {

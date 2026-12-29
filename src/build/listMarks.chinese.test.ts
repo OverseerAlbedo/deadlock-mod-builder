@@ -51,7 +51,7 @@ const LEFT: Record<string, string[]> = {
   'src/extras/Effects.tsx': ['%`).join'],
   'src/theme/ThemeCustomizer.tsx': ['%`).join'],
   // An editable field the code splits again at ",".
-  'src/components/Equipment.tsx': ['(row.sources??[]).join'],
+  'src/components/Equipment.tsx': ['names.join'],
   // Engine class names in a tooltip, as the files name them.
   'src/extras/AssetPreview.tsx': ['group.classes.join'],
   // English only (the shown label goes through the catalog).

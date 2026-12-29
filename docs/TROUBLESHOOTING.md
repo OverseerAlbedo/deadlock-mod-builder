@@ -28,7 +28,9 @@ The app works with Source 2 Viewer CLI 21.1 and 21.2. Changing the Source 2 View
 
 ## Models and mapping
 
-Automatic roles and weighted-bone suggestions need review on unfamiliar rigs. Rigs with generic or unusual bone names are recognised from their skeleton structure; sources exported lying down are rotated upright. Extra characters, cameras, lights, hidden objects, scenery, missing materials and partly weighted vertices are handled automatically - open the **Scene objects** menu in the top bar of **Prepare model** to see what was kept or set aside and to override it, then click **Inspect again with these choices**. Unsupported live controls that change the rest shape may still need a baked/exported character. A successfully prepared preview does not prove native compilation or in-game compatibility. See [model preparation](MODEL_PREPARATION.md) for the full list.
+Automatic roles and weighted-bone suggestions need review on unfamiliar rigs. Rigs with generic or unusual bone names are recognized from their skeleton structure; sources exported lying down are rotated upright. Extra characters, cameras, lights, hidden objects, scenery, missing materials and partly weighted vertices are handled automatically - open the **Scene objects** menu in the head of **Prepare model** to see what was kept or set aside and to override it, then click **Inspect again with these choices**. Unsupported live controls that change the rest shape may still need a baked/exported character. A successfully prepared preview does not prove native compilation or in-game compatibility. See [model preparation](MODEL_PREPARATION.md) for the full list.
+
+When **Build & install** says that the model has to be prepared again, a choice or a file changed after the model was prepared: click **Prepare model** again, then build.
 
 Separate body and face/part rigs can be imported when there is one clear character and the part has a verified attachment. The importer preserves offset rest bones instead of forcing differently placed bones together, and reports any clearly detached props excluded from character preparation. Rig names and bone counts do not decide which object is the character. Import and inspect the original file again after updating from an earlier rejected import.
 
@@ -44,7 +46,7 @@ Choose the main hero model unless an alternate variant is intended. A valid VPK 
 
 Automatic mode operates on preserved secondary groups and available mesh evidence. Narrow straps, long streamers, broad skirt panels and upper attachments have different treatment. An explicit override can intentionally prevent automatic classification. Re-analyze a changed project and rebuild to apply a new plan.
 
-Halos, hats, crowns, hairpins and other rigid accessories stay on the head instead of receiving hair motion. Breast motion is switched on and off on the **Physics & preview** page (Automatic motion → **Breast motion**), together with its amount (**More movement** for a bigger bounce, **Stiffer** for less). When the prepared model has breast bones, that applies at the next Analyze and Build without preparing the model again. When it has none, the switch says so: on **Prepare model → Moving parts**, **Keep or add breast bones (for breast motion)** must be on; click **Inspect again to add breast bones** (they are added where the chest has breasts, or the reason is shown), then click **Prepare model**.
+Halos, hats, crowns, hairpins and other rigid accessories stay on the head instead of receiving hair motion. Breast motion is switched on and off on the **Physics & preview** page (**Fine-tune** → **Breast motion**), together with its amount (**More movement** for a bigger bounce, **Stiffer** for less). When the prepared model has breast bones, that applies at the next Analyze and Build without preparing the model again. When it has none, the switch says so: on **Prepare model → Moving parts**, **Keep or add breast bones (for breast motion)** must be on; click **Inspect again to add breast bones** (they are added where the chest has breasts, or the reason is shown), then click **Prepare model**.
 
 The app cannot test every combination of source character, target hero, motion and game version. A successful build and the previews do not replace a look at the character in a match.
 
@@ -80,12 +82,12 @@ Two ways to fix it:
 These come from **Prepare model → Fit & review**. Each change needs **Prepare model** again.
 
 - Knees that stretch in deep bends (jumping, crouching): under **Legs** (**Leg joints**), try **Hip joints, and legs on the hero's joints (no resizing)**. **Check for problems** suggests it by itself when your model's pelvis bone sits away from its hip joints, or when the hero's legs are much shorter than your model's while it keeps its own arms. Leg joints is offered only with **Preserve source proportions**.
-- Shoes that reach below the floor, or feet that float: under **Feet** (**Feet on the floor**), choose **Shorten the shins** when Leg joints puts the legs on the hero's joints, or **Shorten or lengthen the legs** or **Move the whole character up or down** otherwise. The card **Last conversion** under the groups says what the last preparation measured.
+- Shoes that reach below the floor, or feet that float: under **Feet** (**Feet on the floor**), choose **Shorten the shins** when Leg joints puts the legs on the hero's joints, or **Shorten or lengthen the legs** or **Move the whole character up or down** otherwise. **Last conversion**, in the bar at the foot of the page, says what the last preparation measured.
 - A message that a Feet on the floor way "cannot be used with this Leg joints choice": the two choices take the legs to different places. Choose another Feet on the floor way; the page says which ones go together.
 
 ## Moving parts do not move
 
-- **Physics & preview → Physics mode** must be **Automatic secondary motion**: **Preserve original physics** (the default) keeps the hero's own hair and cloth movement, which moves only parts on the hero's own cloth joints, and leaves your model's own hair and clothes still. With kept moving parts the page says how many stay still.
+- **Physics & preview → Physics mode** must be **Automatic secondary motion**: **Preserve original physics** keeps the hero's own hair and cloth movement, which moves only parts on the hero's own cloth joints, and leaves your model's own hair and clothes still. With kept moving parts the page says how many stay still.
 - Your model's hair, cloth and tail bones must be kept: **Prepare model → Moving parts → Keep existing physics bones (rig only)** on, then **Prepare model** again.
 - A part set to **Rigid — follows its bone** on the **Moving parts** tab is not simulated.
 - After a change, **Analyze project** again (the page offers **Analyze now**), then build.
@@ -109,9 +111,11 @@ Click **Rebuild the tags file** (also on the file's row in **Build & install →
 ## Extras or Select screen changes are missing in game
 
 - A change is built only while its **Include in build** switch is on; **Paused** means it is off.
-- **Extras → Build options → Pause all extras** pauses every extra at once, and **Enable project customization** must be on. A banner "Your saved extras are paused" says so, with **Enable customization**.
+- **Pause all extras**, in the bar at the foot of **Extras**, pauses every extra at once, and **Enable project customization** (under **Build options** beside it) must be on. A banner "Your saved extras are paused" says so, with **Enable customization**.
 - A shared game file (marked **Shared**, or a material marked **Also used**) is changed only when you tick that it may change other heroes or models too.
 - Build and install the mod again after every change, and after a game update. Hero tags, item changes and map textures are not in the mod: an install applies them, and after a game update **Rebuild the tags file** (on **Installed mods**), **Apply item changes** and **Apply map texture changes** write them again.
+- **File not found** marks a file of yours that was moved, renamed or deleted since you chose it; the build stops at it. Put the file back at its place, or choose it again where the mark stands. **Character & model**, **Prepare model**, **Appearance & weapons**, **Physics & preview** and **Motion** mark such files the same way.
+- **Changed by a game update** means that the game changed the file you replaced; Analyze and the build stop at it (for an item icon, **Apply item changes** does). Look at your replacement, then click **Keep my replacement** (**Keep my color** for a color) to keep it as it is, or remove it. **Reload assets** looks for such files.
 
 ## The name picture is drawn as it is
 

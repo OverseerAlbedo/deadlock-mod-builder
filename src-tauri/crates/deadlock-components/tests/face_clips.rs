@@ -176,11 +176,11 @@ fn the_install_check_sees_a_changed_face_choice() {
 fn eyes_too_far_from_the_heros_leave_out_the_eyes_and_the_blink_but_never_refuse() {
     use deadlock_preparation::face_track::EYES_REACH_INCHES;
     use deadlock_preparation::service::FaceReach;
-    assert!(!FaceReach { eyes_inches: EYES_REACH_INCHES, up_inches: 0. }.too_far());
-    assert!(FaceReach { eyes_inches: EYES_REACH_INCHES + 0.1, up_inches: 0. }.too_far());
+    assert!(!FaceReach { eyes_inches: EYES_REACH_INCHES, up_inches: 0., ..Default::default() }.too_far());
+    assert!(FaceReach { eyes_inches: EYES_REACH_INCHES + 0.1, up_inches: 0., ..Default::default() }.too_far());
     // As measured: a face that works (3.8 in, above) and one whose lids cannot close (6.7 in, below).
-    assert!(!FaceReach { eyes_inches: 3.77, up_inches: 3.12 }.too_far());
-    assert!(FaceReach { eyes_inches: 6.72, up_inches: -6.51 }.too_far());
+    assert!(!FaceReach { eyes_inches: 3.77, up_inches: 3.12, ..Default::default() }.too_far());
+    assert!(FaceReach { eyes_inches: 6.72, up_inches: -6.51, ..Default::default() }.too_far());
     let dir = tempfile::tempdir().unwrap();
     let report = dir.path().join("preparation-report.json");
     let project = |reach: serde_json::Value| {

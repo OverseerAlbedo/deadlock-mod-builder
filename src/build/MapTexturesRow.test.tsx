@@ -4,9 +4,12 @@ import type { InstalledMod, MapCheck, MapPictureList, Project } from '../models'
 import { resetHeroTags } from './heroTagsCheck';
 import { resetItemsFile } from './itemsFileCheck';
 import { forceItemsFile } from './itemsFileSwitch';
+import { gameFileHeld, HELD_STEPS } from '../extras/gameFileHeld';
+import { EFFECTS_UNREAD } from '../extras/effectTypes';
 import { mapWrite, resetMapTexturesFile } from './mapTexturesCheck';
 import { forceMapTextures } from './mapTexturesSwitch';
 import { forgetMapPictureList, placesText } from './MapTexturesRow';
+import { archiveUnread } from '../components/archiveUnread';
 import { InstalledMods } from './InstalledMods';
 import { BeyondHero, TAKEN_NOT_APPLIED } from './BeyondHero';
 import { setResetGap } from './resetQuestions';
@@ -21,7 +24,7 @@ const api = vi.hoisted(() => ({
 /** How many reset questions were answered (each answer is logged, after the question). */
 const answered = () => api.logResetQuestion.mock.calls.filter(call => call[2] !== 'asked').length;
 const dialog = vi.hoisted(() => ({ ask: vi.fn(), save: vi.fn() }));
-vi.mock('../api', () => ({ api }));
+vi.mock('../api', async original => ({ ...await original<typeof import('../api')>(), api }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ ask: dialog.ask, save: dialog.save, open: vi.fn() }));
 
 const ADDONS = 'G:\\Deadlock\\game\\citadel\\addons\\';
@@ -78,6 +81,24 @@ async function opened(expert = false) {
 }
 
 describe('Installed mods: the app’s map textures file', () => {
+  it('while game files cannot be read: the check says why, a refused Apply and pack are failures with what to do', async () => {
+    const doubt = `${EFFECTS_UNREAD}. The app's map textures file was left as it is.`;
+    api.checkMapTexturesFile.mockResolvedValue({ ...CHECK, state: 'unknown', reasons: [], doubt });
+    const row = await opened();
+    expect(document.body).toHaveTextContent('The map textures file could not be checked: Some of the game’s files could not be read, for example because the game is being updated. The app’s map textures file was left as it is.');
+    api.rewriteMapTexturesFile.mockResolvedValue(`Map texture changes are not applied: ${doubt}`);
+    fireEvent.click(within(row).getByRole('button', { name: 'Apply map texture changes' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The map texture changes are not applied yet. Some of the game’s files could not be read');
+    expect(screen.getByText(HELD_STEPS[0])).toBeVisible();
+    // The reason stands once: the check's line has the same one.
+    expect(document.body).not.toHaveTextContent('could not be checked');
+    api.makeMapTexturePack.mockRejectedValue(gameFileHeld());
+    await act(async () => { await mapWrite(() => api.makeMapTexturePack('x')); });
+    expect(screen.getByRole('alert')).toHaveTextContent(EFFECTS_UNREAD);
+    expect(screen.getByText(HELD_STEPS[1])).toBeVisible();
+    expect(document.querySelector('.ok-text')).toBeNull();
+  });
+
   it('is its own row, never an ordinary mod, says what it holds and has the fix button', async () => {
     api.rewriteMapTexturesFile.mockResolvedValue('Map textures: written again.');
     const row = await opened();
@@ -93,6 +114,15 @@ describe('Installed mods: the app’s map textures file', () => {
     fireEvent.click(fix);
     await waitFor(() => expect(api.rewriteMapTexturesFile).toHaveBeenCalledTimes(1));
     expect(await screen.findByText('Map textures: written again.')).toBeVisible();
+  });
+
+  it('its table stands also when the list of map pictures cannot be read, with the pictures by their ids', async () => {
+    api.mapPictureList.mockRejectedValue(archiveUnread());
+    const row = await opened();
+    fireEvent.click(within(row).getByRole('button', { name: /Details/ }));
+    const details = await screen.findByRole('region', { name: /^Details of/ });
+    expect(await within(details).findAllByRole('button', { name: new RegExp(`^Use the game’s own: ${CHECK.rows[0].picture}`) })).not.toHaveLength(0);
+    expect(details).not.toHaveTextContent(/Reading|Loading/);
   });
 
   it('opens as a table: one row per picture, its places, project, size and what shows; goes back for all its projects', async () => {
@@ -207,6 +237,13 @@ describe('Installed mods: the app’s map textures file', () => {
     const notice = screen.getByText('The map textures file is out of date').closest('.tags-notice') as HTMLElement;
     fireEvent.click(within(notice).getByRole('button', { name: 'Apply map texture changes' }));
     await waitFor(() => expect(api.rewriteMapTexturesFile).toHaveBeenCalledTimes(1));
+  });
+
+  it('says that a sheet the game changed can be painted again', async () => {
+    api.checkMapTexturesFile.mockResolvedValue({ ...CHECK, state: 'out_of_line', reasons: [{ kind: 'sheets_ready', sheets: [POSTERS] }] });
+    await opened();
+    expect(screen.getByText(/The game changed 1 picture sheet .* paints yours on it\./)).toBeVisible();
+    expect(screen.queryByText(/does not know where its pictures are now/)).toBeNull();
   });
 });
 

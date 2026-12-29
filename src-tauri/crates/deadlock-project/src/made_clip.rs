@@ -158,7 +158,7 @@ pub enum PoseHeight {
 /// The most a held menu pose is moved higher or lower (inches).
 pub const MAX_HEIGHT_OFFSET: f64 = 48.0;
 /// The refusal of a `way` that does not fit the row's other choices.
-pub const BAD_WAY: &str = "How a clip made from an animation plays on a menu screen does not fit its other choices: playing once or in a loop plays the whole animation at its own speed, only a loop eases into its start, and only holding one moment has a moment, within the animation. Choose again how it plays on the Motion page.";
+pub const BAD_WAY: &str = "How a clip made from an animation plays on a menu screen does not fit its other choices: playing once or in a loop plays the whole animation at its own speed, only a loop eases into its start, and only holding one moment has a moment, within the animation. Choose again how it plays where the clip is listed: on the Motion page, or on the Select screen page for an animation of a menu screen.";
 fn error(text: impl Into<String>) -> Error {
     Error::Validation(text.into())
 }

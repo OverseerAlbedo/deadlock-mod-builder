@@ -94,7 +94,7 @@ pub fn packet(p: &Project, root: &Path, cancel: &CancellationToken) -> Result<Pa
         return Err(invalid(NO_FILE));
     }
     let target = target(p);
-    let (_, packet) = preparation::load(&preparation::folder(root, &target), Path::new(&source), &material_root(p), cancel).map_err(|e| invalid(e.to_string()))?;
+    let (_, packet) = preparation::load(&preparation::folder(root, &target), Path::new(&source), &material_root(p), cancel).map_err(|e| cancel.cancelled_or(invalid(e.to_string())))?;
     Ok(packet)
 }
 
@@ -262,5 +262,58 @@ mod tests {
         };
         assert_eq!(chain(&skeleton, "door_scale").unwrap(), ["door_scale", "door_root", "root"]);
         assert!(chain(&skeleton, "door_hinge").is_err());
+    }
+
+    /// An object prepared from `source` in `folder`, as a preparation leaves it.
+    fn prepared_object(folder: &Path, source: &Path, root: &str) {
+        use deadlock_preparation::ability_object as preparation;
+        let cancel = CancellationToken::new();
+        let sha = |path: &Path| deadlock_core::safety::digest_with_cancel(path, &cancel).unwrap();
+        let packet = folder.join("packet.json");
+        deadlock_core::safety::write_json(&packet, &serde_json::json!({
+            "version": preparation::PACKET_VERSION, "unit_metres": 1.,
+            "meshes": [{"name": "m", "positions": [[0, 0, 0], [1, 0, 0], [0, 1, 0]], "normals": [[0, 0, 1], [0, 0, 1], [0, 0, 1]], "faces": [{"vertices": [0, 1, 2], "corners": [0, 1, 2], "material": format!("{root}/m.vmat")}]}],
+            "materials": {}, "warnings": [], "preview": [], "armature": []
+        })).unwrap();
+        let resolved = deadlock_preparation::source::resolve_source(source.to_str().unwrap()).unwrap();
+        deadlock_core::safety::write_json(&folder.join("prepared.json"), &preparation::Prepared {
+            version: preparation::PACKET_VERSION.into(),
+            source: resolved.to_str().unwrap().into(),
+            source_size: 0,
+            source_modified: 0,
+            source_sha256: sha(source),
+            outside_files: None,
+            scripts_sha256: String::new(),
+            root: root.into(),
+            packet_sha256: sha(&packet),
+            counts: Default::default(),
+            warnings: vec![],
+            bounds_min: [0.; 3],
+            bounds_max: [1., 1., 0.],
+            unit_metres: 1.,
+            color_images: Default::default(),
+        }).unwrap();
+    }
+
+    /// Reading the prepared object of the reload prop: stopped, it says so and
+    /// not that the object has to be prepared.
+    #[test]
+    fn the_prepared_object_stopped_while_it_is_read_is_cancelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("shape.fbx");
+        std::fs::write(&source, b"a file").unwrap();
+        let mut p = Project::default();
+        p.customization.reload_door = Some(deadlock_project::reload_door::ReloadDoor { source: source.to_string_lossy().into(), ..Default::default() });
+        let folder = preparation::folder(dir.path(), &target(&p));
+        prepared_object(&folder, &source, &material_root(&p));
+        let cancel = CancellationToken::new();
+        assert_eq!(packet(&p, dir.path(), &cancel).unwrap().meshes.len(), 1);
+        cancel.cancel();
+        let stopped = packet(&p, dir.path(), &cancel).unwrap_err();
+        assert!(matches!(stopped, deadlock_core::CoreError::Cancelled), "{stopped:?}");
+        // The object's file changed: still the sentence that says what to do.
+        std::fs::write(&source, b"another file").unwrap();
+        let changed = packet(&p, dir.path(), &CancellationToken::new()).unwrap_err().to_string();
+        assert!(changed.contains(preparation::NOT_PREPARED), "{changed}");
     }
 }

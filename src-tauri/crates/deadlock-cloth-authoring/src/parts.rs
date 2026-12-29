@@ -387,8 +387,11 @@ fn joined_only_to_small_parts(i: usize, shared: &BTreeMap<(usize, usize), usize>
         other_joints <= (joints / 4).max(2) && other_length <= length * 0.25
     })
 }
-fn is_hips(anchor: &str) -> bool {
+/// The pelvis or the lowest spine bone, also where the hero names its spine behind
+/// one word (`hero_bones::HeroBones`).
+fn is_hips(anchor: &str, hero: &deadlock_preparation::hero_bones::HeroBones, sk: &Skeleton) -> bool {
     ["pelvis", "spine_0"].iter().any(|n| anchor.eq_ignore_ascii_case(n))
+        || hero.spine().into_iter().any(|i| sk.names[i] == anchor && anchor.ends_with("_spine_0"))
 }
 /// A group hanging from a hero weapon bone: a charm on a fitted gun. Same
 /// weapon-bone names as deadlock_preparation::weapon::weapon_bones.
@@ -637,6 +640,21 @@ pub fn analyze_with(
     on: crate::cloth_switches::Switches,
     cancel: &CancellationToken,
 ) -> Result<Vec<Part>> {
+    let (mut parts, pieces) = analyze_unstilled(d, groups, overrides, cancel)?;
+    still_shoulder_pieces(&mut parts, on, |i| pieces[i]);
+    Ok(parts)
+}
+/// [`analyze_with`] before the shoulder pieces are made still: the parts, and
+/// for each whether it is a shoulder piece ([`shoulder_piece`]). Automatic
+/// motion makes them still ([`still_shoulder_pieces`]) only after Breast motion
+/// has held the breasts still (`secondary::setup_held`), so the rule that never
+/// leaves a model with nothing moving counts every part that ends still.
+pub(crate) fn analyze_unstilled(
+    d: &Dmx,
+    groups: &[Group],
+    overrides: &BTreeMap<String, String>,
+    cancel: &CancellationToken,
+) -> Result<(Vec<Part>, Vec<bool>)> {
     let bind = surface::binds(d)?;
     let sk = &bind.skeleton;
     let lookup = sk.indices();
@@ -707,7 +725,12 @@ pub fn analyze_with(
         ));
     }
     let sizes:Vec<(usize,f64)>=groups.iter().map(|g|{let chain=chain(sk,g);(chain.len(),chain.windows(2).map(|w|norm(sub(position(&w[1]),position(&w[0])))).sum::<f64>())}).collect();
-    let torso=if lookup.contains_key("head")&&lookup.contains_key("pelvis"){norm(sub(position("head"),position("pelvis")))}else{0.};
+    // The torso (head to pelvis) on the hero's own bones, found as the arms are
+    // (`hero_bones::HeroBones`; Baba names her head behind a word, and her
+    // pelvis is the plain one, where Prepare model puts the model's hips).
+    let hero=deadlock_preparation::hero_bones::HeroBones::new(sk);
+    let ends=hero.name("head").zip(hero.name("pelvis")).filter(|(h,p)|lookup.contains_key(h)&&lookup.contains_key(p));
+    let torso=ends.map_or(0.,|(h,p)|norm(sub(position(h),position(p))));
     let decided=groups.iter().enumerate().map(|(i,g)|{
         let shape=radii(&points[i]);let slender=shape[1]>1e-5 && shape[0]/shape[1]>=3.;let flat=shape[1]>1e-5&&shape[2]/shape[1]<=0.35;
         let joined_panel=shared.iter().any(|(&(a,b),&n)|n>=3&&(a==i||b==i));
@@ -719,7 +742,7 @@ pub fn analyze_with(
         let carrier=if hint==Some(Kind::Butt){"butt"}else{"breast"};
         let (hint,descendant_hint)=if carried{(hanging_hint(g),false)}else{(hint,descendant_hint)};
         // Hair and tails with small pieces hanging off them (a braid's ties) are still one strand.
-        let strand_hint=explicit.map_or(matches!(hint,Some(Kind::Hair|Kind::Tail))||(hint.is_none()&&g.anchor.eq_ignore_ascii_case("head")),|k|matches!(k,Kind::Hair|Kind::Tail));
+        let strand_hint=explicit.map_or(matches!(hint,Some(Kind::Hair|Kind::Tail))||(hint.is_none()&&hero.is(&g.anchor,"head")),|k|matches!(k,Kind::Hair|Kind::Tail));
         let chain=match chain(sk,g) {strict if strict.is_empty()&&strand_hint=>trunk(sk,g),strict=>strict};
         let length=chain.windows(2).map(|w|norm(sub(position(&w[1]),position(&w[0])))).sum::<f64>();
         let supported=chain.len()>=2&&length>1e-4;
@@ -740,14 +763,14 @@ pub fn analyze_with(
         }
         // Unnamed strands on the head are hair (names in other scripts are
         // often stripped, e.g. F_0_1 ... F_18_1), even when strips join.
-        else if g.anchor.eq_ignore_ascii_case("head")&&supported{(Kind::Hair,"Unnamed strand on the head; hair motion".into(),false)}
+        else if hero.is(&g.anchor,"head")&&supported{(Kind::Hair,"Unnamed strand on the head; hair motion".into(),false)}
         // A long hanging sleeve swings like a streamer even where its mesh
         // joins the rest of the sleeve (floor-length sleeves such as 袖1.L/R).
         else if sleeve_named(&g.source_root)&&long_strip(chain.len(),slender,flat){(Kind::Streamer,"Long hanging sleeve; streamer motion".into(),false)}
         else if joined_panel&&long_strip(chain.len(),slender,flat)&&joined_only_to_small_parts(i,&shared,&sizes){(Kind::Streamer,"Long thin strip whose mesh only joins small parts (a cuff or band); streamer motion".into(),false)}
         else if joined_panel{(Kind::Cloth,JOINED_PANEL.into(),false)}
         // A long, round, unnamed strand on the hips is a tail.
-        else if is_hips(&g.anchor)&&supported&&chain.len()>=4&&slender&&!flat{(Kind::Tail,"Unnamed long round strand on the hips; tail motion".into(),false)}
+        else if is_hips(&g.anchor,&hero,sk)&&supported&&chain.len()>=4&&slender&&!flat{(Kind::Tail,"Unnamed long round strand on the hips; tail motion".into(),false)}
         else if supported&&slender&&flat{(Kind::Streamer,"Thin, elongated weighted mesh on one connected joint chain".into(),false)}
         else{(Kind::Accessory,NO_IDENTITY.into(),true)};
         // Hair buns stay still (a moving bun flung around).
@@ -778,21 +801,33 @@ pub fn analyze_with(
         }
         Ok((Part{root:g.source_root.clone(),kind,reason,weighted_chain:chain,chain_length_inches:length,shape_radii_inches:shape,roll_locked:kind==Kind::Streamer||(strand&&supported),review_recommended:review,strips,level_rest},basis))
     }).collect::<Result<Vec<_>>>()?;
-    let mut parts = harmonize_mirrors(decided);
+    let parts = harmonize_mirrors(decided);
     // Stiff pieces standing out from a shoulder stay still
-    // (`cloth_switches` shoulder_still, on in this version).
-    let spine = if torso > 1e-4 { sub(position("head"), position("pelvis")) } else { [0., 0., 1.] };
+    // (`cloth_switches` shoulder_still, on in this version): which they are.
+    let spine = match ends { Some((h, p)) if torso > 1e-4 => sub(position(h), position(p)), _ => [0., 0., 1.] };
     let axis = (0..3).max_by(|&a, &b| spine[a].abs().total_cmp(&spine[b].abs())).unwrap_or(2);
     let up: [f64; 3] = std::array::from_fn(|r| if r == axis { spine[r].signum() } else { 0. });
     let at = |n: &str| lookup.get(n).map(|&i| -> [f64; 3] { std::array::from_fn(|r| state.world[i][r][3]) });
+    // A hero whose shoulder bones carry other names (behind one word): a group
+    // on one of them is read as on the bone of the app's name. Only bones found
+    // there whose name differs are read so, never a copy beside the plain names.
+    let shoulders: Vec<(&str, &str)> = ["clavicle_L", "clavicle_R", "arm_upper_L", "arm_upper_R"].into_iter()
+        .filter_map(|name| hero.name(name).filter(|bone| *bone != name).map(|bone| (name, bone))).collect();
+    let anchor_named = |anchor: &str| -> String {
+        let own = anchor.strip_prefix(deadlock_preparation::own_arms::PREFIX);
+        let bare = own.unwrap_or(anchor);
+        match shoulders.iter().find(|(_, bone)| bare == *bone || bare.starts_with(&format!("{bone}_"))) {
+            Some((name, _)) => format!("{}{name}", if own.is_some() { deadlock_preparation::own_arms::PREFIX } else { "" }),
+            None => anchor.to_string(),
+        }
+    };
     let piece = |i: usize| {
         let g = &groups[i];
         let (Some(root), Some(bones)) = (at(&g.root), g.bones.iter().map(|n| at(n)).collect::<Option<Vec<_>>>()) else { return false };
-        shoulder_piece(&g.anchor, root, &bones, parts[i].shape_radii_inches, up, torso)
+        shoulder_piece(&anchor_named(&g.anchor), root, &bones, parts[i].shape_radii_inches, up, torso)
     };
     let found: Vec<bool> = (0..parts.len()).map(piece).collect();
-    still_shoulder_pieces(&mut parts, on, |i| found[i]);
-    Ok(parts)
+    Ok((parts, found))
 }
 
 #[cfg(test)]

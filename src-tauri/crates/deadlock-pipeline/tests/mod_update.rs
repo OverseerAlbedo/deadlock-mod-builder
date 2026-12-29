@@ -142,6 +142,43 @@ fn installed_mods_are_scanned_and_repaired_in_place_with_a_backup() {
     assert!(mod_update::update(&settings, &game_pak, &backups, 2, &cancel, &|_| {}).is_err());
 }
 
+/// A model of the mod whose game model cannot be read is not left as it is while the mod's other
+/// models are updated, and a mod is not said to need no update then.
+#[test]
+fn a_game_model_that_cannot_be_read_refuses_the_update() {
+    const OTHER: &str = "models/heroes_wip/abrams/abrams.vmdl_c";
+    let temp = tempfile::tempdir().unwrap();
+    let game_root = temp.path().join("Deadlock");
+    let addons = game_root.join("game/citadel/addons");
+    std::fs::create_dir_all(&addons).unwrap();
+    let other = model(vec![attachment("standing_pivot", "root_motion", [0., 0., 80.], [0., 0., 0., 1.])]);
+    let game_pak = vpk(temp.path(), "original_dir.vpk", &[(MODEL, &current()), (OTHER, &other)]);
+    let installed = [
+        vpk(&addons, "pak05_dir.vpk", &[(MODEL, &previous()), (OTHER, &previous())]),
+        vpk(&addons, "pak06_dir.vpk", &[(OTHER, &previous())]),
+    ];
+    let mut raw = std::fs::read(&game_pak).unwrap();
+    let at = raw.windows(other.len()).position(|w| w == other).unwrap();
+    raw[at + other.len() / 2] ^= 0xff;
+    std::fs::write(&game_pak, raw).unwrap();
+    let game = Vpk::open(&game_pak).unwrap();
+    assert!(game.read(MODEL).is_ok() && game.read(OTHER).is_err());
+    let settings = Settings { deadlock: game_root.display().to_string(), pak: game_pak.display().to_string(), ..Settings::default() };
+    // The list says so of each of the two, and says neither that the game has no such model nor that
+    // the mod replaces none.
+    for row in mod_update::scan(&settings, &CancellationToken::new()).unwrap() {
+        assert!(row.unread && row.note.contains(deadlock_components::unread::UNREAD) && !row.note.contains("not a model"), "{}: {}", row.file, row.note);
+        assert_eq!(row.status, if row.file == "pak05_dir.vpk" { Status::NeedsUpdate } else { Status::Unknown }, "{}", row.file);
+    }
+    for path in installed {
+        let before = std::fs::read(&path).unwrap();
+        let answer = mod_update::update(&settings, &path, &temp.path().join("backups"), 2, &CancellationToken::new(), &|_| {});
+        let error = answer.map(|report| report.updated).unwrap_err().to_string();
+        assert!(error.contains(deadlock_components::unread::UNREAD) && !error.contains("needs no update"), "{error}");
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+}
+
 #[test]
 fn the_scan_names_every_vpk_by_its_contents_and_never_drops_one() {
     use deadlock_components::vpk_contents::Kind;

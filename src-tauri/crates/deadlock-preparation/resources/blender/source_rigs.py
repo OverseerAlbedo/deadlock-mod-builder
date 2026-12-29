@@ -15,6 +15,7 @@ import bpy
 import numpy as np
 from algorithms import name_role, estimate_landmarks
 from source_helpers import physics_bone_bindings
+from refusals import Refused
 
 POLICY = 'modular-character-source-rig-v2'
 RECEIPT_KEY = 'dmb_modular_source_receipt'
@@ -119,7 +120,7 @@ def _part_plan(primary, other, meshes, span, reserved):
         while bone is not None and bone.name not in anchors:
             bone = bone.parent
         if bone is None and explicit is None:
-            raise ValueError('Part rig '+other.name+' has a weighted branch without a character attachment: '+name+
+            raise Refused('Part rig '+other.name+' has a weighted branch without a character attachment: '+name+
                              '. Bind that branch to its intended character bone before importing.')
     mapping = {}
     reused = set()
@@ -140,7 +141,7 @@ def _part_plan(primary, other, meshes, span, reserved):
         local = inverse @ world[b.name]
         basis = np.asarray(local.to_3x3())
         if not np.isfinite(basis).all() or not np.allclose(basis.T @ basis, np.eye(3), rtol=1e-6, atol=1e-6) or np.linalg.det(basis) <= 0:
-            raise ValueError('Part rig '+other.name+' has a relative scale/shear that cannot preserve its rest bind exactly. Apply matching rig transforms in a source copy.')
+            raise Refused('Part rig '+other.name+' has a relative scale/shear that cannot preserve its rest bind exactly. Apply matching rig transforms in a source copy.')
         parent = anchors.get(b.name) or (mapping[b.parent.name] if b.parent else explicit)
         bones.append({'name':mapping[b.name], 'source':b.name, 'parent':parent,
                       'matrix':local.copy(), 'world':world[b.name].copy(), 'length':b.length,
@@ -223,11 +224,11 @@ def resolve_modular_rigs(meshes, rigs, selected, owners, reports, validate_contr
     details = '; '.join(r.name+' ['+', '.join(n for n, bound in owners.items() if r.name in bound)+']' for r in selected)
     bound = {r:[m for m in meshes if owners[m.name] == [r.name]] for r in selected}
     if any(len(owners[m.name]) > 1 for m in meshes):
-        raise ValueError('Unsupported: multiple armatures affect the same character mesh. '+details)
+        raise Refused('Unsupported: multiple armatures affect the same character mesh. '+details)
     profiles = {r:_profile(r, bound[r]) for r in selected}
     candidates = [r for r in selected if profiles[r]['character']]
     if len(candidates) != 1:
-        raise ValueError('Unsupported: multiple armatures could not be resolved to one character. '+details+
+        raise Refused('Unsupported: multiple armatures could not be resolved to one character. '+details+
                          '. Keep one character and its attached parts; no character was selected by rig name or bone count.')
     primary = candidates[0]
     bounds = profiles[primary]['bounds']
@@ -254,7 +255,7 @@ def resolve_modular_rigs(meshes, rigs, selected, owners, reports, validate_contr
         if not shared and not related and not profiles[other]['anatomical_roles'] and np.linalg.norm(gap) > span*.08:
             excluded.append(other)
         else:
-            raise ValueError('Rig '+other.name+' may be part of the character but has no verified attachment. '+
+            raise Refused('Rig '+other.name+' may be part of the character but has no verified attachment. '+
                              'Bind it to the intended character bone; no nearby geometry was discarded.')
     retained = [m for m in meshes if not any(m in bound[r] for r in excluded)]
     # Every surviving source rig must pass the existing object/pose controls
@@ -263,13 +264,13 @@ def resolve_modular_rigs(meshes, rigs, selected, owners, reports, validate_contr
     for plan in plans:
         validate_controls(plan['rig'], plan['meshes'])
         if physics_bone_bindings(bpy.context.scene.objects, plan['rig']):
-            raise ValueError('Part rig '+plan['rig'].name+' has independent physics helper bindings. '+
+            raise Refused('Part rig '+plan['rig'].name+' has independent physics helper bindings. '+
                              'Use a shared character armature for those helpers; their bindings were not discarded.')
         for mesh in plan['meshes']:
             parent = mesh.parent
             while parent is not None:
                 if parent != plan['rig'] and (parent.constraints or (parent.animation_data and parent.animation_data.drivers)):
-                    raise ValueError('Part mesh '+mesh.name+' has a live parent transform; bake its rest placement before importing.')
+                    raise Refused('Part mesh '+mesh.name+' has a live parent transform; bake its rest placement before importing.')
                 parent = parent.parent
     receipt = {'policy':POLICY, 'selected_armatures':[primary.name],
                'selection_evidence':profiles[primary]['evidence'],

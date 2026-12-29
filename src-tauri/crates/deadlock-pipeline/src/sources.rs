@@ -6,7 +6,7 @@ use deadlock_core::{
 };
 use deadlock_project::{Project, Settings};
 use deadlock_tools::compiler;
-use deadlock_vpk::{Hashes, Vpk};
+use deadlock_vpk::Hashes;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -130,6 +130,10 @@ impl SourceService<'_> {
             let source = (!project.imported_source.is_empty()).then(||Path::new(&project.imported_source));
             if source.is_some_and(|p|!p.is_dir()) {return Err(invalid(format!("Imported source folder does not exist: {}", project.imported_source)));}
             if source.is_none() && pak.is_none() && !compiled.is_some_and(|p|p.is_file()) {return Err(invalid("Select Deadlock's pak01_dir.vpk in Settings, or import a decompiled source folder."));}
+            // Before the tool that unpacks the hero is given the archive: its own failure names no cause.
+            if let Some(pak) = pak.filter(|_| source.is_none()) {
+                deadlock_vpk::check_head(pak).map_err(|e| deadlock_components::unread::game_archive(pak, e))?;
+            }
             let fingerprint = self.clock.measure("Fingerprint original source inputs", Some(span.id()), |_| {
                 let mut signature = BaseFingerprint {model:project.original_model.clone(), cli:self.settings.source2viewer.clone(), ..Default::default()};
                 if let Some(pak) = pak {signature.pak_index_sha256=Some(safety::digest_with_cancel(pak,self.cancel)?);}
@@ -220,6 +224,7 @@ impl SourceService<'_> {
         Ok(shared)
     }
     fn populate(&self, project: &Project, destination: &Path, pak: Option<&Path>, source: Option<&Path>, compiled: Option<&Path>, parent: &str) -> Result<()> {
+            let archive=pak.map(deadlock_components::unread::open_game).transpose()?;
             if let Some(source)=source {self.clock.measure("Copy imported original sources",Some(parent),|_|safety::copy_tree(source,destination,self.cancel))?;}
             else if let Some(pak)=pak {self.decompile(pak,&project.original_model,destination,Some(parent))?;}
             else if let Some(compiled)=compiled {
@@ -231,8 +236,7 @@ impl SourceService<'_> {
             let main=safety::inside(destination,project.source_model())?;
             if !main.is_file(){return Err(invalid(format!("Original hero VMDL could not be decompiled at its original path: {}. For imports select the folder containing models/.",project.source_model())));}
             deadlock_model::analyze(&read_text(&main)?).map_err(|e|invalid(e.to_string()))?;
-            if let Some(pak)=pak {
-                let archive=Vpk::open(pak).map_err(vpk_error)?;
+            if let (Some(pak),Some(archive))=(pak,archive) {
                 let mut seen=BTreeSet::new(); let mut pending=vec![main];
                 while let Some(current)=pending.pop(){
                     self.cancel.check()?;
@@ -260,7 +264,7 @@ impl SourceService<'_> {
                 if self.settings.pak.is_empty() || !Path::new(&self.settings.pak).is_file() {
                     return Ok(Hashes::new());
                 }
-                let archive = Vpk::open(&self.settings.pak).map_err(vpk_error)?;
+                let archive = deadlock_components::unread::open_game(&self.settings.pak)?;
                 let source = safety::inside(content, project.source_model())?;
                 let mut pending = deadlock_model::source_references(&read_text(&source)?)
                     .map_err(|e| invalid(e.to_string()))?

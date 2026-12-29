@@ -86,6 +86,7 @@
   "Place": "位置",
   "Place in the name area": "在名称区域中的位置",
   "Fill and Stretch always cover the whole name area, so Size and Place do not apply.": "“填充”和“拉伸”始终铺满整个名称区域，因此“大小”和“位置”不适用。",
+  "The game’s name area for this hero could not be read, so the usual 500 × 160 is drawn and nothing can be changed here now. A name area you saved stays as it is.": "无法读取此英雄在游戏中的名称区域，因此按常见的 500 × 160 绘制，目前无法在此更改。你保存的名称区域保持不变。",
   "The game’s name area for this hero could not be read, so the usual 500 × 160 is used.": "无法读取此英雄在游戏中的名称区域，因此使用常见的 500 × 160。",
   "The hero select screen, simplified": "英雄选择界面（简化示意）",
   "SELECT HERO": "选择英雄",
@@ -176,6 +177,7 @@
   "The game's data does not give this hero three tags.": "游戏数据没有为此英雄提供三个标签。",
   "The game's definitions for this hero name different tags.": "游戏对此英雄的定义列出的是其他标签。",
   "The game's hero text was not found beside the game archive (resource/localization/citadel_heroes, with an English file that holds the hero tags). Check the Deadlock folder in Settings.": "在游戏存档旁没有找到游戏的英雄文本（resource/localization/citadel_heroes，其中应有包含英雄标签的英文文件）。请在设置中检查 Deadlock 文件夹。",
+  "Could not read the game archive": "无法读取游戏资源包",
   "The colors of this project's hero cannot be set: no enabled hero of the installed game loads its model, or the game's hero definitions could not be read.": "无法设置此项目英雄的颜色：已安装的游戏中没有启用的英雄使用它的模型，或无法读取游戏的英雄定义。",
   "The name area of this project's hero cannot be set: no enabled hero of the installed game loads its model, or the game's hero definitions could not be read.": "无法设置此项目英雄的名称区域：已安装的游戏中没有启用的英雄使用它的模型，或无法读取游戏的英雄定义。",
   "Reset to default…": "重置为默认…",
@@ -186,5 +188,6 @@
   "#|{count} colors": {"other":"{count} 种颜色"},
   "{tags} and {colors} of this project go back to the game’s.": "此项目的 {tags}和 {colors}将恢复为游戏原版。",
   "#|{what} of this project go back to the game’s.": {"other":"此项目的 {what}将恢复为游戏原版。"},
-  "After a reset, the next install of this mod makes the game show its own words and colors again.": "重置后，下次安装此模组时游戏会重新显示它自己的文字和颜色。"
+  "After a reset, the next install of this mod makes the game show its own words and colors again.": "重置后，下次安装此模组时游戏会重新显示它自己的文字和颜色。",
+  "Open Build & install": "打开“构建与安装”"
 }

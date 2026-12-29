@@ -1,9 +1,9 @@
 # The app window
 
-This page shows the parts of the window you use on every page.
+This page shows the parts of the app's window.
 
 ![The app window with the sidebar, the top bar and a step page](../images/handbook-app-window.png)
-*The window: the steps in the sidebar, Simple and Expert in the top bar, the step page in the middle.*
+*The window: the steps in the sidebar, Simple and Expert in the top bar, the page's boxes across the top and its main button in the bar at the foot.*
 
 ## The sidebar
 
@@ -12,7 +12,10 @@ The sidebar on the left has four groups:
 - **Getting started**: **New-user setup**, until you press **Done** on its last
   step.
 - **Make your mod**: the six steps, numbered 1 to 6. A number turns into a ✓
-  when that step is done.
+  when that step is done. It comes off when something in the step needs you
+  again, for example when a file is not found. On **Build & install** the ✓
+  stands for the last build of the project as it is now: it comes off when
+  something changed since.
   1. **Character & model**
   2. **Prepare model**
   3. **Appearance & weapons**
@@ -33,6 +36,34 @@ Under the groups is **Notifications**. At the bottom are the app's version and
   you are on.
 - **Simple** and **Expert**: see below.
 - **New**, **Open…**, **Save** and **Save as…**: see [Projects](projects.md).
+
+## A page and its parts
+
+The pages are laid out in much the same way, from top to bottom. Only New-user
+setup looks different: it has its five steps at the top and no bar at the
+bottom.
+
+- **The top of the page**: the step and the page's name, the hero, what is most
+  important now, and the box **Explanations**.
+- **A row of boxes**, where a page has several parts: the parts of the page,
+  also called its tabs. Each box shows what is set there now, and a mark when
+  the part is done or needs you. Click a box to open its part.
+- **The part itself**: where a page has a 3D view, it stands on the left and the
+  settings beside it, or below it in a narrower window.
+- **The bar at the bottom**: what comes next, with the page's main button. In a
+  tall window it stays in sight while you scroll; in a lower one it stands at
+  the end of the page.
+
+## Explanations: Full or Short
+
+The box **Explanations** chooses how much explaining text the pages show:
+
+- **Full** shows every explanation. Simple mode starts with it.
+- **Short** folds explanations behind a **?**: point at it or click it to read.
+  Expert mode starts with it.
+
+Errors, warnings, notes and values always show. Once you choose, the choice
+stays in both modes. **Settings → Appearance** has the same choice.
 
 ## Simple and Expert
 
@@ -71,9 +102,9 @@ the app runs.
 
 ## The status bar
 
-The bar at the bottom says **Ready**, or which step is running with how far it
-got and about how long is left. **Cancel** stops an operation that can be
-stopped.
+The line at the very bottom of the window says **Ready**, or which step is
+running with how far it got and about how long is left. **Cancel** stops an
+operation that can be stopped.
 
 ## Logs
 
@@ -116,6 +147,10 @@ When something fails, a red line appears at the top of the page, for example
 - **Technical details**: the full message;
 - **Copy for support**: copies the message without your Windows user name, to
   paste into a bug report.
+
+When a single page stops because of an error, the rest of the app goes on:
+save the project, then click **Try the page again**. When the app closed by
+itself because the PC may have run out of memory, the next start says so.
 
 > **If it goes wrong**
 >

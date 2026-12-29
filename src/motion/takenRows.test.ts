@@ -111,6 +111,9 @@ describe('taken rows', () => {
   it('the latest start leaves room for this clip', () => {
     expect(latestTakenStart(1.533, 1.033)).toBeCloseTo(0.5);
     expect(latestTakenStart(1, 1.2)).toBe(0);
+    // As it is saved (whole milliseconds), it still fits: never rounded up.
+    expect(latestTakenStart(33 / 30, 31 / 30)).toBe(0.066);
+    expect(latestTakenStart(1.5333, 1.0333)).toBe(0.5);
   });
 
   it('one click writes a row for every usable member of a set', () => {

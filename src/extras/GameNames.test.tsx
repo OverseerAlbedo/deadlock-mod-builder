@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../models";
 import type { ComponentCatalog } from "../components/AssetCatalog";
 import { MIRROR_KEY, setLanguage } from "../i18n";
-import { forgetGameNames, loadGameNames, type GameNames } from "../i18n/gameNames";
+import { askGameNamesAgain, currentGameNames, forgetGameNames, loadGameNames, useGameNamesSource, type GameNames } from "../i18n/gameNames";
 import { HeroCopyNotice } from "../components/HeroCopyNotice";
 import { SeparateGun, type SeparateGunProps } from "../preparation/SeparateGun";
 import { ExtrasWorkspace } from "./ExtrasPage";
@@ -24,6 +24,8 @@ vi.mock("./AudioPlayer", () => ({ AudioPlayer: () => <div /> }));
 
 const base = { ...reference.cases[1].expected, original_model: "models/heroes_staging/haze/haze.vmdl", hero_name: "Haze", customization: { enabled: true, model_enabled: false } } as unknown as Project;
 let items = itemCatalogFixture();
+/** The app's part: it asks for the names. */
+function NamesSource() { useGameNamesSource(true, "C:\\game\\pak01_dir.vpk"); return null; }
 /** Made-up names in the shape the command answers with: Close Quarters and Extended Magazine. */
 function chineseNames(): GameNames {
   return {
@@ -146,6 +148,47 @@ describe("Game item names on the Items page", () => {
     expect(saved().customization.item_names ?? []).toEqual([]);
   });
 
+  it("names that could not be read are asked for again when the window comes back: the game's own name is then no rename", async () => {
+    native.gameNames.mockImplementation(async () => ({ language: "zh-CN", heroes: {}, items: {}, missing: [] }));
+    const source = render(<NamesSource />);
+    await act(() => setLanguage("zh-CN"));
+    render(<ItemsPage />);
+    expect(await library().findByRole("button", { name: "Close Quarters" })).toBeInTheDocument();
+    native.gameNames.mockImplementation(async () => chineseNames());
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    fireEvent.click(await library().findByRole("button", { name: "近战专家" }));
+    const field = await screen.findByRole("textbox", { name: "物品名称" });
+    fireEvent.change(field, { target: { value: "Close 近战" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "物品名称" }), { target: { value: "近战专家" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(saved().customization.item_names ?? []).toEqual([]);
+    source.unmount();
+  });
+
+  it("names already read stay when a later answer lacks them or fails, and an equal answer draws nothing again", async () => {
+    native.gameNames.mockImplementation(async () => chineseNames());
+    const source = render(<NamesSource />);
+    await act(() => setLanguage("zh-CN"));
+    await waitFor(() => expect(currentGameNames().heroes.Haze).toBe("海兹"));
+    const held = currentGameNames();
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(native.gameNames).toHaveBeenCalledTimes(2);
+    expect(currentGameNames()).toBe(held);
+    native.gameNames.mockImplementation(async () => ({ language: "zh-CN", heroes: { Vindicta: "新名" }, items: {}, missing: [] }));
+    await act(async () => { askGameNamesAgain(); });
+    expect(currentGameNames().heroes).toEqual({ Haze: "海兹", Vindicta: "新名" });
+    native.gameNames.mockRejectedValue(new Error("busy"));
+    await act(async () => { askGameNamesAgain(); });
+    expect(currentGameNames().heroes).toEqual({ Haze: "海兹", Vindicta: "新名" });
+    // English asks for nothing.
+    await act(() => setLanguage("en"));
+    native.gameNames.mockClear();
+    await act(async () => { askGameNamesAgain(); window.dispatchEvent(new Event("focus")); });
+    expect(native.gameNames).not.toHaveBeenCalled();
+    source.unmount();
+  });
+
   it("with empty maps the Items page shows the English names in Chinese mode and saves as before", async () => {
     native.gameNames.mockImplementation(async () => ({ language: "zh-CN", heroes: {}, items: {}, missing: [] }));
     await inChinese();
@@ -173,7 +216,7 @@ describe("Game hero names in the pages' own sentences", () => {
     await inChinese();
     const update = vi.fn();
     render(<ExtrasWorkspace project={structuredClone(base)} update={update} disabled={false} catalog={catalog} fail={vi.fn()} reviewBuild={vi.fn()} />);
-    expect(document.querySelector(".extra-hero-chip")).toHaveTextContent("海兹");
+    expect(document.querySelector(".studio-hero-chip")).toHaveTextContent("海兹");
     await waitFor(() => expect(screen.getAllByText(/海兹/).length).toBeGreaterThan(1));
     for (const call of update.mock.calls) expect((call[0] as Project).hero_name).toBe("Haze");
   });

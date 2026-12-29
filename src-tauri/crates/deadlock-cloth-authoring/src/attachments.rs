@@ -23,7 +23,7 @@ pub struct Report {pub policy:String,pub plan:Plan,pub evidence:Vec<Evidence>}
 pub fn analyze(d:&Dmx,groups:&[Group],parts:&[Part],overrides:&BTreeMap<String,String>,
     profiles:&BTreeMap<String,String>,skirt:Option<&crate::long_skirt::Plan>,cancel:&CancellationToken)->Result<Option<Report>> {
     let bind=surface::binds(d)?;let sk=&bind.skeleton;let lookup=sk.indices();
-    let named=|n:&str|sk.names.iter().position(|v|v.eq_ignore_ascii_case(n));
+    let hero=deadlock_preparation::hero_bones::HeroBones::new(sk);let named=|n:&str|hero.any_case(n);
     let (Some(head),Some(pelvis),Some(left),Some(right))=(named("head"),named("pelvis"),named("arm_upper_L"),named("arm_upper_R")) else {return Ok(None);};
     let state=transforms::bind_state(sk)?;
     let pos=|i:usize|std::array::from_fn::<_,3,_>(|r|state.world[i][r][3]);

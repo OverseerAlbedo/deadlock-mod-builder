@@ -91,8 +91,8 @@ export function withCompiledFile(row: ResourceReplacement, source: string): Reso
 }
 
 /** The latest start of a part at its own speed: the other clip's length less this clip's (0 when
- * the other clip is not longer). */
-export const latestTakenStart = (sourceSeconds: number, clipSeconds: number) => Math.max(0, Math.min(MAX_TAKEN_START, sourceSeconds - clipSeconds));
+ * the other clip is not longer), down to the whole millisecond a saved start has (rounded up, the build refuses it). */
+export const latestTakenStart = (sourceSeconds: number, clipSeconds: number) => Math.max(0, Math.min(MAX_TAKEN_START, Math.floor((sourceSeconds - clipSeconds) * 1000 + 0.001) / 1000));
 
 /** One click for a set (the dash): the rows after taking every usable member of `set` from `hero`.
  * Each member is its own row (`takenRow`, keeping a replaced row's timing and arms); rows of other

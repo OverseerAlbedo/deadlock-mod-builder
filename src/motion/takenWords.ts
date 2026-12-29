@@ -7,7 +7,8 @@ import type { AnimationEntry } from '../components/AssetCatalog';
 import { mc, t, tp } from '../i18n';
 import { shownHero } from '../i18n/gameNames';
 import { nameList } from '../build/words';
-import { HELD_FEET_NOTE_INCHES, keptKindWord, liftLine, someBones, type MakesLine } from './madeRows';
+import { showMotionReason } from './reasonTexts';
+import { HELD_FEET_NOTE_INCHES, ifChosen, keptKindWord, liftLine, someBones, type MakesLine } from './madeRows';
 import type { ClipSet, SourceClip, TakenReport, TakenWay } from './takenTypes';
 
 const secs = (value: number) => t('{value} s', { value: value.toFixed(2) });
@@ -40,8 +41,9 @@ export const armsWords = (other: string, hero: string) =>
 
 /** "What you get", only from the report. A taken clip always keeps this hero's length, events and
  * travel, so there is no pass or fail here. `own`: the source is the hero's own animation of that
- * name, named wherever another hero would be. */
-export function takenLines(report: TakenReport, hero: string, stretched: boolean, own?: string, way?: { way: TakenWay; at?: number }): MakesLine[] {
+ * name, named wherever another hero would be. `menu`: the animation is one of its hero's menu screens
+ * (`SourceClip.menu_screen`; not said while the list of animations is not read). */
+export function takenLines(report: TakenReport, hero: string, stretched: boolean, own?: string, way?: { way: TakenWay; at?: number }, menu = false): MakesLine[] {
   const made = report.made, source = own !== undefined ? ownSource(hero, own) : null, other = source ?? shownHero(report.source_name);
   const kept = t('kept by the app'), timing = t('timing'), unchanged = t('unchanged');
   // The way it plays on a menu screen: a held moment, or the whole animation at its own length.
@@ -95,7 +97,7 @@ export function takenLines(report: TakenReport, hero: string, stretched: boolean
   if (report.not_matched.length) out.push({ id: 'unmatched', mark: 'note', text: tp(report.not_matched.length, { one: '{count} bone of {hero}’s have no bone of that name in {other} and keep their own motion ({bones})', other: '{count} bones of {hero}’s have no bone of that name in {other} and keep their own motion ({bones})' }, { hero, other, bones: someBones(report.not_matched, 3) }), side: unchanged });
   const lift = liftLine(report);
   if (lift) out.push({ id: 'lift', mark: 'note', text: lift });
-  out.push(...heldLines(report, hero, source !== null));
+  out.push(...heldLines(report, hero, menu && source === null));
   return out;
 }
 
@@ -126,13 +128,17 @@ export function takenLayout(lines: MakesLine[], report: TakenReport, hero: strin
 }
 
 /** The one sentence under the chosen way of "How it plays" (from the report; none before it is read).
- * Without a way: how the animation fills the game's length, or which part of it plays. */
-export function chosenWords(report: TakenReport | null, hero: string, stretched: boolean, way?: TakenWay): string | null {
+ * Without a way: how the animation fills the game's length, or which part of it plays. The report is
+ * of the choice that is made; for one that is not (`planned`: the game's length and where a part
+ * would start), the line is worked out from the lengths: what choosing it would do. */
+export function chosenWords(report: TakenReport | null, hero: string, stretched: boolean, way?: TakenWay, planned?: { clip: number; start: number } | null): string | null {
   if (way === 'once') return t('The whole animation, then the last pose stays.');
   if (way === 'loop') return t('The whole animation, again and again.');
   if (way === 'hold') return t('One moment of the animation is held still.');
   if (!report || isOneFrame(report.made.clip_frames)) return null;
-  const made = report.made, values = { hero, action: secs(made.action_seconds), clip: secs(made.clip_seconds) };
+  const made = planned ? ifChosen(report.made, stretched, planned) : report.made;
+  if (!made) return null;
+  const values = { hero, action: secs(made.action_seconds), clip: secs(made.clip_seconds) };
   if (!stretched) return t('{from} to {to} of its {action}, at its own speed.', { ...values, from: secs(made.plays_from), to: secs(made.plays_to) });
   const change = speed(made.stretch);
   if (!change) return t('All {action} in {hero}’s {clip}, at its own speed.', values);
@@ -142,27 +148,34 @@ export function chosenWords(report: TakenReport | null, hero: string, stretched:
 
 export { HELD_FEET_NOTE_INCHES } from './madeRows';
 /** The lines of a held menu pose (`made.held_pose` / `held_pose_skipped`), only from the report.
- * `own`: the source is the hero's own animation (no other hero's menu scene to point at). */
-export function heldLines(report: TakenReport, hero: string, own = false): MakesLine[] {
+ * `scene`: the source is an animation of another hero's menu screens, so high feet can come from that
+ * hero's own menu scene. */
+export function heldLines(report: TakenReport, hero: string, scene = false): MakesLine[] {
   const made = report.made, other = shownHero(report.source_name);
-  if (made.held_pose_skipped) return [{ id: 'held', mark: 'note', text: t('Put on the floor, not at {hero}’s own height for this menu pose: {reason}', { hero, reason: made.held_pose_skipped }) }];
+  if (made.held_pose_skipped) return [{ id: 'held', mark: 'note', text: t('Put on the floor, not at {hero}’s own height for this menu pose: {reason}', { hero, reason: showMotionReason(made.held_pose_skipped) }) }];
   const held = made.held_pose;
   if (!held) return [];
   const out: MakesLine[] = [{ id: 'held', mark: 'note', text: t('Placed at {hero}’s own height for this menu pose', { hero }) }];
   const turned = held.turned_degrees ?? 0;
-  if (Number.isFinite(turned) && Math.abs(turned) >= 0.5) {
-    const amount = Math.abs(turned).toFixed(0);
+  const facing = Number.isFinite(turned) && Math.abs(turned) >= 0.5, amount = Math.abs(turned).toFixed(0);
+  if ((held.stood_degrees ?? 0) > 0) {
+    // The hero leans on that screen: the turn also stands the pose upright there.
+    out.push({ id: 'held-turn', mark: 'note', text: !facing ? t('Stood upright: {hero} is placed leaning on the hero selection screen', { hero })
+      : turned > 0
+        ? t('Stood upright, because {hero} is placed leaning on the hero selection screen, and turned {amount}° to the left to face its camera', { hero, amount })
+        : t('Stood upright, because {hero} is placed leaning on the hero selection screen, and turned {amount}° to the right to face its camera', { hero, amount }) });
+  } else if (facing) {
     out.push({ id: 'held-turn', mark: 'note', text: turned > 0
       ? t('Turned {amount}° to the left to face the camera of the hero selection screen', { amount })
       : t('Turned {amount}° to the right to face the camera of the hero selection screen', { amount }) });
   }
-  if (held.turn_skipped) out.push({ id: 'held-turn', mark: 'note', text: t('Not turned to face the camera of the hero selection screen: {reason}', { reason: held.turn_skipped }) });
+  if (held.turn_skipped) out.push({ id: 'held-turn', mark: 'note', text: t('Not turned to face the camera of the hero selection screen: {reason}', { reason: showMotionReason(held.turn_skipped) }) });
   const feet = held.feet_inches;
   if (Number.isFinite(feet) && Math.abs(feet) >= HELD_FEET_NOTE_INCHES) {
     const amount = Math.abs(feet).toFixed(0);
     out.push({ id: 'held-feet', mark: 'note', text: feet > 0
-      ? own ? t('The feet end {amount} in above where {hero}’s own pose has them: the pose may look seated or floating', { amount, hero }) : t('The feet end {amount} in above where {hero}’s own pose has them: the pose may look seated or floating, because {other}’s own menu scene has something to sit or stand on', { amount, hero, other })
-      : t('The feet end {amount} in below where {hero}’s own pose has them: they may go through the floor', { amount, hero }) });
+      ? scene ? t('The feet end {amount} in above where {hero}’s own pose has them: the pose may look seated or floating, because {other}’s own menu scene has something to sit or stand on', { amount, hero, other }) : t('The feet end {amount} in above where {hero}’s own pose has them: the pose may look seated or floating', { amount, hero })
+      : t('The feet end {amount} in below where {hero}’s own pose has them: the pose may look too low', { amount, hero }) });
   }
   return out;
 }

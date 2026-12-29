@@ -10,11 +10,13 @@ import { m, t, tp, useT } from '../i18n';
 import { nameList } from './words';
 import { neverByItself } from './heroTagsCheck';
 import { mapTexturesOn } from './mapTexturesSwitch';
+import { doubtText, isRefusal, isUnread, refusalText, WriteLine } from './writeFailure';
+import { shownReason } from '../components/Notifications';
 import './installedMods.css';
 
 /** `writes`: how many writes have ended (Installed mods reads its list again after each). `lineState`: the
  *  file's state the check after the last write found; the line holds only while a check finds the same. */
-interface Store { check: MapCheck | null; line: string | null; working: boolean; error: string | null; writes: number; lineState?: string | null }
+interface Store { check: MapCheck | null; line: string | null; working: boolean; /** What the last write threw; null when it did not. */ error: unknown; writes: number; lineState?: string | null }
 let store: Store = { check: null, line: null, working: false, error: null, writes: 0 };
 const listeners = new Set<() => void>();
 function set(next: Partial<Store>) { store = { ...store, ...next }; for (const listener of listeners) listener(); }
@@ -24,7 +26,6 @@ export const useMapTexturesFile = (): Store => useSyncExternalStore(subscribe, (
 /** Forget everything (tests). */
 export function resetMapTexturesFile() { store = { check: null, line: null, working: false, error: null, writes: 0 }; }
 
-const describe = (error: unknown) => error && typeof error === 'object' && 'message' in error ? String((error as { message: unknown }).message) : String(error);
 let asked = 0;
 /** Check again (only the latest answer counts; nothing while the switch is off). A check that fails leaves no claim. */
 export async function refreshMapTexturesFile(): Promise<void> {
@@ -47,7 +48,7 @@ export async function mapWrite(work: () => Promise<string | null>, done?: string
   try {
     const line = await work();
     set({ line: line ?? done ?? null });
-  } catch (cause) { ok = false; set({ error: describe(cause) }); }
+  } catch (cause) { ok = false; set({ error: cause ?? '' }); }
   finally { set({ working: false }); }
   await refreshMapTexturesFile();
   set({ writes: store.writes + 1, lineState: store.line != null ? store.check?.state ?? null : null });
@@ -75,6 +76,10 @@ export function mapsReasonText(reason: MapReason): string {
       one: 'Deadlock was updated and changed {count} picture sheet the map textures file holds. This version of the app does not know where its pictures are now: Apply map texture changes writes the file again without it, and its pictures show the game’s own.',
       other: 'Deadlock was updated and changed {count} picture sheets the map textures file holds. This version of the app does not know where their pictures are now: Apply map texture changes writes the file again without them, and their pictures show the game’s own.',
     });
+    case 'sheets_ready': return tp(reason.sheets.length, {
+      one: 'The game changed {count} picture sheet that your map texture changes are on, and the app knows where its pictures are now. Apply map texture changes paints yours on it.',
+      other: 'The game changed {count} picture sheets that your map texture changes are on, and the app knows where their pictures are now. Apply map texture changes paints yours on them.',
+    });
     case 'mod_removed': return tp(reason.mods.length, { one: 'A change of {projects} was taken back, but it is still in the file, so it still shows in the game until you apply the map texture changes.', other: 'Changes of {projects} were taken back, but they are still in the file, so they still show in the game until you apply the map texture changes.' }, { projects: named(reason.mods) });
     case 'missing_or_changed': return t('The map textures file is not in the addons folder, or something other than this app changed it. Your map texture changes may not show until you apply them.');
     case 'install_stopped': return reason.mods.length
@@ -95,19 +100,20 @@ export function mapsState(check: MapCheck | null): { label: string; tone: 'ready
 
 /** The line under a write (its result or its failure). */
 export function MapsLine() {
-  useT();
   const { check, line, error } = useMapTexturesFile();
-  return <>{line && !mapsOutOfLine(check) && <p role="status" className="ok-text tags-line">{line}</p>}{error && <p role="alert" className="error-text tags-line">{error}</p>}</>;
+  return <WriteLine file="maps" line={line} stale={mapsOutOfLine(check)} error={error}/>;
 }
 
 /** The notice above the Installed mods list and on Extras → Map textures: title, one reason per case, the
  * button. `line`: also the last write's line (off where the page shows that line already). */
 export function MapTexturesNotice({ busy = false, line = true }: { busy?: boolean; line?: boolean }) {
   useT();
-  const { check, working } = useMapTexturesFile();
+  const { check, working, line: said } = useMapTexturesFile();
   const written = line ? <MapsLine/> : null;
   if (!mapTexturesOn() || !check || check.state === 'none' || check.state === 'in_line') return written;
-  if (check.state === 'unknown') return <>{written}<p className="hint tags-line" role="status">{t('The map textures file could not be checked: {reason}', { reason: check.doubt ?? '' })}</p></>;
+  // The refused write above (or on the page's own bar) gives the same reason: it stands once.
+  if (check.state === 'unknown' && isRefusal(said) && isUnread(said) && isUnread(check.doubt)) return written;
+  if (check.state === 'unknown') return <>{written}<p className="hint tags-line" role="status">{t('The map textures file could not be checked: {reason}', { reason: doubtText('maps', check.doubt) })}</p></>;
   const off = check.state === 'switched_off';
   return <>
     <div className={`tags-notice${off ? ' off' : ''}`} role="status">
@@ -128,12 +134,13 @@ export const mapsNotificationTitle = (check: MapCheck) => missing(check) ? t('Ma
 /** The sidebar notification's content: the same reasons and button as on Installed mods. */
 export function MapTexturesNotificationBody({ busy = false, go }: { busy?: boolean; go: (page: string) => void }) {
   useT();
-  const { check, working, error } = useMapTexturesFile();
+  const { check, working, line, error } = useMapTexturesFile();
   if (!check || !mapsOutOfLine(check)) return null;
   return <>
     {check.reasons.map(reason => <p key={reason.kind}>{mapsReasonText(reason)}</p>)}
     <p>{neverByItself()}</p>
-    {error && <p className="notice-found">{error}</p>}
+    {line && isRefusal(line) && <p className="notice-found">{refusalText('maps', line)}</p>}
+    {error != null && <p className="notice-found">{shownReason(error)}</p>}
     <div className="notice-actions">
       <button type="button" className="primary" disabled={busy || working} onClick={() => void rewriteMapTexturesFile()}>{working ? t('Applying…') : APPLY_MAPS()}</button>
       <button type="button" onClick={() => go('build')}>{t('Open Installed mods')}</button>

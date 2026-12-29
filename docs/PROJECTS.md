@@ -18,7 +18,10 @@ A short message names what was undone or redone.
   a second are one step. Up to 100 steps are kept.
 - Undo stops at the last preparation, Analyze or build, and at opening or
   starting a project: those write files the project points to, so the history
-  starts again from there. Saving does not clear it.
+  starts again from there. The first check of a project or for another hero,
+  and a check that finds your model file changed on disk, start the history
+  again too. Saving does not clear it. A change after which
+  Prepare model checks the model again is one step together with that check.
 - Undo and Redo are not available while an operation runs.
 - Settings are not part of a project, so they are not undone.
 
@@ -53,13 +56,19 @@ skeleton. A project that started from a ready-made DMX is not
 carried that way, because the DMX was made for the first hero's skeleton: choose
 your model file again in the copy.
 
+To move the same project to another hero instead, choose the other hero under
+**Hero to replace**. The choices about your model stay, as in a copy; the joint
+matches, the mesh mapping, the gun fit, the blink and mouth movement and a
+tested cloth setup are made or chosen again.
+
 ## Preferences in Settings → General
 
-Settings shows one section at a time; pick it in the list at the left.
+Settings shows one section at a time; pick it in the row of boxes, which also say
+whether a section is saved at once or waits for **Save settings**.
 **Settings → General** holds the preferences below, and **Open new-user
 setup** with the switch **Show New-user setup in the sidebar (Getting
-started)**; the theme, its effect and gradient and the 3D view backdrop are
-under **Settings → Appearance**. Each is saved at once. The [handbook's Settings page](handbook/settings.md) describes every
+started)**; the theme, its effect and gradient, the 3D view backdrop and
+**Explanations** (Full or Short) are under **Settings → Appearance**. Each is saved at once. The [handbook's Settings page](handbook/settings.md) describes every
 section.
 
 - **Language (语言):** English or Simplified Chinese (简体中文). On a first
@@ -93,6 +102,10 @@ section.
   Blender, which takes a while on slower PCs. Off, each view loads with its
   button.
 
+- **App volume:** how loud the app itself plays sounds. **Play a voice line**
+  plays one of the game's voice lines to judge it by. Your project, what a build
+  receives and the game do not change.
+
 ## Installed mods
 
 **Build & install → Installed mods** lists every VPK in the game's `addons`
@@ -114,9 +127,9 @@ such.
   larger than the hero's own textures in the game says **Large textures**, and
   its Size row says how much saving them at the hero's size would take off,
   with **Show the large textures** for the largest files.
-- **Filter and search:** search by hero, file or label; the chips choose a
-  hero, **Items** or **Other**; **Made by** chooses **Made here** (installed by
-  this app) or **From elsewhere**.
+- **Filter and search:** search by hero, file or label; the buttons choose a
+  hero, **Items** or **Other**, and the buttons beside them **Made here**
+  (installed by this app) or **From elsewhere**.
 - **Made here:** a file this app built and installed shows its project.
   **Details** offers **Open its project** (the same as opening it with Open…;
   shown when the project file is on this PC), **Show its project file** and

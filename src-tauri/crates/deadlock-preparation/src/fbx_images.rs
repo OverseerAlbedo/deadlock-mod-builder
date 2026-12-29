@@ -49,6 +49,7 @@ struct Walker<'a, R> {
     names: BTreeSet<String>,
     /// Base names read from the path properties, lowercase, with the name as written.
     paths: BTreeMap<String, String>,
+    whole: BTreeSet<String>,
     /// Material elements: id and name.
     materials: Vec<(i64, String)>,
     /// Ids of Texture and LayeredTexture elements, with the base name Blender
@@ -72,6 +73,8 @@ pub struct Summary {
     pub names: BTreeSet<String>,
     /// The base names its path properties ask for, lowercase, with the name as written.
     pub paths: BTreeMap<String, String>,
+    /// The paths Blender asks for that are whole ones (with a drive or a server): it opens such a file where it is.
+    pub whole: BTreeSet<String>,
     pub materials: Vec<Material>,
 }
 #[derive(Debug, Clone, PartialEq)]
@@ -129,7 +132,7 @@ impl<R: Read + Seek> Walker<'_, R> {
     fn node(&mut self, limit: u64, depth: usize, scope: Scope) -> Step<bool> {
         self.node_in(limit, depth, scope, &mut None)
     }
-    /// `paths`: the path properties of the Texture element being read, by
+    /// `paths`: the path properties of the Texture or Video element being read, by
     /// `PATH_NODES` order, filled by its direct children.
     fn node_in(&mut self, limit: u64, depth: usize, scope: Scope, paths: &mut Option<[Option<String>; 3]>) -> Step<bool> {
         let in_objects = scope == Scope::Objects;
@@ -198,7 +201,7 @@ impl<R: Read + Seek> Walker<'_, R> {
                 values.push(value);
             }
         }
-        // A direct child of a Texture element: Blender takes the first of
+        // A direct child of a Texture or Video element: Blender takes the first of
         // each path property, and an empty one counts as absent.
         if let (Some(index), Some(slots), Some(text)) = (path_node, paths.as_mut(), first_text) {
             if slots[index].is_none() && !text.is_empty() {
@@ -227,7 +230,7 @@ impl<R: Read + Seek> Walker<'_, R> {
                 self.links.push((*child, *parent));
             }
         }
-        let mut own_paths = (texture && name.as_slice() == b"Texture").then(|| [None, None, None]);
+        let mut own_paths = element.then(|| [None, None, None]);
         if self.pos < end {
             let children = end
                 .checked_sub(self.sentinel())
@@ -248,10 +251,16 @@ impl<R: Read + Seek> Walker<'_, R> {
         if self.pos != end {
             return Err(Stop::Malformed);
         }
+        // Blender takes the slashes in front off a `RelativeFilename`, so none names a server.
+        let asked = own_paths.and_then(|[relative, file, other]| match relative {
+            Some(path) => Some(path.trim_start_matches(['/', '\\']).to_owned()),
+            None => file.or(other),
+        });
+        if let Some(path) = asked.as_deref().filter(|path| std::path::Path::new(path).is_absolute()) {
+            self.whole.insert(path.replace('/', std::path::MAIN_SEPARATOR_STR));
+        }
         if let (true, Some(id)) = (texture, id) {
-            let requested = own_paths
-                .and_then(|slots| slots.into_iter().flatten().next())
-                .and_then(|path| base_name(&path).map(str::to_lowercase));
+            let requested = asked.and_then(|path| base_name(&path).map(str::to_lowercase));
             self.textures.insert(id, requested);
         }
         Ok(true)
@@ -302,6 +311,7 @@ pub fn read<R: Read + Seek>(
         cancel,
         names: BTreeSet::new(),
         paths: BTreeMap::new(),
+        whole: BTreeSet::new(),
         materials: Vec::new(),
         textures: BTreeMap::new(),
         links: Vec::new(),
@@ -342,7 +352,7 @@ pub fn read<R: Read + Seek>(
                 }
                 materials.push(Material { name: name.clone(), textures });
             }
-            Ok(Some(Summary { names: walker.names, paths: walker.paths, materials }))
+            Ok(Some(Summary { names: walker.names, paths: walker.paths, whole: walker.whole, materials }))
         }
         Err(Stop::Malformed) => Ok(None),
         Err(Stop::Failed(error)) => Err(error),

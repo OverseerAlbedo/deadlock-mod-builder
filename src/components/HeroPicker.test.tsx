@@ -1,4 +1,4 @@
-import {act,cleanup,fireEvent,render,screen,within} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {describe,expect,it,vi} from 'vitest';
 import type {HeroRecord} from '../models';
 const mocks=vi.hoisted(()=>({heroes:vi.fn(),gameNames:vi.fn()}));
@@ -66,6 +66,22 @@ describe('Main and alternate character targets',()=>{
       localStorage.removeItem(MIRROR_KEY);
     }
   });
+  it('reads a list that is not complete again at the next opening, and a complete one once',async()=>{
+    const abrams={name:'Abrams',path:'models/heroes_wip/abrams/abrams.vmdl_c',likely_hero:true} as HeroRecord,named={...abrams,hero:'Abrams',game:{state:'active',heroes:['hero_atlas']}} as HeroRecord;
+    mocks.heroes.mockReset();
+    mocks.heroes.mockResolvedValueOnce(Object.assign([abrams],{unread:2})).mockResolvedValue(Object.assign([named],{unread:0}));
+    render(<HeroPicker current="" disabled={false} select={vi.fn()} fail={vi.fn()}/>);
+    const open=()=>fireEvent.click(screen.getByRole('button',{name:'Choose character…'})),close=()=>fireEvent.click(screen.getByRole('button',{name:'Close selector'}));
+    open();
+    expect(within(await screen.findByRole('list',{name:'Available characters'})).getAllByRole('button')).toHaveLength(1);
+    close();open();
+    await waitFor(()=>expect(mocks.heroes).toHaveBeenCalledTimes(2));
+    await screen.findByRole('list',{name:'Available characters'});
+    close();open();
+    expect(screen.getByRole('list',{name:'Available characters'})).toBeInTheDocument();
+    expect(mocks.heroes).toHaveBeenCalledTimes(2);
+    cleanup();
+  });
   it('follows the installed game definitions and offers to switch a stale target',async()=>{
     const active={name:'Familiar Wip',path:'models/heroes_wip/familiar/familiar_wip.vmdl_c',likely_hero:true,hero:'Rem',game:{state:'active',heroes:['hero_familiar']}} as HeroRecord;
     const stale={name:'Familiar',path:'models/heroes_wip/familiar/familiar.vmdl_c',likely_hero:true,hero:'Rem',game:{state:'unused',model:'models/heroes_wip/familiar/familiar_wip.vmdl'}} as HeroRecord;
@@ -90,7 +106,7 @@ describe('Opening the hero list',()=>{
       render(<HeroPicker current="" disabled={false} select={vi.fn()} fail={vi.fn()}/>);
       fireEvent.click(screen.getByRole('button',{name:'Choose character…'}));
       await screen.findByRole('list',{name:'Available characters'});
-      expect(scrolled).toHaveBeenCalledWith('hero-selector',{block:'nearest'});
+      await waitFor(()=>expect(scrolled).toHaveBeenCalledWith('hero-selector',{block:'nearest'}));
     }finally{HTMLElement.prototype.scrollIntoView=before;}
   });
 });

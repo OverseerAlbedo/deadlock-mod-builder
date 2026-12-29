@@ -1,10 +1,14 @@
 import { useState } from "react";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../models";
+import { ARCHIVE, archiveUnread, expectBeside, FAILURES } from "../components/archiveUnread";
 import type { ComponentCatalog } from "../components/AssetCatalog";
 import { ExtrasWorkspace } from "./ExtrasPage";
 import { clearExtraMediaCache } from "./media";
+import { MIRROR_KEY, setLanguage } from "../i18n";
+import { EFFECTS_UNREAD } from "./effectTypes";
+import { gameFileHeld, HELD_CHINESE, HELD_DETAILS } from "./gameFileHeld";
 import { forgetItemCatalog, NO_ITEM_NAME_NOTE } from "./Items";
 import { EVERY_HERO_ITEMS } from "../components/ReachBadge";
 import { itemCatalogFixture, itemsFileAnswers } from "./itemFixtures";
@@ -276,6 +280,26 @@ describe("Extras → Items", () => {
     fireEvent.click(library.getByRole("button", { name: "Remove all…" }));
     fireEvent.click(library.getByRole("button", { name: "Remove" }));
     expect(saved().customization.item_icons).toEqual([]);
+  });
+
+  it("shows the notes under the list in the interface language", async () => {
+    const notes = ["The game's English item names were not found beside the game archive; internal names are shown.", "Some of the game's files could not be read, so this list is not complete. The game may be updating. Click Reload assets when the update is done."];
+    native.itemCatalog.mockResolvedValue({ ...itemCatalogFixture(), warnings: notes });
+    await openItems();
+    expect(await screen.findByText(notes.join(" "))).toBeInTheDocument();
+    await act(() => setLanguage("zh-CN"));
+    try { expect(screen.getByText("在游戏资源包旁未找到游戏的英文物品名称；将显示内部名称。无法读取游戏的某些文件，因此此列表不完整。游戏可能正在更新。更新完成后请点击“重新加载资源”。")).toBeInTheDocument(); }
+    finally { await act(() => setLanguage("en")); localStorage.removeItem(MIRROR_KEY); }
+  });
+
+  it("says the backend's reason in the interface language, without its details", async () => {
+    native.itemCatalog.mockRejectedValueOnce(gameFileHeld());
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("tab", { name: /^Items/ }));
+    expect(await screen.findByText(EFFECTS_UNREAD)).toBeInTheDocument();
+    await act(() => setLanguage("zh-CN"));
+    try { expect(screen.getByText(HELD_CHINESE)).toBeInTheDocument(); expect(document.body).not.toHaveTextContent(HELD_DETAILS); }
+    finally { await act(() => setLanguage("en")); localStorage.removeItem(MIRROR_KEY); }
   });
 
   it("asks for the game when none is set and offers a retry when reading fails", async () => {
@@ -573,7 +597,7 @@ describe("Extras → Items: renamed items", () => {
   it("counts names in the Extras header, the tab dot and Pause all", async () => {
     const library = await openItems({ start: withNames([named("upgrade_close_quarters", "Dome Shot"), named("upgrade_clip_size", "Big Clip")]) });
     expect(screen.getByText("2 changes")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /^Items/ }).querySelector("i[title='Contains replacements']")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /^Items/ }).querySelector(".studio-place-value[title='Contains replacements']")).toBeTruthy();
     expect(screen.getByText(/2 active changes/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Pause all extras" }));
     expect(writes).toHaveLength(1);
@@ -600,4 +624,31 @@ describe("item catalog grouping", () => {
     expect(categoryCounts(items).get("legendary")).toEqual({ all: 1, off: 1, replaced: 0, rows: 2 });
     expect(categoryCounts(items).get("weapon")).toEqual({ all: 4, off: 0, replaced: 1, rows: 4 });
   });
+});
+
+it.each(FAILURES)("the items' list read earlier stays, and under it stands why it could not be read anew, where the help %s", async (_, page, there) => {
+  await openItems(); cleanup();
+  native.itemCatalog.mockRejectedValue(archiveUnread(page));
+  const openSetup = vi.fn();
+  render(<ExtrasWorkspace project={initial} update={vi.fn()} disabled={false} catalog={heroCatalog} canDiscover discover={vi.fn()} fail={vi.fn()} openSetup={openSetup} />);
+  fireEvent.click(screen.getByRole("tab", { name: /^Items/ }));
+  const line = await screen.findByRole("alert"), tier = () => screen.getByRole("region", { name: "Tier I" });
+  expect(line).toHaveTextContent(ARCHIVE);
+  expect(screen.queryByText("The game’s items could not be read")).toBeNull();
+  expect(tier().compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const button = expectBeside(line, there);
+  if (button) { fireEvent.click(button); expect(openSetup).toHaveBeenCalledTimes(1); }
+  native.itemCatalog.mockResolvedValue(namedCatalog());
+  fireEvent.click(within(line).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(native.itemCatalog).toHaveBeenLastCalledWith(true);
+  expect(tier()).toBeInTheDocument();
+});
+it.each(FAILURES)("the items' list that failed offers Settings beside Try again where the help %s", async (_, page, there) => {
+  native.itemCatalog.mockRejectedValue(archiveUnread(page));
+  const openSetup = vi.fn();
+  render(<ExtrasWorkspace project={initial} update={vi.fn()} disabled={false} catalog={heroCatalog} canDiscover discover={vi.fn()} fail={vi.fn()} openSetup={openSetup} />);
+  fireEvent.click(screen.getByRole("tab", { name: /^Items/ }));
+  const place = (await screen.findByText(ARCHIVE)).parentElement!, button = expectBeside(place, there);
+  if (button) { fireEvent.click(button); expect(openSetup).toHaveBeenCalledTimes(1); }
 });

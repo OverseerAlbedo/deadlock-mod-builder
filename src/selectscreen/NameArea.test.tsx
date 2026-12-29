@@ -1,11 +1,12 @@
 /** Select screen → Name picture → the name area: the ready-made areas first, the area dragged on the
  * drawing, and the numbers in a fold closed at first; all three set the same values. Nothing while the
  * app keeps the area switched off. */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../models';
 import { NameAreaControl, forgetNameAreaStates } from './NameArea';
-import { FIXED_SPACE, SAME_AREA, UNDER_TAGS, clampArea, nameSize, nameSizeMax, presetOf, presets, shownArea, sizedName, sliderEnds, withNameArea, type NameAreaState, type NameAreaValues } from './heroNameArea';
+import { askHeroAnswersAgain } from './heroAnswers';
+import { AREA_UNREAD, FIXED_SPACE, SAME_AREA, UNDER_TAGS, clampArea, nameSize, nameSizeMax, presetOf, presets, shownArea, sizedName, sliderEnds, withNameArea, type NameAreaState, type NameAreaValues } from './heroNameArea';
 
 const native = vi.hoisted(() => ({ nameAreaState: vi.fn() }));
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), api: native }));
@@ -48,6 +49,14 @@ describe('name area', () => {
     // The card's head carries "All your mods"; its sentence replaces the notice that said the same.
     expect(document.querySelector('.ss-area-head [data-reach="all-mods"]')).not.toBeNull();
     expect(screen.queryByText(/A mod file you give to someone else/)).toBeNull();
+  });
+
+  it('Explanations Short: each “?” ends a line: the head’s, the area size’s and the first slider’s', async () => {
+    localStorage.setItem('dmb.explanations', 'short');
+    native.nameAreaState.mockResolvedValue(open());
+    render(<NameAreaControl project={project({ height: 200 })} update={vi.fn()} disabled={false}/>);
+    fireEvent.click(await screen.findByText('Fine-tune the numbers'));
+    expect([...document.querySelectorAll('.studio-explain')].map(mark => mark.parentElement?.className)).toEqual(['ss-area-head', 'ss-area-line', 'ss-area-game-value ss-area-line']);
   });
 
   it('keeps the numbers in a fold closed at first, with the game’s value under each and ends as far as measured', async () => {
@@ -193,6 +202,62 @@ describe('name area', () => {
     render(<NameAreaControl project={project()} update={vi.fn()} disabled={false}/>);
     expect(await screen.findByText('No hero loads it.')).toBeInTheDocument();
     expect(screen.getAllByRole('radio').every(b => (b as HTMLButtonElement).disabled)).toBe(true);
+  });
+
+  // The hero's own area could not be read: the usual one stands in for it (its height is what this project saved).
+  const USUAL = { height: 160, width: 500, bottom: 0, left: 0, space: 600, read: false };
+  it.each([['its classes are not known', { classes: [], game: USUAL, reason: 'No hero loads it.' }], ['only its stylesheets were not read', { game: USUAL }]])('writes nothing while the hero’s area is not known: %s', async (_, more) => {
+    native.nameAreaState.mockResolvedValue(open(more));
+    const update = vi.fn();
+    render(<NameAreaControl project={project({ height: 160, width: 540 })} update={update} disabled={false}/>);
+    expect(await screen.findByText(AREA_UNREAD)).toBeInTheDocument();
+    const drawing = screen.getByRole('group', { name: 'Name area 540 × 160' });
+    expect(drawing).toHaveAttribute('tabindex', '-1');
+    expect(document.querySelectorAll('.ss-area-handle')).toHaveLength(0);
+    for (const button of [...screen.getAllByRole('radio'), screen.getByRole('button', { name: 'Game’s area' })]) { expect(button).toBeDisabled(); fireEvent.click(button); }
+    fireEvent.keyDown(drawing, { key: 'ArrowRight' });
+    fireEvent.pointerDown(document.querySelector('.ss-area-box')!, { clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(drawing.querySelector('svg')!, { clientX: 160, clientY: 60 });
+    const box = screen.getByRole('textbox', { name: 'Height value', hidden: true });
+    expect(box).toBeDisabled();
+    fireEvent.focus(box); fireEvent.change(box, { target: { value: '200' } }); fireEvent.keyDown(box, { key: 'Enter' });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('says why nothing can be changed over the drawing at the top of the page’s card', async () => {
+    native.nameAreaState.mockResolvedValue(open({ classes: [], game: USUAL, reason: 'No hero loads it.' }));
+    const view = document.createElement('div'); document.body.append(view);
+    render(<NameAreaControl project={project()} update={vi.fn()} disabled={false} view={view}/>);
+    const lines = [await screen.findByText('No hero loads it.'), screen.getByText(AREA_UNREAD)], drawing = screen.getByRole('group', { name: 'Name area 500 × 160' });
+    for (const line of lines) {
+      expect(view).toContainElement(line);
+      expect(line.compareDocumentPosition(drawing) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    cleanup(); view.remove();
+  });
+
+  it('keeps no refusal: the card asks again when it opens next, and while it is open when the hero’s assets were read again', async () => {
+    const mine = { ...GAME, height: 220 };
+    native.nameAreaState.mockResolvedValue(open({ classes: [], game: USUAL, reason: 'No hero loads it.' }));
+    const view = render(<NameAreaControl project={project()} update={vi.fn()} disabled={false}/>);
+    expect(await screen.findByText('No hero loads it.')).toBeInTheDocument();
+    view.unmount();
+    const second = render(<NameAreaControl project={project()} update={vi.fn()} disabled={false}/>);
+    expect(await screen.findByText('No hero loads it.')).toBeInTheDocument();
+    expect(native.nameAreaState).toHaveBeenCalledTimes(2);
+    native.nameAreaState.mockResolvedValue(open({ game: mine }));
+    act(() => askHeroAnswersAgain());
+    expect(await screen.findByRole('group', { name: 'Name area 500 × 220' })).toBeInTheDocument();
+    expect(screen.queryByText('No hero loads it.')).toBeNull();
+    expect(screen.queryByText(AREA_UNREAD)).toBeNull();
+    // A good answer is kept, until the assets are read again.
+    second.unmount();
+    render(<NameAreaControl project={project()} update={vi.fn()} disabled={false}/>);
+    expect(screen.getByRole('group', { name: 'Name area 500 × 220' })).toBeInTheDocument();
+    expect(native.nameAreaState).toHaveBeenCalledTimes(3);
+    native.nameAreaState.mockResolvedValue(open());
+    act(() => askHeroAnswersAgain());
+    expect(await screen.findByRole('group', { name: 'Name area 500 × 160' })).toBeInTheDocument();
   });
 
   it('keeps only the values that differ from the game’s, within the limits', () => {

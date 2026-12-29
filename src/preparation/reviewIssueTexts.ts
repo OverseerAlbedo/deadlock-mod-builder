@@ -46,6 +46,7 @@ export const REVIEW_ISSUE_TEXTS = [
   m("Model fitting: Put finger joints on the hero's must be enabled or disabled."),
   m('Model fitting: the own-arms choice must be on or off.'),
   m("Model fitting: Turn the feet toward the hero's must be enabled or disabled."),
+  m('Model fitting: Character size must be a whole number from 80 to 125 percent.'),
   m('Model fitting: choose a supported Feet on the floor option.'),
   m('Model fitting: choose a supported Leg joints option.'),
   m('Choose a supported Model fitting option in Fit & review.'),
@@ -68,6 +69,11 @@ export const REVIEW_ISSUE_TEXTS = [
   m('Choose which object in the source is the gun (Gun tab).'),
   m("The hero's original gun has not been measured. Inspect the source again."),
   m('Choose which object in the source is the gun.'),
+  // What stops a conversion whose check is of another model file or of other props.
+  m('The model file changed since the model was checked. On Prepare model, click Load and check only (under Model file & orientation), then click Prepare model.'),
+  m('The attached props changed since the model was checked. On Prepare model, click Load and check only (under Model file & orientation), then click Prepare model.'),
+  m('The gun file changed since the model was checked: {path}. On Prepare model, click Load and check only (under Model file & orientation), then prepare the model again.'),
+  m('The gun file is not where it was when the model was checked: {path}. Put it back, or choose it again. If you choose it again, click Load and check only on Prepare model (under Model file & orientation), then prepare the model again.'),
   m('The gun file changed since the model was checked. On Prepare model, click Load and check only (under Model file & orientation), then prepare the model again.'),
 ];
 /** Why a skeleton's body roles do not make a humanoid (`algorithms::identify`), after "{side} roles: ". */

@@ -17,8 +17,8 @@ You must choose one:
   set a smile or closed eyes. It starts from the base shape.
 
 The tab shows the choice: **Expression**, **Saved shape** or **Base shape**. It
-says **Needs your choice** until you pick one, and in Simple mode the page then
-opens on it. **Clear this choice** takes it back.
+says **Needs your choice** until you pick one, and the page then opens on it.
+**Clear this choice** takes it back.
 
 ## Choose an expression
 
@@ -29,7 +29,7 @@ in small letters beside it, a slider and a number.
   not know keeps the file's own name.
 - The keys are grouped as **Brows**, **Eyes**, **Mouth** and **Other**. For a
   model made with MMD Tools the groups are the panels saved in your file;
-  otherwise the app groups a key by its name. The chips above the list show one
+  otherwise the app groups a key by its name. The boxes above the list show one
   group, or **All**.
 - Search finds a key by either name.
 - **Changed only** shows the keys that are not at 0, with their count.

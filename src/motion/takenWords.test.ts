@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { MadeReport } from './makeTypes';
 import { TAKEN_ARM_BONES, type TakenReport } from './takenTypes';
+import { readFileSync } from 'node:fs';
+import { setLanguage } from '../i18n';
+import { MOTION_REASON_TEXTS } from './reasonTexts';
 import { chosenWords, heldPoseWords, takenLayout, takenLines } from './takenWords';
 
 const MADE = {
@@ -49,8 +52,12 @@ describe('What you get: a held menu pose', () => {
   });
 
   it('notes feet that end well above or below the hero’s own', () => {
-    expect(text(takenLines(report([], held(37.31)), 'Haze', true), 'held-feet')).toBe('The feet end 37 in above where Haze’s own pose has them: the pose may look seated or floating, because Other’s own menu scene has something to sit or stand on');
-    expect(text(takenLines(report([], held(-14.2)), 'Haze', true), 'held-feet')).toBe('The feet end 14 in below where Haze’s own pose has them: they may go through the floor');
+    expect(text(takenLines(report([], held(37.31)), 'Haze', true, undefined, undefined, true), 'held-feet')).toBe('The feet end 37 in above where Haze’s own pose has them: the pose may look seated or floating, because Other’s own menu scene has something to sit or stand on');
+    // An animation of the other hero that plays on no menu screen has no menu scene to blame; nor has the hero's own.
+    const plain = 'The feet end 37 in above where Haze’s own pose has them: the pose may look seated or floating';
+    expect(text(takenLines(report([], held(37.31)), 'Haze', true), 'held-feet')).toBe(plain);
+    expect(text(takenLines(report([], held(37.31)), 'Haze', true, 'Dash', undefined, true), 'held-feet')).toBe(plain);
+    expect(text(takenLines(report([], held(-14.2)), 'Haze', true), 'held-feet')).toBe('The feet end 14 in below where Haze’s own pose has them: the pose may look too low');
   });
 
   it('says how far a pose was turned to face the camera, or why it was not, and nothing for a pose that was not turned', () => {
@@ -59,6 +66,11 @@ describe('What you get: a held menu pose', () => {
     expect(text(turned({ turned_degrees: 0.2 }), 'held-turn')).toBeUndefined();
     expect(text(turned({ turned_degrees: 97.4 }), 'held-turn')).toBe('Turned 97° to the left to face the camera of the hero selection screen');
     expect(text(turned({ turned_degrees: -136.6 }), 'held-turn')).toBe('Turned 137° to the right to face the camera of the hero selection screen');
+    // The hero leans on that screen: one sentence for both, whichever way and however little it was turned.
+    const stood = (turned_degrees: number) => text(turned({ turned_degrees, stood_degrees: 32.5 }), 'held-turn');
+    expect(stood(51.2)).toBe('Stood upright, because Haze is placed leaning on the hero selection screen, and turned 51° to the left to face its camera');
+    expect(stood(-40)).toBe('Stood upright, because Haze is placed leaning on the hero selection screen, and turned 40° to the right to face its camera');
+    expect(stood(0.2)).toBe('Stood upright: Haze is placed leaning on the hero selection screen');
     expect(text(turned({ turn_skipped: 'No two shoulder bones (arm_upper_L and arm_upper_R)' }), 'held-turn')).toBe('Not turned to face the camera of the hero selection screen: No two shoulder bones (arm_upper_L and arm_upper_R)');
   });
 
@@ -66,6 +78,21 @@ describe('What you get: a held menu pose', () => {
     const lines = takenLines({ ...report([], { held_pose_skipped: 'No pelvis bone', floor_lift_inches: -2 }), floor_lift_inches: -2 }, 'Haze', true);
     expect(text(lines, 'held')).toBe('Put on the floor, not at Haze’s own height for this menu pose: No pelvis bone');
     expect(text(lines, 'lift')).toBe('Lowered by 2.0 in so the feet stand on the floor');
+  });
+
+  it('gives every reason of the engine in the interface language', async () => {
+    const engine = readFileSync('src-tauri/crates/deadlock-preparation/src/clip_author.rs', 'utf8');
+    const reasons = [...engine.matchAll(/^pub const HELD_\w+: &str = "(.*)";$/gm)].map(found => found[1]);
+    expect(reasons).toHaveLength(6);
+    expect(MOTION_REASON_TEXTS.heldPose).toEqual(reasons);
+    await setLanguage('zh-CN');
+    try {
+      for (const reason of reasons) for (const made of [{ held_pose_skipped: reason }, { held_pose: { ...held(0).held_pose, turn_skipped: reason } }]) {
+        const line = takenLines(report([], made), 'Haze', true).find(l => l.id === ('held_pose_skipped' in made ? 'held' : 'held-turn'))!.text;
+        // Only the hero's name and names of bones keep their letters.
+        expect(line.replace(/Haze|arm_upper_[LR]|_head|head/g, '')).not.toMatch(/[A-Za-z]/);
+      }
+    } finally { await setLanguage('en'); }
   });
 
   it('adds nothing for other clips', () => {
@@ -113,6 +140,20 @@ describe('What you get: the hero’s own animation as the source', () => {
     expect([chosenWords(null, 'Haze', true, 'once'), chosenWords(null, 'Haze', true, 'loop'), chosenWords(null, 'Haze', true, 'hold')])
       .toEqual(['The whole animation, then the last pose stays.', 'The whole animation, again and again.', 'One moment of the animation is held still.']);
     expect(heldPoseWords('Haze', 'Haze', 'Melee hit')).toBe('Haze’s menu pose is a single frame: the game holds it, so it shows the last pose of Haze’s own Melee hit. There is no timing to choose.');
+  });
+
+  it('says of a way that is not chosen what choosing it would do, whichever way the report is of', () => {
+    const planned = { clip: 0.5, start: 0 };
+    // The report of a held moment, of a part, and of the whole animation (its clip is as long as the animation).
+    for (const made of [{ clip_seconds: 0.5, plays_from: 1, plays_to: 1 }, { clip_seconds: 0.5, plays_from: 0.2, plays_to: 0.7 }, { clip_seconds: 2, plays_from: 0, plays_to: 2 }]) {
+      const read = own({ action_seconds: 2, stretch: 1, ...made });
+      expect(chosenWords(read, 'Haze', true, undefined, planned)).toBe('All 2.00 s in Haze’s 0.50 s: 4.0 times faster.');
+      expect(chosenWords(read, 'Haze', false, undefined, planned)).toBe('0.00 s to 0.50 s of its 2.00 s, at its own speed.');
+      expect(chosenWords(read, 'Haze', false, undefined, { clip: 0.5, start: 1.8 })).toBe('1.50 s to 2.00 s of its 2.00 s, at its own speed.');
+    }
+    expect(chosenWords(own({ action_seconds: 0.5 }), 'Haze', true, undefined, planned)).toBe('All 0.50 s in Haze’s 0.50 s, at its own speed.');
+    // An animation shorter than the game's clip has no part of that length.
+    expect(chosenWords(own({ action_seconds: 0.3 }), 'Haze', false, undefined, planned)).toBeNull();
   });
 
   it('lays "What you get" out as chips, notes and the bone counts behind one line', () => {

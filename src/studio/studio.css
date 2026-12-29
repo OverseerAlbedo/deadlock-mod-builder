@@ -29,7 +29,7 @@
 .studio-card { min-width: 0; padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-secondary); }
 .studio-card + .studio-card { margin-top: 12px; }
 .studio-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 30px; }
-.studio-card-head h3 { margin: 0; font-size: 15px; }
+.studio-card-head h3 { margin: 0; min-width: 0; font-size: 15px; overflow-wrap: anywhere; }
 .studio-card-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
 .studio-card-sub { margin: 3px 0 0; color: var(--secondary); font-size: 12.5px; }
 .studio-card h4 { margin: 14px 0 8px; font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--secondary); }
@@ -43,6 +43,8 @@
 .studio-view-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px; border-bottom: 1px solid var(--border-subtle); }
 .studio-view-slot { display: contents; }
 .studio-view-bar-end { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.studio-view-note { margin: 0; padding: 5px 12px; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.studio-view-note.attention { border-top: 1px solid rgba(var(--warn-rgb), .5); background: rgba(var(--warn-rgb), .1); color: var(--text); }
 .studio-view-stage { position: relative; min-width: 0; }
 .studio-view-foot { display: grid; gap: 4px; padding: 8px 12px; border-top: 1px solid var(--border-subtle); color: var(--secondary); font-size: 12.5px; }
 .studio-view-foot:not(:has(p, [role=status])) { display: none; }
@@ -114,3 +116,75 @@
 .studio-badge.ok { border-color: var(--ok-border); background: var(--ok-faint); color: var(--ok-text); }
 .studio-badge.attention { border-color: rgba(var(--warn-rgb), .5); background: rgba(var(--warn-rgb), .1); color: var(--warn-text); }
 .studio-badge.quiet { border-color: var(--border); background: transparent; color: var(--secondary); }
+/* The page head (StudioPageHead): step line, title with the hero chip, one sentence; the compact
+   card and the Explanations box on the right. */
+header.page-title.studio-head { align-items: flex-start; gap: 16px 24px; margin: 0 0 18px; }
+.studio-head-main { min-width: 0; }
+.studio-head-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; }
+header.page-title.studio-head h1 { font-size: 30px; letter-spacing: -.8px; }
+.studio-head .studio-head-step { margin-bottom: 9px; color: var(--secondary); letter-spacing: 1.7px; }
+header.page-title.studio-head .studio-head-main > p { margin-top: 8px; font-size: 14px; color: var(--secondary); max-width: 860px; }
+.studio-hero-chip { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid hsl(calc(var(--hue) + 41) 13% calc(var(--shade-flip) + var(--shade-sign) * 26%)); background: hsl(calc(var(--hue) + 32) 19% calc(var(--shade-flip) + var(--shade-sign) * 13%)); padding: 5px 11px; border-radius: 20px; color: hsl(calc(var(--hue) + 1) 30% calc(var(--shade-flip) + var(--shade-sign) * 79%)); font-size: 12px; font-weight: 500; letter-spacing: 0; }
+.studio-head-side { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: 10px; flex: 0 1 auto; min-width: 0; }
+/* The Explanations box keeps its own height beside a taller card, at the top of the side. */
+.studio-head-side > .studio-explanations { align-self: flex-start; align-content: start; }
+.studio-head-card { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; max-width: 420px; padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-secondary); font-size: 12.5px; color: var(--secondary); overflow-wrap: anywhere; }
+.studio-head-card strong { color: var(--text); font-size: 13px; }
+@media (max-width: 1100px) { header.page-title.studio-head h1 { font-size: 26px; } }
+@media (max-width: 780px) { header.page-title.studio-head { flex-wrap: wrap; } .studio-head-side { justify-content: flex-start; } }
+
+/* The bar at the foot of the page (StudioActionBar atFoot): in a window at least 1000 px tall it stays at the bottom
+   edge of the page's scroll area (past the scroller's bottom padding, as --workspace-pad-bottom says) while the page scrolls under it (its fill laid over the page's, so nothing shows
+   through, also on a theme backdrop), and comes to rest at the end of the page; in a lower window it scrolls with
+   the page. Above the page and its sticky views (z-index 1 and 2), below menus, pop-ups, the "?" box and dialogs. */
+.studio-action-bar.at-foot.at-foot { position: static; box-shadow: none; }
+@media (min-height: 1000px) {
+  .studio-action-bar.at-foot.at-foot { position: sticky; bottom: calc(-1 * var(--workspace-pad-bottom, 0px)); z-index: 3; background: linear-gradient(var(--surface-secondary), var(--surface-secondary)), var(--surface); box-shadow: 0 -8px 18px rgb(0 0 0 / .22); }
+}
+
+/* The reading grammar (StudioGrammar.tsx). A CHOICE is a choice card (StudioOptionCards); an ACTION
+   a boxed button; a VALUE a flat chip that cannot be clicked; an EXPLANATION quieter and smaller; a
+   NOTE has an info mark and always shows; a WARNING keeps its colour with a left bar, never folded;
+   a STEP header has a number (or none), a title and the current value at its right edge. */
+.studio-action-box, .studio-action-box.studio-action-box.studio-action-box { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 32px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600; white-space: normal; }
+.studio-action-box:hover:not(:disabled), .studio-action-box.studio-action-box.studio-action-box:hover:not(:disabled) { border-color: var(--accent-soft-border); background: var(--hover); color: var(--text); }
+.studio-value { display: inline-flex; align-items: center; gap: 5px; min-height: 22px; max-width: 100%; padding: 1px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-secondary); color: var(--text); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default; user-select: text; }
+.studio-value.ok { border-color: var(--ok-border); background: var(--ok-faint); color: var(--ok-text); }
+.studio-value.changed { border-color: var(--accent-soft-border); background: var(--accent-soft); color: var(--accent-strong); }
+.studio-value.attention { border-color: rgba(var(--warn-rgb), .5); background: rgba(var(--warn-rgb), .1); color: var(--warn-text); }
+.studio-explanation { margin: 4px 0 0; color: var(--secondary); font-size: 12px; font-weight: 400; line-height: 1.5; max-width: none; }
+.studio-note-line { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0 0; color: var(--text); font-size: 12.5px; line-height: 1.5; }
+.studio-note-mark { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; margin-top: 2px; border: 1.3px solid var(--secondary); border-radius: 50%; color: var(--secondary); font-size: 10px; font-weight: 700; font-style: normal; line-height: 1; }
+.studio-warning { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0 0; padding: 8px 12px; border: 1px solid rgba(var(--warn-rgb), .45); border-left: 3px solid var(--warn-text); border-radius: 8px; background: rgba(var(--warn-rgb), .08); color: var(--warn-text); font-size: 12.5px; line-height: 1.5; }
+.studio-warning-mark { flex: none; font-weight: 800; }
+.studio-step { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 14px 0 8px; }
+.studio-step:first-child { margin-top: 0; }
+.studio-step-number { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--accent-soft-border); border-radius: 50%; background: var(--accent-soft); color: var(--accent-strong); font-size: 11.5px; font-weight: 700; }
+.studio-step .studio-step-title { min-width: 0; margin: 0; font-size: 14px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text); overflow-wrap: anywhere; }
+.studio-step-value { margin-left: auto; }
+/* Head options: a card past 420 px (cardWide); the card and the Explanations box kept on one line
+   beside the title (sideTogether) until the window is narrow. */
+.studio-head-card.wide.wide { max-width: none; }
+header.page-title.studio-head.side-together { flex-wrap: nowrap; }
+/* The side gives way first (the card shrinks, the Explanations box keeps its size); the title keeps room for its words. */
+header.page-title.studio-head.side-together .studio-head-main { flex: 1 1 320px; min-width: min(300px, 32%); }
+header.page-title.studio-head.side-together .studio-head-side { flex: 0 1 auto; flex-wrap: nowrap; }
+header.page-title.studio-head.side-together .studio-head-side > .studio-head-card { flex: 0 1 auto; min-width: 0; }
+header.page-title.studio-head.side-together .studio-head-side > :not(.studio-head-card) { flex: none; }
+/* At 1000 px and below the head is a column on a studio page and a wrapping row elsewhere: no flex basis (it would act
+   as a height in the column) and the side may wrap and shrink (else it runs off the right edge in the row). */
+@media (max-width: 1000px) { header.page-title.studio-head.side-together { flex-wrap: wrap; } header.page-title.studio-head.side-together .studio-head-main, header.page-title.studio-head.side-together .studio-head-side { flex: 0 1 auto; } header.page-title.studio-head.side-together .studio-head-main { min-width: 0; } header.page-title.studio-head.side-together .studio-head-side { flex-wrap: wrap; } }
+/* A small value chip (StudioValue size="small"). */
+.studio-value.studio-value.small { min-height: 18px; padding: 0 6px; border-radius: 5px; font-size: 11px; }
+/* The view's foot shown also with only controls in it (StudioView footShown). */
+.studio-view-foot.shown.shown { display: grid; }
+/* A bar without its state mark (StudioActionBar mark={false}) needs nothing more. */
+
+/* Small switch: `.motion-switch.small` gives a 28 x 16 track (the switch itself is in workspace.css, which comes later
+   in the built styles, so these rules double their classes). */
+.motion-switch.small.small { gap: 8px; min-height: 20px; }
+.motion-switch.small.small input[type=checkbox] { width: 28px; height: 16px; margin: -8px 0 0; }
+.motion-switch.small.small .motion-switch-track { width: 28px; height: 16px; border-radius: 8px; }
+.motion-switch.small.small .motion-switch-track::after { top: 2px; left: 2px; width: 10px; height: 10px; }
+.motion-switch.small.small input:checked + .motion-switch-track::after { transform: translateX(12px); }
+.motion-switch.small.small input:focus-visible + .motion-switch-track { outline-offset: 2px; }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PreparationPage } from './PreparationPage';
 import { roleLabel } from './mapping';
@@ -40,7 +40,7 @@ beforeEach(()=>{vi.clearAllMocks();probe.mounts=0;probe.unmounts=0;native.prepar
 
 describe('Labels on the character and the lit bone',()=>{
   it('labels the chosen region’s joints on Body roles; a click selects the joint and lights what its bone moves',async()=>{
-    render(<Harness/>);await load();
+    render(<Harness/>);await load();fireEvent.click(screen.getByRole('tab',{name:/Body roles/}));
     // All joints: every role with a bone in the model, the first (Pelvis) selected and lit.
     expect(labels()).toHaveLength(17);
     expect(lit()).toBe(`${roles.pelvis} as ${roleLabel('pelvis')}`);
@@ -89,6 +89,7 @@ describe('Labels on the character and the lit bone',()=>{
   });
 });
 
+describe('The 3D view switch on Prepare model',()=>{it('keeps the loaded Joint check view after showing Your model',async()=>{render(<Harness/>);await load();if(screen.queryByRole('button',{name:'Load model for mapping review'}))fireEvent.click(screen.getByRole('button',{name:'Load model for mapping review'}));await screen.findByTestId('joint-view');fireEvent.click(screen.getByRole('button',{name:'Your model'}));fireEvent.click(screen.getByRole('button',{name:'Joint check'}));expect(screen.queryByRole('button',{name:'Load model for mapping review'})).toBeNull();expect(await screen.findByTestId('joint-view')).toBeTruthy();});});
 describe('Gun tab on Prepare model',()=>{
   it('keeps each gun panel’s hold choice checked when two panels are in one document',async()=>{
     // Prepare model stays mounted (hidden) while Appearance & weapons shows its own gun panel.
@@ -116,6 +117,24 @@ describe('Gun tab on Prepare model',()=>{
     fireEvent.click(screen.getByRole('tab',{name:/Body roles/}));
     expect(screen.getByTestId('joint-view')).toBeVisible();
     expect(probe.mounts).toBe(1);expect(probe.unmounts).toBe(0);expect(native.previewSource).toHaveBeenCalledOnce();
+  });
+});
+
+describe('What the character holds, while another gun file is read',()=>{
+  it('is chosen by no card until the check has proposed it',async()=>{
+    native.preparationInspect.mockResolvedValue(withGun);
+    render(<Harness/>);await load();
+    fireEvent.click(screen.getByRole('tab',{name:/Gun/}));
+    const chosen=()=>within(screen.getByRole('group',{name:'What should your character hold?'})).getAllByRole<HTMLInputElement>('radio').filter(card=>card.checked).map(card=>card.value);
+    expect(chosen()).toEqual(['replace']);
+    let end:(value:unknown)=>void=()=>undefined;
+    native.preparationInspect.mockImplementation(()=>new Promise(resolve=>{end=resolve;}));
+    const field=screen.getByLabelText('Gun from another file (optional)');
+    fireEvent.change(field,{target:{value:'C:\\guns\\pair.blend'}});fireEvent.blur(field);
+    await vi.waitFor(()=>expect(native.preparationInspect).toHaveBeenCalledTimes(2));
+    expect(chosen()).toEqual([]);
+    await act(async()=>end({...withGun,analysis:{...withGun.analysis,weapon_file:{selection:{source:'C:\\guns\\pair.blend'}}}}));
+    await vi.waitFor(()=>expect(chosen()).toEqual(['replace']));
   });
 });
 

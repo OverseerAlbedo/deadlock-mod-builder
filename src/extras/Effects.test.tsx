@@ -2,11 +2,12 @@ import { useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "../models";
+import { ARCHIVE, archiveUnread, expectBeside, FAILURES } from "../components/archiveUnread";
 import type { ComponentCatalog } from "../components/AssetCatalog";
 import { ExtrasWorkspace } from "./ExtrasPage";
 import { clearExtraMediaCache } from "./media";
 import { forgetTrees } from "./effectTreesLoad";
-import { EFFECTS_NOT_LOADED } from "./effectTypes";
+import { EFFECTS_NOT_LOADED, EFFECTS_UNREAD } from "./effectTypes";
 import { effectBadge, effectUsersAreHeroes } from "./Effects";
 import { BOMB, CORE, DEBRIS, OLD_LEAP, RED, SMOKE, TRACER, effectTrees, effectTreesWithOtherFiles, previewAll } from "./effectFixtures";
 import reference from "../../src-tauri/crates/deadlock-project/tests/fixtures/reference.json";
@@ -115,7 +116,7 @@ describe("Extras → Effects", () => {
     expect(native.effectPreview).toHaveBeenCalledWith(expect.anything(), BOMB, {}, { color: [125, 77, 255], main: null }, null);
     expect(screen.getByText("1 changed")).toBeVisible();
     expect(screen.getByText("1 change")).toBeVisible();
-    expect(screen.getByRole("tab", { name: /Effects/ }).querySelector("i")).not.toBeNull();
+    expect(screen.getByRole("tab", { name: /Effects/ }).querySelector(".studio-place-value[title='Contains replacements']")).not.toBeNull();
     expect(within(screen.getByRole("listbox", { name: "Effects" })).getByRole("option", { name: /Explode/ })).toHaveTextContent("Changed");
     await waitFor(() => expect(screen.getAllByRole("img", { name: /^Yours: #7D4DFF/ }).length).toBeGreaterThan(0));
   });
@@ -179,6 +180,21 @@ describe("Extras → Effects", () => {
     expect(saved().customization.effect_edits).toEqual([{ target: BOMB, edit: { size: 1.5 } }]);
   });
 
+  it("Cancel and Escape close the reset's confirmation and give the focus back to its button", async () => {
+    await openEffects({ ...initial, customization: { ...initial.customization, effect_edits: [{ target: BOMB, edit: { hue: 20 } }] } } as Project);
+    const button = screen.getByRole("button", { name: "Reset all…" });
+    fireEvent.click(button);
+    expect(screen.getByRole("dialog", { name: "Reset all effects" })).toHaveTextContent("Remove your changes from the one effect you changed? It keeps the game's colors and sizes.");
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Reset all effects" })).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Reset all effects" })).toBeNull();
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(within(screen.getByRole("dialog", { name: "Reset all effects" })).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Reset all effects" })).toBeNull();
+    expect(button).toHaveFocus();
+    expect(saved().customization.effect_edits).toHaveLength(1);
+  });
   it("includes, pauses, resets one effect and resets all after a confirmation", async () => {
     const start = { ...initial, customization: { ...initial.customization, effect_edits: [{ target: BOMB, edit: { hue: 20 } }, { target: TRACER, edit: { glow: 2 } }] } } as Project;
     await openEffects(start);
@@ -239,6 +255,82 @@ describe("Extras → Effects", () => {
     expect(native.discoverExtras).toHaveBeenCalledTimes(1);
     expect(native.effectTrees.mock.invocationCallOrder[0]).toBeLessThan(native.discoverExtras.mock.invocationCallOrder[0]);
     expect(native.discoverExtras.mock.invocationCallOrder[0]).toBeLessThan(native.effectTrees.mock.invocationCallOrder[1]);
+  });
+
+  it("Try again reads the hero's assets anew: the ones read while the game's files changed answer with an empty list", async () => {
+    const none = { ...effectTrees, trees: [], groups: [], warnings: [] }, missing = { message: "A file of the game archive is missing." };
+    // The files are back for the third discovery only; what the backend holds until then has no effects.
+    let read = 0;
+    native.discoverExtras.mockImplementation(async () => { read++; return catalog; });
+    native.effectTrees.mockImplementation(async () => { if (!read) throw missing; return read < 3 ? none : effectTrees; });
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("tab", { name: /Effects/ }));
+    const list = within(screen.getByRole("region", { name: "Effects" })), says = "The effects could not be read. The game's files may have been changing, for example during an update. Read them again when the update is done.";
+    expect(await screen.findByRole("alert")).toHaveTextContent(says);
+    expect(screen.queryByText("No effects found")).toBeNull();
+    expect(screen.queryByText(/0 effects from your game/)).toBeNull();
+    fireEvent.click(list.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(read).toBe(2));
+    expect(await screen.findByRole("alert")).toHaveTextContent(says);
+    fireEvent.click(list.getByRole("button", { name: "Try again" }));
+    await screen.findByRole("option", { name: /Explode/ });
+    expect(read).toBe(3);
+  });
+
+  it("a game file missing or held says once that the game may be updating, with Try again and Reload assets", async () => {
+    const help = { cause: "One of the game's files is missing, or another program has it open. Both happen while Steam updates the game.", steps: ["Wait until Steam has finished updating the game.", "Then do the same again. For a list in Extras, click Reload assets.", "If it still happens, let Steam verify the game files."], action: null };
+    const discover = vi.fn(async () => undefined), list = () => within(screen.getByRole("region", { name: "Effects" }));
+    for (const error of [{ kind: "validation", message: EFFECTS_UNREAD, details: "C:\\game\\pak01_010.vpk: os error 2", help }, { kind: "validation", message: EFFECTS_UNREAD, details: "The hero's effect files could not be listed." }]) {
+      native.effectTrees.mockRejectedValue(error);
+      const view = render(<ExtrasWorkspace project={initial} update={vi.fn()} disabled={false} catalog={catalog} fail={vi.fn()} discover={discover} canDiscover />);
+      fireEvent.click(screen.getByRole("tab", { name: /Effects/ }));
+      const alert = await screen.findByRole("alert");
+      expect(alert.querySelector(".effects-error-line")).toHaveTextContent(`The effects could not be read. ${EFFECTS_UNREAD}.`);
+      expect(alert).not.toHaveTextContent("pak01_010");
+      expect(screen.queryByText(/may have been changing/)).toBeNull();
+      expect(screen.queryByText("No effects found")).toBeNull();
+      expect(list().getByRole("button", { name: "Try again" })).toBeEnabled();
+      expect(list().getByRole("button", { name: "Reload assets" })).toBeEnabled();
+      view.unmount(); forgetTrees();
+    }
+    // An answer without effects, though the hero has effect files: the page's own sentence alone.
+    native.effectTrees.mockResolvedValue({ ...effectTrees, trees: [], groups: [], warnings: [] });
+    render(<ExtrasWorkspace project={initial} update={vi.fn()} disabled={false} catalog={catalog} fail={vi.fn()} discover={discover} canDiscover />);
+    fireEvent.click(screen.getByRole("tab", { name: /Effects/ }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The game's files may have been changing");
+    expect(alert).not.toHaveTextContent(EFFECTS_UNREAD);
+  });
+
+  it("Try again after a refusal discovers first, and an opening after the answer does not", async () => {
+    native.effectTrees.mockRejectedValueOnce({ message: "missing" }).mockRejectedValueOnce({ message: "missing" });
+    const view = render(<Harness />);
+    fireEvent.click(screen.getByRole("tab", { name: /Effects/ }));
+    await screen.findByRole("alert");
+    fireEvent.click(within(screen.getByRole("region", { name: "Effects" })).getByRole("button", { name: "Try again" }));
+    await screen.findByRole("option", { name: /Explode/ });
+    expect(native.discoverExtras).toHaveBeenCalledTimes(2);
+    expect(native.effectTrees).toHaveBeenCalledTimes(3);
+    view.unmount();
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("tab", { name: /Effects/ }));
+    await waitFor(() => expect(native.effectTrees).toHaveBeenCalledTimes(4));
+    expect(native.discoverExtras).toHaveBeenCalledTimes(2);
+  });
+
+  it("says No effects found only of a hero without effect files; where they could not be listed, Reload assets reads them", async () => {
+    native.effectTrees.mockResolvedValue({ ...effectTrees, trees: [], groups: [], warnings: [] });
+    const discover = vi.fn(async () => undefined), page = (warnings: string[]) => <ExtrasWorkspace project={initial} update={vi.fn()} disabled={false} catalog={{ ...catalog, effects: [], warnings }} fail={vi.fn()} discover={discover} />;
+    const view = render(page([]));
+    fireEvent.click(screen.getByRole("tab", { name: /Effects/ }));
+    expect(await screen.findByText("No effects found")).toBeVisible();
+    expect(screen.queryByText("The effects could not be read.")).toBeNull();
+    view.rerender(page(["effects discovery: the archive part is missing"]));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The effects could not be read.");
+    expect(screen.queryByText("No effects found")).toBeNull();
+    fireEvent.click(within(screen.getByRole("region", { name: "Effects" })).getByRole("button", { name: "Reload assets" }));
+    await waitFor(() => expect(discover).toHaveBeenCalled());
   });
 
   it("does not discover again when the trees' load was cancelled or the backend was busy", async () => {
@@ -390,6 +482,21 @@ describe("Extras → Effects", () => {
     expect(screen.getByText("An effect can have more than one tag, so these numbers can add up to more than the list holds.")).toBeVisible();
   });
 
+  it("Short: each ? ends a line: the empty view's title, the list's title and the last tag", async () => {
+    localStorage.setItem("dmb.explanations", "short");
+    try {
+      native.effectTrees.mockReturnValueOnce(new Promise(() => {}));
+      const view = render(<Harness />);
+      fireEvent.click(screen.getByRole("tab", { name: /Effects/ }));
+      expect(screen.getByRole("button", { name: "Selected effect" }).closest(".effects-stage-title")).toHaveTextContent("The effect's parts appear here");
+      view.unmount();
+      forgetTrees();
+      await openEffects();
+      expect(screen.getByRole("button", { name: "Effects" }).closest(".color-list-title")).toHaveTextContent("Effects");
+      expect(screen.getByRole("button", { name: "Show only" }).previousElementSibling ?? screen.getByRole("button", { name: "Show only" }).closest(".effects-tag-last")).toHaveTextContent("Hero");
+    } finally { localStorage.setItem("dmb.explanations", "full"); }
+  });
+
   it("filters by tag, search and Changed", async () => {
     const start = { ...initial, customization: { ...initial.customization, effect_edits: [{ target: TRACER, edit: { glow: 2 } }] } } as Project;
     await openEffects(start);
@@ -505,4 +612,20 @@ describe("Extras → Effects: the color square, as on the Colors page", () => {
     fireEvent.keyDown(squareOf("Replacement color"), { key: "Home" });
     await waitFor(() => expect(saved().customization.effect_edits).toEqual([{ target: BOMB, edit: { colors: [{ from: RED, to: [200, 200, 200] }] } }]));
   });
+});
+
+it.each(FAILURES)("the effects' list and the preview that failed offer Settings beside Try again where the help %s", async (_, page, there) => {
+  const openSetup = vi.fn(), start = { ...initial, customization: { ...initial.customization, effect_edits: [{ target: BOMB, edit: { hue: 20 } }] } } as Project;
+  native.effectTrees.mockRejectedValue(archiveUnread(page));
+  native.effectPreview.mockRejectedValue(archiveUnread(page));
+  render(<ExtrasWorkspace project={start} update={vi.fn()} disabled={false} catalog={catalog} fail={vi.fn()} discover={async () => undefined} openSetup={openSetup} />);
+  fireEvent.click(screen.getByRole("tab", { name: /Effects/ }));
+  const press = (button: HTMLElement | null) => { openSetup.mockClear(); if (button) { fireEvent.click(button); expect(openSetup).toHaveBeenCalledTimes(1); } };
+  await screen.findByRole("alert");
+  const list = screen.getByRole("region", { name: "Effects" });
+  expect(list).toHaveTextContent(ARCHIVE);
+  press(expectBeside(list, there));
+  native.effectTrees.mockResolvedValue(effectTrees);
+  fireEvent.click(within(list).getByRole("button", { name: "Try again" }));
+  press(expectBeside(await screen.findByText(/The preview could not be made/), there));
 });

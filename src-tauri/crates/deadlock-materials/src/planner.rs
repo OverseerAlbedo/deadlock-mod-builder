@@ -556,7 +556,7 @@ pub fn generate_with(
             let source = PathBuf::from(value);
             deadlock_vpk::check_unlinked_path(&source, false)?;
             if !source.is_file() {
-                return Err(invalid(format!("Texture not found: {}", source.display())));
+                return Err(invalid(format!("Texture not found: {}", deadlock_core::safety::plain_path(&source).display())));
             }
             let resolved = deadlock_project::asset_paths::resolve(&source)?;
             let digest = match digests.get(&resolved) {

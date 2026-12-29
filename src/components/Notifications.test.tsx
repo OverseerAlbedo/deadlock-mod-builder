@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addEvent, alreadyListed, builtText, eventItems, IGNORED_NOTIFICATIONS, MAX_EVENTS, Notifications, readIgnored, shortTime, topTitle, writeIgnored, type AppEvent, type NotificationItem } from './Notifications';
@@ -28,6 +29,11 @@ describe('Notifications list', () => {
     expect(summary.textContent).toBe('✕1 error, 1 warning, 2 successes');
     expect(rows[1].textContent).toMatch(/Build failed\d\d:\d\d$/);
   });
+  it('cuts a long title after two lines only while the row is closed', () => {
+    const css = readFileSync('src/styles.css', 'utf8');
+    expect(css).toMatch(/^\.notice-title \{[^}]*display: -webkit-box;[^}]*line-clamp: 2;/m);
+    expect(css).toMatch(/^\.notice-toggle\[aria-expanded=true\] \.notice-title \{ display: block; \}$/m);
+  });
   it('is collapsed by default and opens only the clicked item', () => {
     render(<Notifications items={[warning, ...eventItems([completed('a')], none)]} clear={() => undefined}/>);
     expect(screen.queryByText('Steps')).toBeNull();
@@ -51,7 +57,7 @@ describe('Notifications list', () => {
     expect(screen.queryByText('line 7: unknown material')).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Open Settings'}));
     fireEvent.click(screen.getByRole('button', {name: 'Show full details'}));
-    expect(go).toHaveBeenCalledWith('settings');
+    expect(go).toHaveBeenCalledWith('settings', expect.any(String), undefined);
     expect(showDetails).toHaveBeenCalledWith(events[0]);
   });
   it('opens and scrolls to a focused item', () => {

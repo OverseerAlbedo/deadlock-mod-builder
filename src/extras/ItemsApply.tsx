@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { ItemsProjectState, Project } from '../models';
 import { m, t, tp, useLanguage, useT } from '../i18n';
+import { Explain } from '../studio/Explanations';
 
 /** An Apply bar's status before its explaining sentence: in Chinese it ends with "。" and no space follows it. */
 export function statusSentence(status: string, zh: boolean): string {
@@ -16,6 +17,7 @@ import { shownItem } from '../i18n/gameNames';
 import { nameList } from '../build/words';
 import { itemsFileOn } from '../build/itemsFileSwitch';
 import { ItemsLine, itemsOutOfLine, itemsWrite, useItemsFile } from '../build/itemsFileCheck';
+import { isRefusal } from '../build/writeFailure';
 import type { ItemCatalog } from './itemCatalog';
 import { savedItemNames } from './itemNames';
 
@@ -77,7 +79,7 @@ export function ItemsApplyBar({ project, disabled, catalog, state, refresh, wait
   waiting?: string;
 }) {
   useT();
-  const { working, check } = useItemsFile();
+  const { working, check, line } = useItemsFile();
   const zh = useLanguage() === 'zh-CN';
   // From the click until the new state is in: the old count would read as if nothing happened.
   const [settling, setSettling] = useState(false);
@@ -95,13 +97,14 @@ export function ItemsApplyBar({ project, disabled, catalog, state, refresh, wait
   // With a change taken back, or the file missing, changed or out of date (its notice says so), "every change is
   // applied" would contradict the line under it.
   const status = busy ? t('Applying…') : state === null ? '' : pending > 0 ? tp(pending, { one: '{count} change not applied yet', other: '{count} changes not applied yet' })
-    : taken.length > 0 || itemsOutOfLine(check) ? '' : rows > 0 ? t('Every item change of this project is applied.') : t('This project changes no item.');
+    // Nor while the file could not be checked, or was not written just now.
+    : taken.length > 0 || itemsOutOfLine(check) || check?.state === 'unknown' || isRefusal(line) ? '' : rows > 0 ? t('Every item change of this project is applied.') : t('This project changes no item.');
   return <div className="items-apply-bar" role="group" aria-label={t('Apply item changes')}>
     <div className="items-apply-row">
       <button type="button" className="primary" disabled={disabled || busy || rows === 0} onClick={() => void apply()}>{busy ? t('Applying…') : t('Apply item changes')}</button>
       <p>
         <strong role="status">{statusSentence(status, zh)}</strong>{zh || !status ? '' : ' '}
-        {t('Writes the app’s items file again from the item changes of all your projects. No hero mod is built again.')}
+        <Explain>{t('Writes the app’s items file again from the item changes of all your projects. No hero mod is built again.')}</Explain>
       </p>
       {disabled && !busy && waiting && <small className="items-apply-wait" role="status">{waiting}</small>}
     </div>

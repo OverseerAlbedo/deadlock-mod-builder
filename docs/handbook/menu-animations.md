@@ -1,16 +1,17 @@
 # Select screen: Menu animations
 
 On the hero select screen and in the shop during a match, the hero stands in a
-scene and moves or holds a pose. The card **Menu animations** (part 1 of the
+scene and moves or holds a pose. The box **Menu animations** (part 1 of the
 [Select screen](select-screen.md) page) replaces that animation.
 
-![The Menu animations card with the clip player and the clip card](../images/handbook-menu-animations.png)
-*Menu animations: the menu screens on the left, the player in the middle and the clip card below.*
+![Menu animations with the clip player, the list and the clip card](../images/handbook-menu-animations.png)
+*Menu animations: the player on the left, the list of menu screens in the middle and the clip card on the right.*
 
 ## How it works today
 
-1. Open **Select screen**. The card lists the hero's menu animations, for
-   example "Menu screen: hero select". Held poses are listed first.
+1. Open **Select screen** and click the box **Menu animations**. It lists the
+   hero's menu animations, for example "Menu screen: hero select". Held poses
+   are listed first.
 2. Click one. The player shows it on your character, and the clip card shows
    how to replace it.
 3. Choose how the replacement is made:
@@ -28,8 +29,8 @@ The clip card works exactly as on the [Motion](motion.md) page. That page
 explains each way in detail.
 
 Each row shows what it holds now ("The game's own pose", "Made from your
-animation", "Your clip file"), and a badge when it is replaced, off or does not
-fit.
+animation", "Your clip file"), and a badge when it is replaced, off, does not
+fit, has to be made again or its file is not found.
 
 ## Game view
 
@@ -45,7 +46,7 @@ The view cannot be turned in **Game view**. The game also sways its camera a
 little with the mouse, and a screen of another shape shows more or less at the
 sides. The shop has another camera, so the choice
 is offered for the hero selection screen only. For a hero whose camera is not
-found in the game's files, **Game view** is greyed.
+found in the game's files, **Game view** is grayed.
 
 ## How it plays
 
@@ -74,7 +75,9 @@ pick the game's own animation goes on afterwards.
 A game animation held, played once or looped while the hero is hovered also has
 **Turn**: **As the animation is made**, or **Towards the camera**, which turns
 the pose so its chest faces the camera of the hero selection screen. **What you
-get** says by how much the pose was turned.
+get** says by how much the pose was turned. The game places some heroes leaning
+on that screen: there **Towards the camera** also stands the pose upright, and a
+pose left as the animation is made leans as the hero does.
 
 Your own animation on a pose the hero holds while hovered has **Height of your
 pose**: **Head where the hero's is** (the default, where the screen's camera
@@ -82,7 +85,7 @@ looks) or **Feet where the hero's are**, then **Higher or lower** (up to 48 in
 either way). Some heroes stand on something in their menu scene: choose the
 feet, or move the pose, when yours floats or sinks. With **Only the bones my
 animation moves** and an animation that does not move the hips, the body stays
-where the hero's is: these rows are greyed and say why.
+where the hero's is: these rows are grayed and say why.
 
 ## Good to know
 

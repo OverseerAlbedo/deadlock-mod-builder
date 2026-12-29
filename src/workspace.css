@@ -44,6 +44,7 @@
 .studio-workspace .disclosure { background: var(--surface-secondary); border: 1px solid var(--studio-border); border-radius: 10px; margin: 12px 0; overflow: clip; }
 .studio-workspace .disclosure > summary { padding: 17px 20px; font-size: 14px; min-height: 56px; line-height: 1.5; }
 .studio-workspace .disclosure > summary small { font-size: 12.5px; color: var(--secondary); margin-top: 5px; }
+.studio-workspace .disclosure > summary small.attention { color: var(--warn-text); font-weight: 600; }
 .studio-workspace .disclosure > summary:hover { background: hsl(calc(var(--hue) + 38) 22% calc(var(--shade-flip) + var(--shade-sign) * 15%)); }
 .studio-workspace .disclosure[open] > summary { border-bottom-color: hsl(calc(var(--hue) + 46) 17% calc(var(--shade-flip) + var(--shade-sign) * 25%)); }
 .studio-workspace .disclosure-content { padding: 22px; }
@@ -293,7 +294,6 @@
   .motion-studio .motion-studio-preview { position: static; }
   .studio-workspace .motion-studio .character-preview .viewport { height: clamp(360px, 50dvh, 560px); }
   .motion-studio .movement-canvas { height: clamp(400px, 56dvh, 620px); }
-  .studio-workspace .physics-studio > .studio-action-bar { position: static; box-shadow: none; }
 }
 /* The panels: the mode cards, the status cards and the notes. */
 .studio-workspace .physics-studio .mode-options { margin-top: 12px; grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -309,9 +309,6 @@
 .physics-studio .included-cloth-summary { margin: 0 0 12px; }
 .physics-studio .finetune-card { padding-top: 12px; }
 /* The action bar stays in reach at the bottom of the window while the page scrolls. */
-.physics-studio > .studio-action-bar { position: sticky; bottom: 0; z-index: 3; box-shadow: 0 -8px 18px rgb(0 0 0 / .25); }
-/* On short windows (the default 820px height) a sticky bar would cover the sliders: let it end the page instead. */
-@media (max-height: 900px) { .physics-studio > .studio-action-bar { position: static; box-shadow: none; } }
 
 /* The motion tools in the top bar: the preset, saved presets, how many sliders changed, Reset all. */
 .motion-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }

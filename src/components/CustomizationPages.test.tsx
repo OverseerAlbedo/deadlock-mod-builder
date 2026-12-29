@@ -38,3 +38,54 @@ describe('Preserve original physics with kept moving parts',()=>{
     expect(screen.queryByText(/that will not move/)).toBeNull();
   });
 });
+describe('The Default tag on the Physics mode tab',()=>{
+  const project=(preparation_options:object,customization:object={enabled:true})=>({...structuredClone(reference.cases[1].expected),preparation_options,customization} as unknown as Project);
+  const tagged=()=>[...document.querySelectorAll('.studio-option-title')].filter(item=>item.querySelector('small')?.textContent==='Default').map(item=>item.firstChild?.textContent);
+  const kept={preserve_physics_bones:true,physics_roots:['hair_a','tail_1'],automatic_secondary_motion:true};
+  it('sits on Automatic secondary motion when the model keeps moving parts that Prepare model adds motion to',()=>{
+    render(<PhysicsPage project={project(kept)} update={vi.fn()} disabled={false} fail={vi.fn()} summary={null}/>);
+    expect(tagged()).toEqual(['Automatic secondary motion']);
+    // The order of the three choices stays.
+    expect([...document.querySelectorAll('.studio-option-title')].map(item=>item.firstChild?.textContent)).toEqual(['Preserve original physics','Replacement cloth setup','Automatic secondary motion']);
+  });
+  it('sits on Preserve original physics without kept moving parts, without their motion, or with the hero’s own model',()=>{
+    for(const options of [{},{preserve_physics_bones:false,physics_roots:['hair_a'],automatic_secondary_motion:true},{...kept,physics_roots:[]},{...kept,automatic_secondary_motion:false}]){
+      const {unmount}=render(<PhysicsPage project={project(options)} update={vi.fn()} disabled={false} fail={vi.fn()} summary={null}/>);
+      expect(tagged()).toEqual(['Preserve original physics']);
+      unmount();
+    }
+    render(<PhysicsPage project={project(kept,{enabled:true,model_enabled:false})} update={vi.fn()} disabled={false} fail={vi.fn()} summary={null}/>);
+    expect(tagged()).toEqual(['Preserve original physics']);
+  });
+  it('only tags: a project with nothing saved stays in Preserve and the page writes nothing',()=>{
+    const update=vi.fn();
+    render(<PhysicsPage project={project(kept,{})} update={update} disabled={false} fail={vi.fn()} summary={null}/>);
+    expect(tagged()).toEqual(['Automatic secondary motion']);
+    expect(screen.getByRole('radio',{name:/^Preserve original physics/})).toBeChecked();
+    expect(update).not.toHaveBeenCalled();
+  });
+});
+describe('The Physics mode cards',()=>{
+  // The highlighted card and the checked radio both come from the one mode the project holds, also while Analyze runs.
+  const project=(customization:object)=>({...structuredClone(reference.cases[1].expected),preparation_options:{preserve_physics_bones:true,physics_roots:['hair_a']},customization} as unknown as Project);
+  const same=()=>{
+    const cards=[...document.querySelectorAll('[role=radiogroup][aria-label="Physics mode"] .studio-option')];
+    const selected=cards.filter(card=>card.classList.contains('selected')),checked=cards.filter(card=>card.querySelector<HTMLInputElement>('input[type=radio]')!.checked);
+    expect(selected).toHaveLength(1);
+    expect(checked).toEqual(selected);
+    return selected[0].querySelector('.studio-option-title strong')!.textContent;
+  };
+  it('keeps the checked radio on the highlighted card after choosing Automatic and analyzing again',()=>{
+    const update=vi.fn();
+    const props={update,fail:vi.fn(),summary:null};
+    const {rerender}=render(<PhysicsPage project={project({enabled:true})} disabled={false} {...props}/>);
+    expect(same()).toBe('Preserve original physics');
+    fireEvent.click(screen.getByRole('radio',{name:/^Automatic secondary motion/}));
+    const automatic=update.mock.calls[0][0] as Project;
+    // Analyze runs: the page is disabled and has no analysis; then the analysis comes back empty.
+    rerender(<PhysicsPage project={automatic} disabled={true} {...props}/>);
+    expect(same()).toBe('Automatic secondary motion');
+    rerender(<PhysicsPage project={automatic} disabled={false} report={null} fresh={false} {...props}/>);
+    expect(same()).toBe('Automatic secondary motion');
+  });
+});

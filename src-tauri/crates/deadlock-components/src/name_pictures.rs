@@ -70,6 +70,8 @@ pub const NO_NAME: &str = "The game names no name picture for this hero.";
 pub const GAME_LAYOUT: &str = "The game's name picture is stored in a way this version of the app does not know, so it was not replaced.";
 pub const NOT_CARRIED: &str = "The written name picture did not read back as the game's file with only its SVG text replaced.";
 pub const GAME_CHANGED: &str = "The game's name picture changed since this mod was built: build the mod again before installing.";
+/// A saved row made for another version of the game's picture.
+pub const SAVED_FOR_ANOTHER: &str = "The game's name picture changed after your picture was chosen (a game update). Click Reload assets in Extras, then Keep my replacement on the Select screen page, or choose your picture again.";
 pub const NAME_CHANGED: &str = "The name picture changed since this mod was built: build the mod again before installing.";
 /// What the catalog says of the twin for other languages, which is written with the name picture.
 pub const WRITTEN_WITH_THE_NAME: &str = "Written together with the hero's name picture on the Select screen page.";
@@ -1039,13 +1041,18 @@ impl NameReceipt {
 pub fn names_of(archive: &Vpk, model: &str, cancel: &CancellationToken) -> Result<icon_catalog::NamePair> {
     icon_catalog::discover(archive, model, cancel)?.names.ok_or_else(|| fail(NO_NAME))
 }
-/// The user's SVG file, read and checked (`check_svg`), with its SHA-256.
+/// The user's SVG file, read and checked (`check_svg`), with its SHA-256. A file that cannot be
+/// opened is named (troubleshooting.rs matches the words).
 pub fn read_svg(path: &Path) -> Result<(Svg, String)> {
-    let size = std::fs::metadata(path).map_err(fail)?.len();
+    let unusable = |cause: String| fail(format!("Your name picture {} could not be used: {cause}", deadlock_core::safety::plain_path(path).display()));
+    let size = std::fs::metadata(path).map_err(|e| unusable(e.to_string()))?.len();
     if size > MAX_SVG_BYTES {
         return Err(fail(TOO_LARGE));
     }
-    let raw = crate::read_file(path)?;
+    let raw = crate::read_file(path).map_err(|e| match e {
+        deadlock_core::CoreError::Integrity(cause) => unusable(cause),
+        other => other,
+    })?;
     Ok((check_svg(&raw)?, sha(&raw)))
 }
 /// The game's name picture `target` replaced by the user's picture on its
@@ -1094,7 +1101,7 @@ fn stage_in(archive: &Vpk, model: &str, rows: &[NamePictureRow], own: Option<&de
             let entry = archive.entries.get(target).ok_or_else(|| fail(NO_NAME))?;
             let original = read(archive, &entry.path)?;
             if target == &names.english && row.original_sha256.as_ref().is_some_and(|h| *h != sha(&original)) {
-                return Err(fail(GAME_CHANGED));
+                return Err(fail(SAVED_FOR_ANOTHER));
             }
             let written = replaced_with(&original, &svg, way, &area)?;
             safety::atomic_write(&safety::inside(game, &entry.path)?, &written)?;

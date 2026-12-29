@@ -18,10 +18,10 @@ const boxOf = (element: Element): Box => { const r = element.getBoundingClientRe
 const visible = (box: Box) => box.w > 0 && box.h > 0;
 /** Where the pattern may show: the workspace (the pattern fading in below its page title) minus
  * every 3D view (a canvas other than the layer's own, or a `.viewport`). */
-/** Text that sits straight on the workspace with no card under it: Settings' section list,
+/** Text that sits straight on the workspace with no card under it: Settings' row of section boxes,
  * Mesh mapping's first card, Extras' bottom bar and the New-user setup footer. The pattern
  * stays out of them, so their text reads on the gradient alone (layerContrast's bare rows). */
-export const QUIET_AREAS = '.settings-nav, .mapping-start, .extras-bottom-bar, .onboarding-footer';
+export const QUIET_AREAS = '.settings-studio > .studio-head, .settings-places, .mapping-start, .extras-bottom-bar, .onboarding-footer';
 export function patternArea(root: ParentNode = document, own?: Element | null): {workspace: Box | null; fadeFrom: number; cutouts: Box[]} {
   const workspace = root.querySelector('.workspace');
   const box = workspace ? boxOf(workspace) : null;

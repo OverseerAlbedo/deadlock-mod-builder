@@ -69,7 +69,9 @@ export interface Project {
 }
 export interface ProjectDocument { path: string | null; project: Project }
 /** What Save as… saved: a copy with its own project id (`copy`), which must be prepared again (`prepare_again`). */
-export interface SavedAs { document: ProjectDocument; copy: boolean; prepare_again: boolean }
+export interface SavedAs { document: ProjectDocument; copy: boolean; prepare_again: boolean;
+  /** The copy left the gun project of the project it was saved from behind: its gun model is made again. */
+  gun_again?: boolean }
 export interface Settings {
   steam: string;
   deadlock: string;
@@ -144,8 +146,8 @@ export interface FieldCheck { field: string; state: 'ok'|'warning'|'problem'|'op
   /** On the csdk check: the chosen SDK's layout (older = Reduced CSDK 12, current = 13 and later). */ layout?: 'older'|'current' }
 /** An autosave of a project (state/autosave/<id>/<saved_ms>.json). */
 export interface Autosave { file: string; id: string; name: string; path: string | null; saved_ms: number }
-/** Whether the last session crashed, and the newest autosave of each project. */
-export interface SessionRecovery { unclean: boolean; autosaves: Autosave[] }
+/** Whether the last session crashed (`memory_refused`: a failed request for memory was its last sign of life), and the newest autosave of each project. */
+export interface SessionRecovery { unclean: boolean; memory_refused?: boolean; autosaves: Autosave[] }
 /** Test my setup: every path, one material compile and the model compiler probe. */
 export interface SetupTestStep { name: string; passed: boolean; detail: string; error?: unknown }
 /** `notes`: optional tools that are not set, and what cannot be done until they are (the test may still pass). */
@@ -184,6 +186,9 @@ export interface InstalledMod {
   path: string; file: string; bytes: number; models: ModModel[]; status: 'up_to_date' | 'needs_update' | 'no_hero_model' | 'unknown' | 'cannot_update'; note: string;
   /** Content identity of the VPK's directory; empty when unreadable. Labels are kept against it. */
   identity?: string; unreadable?: string | null; contents?: VpkContents; shared?: VpkSharedFiles[];
+  /** The game's own copy of one of its hero models could not be read, so the mod was not (all) checked: `note` says so,
+   * and `status` is `unknown` unless another of its models needs the update. */
+  unread?: boolean;
   label?: string | null; made?: VpkMadeHere | null;
   /** The app's own shared hero tags file (backend `shared_package::is_own`). */
   own_package?: boolean;
@@ -283,12 +288,13 @@ export type MapFit = 'fill' | 'fit' | 'stretch';
 export interface MapPicturePlace { where_en: string; where_zh: string; count: number }
 export interface MapPicture { id: string; label_en: string; label_zh: string; rect: [number, number, number, number]; turn?: number; mirror?: boolean; places: MapPicturePlace[]; notes: string[] }
 export interface MapCompanion { input: string; texture: string; note_en: string; note_zh: string }
-export interface MapSheet { texture: string; material: string; group: 'hideout' | 'match_map'; width: number; height: number; crc32: string; companions: MapCompanion[]; pictures: MapPicture[] }
+export interface MapSheet { texture: string; material: string; group: 'hideout' | 'match_map'; width: number; height: number; crc32: string; other_crc32?: string[]; companions: MapCompanion[]; pictures: MapPicture[] }
 export type MapSheetState = { state: 'ready' } | { state: 'locked'; reason: string };
 export interface MapPictureList { version: number; sheets: MapSheet[]; states: Record<string, MapSheetState>; sizes: Record<string, number> }
 /** The app's map textures file (backend `map_textures_file`). */
 export type MapReason =
   | { kind: 'game_updated'; sheets: string[] }
+  | { kind: 'sheets_ready'; sheets: string[] }
   | { kind: 'mod_removed'; mods: ItemsNamedProject[] }
   | { kind: 'missing_or_changed' }
   | { kind: 'install_stopped'; mods: ItemsNamedProject[] };
@@ -379,6 +385,8 @@ export interface MeshSummary {
   joint_index_values: number;
   has_skin_weights: boolean;
   vertex_attributes: string[];
+  /** The materials its faces use; absent in a report from an earlier version. */
+  materials?: string[];
 }
 export interface ModelSummary {
   path: string;
@@ -398,6 +406,9 @@ export type GameTarget = {state:'active';heroes:string[]}|{state:'pre_release';h
 /** What "Make a copy for another hero" carried over, did not carry and makes again. */
 export interface CopyReport { carried: string[]; not_carried: string[]; remade: string[]; from_hero: string }
 export interface HeroCopy { project: Project; report: CopyReport }
+/** A list with how many of the game's files could not be read for it (0 or absent: whole). One that
+ * is not whole is shown and not kept: the next asking reads it again. */
+export type Counted<T> = T[] & { unread?: number };
 export interface HeroRecord { name: string; path: string; likely_hero: boolean; hero?: string; game?: GameTarget }
 export type AssetKind = 'icons' | 'animations' | 'effects' | 'audio';
 export type PathKind = 'texture_directory' | 'texture' | 'physics' | 'garment' | 'icon' | 'animation' | 'effect' | 'audio' | 'prop' | 'variant_project' | 'weapon' | 'vector_picture';

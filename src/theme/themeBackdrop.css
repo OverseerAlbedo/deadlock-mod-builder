@@ -7,10 +7,15 @@
 .app-shell.backdrop-on .studio-frame { background: color-mix(in srgb, var(--studio-card, var(--surface-secondary)) 72%, transparent); }
 /* Text that sits straight on the workspace (QUIET_AREAS in ThemeBackdrop.tsx): the pattern stays
    out of these places and they get the studio frame's fill, so their text reads as in the frame. */
-.app-shell.backdrop-on .settings-nav, .app-shell.backdrop-on .mapping-start, .app-shell.backdrop-on .extras-bottom-bar, .app-shell.backdrop-on .onboarding-footer { background: color-mix(in srgb, var(--studio-card, var(--surface-secondary)) 72%, transparent); border-radius: 10px; }
+.app-shell.backdrop-on .settings-studio > .studio-head, .app-shell.backdrop-on .settings-places, .app-shell.backdrop-on .mapping-start, .app-shell.backdrop-on .extras-bottom-bar, .app-shell.backdrop-on .onboarding-footer { background: color-mix(in srgb, var(--studio-card, var(--surface-secondary)) 72%, transparent); border-radius: 10px; }
+/* Settings' head and row of section boxes (the page has no studio frame): their text kept off the edge of that ground. */
+.app-shell.backdrop-on .settings-studio > .studio-head { padding: 10px 12px; }
+.app-shell.backdrop-on .settings-places { padding: 8px 10px 10px; }
 /* Boxes straight on the workspace whose only fill is a faint status tint: the same tint over a card
    surface, so their text does not sit on the pattern. */
 .app-shell.backdrop-on .error-line { background: linear-gradient(rgba(var(--problem-rgb), .1), rgba(var(--problem-rgb), .1)), var(--surface-secondary); }
 .app-shell.backdrop-on .items-file-panel > .tags-notice { background: linear-gradient(rgba(var(--warn-rgb), .07), rgba(var(--warn-rgb), .07)), var(--surface-secondary); }
 .app-shell.backdrop-on .items-older-build { background: linear-gradient(rgba(var(--warn-rgb), 0.08), rgba(var(--warn-rgb), 0.08)), var(--surface-secondary); }
 .app-shell.backdrop-on .map-large { background: linear-gradient(rgba(var(--warn-rgb), .08), rgba(var(--warn-rgb), .08)), var(--surface-secondary); }
+/* Short: the backdrop's "?" ends its name's line. */
+.theme-view-backdrop-row .theme-effects-row > div:has(> .studio-explain) { display: flex; align-items: center; gap: 8px; }

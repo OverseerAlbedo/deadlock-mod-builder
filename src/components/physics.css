@@ -1,0 +1,164 @@
+/* Physics & preview in the studio design: the head, the row of boxes, the 3D view on the left (square
+   where it fits) with the panels on the right, stacked when the page is narrow, and the bar at the
+   foot. Every rule starts at .physics-page, the class only this page's root carries. Theme tokens only. */
+
+/* The head's card: the project, the physics mode, the motion tools (preset, changed count, Reset all). */
+.physics-page.physics-page .studio-head-card .studio-badge { align-self: flex-start; }
+.physics-page.physics-page .studio-head-card .motion-tools { justify-content: flex-start; margin-top: 4px; }
+.physics-page.physics-page .studio-head-card .motion-preset-select { max-width: none; }
+
+.physics-page.physics-page .physics-places { margin: 0 0 14px; }
+
+/* The view on the left, the panels on the right. The view column grows to 960 px first. */
+.studio-workspace .physics-page.physics-page .motion-studio-grid { gap: 14px 18px; grid-template-columns: minmax(0, 960px) minmax(420px, 1fr); }
+.studio-workspace .physics-page.physics-page .motion-studio-grid.no-preview { grid-template-columns: minmax(0, 1fr); }
+.studio-workspace .physics-page.physics-page .motion-studio-preview { container: physics-view / inline-size; position: static; }
+/* The view stays in sight while a long panel scrolls only where the whole view fits in the window. */
+@media (min-width: 1700px) and (min-height: 1000px) { .studio-workspace .physics-page.physics-page .motion-studio-preview { position: sticky; top: 0; z-index: 1; } }
+/* The stage: as tall as it is wide (the column less the Show column), never taller than the window allows. */
+.studio-workspace .physics-page.physics-page .character-preview .view-framed .viewport { height: clamp(320px, calc(100cqi - 192px), max(320px, calc(100dvh - 400px - var(--studio-foot-h, 0px)))); }
+/* Movement: the dock sits under the stage, so the stage leaves the window room for it. */
+.studio-workspace .physics-page.physics-page .character-preview .view-framed .movement-canvas { height: clamp(320px, calc(100cqi - 192px), max(320px, calc(100dvh - 560px - var(--studio-foot-h, 0px)))); }
+@container physics-view (max-width: 560px) {
+  .studio-workspace .physics-page.physics-page .character-preview .view-framed .viewport,
+  .studio-workspace .physics-page.physics-page .character-preview .view-framed .movement-canvas { height: clamp(300px, 100cqi, 520px); }
+}
+/* The waiting line before a character is shown keeps the stage's place. */
+.studio-workspace .physics-page.physics-page .character-preview .studio-view-wait { min-height: clamp(240px, calc(100cqi - 160px), 600px); display: grid; place-items: center; }
+@container motion-studio (max-width: 900px) {
+  .studio-workspace .physics-page.physics-page .motion-studio-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Physics mode: the three modes as choice cards. */
+.physics-page.physics-page .studio-tab-panel .studio-options { margin-top: 12px; }
+
+/* The frame holds the boxes, the view, the panels and the bar without a box of its own around them. */
+.physics-page.physics-page > .studio-frame { padding: 0; border: 0; background: none; }
+
+/* Tested cloth setup: the state as value chips, the two ways to give the tested model side by side,
+   the switch that uses it in its own box, and the authoring choices as two quiet cards. */
+.physics-page.physics-page .physics-cloth-values { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 10px 0 14px; font-size: 12.5px; color: var(--secondary); }
+.physics-page.physics-page .physics-cloth-values .studio-value + span { margin-left: 8px; }
+.physics-page.physics-page .physics-cloth-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 10px; margin: 0 0 10px; }
+.physics-page.physics-page .physics-cloth-source { min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); }
+.physics-page.physics-page .physics-cloth-source.chosen { border-color: var(--accent-soft-border); background: var(--accent-soft); }
+.physics-page.physics-page .physics-cloth-source .hint { max-width: none; }
+.physics-page.physics-page .physics-cloth-file .path-control { margin: 0; max-width: none; }
+.physics-page.physics-page .physics-cloth-switch { display: grid; gap: 4px; padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); }
+.physics-page.physics-page .physics-cloth-switch.on { border-color: var(--ok-border); background: var(--ok-faint); }
+.physics-page.physics-page .physics-cloth-switch .checkbox-line { margin: 0; border: 0; background: none; padding: 0; font-weight: 600; }
+.physics-page.physics-page .physics-cloth-switch > .hint { margin: 0 0 0 28px; max-width: none; font-size: 12.5px; }
+.physics-page.physics-page .physics-cloth-advanced { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; align-items: start; margin-top: 10px; }
+.physics-page.physics-page .physics-cloth-advanced > .section { min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface); }
+.physics-page.physics-page .physics-cloth-advanced > .section .section-heading h2 { font-size: 14px; }
+.physics-page.physics-page .physics-cloth-advanced .field-grid { grid-template-columns: minmax(0, 1fr); }
+
+/* Fine-tune: the part types as small boxes, the name over a line with the part count and the switch's
+   state; after an Analyze in two rows (the types in the model, then the others, dashed; CSS order places
+   them). A type with an on/off switch draws it small in its box; the switch itself is in the type's panel. */
+.physics-page.physics-page .physics-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; margin: 0 0 12px; }
+.physics-page.physics-page .physics-types-label { grid-column: 1 / -1; margin: 2px 0 0; font-size: 10.5px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--secondary); }
+.physics-page.physics-page .physics-types-label.later { margin-top: 6px; }
+.studio-workspace .physics-page.physics-page .physics-types .tune-chip.physics-type { position: relative; display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 3px 6px; min-width: 0; min-height: 52px; margin: 0; padding: 7px 24px 7px 10px; border-radius: 8px; text-align: left; line-height: 1.3; }
+.physics-page.physics-page .physics-type > span:not(.tune-dot):not(.tune-chip-count):not(.sr-only) { order: 1; flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; }
+.physics-page.physics-page .physics-type > small, .physics-page.physics-page .physics-type > .tune-chip-count { order: 3; }
+.physics-page.physics-page .physics-type > .tune-dot { position: absolute; top: 9px; right: 9px; }
+.physics-page.physics-page .physics-type.switch::before { content: ''; order: 2; flex: none; width: 22px; height: 12px; border-radius: 6px; background: var(--border) radial-gradient(circle at 6px 6px, var(--surface) 3.5px, transparent 4px); }
+.physics-page.physics-page .physics-type.switch.on::before { background: var(--accent) radial-gradient(circle at 16px 6px, var(--surface) 3.5px, transparent 4px); }
+.studio-workspace .physics-page.physics-page .physics-types.split .tune-chip.physics-type.absent { min-height: 40px; border-style: dashed; background: transparent; }
+
+/* Moving parts: the list as the other tables of the studio pages draw theirs, a head of small capitals over boxed
+   rows. Only the look; the columns and their narrow rules stay those of the list (workspace.css). */
+.physics-page.physics-page .moving-parts-list { gap: 7px; }
+.physics-page.physics-page .moving-parts-head { padding: 2px 13px 0; font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--secondary); }
+.physics-page.physics-page .moving-parts-row:not(.moving-parts-head) { padding: 9px 12px; border-radius: 10px; }
+.physics-page.physics-page .moving-parts-row:not(.moving-parts-head):hover:not(.marked) { border-color: var(--border); }
+
+/* The head card with the motion tools is taller than the Explanations box: keep the box its own height. */
+.physics-page.physics-page .studio-head-side { align-items: flex-start; }
+
+/* Fine-tune's part types in balanced rows, never one box alone: the types not in the model on one row where they
+   fit, else in two rows, else in rows of three or four; how many of those types there are chooses the columns.
+   A long name wraps inside its box. */
+.physics-page.physics-page .motion-studio-panels { container: physics-panels / inline-size; }
+.physics-page.physics-page .physics-types.split { --wide: 4; --half: 3; --narrow: 3; grid-template-columns: repeat(var(--narrow), minmax(0, 1fr)); }
+.physics-page.physics-page .physics-types.split .physics-type > span:not(.tune-dot):not(.tune-chip-count):not(.sr-only) { white-space: normal; }
+.physics-page.physics-page .physics-types.split:has(> .absent:nth-child(1 of .absent)) { --wide: 4; --half: 3; --narrow: 3; }
+.physics-page.physics-page .physics-types.split:has(> .absent:nth-child(2 of .absent)) { --wide: 4; --half: 3; --narrow: 3; }
+.physics-page.physics-page .physics-types.split:has(> .absent:nth-child(3 of .absent)) { --wide: 4; --half: 3; --narrow: 3; }
+.physics-page.physics-page .physics-types.split:has(> .absent:nth-child(4 of .absent)) { --wide: 4; --half: 4; --narrow: 2; }
+.physics-page.physics-page .physics-types.split:has(> .absent:nth-child(5 of .absent)) { --wide: 5; --half: 5; --narrow: 3; }
+.physics-page.physics-page .physics-types.split:has(> .absent:nth-child(6 of .absent)) { --wide: 6; --half: 3; --narrow: 3; }
+.physics-page.physics-page .physics-types.split:has(> .absent:nth-child(7 of .absent)) { --wide: 7; --half: 4; --narrow: 4; }
+.physics-page.physics-page .physics-types.split:has(> .absent:nth-child(8 of .absent)) { --wide: 8; --half: 4; --narrow: 3; }
+.physics-page.physics-page .physics-types.split:has(> .absent:nth-child(9 of .absent)) { --wide: 9; --half: 5; --narrow: 3; }
+.physics-page.physics-page .physics-types.split:has(> .absent:nth-child(10 of .absent)) { --wide: 10; --half: 5; --narrow: 4; }
+.physics-page.physics-page .physics-types.split:has(> .absent:nth-child(11 of .absent)) { --wide: 11; --half: 6; --narrow: 4; }
+.physics-page.physics-page .physics-types.split:has(> .absent:nth-child(12 of .absent)) { --wide: 12; --half: 6; --narrow: 3; }
+@container physics-panels (min-width: 640px) { .physics-page.physics-page .physics-types.split { grid-template-columns: repeat(var(--half), minmax(0, 1fr)); } }
+@container physics-panels (min-width: 1080px) { .physics-page.physics-page .physics-types.split { grid-template-columns: repeat(var(--wide), minmax(0, 1fr)); } }
+
+/* Short: each "?" ends the line it explains. A card's "?" sits right after its heading, the types' "?" after the
+   Fine-tune heading, the sliders' "?" after the type's heading, and the springs' "?" after their tick box. */
+.physics-page.physics-page .studio-card-head > .studio-card-actions:has(> .studio-explain:only-child) { margin-left: 0; }
+.physics-page.physics-page .motion-studio-label-line { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.physics-page.physics-page .motion-studio-label-line > .motion-studio-label { margin: 0; }
+.physics-page.physics-page .tune-panel-head > .studio-explain button { margin-left: 0; }
+.physics-page.physics-page .source-springs:has(> .studio-explain) { display: flex; align-items: center; gap: 8px; }
+.physics-page.physics-page .source-springs:has(> .studio-explain) > label { min-width: 0; }
+.physics-page.physics-page .source-springs > .studio-explain { flex: none; }
+.physics-page.physics-page .note-end { white-space: nowrap; }
+.physics-page.physics-page .cloth-explained > .section-heading { justify-content: flex-start; gap: 8px 10px; }
+
+/* A narrow view (the Show column under the stage): the Movement dock comes right under the canvas and the Show
+   column after it, so the canvas and the dock are on screen together. */
+@container studio-viewer (max-width: 560px) {
+  .physics-page.physics-page .motion-studio-preview .studio-viewer-mid.with-show:has(~ .studio-dock) { display: contents; }
+  .physics-page.physics-page .motion-studio-preview .studio-viewer-mid.with-show:has(~ .studio-dock) > .studio-viewer-stage { order: 1; border-bottom: 1px solid var(--border-subtle); }
+  .physics-page.physics-page .motion-studio-preview .studio-viewer-mid.with-show:has(~ .studio-dock) ~ .studio-dock { order: 2; }
+  .physics-page.physics-page .motion-studio-preview .studio-viewer-mid.with-show:has(~ .studio-dock) > .studio-viewer-show { order: 3; margin-top: 2px; }
+  .physics-page.physics-page .motion-studio-preview .studio-viewer-mid.with-show:has(~ .studio-dock) ~ :not(.studio-dock) { order: 4; }
+}
+
+/* Tested cloth setup's panel. */
+/* The switch for tested hair and cloth physics is drawn as a toggle, as Prepare model's switches are; it stays a tick box. */
+.physics-page.physics-page .physics-cloth-switch input[type=checkbox] { appearance: none; position: relative; flex: none; width: 34px; height: 20px; margin: 0; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); cursor: pointer; transition: background .15s, border-color .15s; }
+.physics-page.physics-page .physics-cloth-switch input[type=checkbox]::before { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: left .15s, background .15s; }
+.physics-page.physics-page .physics-cloth-switch input[type=checkbox]:checked { border-color: var(--accent); background: var(--accent); }
+.physics-page.physics-page .physics-cloth-switch input[type=checkbox]:checked::before { left: 17px; background: var(--surface); }
+.physics-page.physics-page .physics-cloth-switch input[type=checkbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.physics-page.physics-page .physics-cloth-switch .checkbox-line { gap: 12px; }
+.physics-page.physics-page .physics-cloth-switch > .hint { margin: 0 0 0 46px; }
+/* The folds of the cloth panel: the title and its short description on one line. */
+.physics-page.physics-page .motion-studio-panels details.disclosure > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
+.physics-page.physics-page .motion-studio-panels details.disclosure > summary > small { margin: 0; }
+.physics-page.physics-page .motion-studio-panels details.disclosure:not([open]) > summary > small { margin-left: auto; }
+/* Advanced cloth authoring: the choices sit close under their labels, with no tall gaps between rows. */
+.physics-page.physics-page .motion-studio-panels details.disclosure .field-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.physics-page.physics-page .motion-studio-panels details.disclosure .field { margin: 0 0 10px; }
+.physics-page.physics-page .motion-studio-panels details.disclosure .field-grid .field { margin: 0; }
+.physics-page.physics-page .motion-studio-panels details.disclosure .section > .section-heading { margin-bottom: 8px; padding-bottom: 0; border-bottom: 0; }
+.physics-page.physics-page .motion-studio-panels details.disclosure > summary::before { content: "▸"; align-self: center; width: 10px; color: var(--muted); font-size: 12px; }
+.physics-page.physics-page .motion-studio-panels details.disclosure[open] > summary::before { content: "▾"; }
+
+/* Physics mode: what the last Analyze recorded is one card with its heading and
+   a two-column list; the notes on the mode under it sit in a box with an accent edge. */
+.studio-workspace .physics-page.physics-page .motion-studio-foot > h4 { margin: 14px 0 0; padding: 12px 14px 8px; border: 1px solid var(--border-subtle); border-bottom: 0; border-radius: 10px 10px 0 0; background: var(--surface-secondary); font-size: 13.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text); }
+.studio-workspace .physics-page.physics-page .motion-studio-foot > h4 + .motion-status-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(320px, calc(50% - 12px))), 1fr)); gap: 6px 24px; padding: 2px 14px 12px; border: 1px solid var(--border-subtle); border-top: 0; border-radius: 0 0 10px 10px; background: var(--surface-secondary); }
+.studio-workspace .physics-page.physics-page .motion-studio-foot > h4 + .motion-status-grid > * { position: relative; padding: 0 0 0 14px; border: 0; border-radius: 0; background: none; }
+.studio-workspace .physics-page.physics-page .motion-studio-foot > h4 + .motion-status-grid > p::before { content: "•"; position: absolute; left: 0; color: var(--muted); }
+.studio-workspace .physics-page.physics-page .motion-studio-foot > h4 + .motion-status-grid > p:has(> .state-label)::before { content: none; }
+.studio-workspace .physics-page.physics-page .motion-studio-foot > h4 + .motion-status-grid > p:has(> .state-label) { padding-left: 0; }
+.physics-page.physics-page .motion-studio-foot > .motion-mode-about { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--border-subtle); border-left: 3px solid var(--accent-soft-border); border-radius: 10px; background: var(--surface-secondary); }
+.physics-page.physics-page .motion-mode-about-label { display: block; margin: 0 0 6px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.physics-page.physics-page .motion-mode-about > :is(.studio-note, .hint) { margin: 6px 0 0; max-width: none; }
+.physics-page.physics-page .motion-mode-about > .motion-mode-about-label + :is(.studio-note, .hint) { margin-top: 0; }
+
+/* Tested cloth setup in this order: the reference in the status row, short group labels over the
+   sources and over the folds, the selected mesh and its button on one row. */
+.physics-page.physics-page .physics-cloth-values .cloth-selection-summary { display: inline-flex; margin: 0; padding: 2px 10px; border: 1px solid var(--accent-soft-border); border-radius: 999px; background: var(--accent-soft); }
+.physics-page.physics-page .physics-cloth-values .cloth-selection-summary .path-value > summary { font-size: 12px; }
+.physics-page.physics-page .physics-cloth-group { margin: 4px 0 8px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.physics-page.physics-page .physics-cloth-group.physics-cloth-more { margin: 18px 0 8px; }
+.physics-page.physics-page .cloth-selected-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.physics-page.physics-page .cloth-selected-row > .cloth-selected { margin: 0; padding: 4px 10px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface-secondary); font-size: 12.5px; }

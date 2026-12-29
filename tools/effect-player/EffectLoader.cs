@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using Microsoft.Extensions.Logging;
 using ValvePak;
+using ValveResourceFormat;
 using ValveResourceFormat.IO;
 
 namespace Dmb.EffectPlayer;
@@ -28,14 +29,54 @@ sealed class EffectLoader : GameFileLoader
 
     public string? GameInfoPath { get; }
 
+    readonly HashSet<Package> gamePackages = [];
+    readonly CopyFile? copies;
+
+    /// <summary>How much of the game's files is kept in the player's own file.</summary>
+    public long CopiedBytes => copies?.Length ?? 0;
+
+    string? changed;
+
+    /// <summary>
+    /// The first game file found to differ from what the packages' directories said when they were
+    /// read (a game update), or null. Such a file counts as not found and never as other bytes. The
+    /// library shows its own stand-ins for what it does not find and keeps them, so from then on
+    /// nothing this loader builds can be trusted: the player has to be started again.
+    /// </summary>
+    public string? Changed => Volatile.Read(ref changed);
+
+    public void ThrowIfChanged()
+    {
+        if (Changed != null)
+        {
+            throw new GameFilesChangedException();
+        }
+    }
+
     /// <summary>The path the current overlay was read from, if any.</summary>
     public string? OverlayPath { get; private set; }
 
     int gameOnlyDepth;
+    readonly ILogger log;
 
-    public EffectLoader(Package? overlay, string gamePak, ILogger logger)
+    /// <param name="cache">The folder for the player's own copies of game files (<see cref="CopyFile"/>);
+    /// without one they are kept in memory.</param>
+    public EffectLoader(Package? overlay, string gamePak, ILogger logger, string? cache = null)
         : base(overlay, null, logger)
     {
+        log = logger;
+        if (cache != null)
+        {
+            try
+            {
+                copies = new CopyFile(cache);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException)
+            {
+                logger.LogWarning("No file for copies in {Cache}, they stay in memory: {Message}", cache, e.Message);
+            }
+        }
+
         OverlayPath = overlay?.FileName;
         var gameFolder = Path.GetDirectoryName(Path.GetFullPath(gamePak))!;
         var gameInfo = Path.Combine(gameFolder, "gameinfo.gi");
@@ -57,7 +98,7 @@ sealed class EffectLoader : GameFileLoader
         // player runs and a game update can replace it (PackageRelease). The loader's own
         // IsPackageMounted(path) does not know a package read from memory, so the paths are kept here.
         var mounted = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFullPath(gamePak) };
-        AddPackageToSearch(PackageRelease.ReadInMemory(gamePak));
+        Mount(gamePak);
 
         // The game's own shader package and the engine's core packages (textures such as blue noise,
         // shader data), mounted the way the engine mounts them after the game folder. The addons
@@ -72,9 +113,16 @@ sealed class EffectLoader : GameFileLoader
         {
             if (File.Exists(extra) && mounted.Add(Path.GetFullPath(extra)))
             {
-                AddPackageToSearch(PackageRelease.ReadInMemory(extra));
+                Mount(extra);
             }
         }
+    }
+
+    void Mount(string path)
+    {
+        var package = PackageRelease.ReadInMemory(path);
+        gamePackages.Add(package);
+        AddPackageToSearch(package);
     }
 
     /// <summary>
@@ -117,6 +165,89 @@ sealed class EffectLoader : GameFileLoader
     }
 
     public override (string? PathOnDisk, Package? Package, PackageEntry? PackageEntry) FindFile(string file, bool logNotFound = true)
+    {
+        var found = Locate(file, logNotFound);
+        if (!IsGameChunk(found.Package, found.PackageEntry))
+        {
+            return found;
+        }
+
+        // The library gets the file's own bytes, never a view of the game's package file.
+        if (PackageRelease.TryCopyOut(found.Package!, found.PackageEntry!, out var copy, out var problem))
+        {
+            return (found.PathOnDisk, found.Package, copy);
+        }
+
+        Note(problem);
+        return (null, null, null);
+    }
+
+    /// <summary>As the library's own, but a larger game file is read from the player's copy of it.</summary>
+    public override Resource? LoadFile(string file)
+    {
+        if (copies == null)
+        {
+            return base.LoadFile(file);
+        }
+
+        var found = Locate(file, logNotFound: true);
+        if (found.PathOnDisk == null && found.PackageEntry == null)
+        {
+            return null;
+        }
+
+        if (!IsGameChunk(found.Package, found.PackageEntry) || found.PackageEntry!.TotalLength < CopyFile.Smallest)
+        {
+            return base.LoadFile(file);
+        }
+
+        var view = copies.Open(found.Package!, found.PackageEntry, out var problem);
+        if (view == null)
+        {
+            if (problem == null)
+            {
+                return base.LoadFile(file);
+            }
+
+            Note(problem);
+            return null;
+        }
+
+        var resource = new Resource { FileName = file };
+        try
+        {
+            resource.Read(view);
+            return resource;
+        }
+        catch
+        {
+            resource.Dispose();
+            throw;
+        }
+    }
+
+    bool IsGameChunk(Package? package, PackageEntry? entry) =>
+        package != null && entry != null && gamePackages.Contains(package) && PackageRelease.IsInChunk(entry);
+
+    void Note(string problem)
+    {
+        if (Interlocked.CompareExchange(ref changed, problem, null) == null)
+        {
+            log.LogError("The game's files changed: {Problem}", problem);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing)
+        {
+            copies?.Dispose();
+        }
+    }
+
+    /// <summary>Where the library finds the file; keeps the record of lookups.</summary>
+    (string? PathOnDisk, Package? Package, PackageEntry? PackageEntry) Locate(string file, bool logNotFound)
     {
         var gameOnly = gameOnlyDepth > 0;
         var overlay = CurrentPackage;

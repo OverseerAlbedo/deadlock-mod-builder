@@ -119,7 +119,7 @@ export function TuningSliders({kind, cfg, update, disabled}: {kind: TuningKind; 
   return <fieldset className="tune-sliders" aria-label={t('Fine-tune {kind}', {kind: kindName(kind)})}>
     {/* A sheet's travel is its own (sheets.rs): no Swing range. */}
     {SETTINGS.filter(([key]) => kind !== 'sheet' || key !== 'swing').map(([key, label, hint]) => <TuningSlider key={key} kind={kind} label={t(label)} hint={t(hint)} value={values[key] ?? 0} disabled={disabled}
-      onChange={pct => update({tuning: withTuning(cfg.tuning, kind, {...values, [key]: pct / 100})})}/>)}
+      onChange={pct => { const tuning = withTuning(cfg.tuning, kind, {...values, [key]: pct / 100}); update({tuning: Object.keys(tuning).length ? tuning : undefined}); }}/>)}
   </fieldset>;
 }
 
